@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.7.0 — 2026-11-28
 - **Protocol 3 (breaking).** Hosts and plugins speak only protocol 3; manifests declare `protocol: 3`. Migrating a plugin:
   - Declare every action id your trees and toasts use in `definePlugin({ actions })`, each with its `effect` (`view`, `write`, `external` or `destructive`; optional `agent: false` and `describe`), and every `form` node and every page control that isn't a view control in `forms` (`effect`: `view` or `write`). Both may be functions of the context, like `views`. Built-in event names (`RESERVED_EVENTS`: `field`, `search`, `filter`, `filter-arrange`, `sort`, `select`, `reorder`, `dialog-close`) can't be action ids. The host rejects a render that uses an undeclared action or form (the screen shows the render error) and shows a toast whose button isn't declared without the button.
   - `ctx.declareViews()` is now `ctx.declare()`, and the `views` message is `declarations` (`{ views, actions, forms }`), which the hello carries too. The SDK re-sends declarations after `start` resolves when they changed, so data loaded in `start` needs no call.
