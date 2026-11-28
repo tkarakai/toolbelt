@@ -154,7 +154,7 @@ re-resolves before calling it (see "Agent interface"). `PluginHost.declarations(
 core the plugin's action and form declarations.
 
 The host validates every message, tree and host action payload. Limits include a 4 MiB frame,
-32 levels, 50,000 tree values/nodes, 120 messages and 16 MiB per second, 30 renders per second,
+32 levels, 50,000 tree values/nodes, 120 messages and 16 MiB per second, 30 renders per second per instance (every open view re-renders on an invalidation),
 and 64 KiB bounded log handling. Handshake and prepare deadlines are 10 seconds; migration
 completion is bounded to 60 seconds. Archive limits are 64 MiB compressed, 256 MiB expanded
 and 10,000 entries. `src/shared/package.ts` is authoritative for limits.

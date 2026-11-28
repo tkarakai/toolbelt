@@ -207,7 +207,8 @@ export class PluginProcess {
   private messageCount = 0;
   private inputWindow = Date.now();
   private inputBytes = 0;
-  private renderCount = 0;
+  /** Renders this second, per instance key: the render rate is per instance (each open view re-renders on an invalidation). */
+  private renderCounts = new Map<string, number>();
   private stderrWindow = Date.now();
   private stderrBytes = 0;
   waitReady() {
@@ -331,7 +332,7 @@ export class PluginProcess {
     this.messageCount = 0;
     this.inputWindow = Date.now();
     this.inputBytes = 0;
-    this.renderCount = 0;
+    this.renderCounts.clear();
     this.stopping = false;
     this.greeted = false;
     this.startupMessages = [];
@@ -483,7 +484,7 @@ export class PluginProcess {
       if (Date.now() - this.inputWindow >= 1000) {
         this.inputWindow = Date.now();
         this.inputBytes = 0;
-        this.renderCount = 0;
+        this.renderCounts.clear();
       }
       this.inputBytes += chunk.length;
       if (this.inputBytes > LIMITS.messageBytesPerSecond) {
@@ -587,11 +588,19 @@ export class PluginProcess {
     const m = msg as { type?: unknown; surface?: unknown } | null;
     if (!m || typeof m !== "object" || m.type !== "render" || typeof m.surface !== "string" || this.state !== "running") return false;
     if (!this.declared(m.surface)) return false;
-    if (++this.renderCount > LIMITS.rendersPerSecond) {
+    if (!this.countRender(m.surface, (msg as { instance?: unknown }).instance)) {
       this.fail("Render rate exceeded");
       return false;
     }
     return true;
+  }
+
+  /** Counts a render of one instance; false past `LIMITS.rendersPerSecond` for that instance this second. */
+  private countRender(surface: string, instance: unknown) {
+    const key = instanceKey(surface, typeof instance === "string" ? instance : PERSON);
+    const n = (this.renderCounts.get(key) ?? 0) + 1;
+    this.renderCounts.set(key, n);
+    return n <= LIMITS.rendersPerSecond;
   }
 
   private declared(surface: string) {
@@ -692,7 +701,7 @@ export class PluginProcess {
     }
     switch (msg.type) {
       case "render":
-        if (++this.renderCount > LIMITS.rendersPerSecond) {
+        if (!this.countRender(msg.surface, msg.instance)) {
           this.fail("Render rate exceeded");
           return;
         }

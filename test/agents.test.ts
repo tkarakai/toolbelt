@@ -654,7 +654,7 @@ function fakeHost(
 
 const tmp = () => mkdtempSync(join(tmpdir(), "tb-agent-"));
 
-function makeCore(host: AgentHost, access: Record<string, "none" | "read" | "act"> = {}) {
+function makeCore(host: AgentHost, access: Record<string, "none" | "read" | "act"> = {}, extra: { maxAgentInstances?: number } = {}) {
 	const dir = tmp();
 	let settings: AgentSettings = { enabled: true, access, grants: [], writeGrants: [] };
 	const core = new AgentCore({
@@ -669,6 +669,7 @@ function makeCore(host: AgentHost, access: Record<string, "none" | "read" | "act
 		changed: () => {},
 		holdMs: 80,
 		renderWaitMs: 500,
+		...extra,
 	});
 	return { core, dir, settings: () => settings };
 }
@@ -693,6 +694,31 @@ describe("agent core", () => {
 		const audit = readFileSync(join(dir, "agent-audit.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 		expect(audit.map((a) => `${a.operation}:${a.outcome}`)).toEqual(["toolbelt_status:ok", "list_screens:ok", "read_screen:denied", "read_screen:denied", "list_plugins:ok"]);
 		expect(audit[0]).toMatchObject({ client: "test", mode: "interactive" });
+	});
+
+	test("a plugin keeps at most maxAgentInstances agent instances open; the longest idle closes first", async () => {
+		const host = fakeHost([manifest("tasks")], () => page(3), { "tasks/screen:main": { search: true } });
+		const { core } = makeCore(host, {}, { maxAgentInstances: 3 });
+		const session = core.openSession("t", "interactive");
+		for (const q of ["a", "b", "c", "d", "e"]) expect((await core.call(session, "read_screen", { plugin: "tasks", view: { search: q } })).isError).toBeUndefined();
+		const open = new Map<string, number>();
+		for (const e of host.events) {
+			const [kind, , , instance] = e.split(" ");
+			open.set(instance, (open.get(instance) ?? 0) + (kind === "open" ? 1 : -1));
+		}
+		expect([...open.values()].filter((n) => n > 0)).toHaveLength(3);
+		// The first two views closed, oldest first, before the fourth and fifth opened.
+		expect(host.events.filter((e) => e.startsWith("close")).length).toBe(2);
+		expect(host.events.indexOf(host.events.find((e) => e.startsWith("close"))!)).toBe(3);
+	});
+
+	test("a control value outside the declared options is refused, not read as the default", async () => {
+		const host = fakeHost([manifest("tasks")], () => page(3), { "tasks/screen:main": { controls: { due: "today" }, options: { controls: { due: ["today", "week"] } } } });
+		const { core } = makeCore(host);
+		const session = core.openSession("t", "interactive");
+		const r = await core.call(session, "read_screen", { plugin: "tasks", view: { controls: { due: "someday" } } });
+		expect(r.isError).toBe(true);
+		expect(r.text).toContain('control "due" has no option "someday". Its options: today, week.');
 	});
 
 	test("the person's choice lowers access", async () => {

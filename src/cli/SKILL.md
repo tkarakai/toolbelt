@@ -47,7 +47,8 @@ request was refused or failed (unknown plugin, screen, table or option, plugin n
   (`--table … --offset …`, `--filter`, `--search`). Times are absolute local time with a relative hint.
 - `read` gives you your own copy of the screen as it starts (the plugin's default filters,
   which may hide finished items). Narrow or widen it with `--search`, `--filter` (`ID=` for
-  all options), `--sort` and `--control`; `screens` lists each screen's controls and options.
+  all options), `--sort` (`TABLE=` for unsorted) and `--control`; `screens` lists each screen's
+  controls and options.
   The person's screens never change when you read.
 - `--person` reads what the person sees; its `Filter`, `Search` and `Dialog open` lines are
   what they set, so rows outside them are not listed.

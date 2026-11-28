@@ -130,3 +130,43 @@ setInterval(() => {}, 1000);`,
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// The render rate is per instance: every open view re-renders on an invalidation, so a plugin
+// with the person's screen and agent views open renders once per view and stays within limits.
+for (const { name, script, state } of <{ name: string; script: string; state: "running" | "crashed" }[]>[
+  {
+    name: "renders spread over instances stay within the per-instance rate",
+    script: `for (let i = 0; i < ${LIMITS.rendersPerSecond - 5}; i++) for (const instance of ["person", "agent:a", "agent:b"]) send({ type: "render", surface: "screen:main", instance, tree: { type: "text", text: "n" + i } });`,
+    state: "running",
+  },
+  {
+    name: "one instance rendering past the rate quarantines the plugin",
+    script: `for (let i = 0; i <= ${LIMITS.rendersPerSecond}; i++) send({ type: "render", surface: "screen:main", instance: "person", tree: { type: "text", text: "n" + i } });`,
+    state: "crashed",
+  },
+])
+  test(`render rate: ${name}`, async () => {
+    const root = mkdtempSync(join(tmpdir(), "tb-protocol-"));
+    writeFileSync(join(root, "toolbelt.json"), JSON.stringify({ id: "renders", name: "Renders", entry: "index.js", protocol: 3, agent: { access: "read" }, screens: [{ id: "main", title: "Main" }] }));
+    writeFileSync(
+      join(root, "index.js"),
+      `const send = (m) => console.log(JSON.stringify(m));
+send({ type: "hello", protocol: 3, sdk: "test", capabilities: [], declarations: { views: {}, actions: {}, forms: {} } });
+send({ type: "ready" });
+setTimeout(() => { ${script} }, 100);
+setInterval(() => {}, 1000);`,
+    );
+    const host = new PluginHost({ dirs: [root], bun: process.execPath, data: join(root, "data"), host: { name: "test", version: "0.1.0" } });
+    host.subscribe({ plugins: () => {}, tree: () => {}, toast: () => {} });
+    try {
+      host.start();
+      await until(() => host.list()[0]?.state === "running");
+      host.open("renders", "screen:main");
+      await Bun.sleep(600);
+      expect(host.list()[0]?.state).toBe(state);
+      if (state === "crashed") expect(host.list()[0]?.error).toContain("Render rate exceeded");
+    } finally {
+      await host.stopPlugin("renders");
+      rmSync(root, { recursive: true, force: true });
+    }
+  });

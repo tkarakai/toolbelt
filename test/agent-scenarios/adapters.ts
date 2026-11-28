@@ -191,11 +191,11 @@ export class CliAdapter implements ChannelAdapter {
 	static viewFlags(view: unknown): string[] {
 		if (view === undefined) return [];
 		if (view === "person") return ["--person"];
-		const v = view as { search?: string; filters?: Record<string, string[]>; sort?: Record<string, string>; controls?: Record<string, string> };
+		const v = view as { search?: string; filters?: Record<string, string[]>; sort?: Record<string, string | null>; controls?: Record<string, string> };
 		return [
 			...(v.search !== undefined ? ["--search", v.search] : []),
 			...Object.entries(v.filters ?? {}).flatMap(([id, values]) => ["--filter", `${id}=${values.join(",")}`]),
-			...Object.entries(v.sort ?? {}).flatMap(([table, key]) => ["--sort", `${table}=${key}`]),
+			...Object.entries(v.sort ?? {}).flatMap(([table, key]) => ["--sort", `${table}=${key ?? ""}`]),
 			...Object.entries(v.controls ?? {}).flatMap(([id, value]) => ["--control", `${id}=${value}`]),
 		];
 	}

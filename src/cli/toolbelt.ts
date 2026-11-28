@@ -22,7 +22,7 @@ Usage:
       View: your own copy of the screen, searched, filtered and sorted (never the person's):
       --search TEXT          the screen's search
       --filter ID=A,B        check these options of a filter (ID= for all); repeatable
-      --sort TABLE=KEY       sort a table by a column (-KEY descending); repeatable
+      --sort TABLE=KEY       sort a table by a column (-KEY descending; TABLE= unsorted); repeatable
       --control ID=VALUE     set a page control; repeatable
       --person               read exactly what the person's screens show instead
       --acting               read your acting copy (where act and fill work), dialogs included
@@ -114,7 +114,8 @@ function viewOf(flags: Args["flags"], repeated: Args["repeated"]) {
 	const filters = pairs("filter");
 	if (filters.length) view.filters = Object.fromEntries(filters.map(([id, v]) => [id, v ? v.split(",") : []]));
 	const sort = pairs("sort");
-	if (sort.length) view.sort = Object.fromEntries(sort);
+	// `--sort TABLE=` returns the table to unsorted (`sort: { table: null }`).
+	if (sort.length) view.sort = Object.fromEntries(sort.map(([table, key]) => [table, key || null]));
 	const controls = pairs("control");
 	if (controls.length) view.controls = Object.fromEntries(controls);
 	return Object.keys(view).length ? view : undefined;
