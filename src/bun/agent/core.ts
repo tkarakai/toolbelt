@@ -6,7 +6,7 @@
 // instance of their own, with the person approving on ToolBelt's screens wherever it matters.
 import { PERSON, type Cell, type Manifest, type Node, type Row, type ViewDeclaration, type ViewState } from "../../shared/protocol";
 import type { PluginInfo } from "../../shared/plugin-state";
-import { cleanView } from "../../shared/views";
+import { cleanView, viewProblem } from "../../shared/views";
 import type { NavigationSelection } from "../../shared/navigation";
 import type { EventSettled, EventTag } from "../host";
 import { checkEvent, isRefused } from "../../shared/actions";
@@ -130,6 +130,8 @@ export type AgentCoreOptions = {
 	actingHoldMs?: number;
 	/** How long `run_action` and `fill_form` wait for the acting instance's next render after the plugin answers (ms). Default 2 s. */
 	settleRenderMs?: number;
+	/** Agent instances one plugin may have open at once; opening another closes the longest idle. Default 6. */
+	maxAgentInstances?: number;
 };
 
 /** What a transport lets a call do while it runs: report progress, and be cancelled by the agent. */
@@ -400,7 +402,7 @@ export class AgentCore {
 	private sessions = new Map<string, AgentSession>();
 	private audit: AuditLog;
 	/** Surfaces the agent holds open: key → release timer (null while a subscription pins it). */
-	private holds = new Map<string, { timer: ReturnType<typeof setTimeout> | null; pins: number; ms: number }>();
+	private holds = new Map<string, { timer: ReturnType<typeof setTimeout> | null; pins: number; ms: number; used: number }>();
 	private waiters = new Set<{ plugin: string; surface: string; instance: string; done: () => void }>();
 	private treeListeners = new Set<(plugin: string, surface: string, instance: string) => void>();
 	private pluginListeners = new Set<() => void>();
@@ -503,15 +505,33 @@ export class AgentCore {
 		const key = this.key(plugin, surface, instance);
 		let h = this.holds.get(key);
 		if (!h) {
-			h = { timer: null, pins: 0, ms };
+			if (instance !== PERSON) this.makeRoom(plugin);
+			h = { timer: null, pins: 0, ms, used: Date.now() };
 			this.holds.set(key, h);
 			this.o.host.open(plugin, surface, instance, instance === PERSON ? undefined : view);
 		}
+		h.used = Date.now();
 		if (h.timer) clearTimeout(h.timer);
 		h.timer = null;
 		h.ms = Math.max(h.ms, ms);
 		if (pin) h.pins++;
 		if (!h.pins) h.timer = setTimeout(() => this.release(key), h.ms);
+	}
+
+	/**
+	 * Every open instance renders on each of the plugin's invalidations, so agents opening many
+	 * views of one plugin multiply its renders. Before another agent instance opens, the plugin's
+	 * longest idle unwatched ones close, keeping at most `maxAgentInstances` (an acting one takes
+	 * its draft with it).
+	 */
+	private makeRoom(plugin: string) {
+		const max = this.o.maxAgentInstances ?? 6;
+		const mine = [...this.holds].filter(([k]) => {
+			const [p, , instance] = k.split("\n");
+			return p === plugin && instance !== PERSON;
+		});
+		const idle = mine.filter(([, h]) => !h.pins).sort(([, a], [, b]) => a.used - b.used);
+		for (let open = mine.length; open >= max && idle.length; open--) this.release(idle.shift()![0]);
 	}
 
 	private release(key: string) {
@@ -721,6 +741,14 @@ export class AgentCore {
 		for (const [id, value] of Object.entries(input.controls ?? {})) {
 			if (!has(declared.controls, id)) throw new ViewRefusal(`This screen has no control "${id}". Its controls: ${list(names.controls.map((c) => labelled(c.label, c.id)))}.`);
 			if (typeof value !== "string") throw new ViewRefusal(`view.controls.${id} must be one of its option values.`);
+		}
+		// Values outside the declared options would be dropped by cleanView, reading the defaults
+		// instead: refuse them, with the values allowed.
+		const problem = viewProblem(declared, { filters: input.filters, controls: input.controls });
+		if (problem) {
+			const [, kind, id] = problem.match(/^(filter|control) "([^"]*)"/) ?? [];
+			const allowed = kind === "filter" ? declared.options?.filters?.[id] : declared.options?.controls?.[id];
+			throw new ViewRefusal(`This screen's ${problem}.${allowed ? ` Its options: ${list(allowed)}.` : ""}`);
 		}
 		return { state: cleanView(declared, { search: input.search, filters: input.filters, sort, controls: input.controls }), notes: resolved.notes };
 	}

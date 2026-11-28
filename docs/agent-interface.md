@@ -242,8 +242,9 @@ screens share one, `PERSON`; the core opens agent instances of its own through
   with the ids and values used (JSON `namesRead`; show_screen's result too).
 - **Checked against the screen.** View fields the screen doesn't declare are refused with the
   ones it does, by label with the id in brackets where they differ (`ViewRefusal`, kind
-  `invalid`, audited as `denied`); after the instance renders, option values, control values and
-  sort keys it doesn't offer are refused with the valid ones.
+  `invalid`, audited as `denied`). Filter and control values outside the declaration's `options`
+  are refused with the allowed ones before anything opens. After the instance renders, option
+  values, control values and sort keys it doesn't offer are refused with the valid ones.
   The result's header says `Your view: …` (the view in words, or "as the screen starts").
 - **The person's view.** `view: "person"` reads the person's instance, counting as one more
   viewer of it. Its header lists the view state the person set (a search, a non-default filter,
@@ -258,7 +259,10 @@ screens share one, `PERSON`; the core opens agent instances of its own through
   (JSON `actions`, `forms`).
 - A read of an instance nobody has open opens it, waits up to 4 s for its first render and keeps
   it open for 60 s after the last read, so plugins render and poll only while needed.
-  Subscriptions keep it open until they end.
+  Subscriptions keep it open until they end. Every open instance re-renders on each of the
+  plugin's invalidations, so a plugin keeps at most 6 agent instances open (reads', acting and
+  watched ones together; `maxAgentInstances`): opening another first closes its longest idle
+  unwatched one, and an acting instance that closes takes its draft with it.
 - `PluginHost.snapshot(plugin, surface, instance)` returns the instance's cached tree, when it
   arrived and how many viewers have it open. A plugin process that starts again clears its cached
   trees and reopens every instance with its view.

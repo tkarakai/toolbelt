@@ -269,7 +269,7 @@ function SplitButton({ a, size, variant, onRun, hints, ariaKeys, className, icon
 /** A segmented control (one of a few); its changes arrive as `field` events. */
 function Segmented({ node, emit }: { node: Extract<Node, { type: "segmented" }>; emit: Emit }) {
 	const [value, setValue] = useState(node.value);
-	useEffect(() => setValue(node.value), [node.value]);
+	useEffect(() => setValue(node.value), [node]); // every new tree, so a refused change shows the value the plugin kept
 	return (
 		<Tabs value={value} onValueChange={(v) => { setValue(v); emit("field", payloadFor({ kind: "field", form: node.id, field: node.id, value: v })); }}>
 			<TabsList data-view-control aria-label={node.label ?? node.id}>
@@ -294,7 +294,7 @@ function Segmented({ node, emit }: { node: Extract<Node, { type: "segmented" }>;
  */
 function Choice({ node, emit }: { node: Extract<Node, { type: "choice" }>; emit: Emit }) {
 	const [value, setValue] = useState(node.value);
-	useEffect(() => setValue(node.value), [node.value]);
+	useEffect(() => setValue(node.value), [node]); // every new tree, so a refused change shows the value the plugin kept
 	const chosen = node.options.find((o) => o.value === value);
 	// Options in order, a heading before the first of each section.
 	const groups: { section?: string; options: typeof node.options }[] = [];

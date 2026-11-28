@@ -115,6 +115,22 @@
 			"call": "read_screen",
 			"args": {
 				"plugin": "desk",
+				"view": {
+					"sort": {
+						"tasks": null
+					}
+				}
+			},
+			"expect": {
+				"contains": [
+					"Your view: tasks unsorted."
+				]
+			}
+		},
+		{
+			"call": "read_screen",
+			"args": {
+				"plugin": "desk",
 				"view": "person",
 				"details": false
 			},

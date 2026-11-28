@@ -47,7 +47,8 @@ request was refused or failed (unknown plugin, screen, table or option, plugin n
   (`--table … --offset …`, `--filter`, `--search`). Times are absolute local time with a relative hint.
 - `read` gives you your own copy of the screen as it starts (the plugin's default filters,
   which may hide finished items). Narrow or widen it with `--search`, `--filter` (`ID=` for
-  all options), `--sort` and `--control`; `screens` lists each screen's controls and options.
+  all options), `--sort` (`TABLE=` for unsorted) and `--control`; `screens` lists each screen's
+  controls and options.
   The person's screens never change when you read.
 - `--person` reads what the person sees; its `Filter`, `Search` and `Dialog open` lines are
   what they set, so rows outside them are not listed.
@@ -66,7 +67,8 @@ request was refused or failed (unknown plugin, screen, table or option, plugin n
 - `act` and `fill` work in your own acting copy of the screen, separate from the person's: a
   dialog you open and the draft you fill are yours, for 10 minutes after your last command. One
   script's or shell's commands share it, so open a dialog with `act`, fill it with `fill`, then
-  `act` its main action. View flags (or `--person`) on `act`/`fill` change that copy's view first;
+  `act` its main action. Run them directly from that one shell: a command in a pipe (`toolbelt
+  act … | head`), a subshell or a new shell is another session, without your draft. View flags (or `--person`) on `act`/`fill` change that copy's view first;
   use `--person` to act on a row you found with `read --person`.
 - Changes ask the person on their ToolBelt screens and the command waits up to a minute. Run a
   change only when the person asked for it or agreed, and say what you're about to do. Exit code 2
