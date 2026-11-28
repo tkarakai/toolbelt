@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.10.0 — 2026-11-28
 - Agents opening many views of one plugin can no longer get it stopped for rendering too often: the render limit now applies to each open view, and a plugin keeps at most six agent views open, closing the longest idle one first.
 - A choice or segmented control that a plugin refused to change (such as a locked view) goes back to the value the plugin kept, instead of showing the refused choice until you reload.
 - Agents asking for a filter or control value a screen doesn't allow are told which values it allows, instead of quietly reading the defaults. `toolbelt read --sort TABLE=` returns a table to unsorted.
