@@ -2796,23 +2796,23 @@ export function ReadOnlyDetails({ details, surface }: { details: ApprovalDetails
 	return (
 		<ReadOnly.Provider value>
 			<Marks.Provider value={details.marks ?? null}>
-			<SurfaceContext.Provider value={surface}>
-				<LocalSelectionProvider>
-					{content.kind === "dialog" ? (
-						<InDialog.Provider value>
-							<div data-read-only-details className="min-h-0 flex-1 space-y-4 overflow-auto px-4 py-4">{body(content.dialog.children)}</div>
-						</InDialog.Provider>
-					) : content.row.pane ? (
-						<PaneRow.Provider value={content.row.id}>
-							<div data-read-only-details className="min-h-0 flex-1 space-y-5 overflow-auto px-4 pt-3 pb-8">{body(content.row.pane)}</div>
-						</PaneRow.Provider>
-					) : (
-						<div data-read-only-details className="flex min-h-0 flex-1 flex-col">
-							<RowDetails row={content.row} actions={[]} run={() => {}} />
-						</div>
-					)}
-				</LocalSelectionProvider>
-			</SurfaceContext.Provider>
+				<SurfaceContext.Provider value={surface}>
+					<LocalSelectionProvider>
+						{content.kind === "dialog" ? (
+							<InDialog.Provider value>
+								<div data-read-only-details className="min-h-0 flex-1 space-y-4 overflow-auto px-4 py-4">{body(content.dialog.children)}</div>
+							</InDialog.Provider>
+						) : content.row.pane ? (
+							<PaneRow.Provider value={content.row.id}>
+								<div data-read-only-details className="min-h-0 flex-1 space-y-5 overflow-auto px-4 pt-3 pb-8">{body(content.row.pane)}</div>
+							</PaneRow.Provider>
+						) : (
+							<div data-read-only-details className="flex min-h-0 flex-1 flex-col">
+								<RowDetails row={content.row} actions={[]} run={() => {}} />
+							</div>
+						)}
+					</LocalSelectionProvider>
+				</SurfaceContext.Provider>
 			</Marks.Provider>
 		</ReadOnly.Provider>
 	);

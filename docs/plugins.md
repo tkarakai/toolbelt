@@ -107,14 +107,17 @@ definePlugin({
   actions: {
     "new-task": { effect: "view" },                 // opens a dialog in this instance
     done: { effect: "write" },
-    snooze: { effect: "write", describe: "Hides the task until the date" },
+    snooze: { effect: "write", describe: "Hides the task until the date", preview: true },
     "open-in-editor": { effect: "external" },
     delete: { effect: "destructive" },
     reveal: { effect: "view", agent: false },       // never offered to agents
   },
   forms: {
     "task-draft": { effect: "view" },               // a dialog's fields before Save
-    "task-pane": { effect: "write" },               // saves as it changes
+    "task-pane": {                                  // saves as it changes
+      effect: "write",
+      fields: { state: { agent: false, describe: "Use Snooze or Done." } }, // the person's
+    },
   },
   render: { /* … */ },
 });
@@ -128,6 +131,14 @@ definePlugin({
   changes (a row pane, settings). Secret fields stay human-only whatever their form declares.
 - `agent: false` keeps an action from agents whatever access the plugin has; `describe` is one
   line for agents when the label isn't enough (at most 1,000 characters).
+- `preview: true` lets the plugin describe an agent's run of the action before the person is
+  asked to allow it ("Approval previews" below).
+- `fields` on a form keeps single fields for the person: `{ agent: false, describe? }` per field
+  id. Agents read such a field as "person only" with its `describe`, can't fill it (refused before
+  anything is sent, with the `describe`), and `list_screens` names it as not fillable. The person's
+  own edits are unchanged. Use it for a field whose change agents should make through an action,
+  such as a workflow state that opens a dialog for some values.
+- Both are additive: hosts without them ignore the keys (a field stays open to agents there).
 - **Which ids.** Every action wherever a tree carries one: page toolbar, table row and bulk
   actions, split-button `menu` alternatives, cards, detail items, dialog buttons, list items and
   `list.open`, a `tags` field's `open`, timeline `edit` and entry actions, composers, floating
@@ -176,7 +187,18 @@ asks the person to approve it. Declarations decide how often they're asked, so d
   anything that hands the person's own judgment to the agent get `agent: false`.
 - **Say what it does.** Use `describe` when the label alone doesn't tell an agent the effect or
   the parameters (`"Adds an update; its text is \`text\`"`). Agents see labels, ids, effects
-  and `describe` in `read_screen` and `list_screens`.
+  and `describe` in `read_screen` and `list_screens`. The approval shows `describe` too when a
+  preview isn't available.
+- **Preview what the person can't see from the row.** Declare `preview: true` on actions whose
+  effect depends on the payload or the plugin's state: a workflow move, a time to snooze until, a
+  removal that takes values with it, the exact commands an update runs. The person reads the
+  plugin's own words before allowing it, and View details marks what changes. Skip it where the
+  label and the row already say everything.
+- **Close a field, not the form.** When a field's change belongs to dedicated actions (choosing
+  some values opens a dialog, so filling it would cost two approvals), declare it
+  `fields.<id>.agent: false` with a `describe` naming those actions. ToolBelt already marks
+  each field an agent fills in View details (from the value shown to the new one), so ordinary
+  fields need nothing.
 
 Test the declarations with `fakeHost`. Assert each id's declared effect, check that every
 dialog an action opens renders with only `view` steps until its main action, and check that each
@@ -215,6 +237,67 @@ a time, so a slow handler delays the plugin's next events: keep handlers short.
 later, from a timer or background work, carries none. The host uses the tag to send navigation
 to the screen that acted (see "Navigating to a screen"); toasts and clipboard text go to the
 person as before.
+
+### Approval previews
+
+An action declared `preview: true` can describe what an agent's run of it would do, before the
+person is asked to allow it. ToolBelt asks only when it will ask the person: not for a change a
+write grant covers, not in an autonomous session, and not for `view` actions.
+
+```ts
+definePlugin({
+  actions: { "snooze:tomorrow": { effect: "write", preview: true } },
+  onPreview(surface, name, payload, ctx, event) {
+    // Same arguments as onEvent; event.origin is "agent".
+    const task = tasks.get(payload.rowId);
+    if (!task) return { unavailable: "The task changed; read the screen again." };
+    return {
+      text: `Snoozes **${task.title}** until *Mon 9:00*; it moves from Inbox to Snoozed.`,
+      marks: [{ kind: "change", row: task.id, form: "task", field: "state", from: "Inbox", to: "Snoozed" }],
+    };
+  },
+});
+```
+
+- **What it returns.** `{ text, marks? }`; `{ unavailable: reason }` when it can't describe this
+  payload; or `null` (no preview for it). A thrown error or a missing `onPreview` is the same as
+  unavailable without a reason.
+- **Text** is light Markdown: bold, italics, `code`, lists and paragraphs, at most 2,000
+  characters (`PREVIEW_LIMITS.text`). Links show as their text; images, headings, tables and HTML
+  show as plain text. It may quote values the agent supplied, so the dialog labels it
+  "<Plugin> says" under what ToolBelt resolved (the action, plugin, screen, targets, `confirm`
+  and the dialog's values); it never replaces them.
+- **Marks** (at most 50, `PREVIEW_LIMITS.marks`) point at what changes in the details the
+  approval keeps for View details. Each has a `kind` (`change`, `remove` or `add`), at least one
+  locator as the screen names things (`row`, with `column` for a cell; `form` and `field`;
+  `timeline` and `entry`; `list` and `item`), and optional `from`, `to` and `note` (short display
+  text, at most 200 characters each, `PREVIEW_LIMITS.value`). A mark whose `row` is a target
+  belongs to that target: its field, entry or item in the target's pane, else its `column` as the
+  details item of that column's title, else the whole target. Other marks match wherever the
+  targets' panes or the dialog have what they name. Matched marks are outlined in View details
+  (amber with `from → to` for a change, red and struck through for a removal, green for an
+  addition), and each target line shows "n changes". Marks that match nothing are listed under
+  the text when they have `from`, `to` or `note`, and dropped otherwise.
+- **Side-effect free.** `onPreview` must not change anything, like probe mode. While it runs, the
+  SDK ignores `invalidate`, `badge`, `toast`, `copy`, `navigate`, `declare` and secret writes
+  (reads still work), logging each once. Don't change the plugin's data either.
+- **Timing.** ToolBelt sends the request as the approval opens and shows "<Plugin> is describing
+  this change…" until the answer arrives, waiting at most 2 s. Messages are handled in order, so
+  a preview waits behind an event that's still running: keep `onPreview` quick.
+- **When there's none.** A timeout, an error, no handler or a decline all show the same line,
+  "<Plugin> couldn't describe this change", followed by the action's `describe` when it has one
+  and the plugin's reason when it gave one.
+- **Afterwards.** A preview isn't journaled; the audit records only that one was shown, never its
+  text. The agent's tool result includes the text, so it can say what the person was shown.
+- **Answers over the limits** are dropped by the SDK (no preview, and the reason in the plugin's
+  log); the host refuses them the same way, costing only that preview.
+- **Testing.** `fakeHost(plugin).preview(surface, name, payload, { instance?, agent? })` returns
+  the answer, and throws when the plugin sent anything else while describing (a render, toast,
+  badge, clipboard text, navigation, declarations or a secret write) or when the answer is over
+  the limits. Compare the plugin's own state before and after as well.
+- **Protocol.** The host sends `{ type: "preview", id, surface, instance, name, payload?, origin:
+  "agent", agent }`; the SDK answers `{ type: "preview", id, text?, marks?, unavailable? }`.
+  It's additive: no protocol bump, and hosts without previews ignore `preview` in declarations.
 
 ### Instances opening and closing
 

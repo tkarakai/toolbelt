@@ -111,7 +111,7 @@ function PreviewBox({ preview, plugin }: { preview: ChangePreview; plugin: strin
 							<ul aria-label="Other changes" className="mt-2 space-y-1 border-t pt-2">
 								{preview.unmatched.map((m, i) => (
 									<li key={i} className="min-w-0">
-										<MarkNote mark={m} className="mt-0" />
+										<MarkNote mark={m} className="mt-0" lead />
 									</li>
 								))}
 							</ul>
@@ -205,7 +205,6 @@ function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { change:
 							<span className="break-words">{c.confirm}</span>
 						</p>
 					)}
-					{c.preview && <PreviewBox preview={c.preview} plugin={c.pluginName} />}
 					{c.fields && c.fields.values.length > 0 && (
 						<div className="rounded-lg border px-3 py-2">
 							{(c.fields.title || c.dialogDetails) && (
@@ -229,6 +228,8 @@ function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { change:
 							</dl>
 						</div>
 					)}
+					{/* After what ToolBelt resolved: the plugin's own description. */}
+					{c.preview && <PreviewBox preview={c.preview} plugin={c.pluginName} />}
 				</div>
 				{choices.length > 1 && <Explanation>{changeSentence(choice, approval.client, c.pluginName)}</Explanation>}
 				<DialogFooter className="flex-row flex-wrap items-center justify-end gap-2">
@@ -343,6 +344,9 @@ function DetailsPanel({ approval, looking, onLook, onClose, left }: { approval: 
 	);
 }
 
+/** What a mark on the whole item says when it carries no values. */
+const WHOLE: Record<PlacedMark["kind"], string> = { change: "This item changes", remove: "This item is removed", add: "This item is added" };
+
 /** Marks on the whole item (it goes, say), above its details. */
 function WholeMarks({ marks }: { marks?: PlacedMark[] }) {
 	const whole = (marks ?? []).filter((m) => "whole" in m.at);
@@ -352,7 +356,7 @@ function WholeMarks({ marks }: { marks?: PlacedMark[] }) {
 			{whole.map((m, i) => (
 				<li key={i} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs">
 					{"whole" in m.at && m.at.label && <span className="text-muted-foreground">{m.at.label}</span>}
-					<MarkNote mark={m} className="mt-0 w-auto flex-1" />
+					<MarkNote mark={m.from === undefined && m.to === undefined && !m.note ? { ...m, note: WHOLE[m.kind] } : m} className="mt-0 w-auto flex-1" />
 				</li>
 			))}
 		</ul>

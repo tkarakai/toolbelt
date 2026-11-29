@@ -17,6 +17,13 @@ agent asks.
   have prose only.
 - **A plugin can decline to preview a payload.** It returns a reason, or nothing: "OnTrack
   couldn't describe this change."
+- **One failure path.** A preview that times out (2 s), errors, has no handler, or is declined
+  (`unavailable`, or `null`) shows the same line, "<Plugin> couldn't describe this change",
+  followed by the action's declared `describe` when it has one and the plugin's reason when it
+  gave one. No other special cases.
+- **Read-only values share one text size.** In View details every read-only value (text, select
+  and textarea controls, Markdown) uses one size and line height at every width, so several-line
+  values no longer read larger than one-line ones on a phone.
 - **The host marks form fills itself.** When an agent fills a form that saves as it changes, the
   host knows each field's current and new value and marks them without the plugin.
 - **A single form field can be closed to agents** (`agent: false`, with a `describe` pointing to
@@ -105,6 +112,22 @@ type Mark = {
   person was shown.
 - **Hosts without previews** ignore `preview` in declarations; validation already tolerates extra
   keys.
+
+## Alternatives considered
+
+**Previews precomputed in trees** (each action carrying its description in the render): rejected.
+
+- **The payload isn't known at render time.** What an agent's run does depends on what it passes
+  (the rows of a bulk action, the text of an update, a target), which a render can't know.
+- **Staleness.** A description rendered earlier can describe data that has changed since; asked
+  when the approval opens, the plugin describes the data as it is then.
+- **Cost.** Every render of every instance would compute descriptions for every action and row,
+  almost none of which an approval ever shows, and they would grow the trees the host validates,
+  keeps, sends to paired devices and serializes for agents.
+- **The round trip is cheap.** One message to a running plugin overlaps the dialog opening, and
+  the person reads the host's own lines first.
+- **Error handling is needed either way.** A precomputed description can be missing or wrong
+  too, so the one failure line is needed regardless; asking keeps it to one place.
 
 ## Host marks for form fills
 

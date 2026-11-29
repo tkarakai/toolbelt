@@ -35,11 +35,12 @@ const Value = ({ text, className }: { text: string | undefined; className?: stri
 	text ? <span className={cn("min-w-0 break-words", className)}>{text}</span> : <span className="text-muted-foreground italic">empty</span>;
 
 /** What a mark says: its kind, `from → to` (a removal's old value struck through, an addition's new one), and its note. */
-export function MarkNote({ mark, className }: { mark: Pick<PlacedMark, "kind" | "from" | "to" | "note">; className?: string }) {
+export function MarkNote({ mark, className, lead }: { mark: Pick<PlacedMark, "kind" | "from" | "to" | "note">; className?: string; /** The note names what changes ("Open errands: 3 → 1"), before the values. */ lead?: boolean }) {
 	const kind = KIND[mark.kind];
 	return (
 		<span data-mark-note className={cn("mt-1 inline-flex w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-5 font-normal text-foreground not-italic no-underline", className)}>
 			<span className={cn("shrink-0 rounded-full px-1.5 text-[0.6875rem] leading-4 font-medium", pillClass(kind.tone))}>{kind.label}</span>
+			{lead && mark.note && <span className="min-w-0 break-words">{mark.note}:</span>}
 			{mark.kind === "change" && (mark.from !== undefined || mark.to !== undefined) && (
 				<>
 					{mark.from !== undefined && <Value text={mark.from} className="text-muted-foreground" />}
@@ -49,7 +50,7 @@ export function MarkNote({ mark, className }: { mark: Pick<PlacedMark, "kind" | 
 			)}
 			{mark.kind === "remove" && mark.from !== undefined && <Value text={mark.from} className="text-muted-foreground line-through decoration-red-500" />}
 			{mark.kind === "add" && mark.to !== undefined && <Value text={mark.to} className="font-medium" />}
-			{mark.note && <span className="min-w-0 break-words text-muted-foreground">{mark.note}</span>}
+			{!lead && mark.note && <span className="min-w-0 break-words text-muted-foreground">{mark.note}</span>}
 		</span>
 	);
 }
@@ -58,7 +59,7 @@ export function MarkNote({ mark, className }: { mark: Pick<PlacedMark, "kind" | 
 export function Marked({ mark, children }: { mark: PlacedMark | undefined; children: ReactNode }) {
 	if (!mark) return children;
 	return (
-		<div data-mark={mark.kind} className="w-full min-w-0">
+		<div data-mark={mark.kind} data-mark-frame className="w-full min-w-0">
 			{children}
 			<MarkNote mark={mark} />
 		</div>

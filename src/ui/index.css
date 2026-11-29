@@ -255,6 +255,7 @@ mark.hit {
   line-height: 1.25rem !important;
 }
 [data-read-only-details] [data-md] :is(p, li, blockquote) { line-height: inherit; }
+[data-read-only-details] [data-read-only] textarea { background-color: transparent !important; resize: none; }
 
 /* An approval preview's marks in View details (renderer/read-only.tsx): an amber outline on what
    changes, red with its text struck through on what goes, green on what's added. The note under it
@@ -268,6 +269,8 @@ mark.hit {
 [data-mark="remove"] { --tb-mark: #ef4444; }
 [data-mark="add"] { --tb-mark: #10b981; }
 tr[data-mark], td[data-mark] { outline-offset: -2px; }
+/* A marked form field: room inside the outline, and between two marked fields. */
+[data-mark][data-mark-frame] { outline-offset: 0; padding: 0.125rem 0.5rem 0.25rem; margin-block: 0.25rem; }
 [data-mark="remove"] > :not([data-mark-note]),
 [data-mark="remove"] :is(input, textarea):not([data-mark-note] *) {
   text-decoration: line-through;

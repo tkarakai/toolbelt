@@ -147,11 +147,19 @@ the agent gets all of them in its result. Untagged toasts and clipboard text go 
 **Agents' events.** `PluginHost.agentEvent(plugin, surface, instance, name, payload, actor,
 approval)` sends an agent's event on one of its own instances of a screen, never the person's
 instance, a `quick` or `floating` surface, `select` or `reorder`. It checks the event against that
-instance's current tree (`checkEvent`), refuses actions and forms declared `agent: false` and
-secret fields, and records `approval` (`none`, `grant` or `once`) in the event's change for the
+instance's current tree (`checkEvent`), refuses actions and forms declared `agent: false`, fields
+declared `fields.<id>.agent: false` and secret fields, and records `approval` (`none`, `grant` or `once`) in the event's change for the
 journal. It returns the event's id or why it refused; the agent core resolves, approves and
 re-resolves before calling it (see "Agent interface"). `PluginHost.declarations(plugin)` gives the
 core the plugin's action and form declarations.
+
+**Approval previews.** `PluginHost.preview(plugin, surface, instance, name, payload, actor)` asks
+the plugin to describe an agent's event before the person is asked (an action declared
+`preview: true` that the instance's tree offers): it sends a host `preview` message and resolves
+with the plugin's `preview` answer (`text`, `marks`, `unavailable`), or `{ failed }` after
+`PREVIEW_MS` (2 s), when the plugin stops, or when its answer fails validation (that costs only
+the preview, like an oversized result). Nothing is journaled. The SDK runs `onPreview` with
+effects ignored (`invalidate`, `badge`, `toast`, `copy`, `navigate`, `declare`, secret writes).
 
 The host validates every message, tree and host action payload. Limits include a 4 MiB frame,
 32 levels, 50,000 tree values/nodes, 120 messages and 16 MiB per second, 30 renders per second per instance (every open view re-renders on an invalidation),
@@ -202,7 +210,14 @@ a disabled fieldset (`Frozen`), so their values show but nothing takes input or 
 `[data-read-only]` in `index.css` undoes the disabled fading. Markdown fields render as formatted
 text instead of their editors, and composers draw nothing. Sensitive and secret fields stay masked
 as everywhere. Presentation stays live: collapsing cards, "Show all", list and timeline focus,
-copying a value and scrolling. Collapsed-card state is keyed by the approval
+copying a value and scrolling. Every read-only value (a text, select or textarea control, a
+Markdown field) is drawn at one size and line height at every width (14/20 px,
+`[data-read-only-details]` in `index.css`), since none of them takes focus. **Marks** (the
+`Marks` context, given by `ReadOnlyDetails` from `ApprovalDetails.marks`) are what a preview, or
+ToolBelt for a fill, says the change does there: form fields (`Marked` around the control), details
+items, list items, timeline entries, table rows and cells set `data-mark` (`index.css` draws the
+outline, or a removal's strike-through) and add a `MarkNote` with the kind and `from → to`; the
+approval's panel lists marks on the whole item above it. Collapsed-card state is keyed by the approval
 (`SurfaceContext`), apart from the screens'. It doesn't use `inert`, which would stop scrolling
 and collapsing.
 Tables can declare `sections`, nested up to `MAX_SECTION_DEPTH` levels, mark rows `unread`, send
