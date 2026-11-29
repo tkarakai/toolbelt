@@ -458,8 +458,10 @@ other agents' and the person's screens never show them.
 - **Where:** `row` addresses a row's actions (also list items' and those in its drawer:
   composers, timeline entries, detail actions) and a bulk action on that one row; `rows` (at most
   200) a bulk action; `table` narrows when row ids repeat. Without rows, an open dialog in the
-  acting instance is searched first, then the toolbar and cards. An action offered in several
-  places is refused with them; `dialog` (or `table`) picks one. `target` must be one of the
+  acting instance is searched first, then the toolbar and cards. When the places differ in
+  taking text (a row's menu item and the composer in its drawer sharing an id), passing `text`
+  picks the one that takes it and omitting it the one that doesn't. An action still offered in
+  several places is refused with them; `dialog` (or `table`) picks one. `target` must be one of the
   action's targets, `text` is required for actions that take it and refused otherwise; disabled
   actions are refused.
 - **Rows:** a row not in the acting instance's tree is refused with show_screen's diagnosis

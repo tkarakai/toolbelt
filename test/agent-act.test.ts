@@ -81,6 +81,13 @@ describe("which action an agent names", () => {
 		expect(pickAction(tree(), declared, { action: "refresh" })).toMatchObject({ reason: "offered in several places", refused: expect.stringContaining('card "Inbox"') });
 		expect(pickAction(tree(true), declared, { action: "save", dialog: "other" })).toMatchObject({ reason: "dialog not open" });
 	});
+	test("an id a row's menu and its drawer's composer share: passing text picks the composer", () => {
+		const t = tree() as Extract<Node, { type: "page" }>;
+		const table = t.children[1] as Extract<Node, { type: "table" }>;
+		table.actions = [...(table.actions ?? []), { id: "reply", label: "Reply" }];
+		expect(pickAction(t, declared, { action: "reply", row: "t1", text: "On it" })).toMatchObject({ offering: { kind: "composer" }, payload: { composer: "comments", rowId: "t1", text: "On it" } });
+		expect(pickAction(t, declared, { action: "reply", row: "t1" })).toMatchObject({ offering: { kind: "row" }, payload: { rowId: "t1" } });
+	});
 	test("text, targets, confirm and actions kept from agents", () => {
 		expect(pickAction(tree(), declared, { action: "reply", row: "t1" })).toMatchObject({ reason: "needs text" });
 		expect(pickAction(tree(), declared, { action: "reply", row: "t1", text: "On it" })).toMatchObject({ payload: { composer: "comments", rowId: "t1", text: "On it" } });
