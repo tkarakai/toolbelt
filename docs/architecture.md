@@ -399,6 +399,19 @@ entry. The journal holds that entry until its window closes, another entry is wr
 `flush`; an event with another outcome starts a new entry. The entry keeps the first event's
 `event` and `at` (when the edit began) and takes the latest event's `error`.
 
+**Why entries carry no content.** The journal answers who changed what, when, and with what
+approval; it is not a copy of the data. The host does see some content (a field event's value,
+composer text, row titles in the tree), but it never sees what an action does to the plugin's
+data, which stays in the plugin's own format. Content is kept out for three reasons:
+
+- removing a plugin or deleting its data keeps its journal entries, so content in them would
+  outlive the person deleting it;
+- the file is append-only and hash-chained, so a value can't be removed from the middle without
+  breaking the chain;
+- the agent audit follows the same rule, so neither log can leak sensitive or secret values.
+
+The content itself stays in the plugin's data folder, and goes when that folder is deleted.
+
 **Hash chain.** `hash` is the sha256 (hex) of the previous entry's hash (64 zeros for the first)
 followed by the entry's canonical form without `hash`: JSON with no whitespace, object keys sorted
 by UTF-16 code unit at every level, array order kept, absent fields left out (`canonical`,

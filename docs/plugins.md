@@ -156,6 +156,20 @@ definePlugin({
   log says so. The SDK's `fakeHost` reports both the same way, so a missing declaration shows up
   in tests and development mode the first time the screen renders.
 
+### Row ids
+
+A row is a row on a screen: a table row, list item, timeline entry or tree node, named by the
+`id` the plugin gives it. How a row id maps to the plugin's stored data is up to the plugin; the
+host only sees the id. Agents, the change journal and selection all hold on to row ids, so treat
+them as a contract:
+
+- **Unique within a tree.** Actions, checked rows and the details drawer find rows by id.
+- **Stable.** The same thing keeps the same id across renders, restarts and surfaces (a quick view
+  and the main screen use the same id for the same item). An agent reads a screen and acts on a
+  row id seconds later; a journal entry names row ids that must still mean something later.
+- **Not reused.** When a record is deleted, don't give its id to a different record later. Use
+  the record's own durable id (OnTrack uses its task number), not a position or index.
+
 ### Designing actions for agents
 
 Agents take the same paths through a plugin as the person, but every step that isn't `view`
@@ -533,7 +547,14 @@ that conflict with exported schemas and runtime tests.
 
 ## Data, assets and payloads
 
-`dataDir()` is the writable managed directory. Package files are immutable: read them with
+`dataDir()` is the writable managed directory. Its contents are the plugin's own: any files, in
+any format (JSON, SQLite, binary). ToolBelt never reads or interprets them. It treats the folder
+as opaque bytes: before an upgrade or migration it copies the whole folder to a recovery
+snapshot, a failed one puts the whole copy back, and removing a plugin with its data deletes the
+folder. Nothing the host shows or records (screens, agent reads, the change journal) comes from
+this folder; it all comes from what the plugin renders and the events sent to it.
+
+Package files are immutable: read them with
 `packageRoot()` or `payload("relative-file")`, not source-relative paths or sibling checkouts.
 Do not rely on another plugin's dependencies, `NODE_PATH`, host credentials or developer
 machine paths. Bundle ordinary JS dependencies; explicitly package dynamic/native dependencies
