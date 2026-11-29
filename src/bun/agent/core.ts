@@ -968,7 +968,7 @@ export class AgentCore {
 	}
 
 	/** Changes the person's view of a screen and shows it on their open screens, after any approval. */
-	private async show(session: AgentSession, params: Record<string, unknown>) {
+	private async show(session: AgentSession, params: Record<string, unknown>, hooks?: CallHooks) {
 		const person = this.o.person;
 		if (!person) throw new AgentUnavailable("This ToolBelt can't show screens to the person.");
 		const { p, screen } = this.screenOf(params.plugin, params.screen);
@@ -998,7 +998,8 @@ export class AgentCore {
 				throw new AgentRefusal(
 					`Nobody can approve this: ${this.deviceText(devices())}. Tell the person, and ask whether to open ToolBelt's window on the Mac (call show_screen again with open_window: true) or wait until they open ToolBelt.`,
 				);
-			const asked = await this.ask(session, what);
+			// Progress while it waits, as for changes: a voice can say it's waiting for the person.
+			const asked = await this.ask(session, what, undefined, hooks);
 			const answer = asked === "cancelled" ? null : asked;
 			if (!answer) {
 				this.record(session, { operation: "view_grant", plugin: p.id, screen: screen.id, outcome: "denied", detail: "no answer in time" });
@@ -2032,7 +2033,7 @@ export class AgentCore {
 					required: ["plugin"],
 					additionalProperties: false,
 				},
-				run: async (session, params) => this.show(session, params),
+				run: async (session, params, hooks) => this.show(session, params, hooks),
 			},
 			{
 				name: "list_plugins",
