@@ -34,7 +34,9 @@ export type PersonAction =
 	 * View details in the pending change approval: what the target row (its id; "dialog" for the
 	 * dialog) showed when the agent asked, which must have been kept, and the agent waits longer.
 	 */
-	| { inspect: string };
+	| { inspect: string }
+	/** Waits until the pending change approval's preview has been answered (or has failed): the person read it. */
+	| { described: true };
 
 type Duration = "session" | "hour" | "today" | "week" | "month";
 
@@ -178,6 +180,7 @@ export function validateScenario(value: unknown): Scenario {
 		else if ("revoke" in p) typeof p.revoke === "string" || fail(`${where}: revoke`);
 		else if ("toast" in p) (typeof p.toast?.plugin === "string" && typeof p.toast.action === "string") || fail(`${where}: toast`);
 		else if ("inspect" in p) (typeof p.inspect === "string" && p.inspect !== "") || fail(`${where}: inspect`);
+		else if ("described" in p) p.described === true || fail(`${where}: described`);
 		else fail(`${where}: unknown person action ${keys[0]}`);
 	};
 	for (const p of s.setup?.person ?? []) person(p, "setup");

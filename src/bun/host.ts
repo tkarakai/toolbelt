@@ -15,6 +15,7 @@ import {
   type PluginMessage,
   type ActionDeclaration,
   type FormDeclaration,
+  type PreviewMark,
   type ToastAction,
   type ViewDeclaration,
   type ViewState,
@@ -186,6 +187,14 @@ export const TOAST_ACTION_MS = 30 * 60_000;
 const TOAST_ACTIONS = 20;
 /** What the person sees when ToolBelt drops their event because the screen changed under it. */
 export const STALE_EVENT = "That item changed. Try again.";
+/** How long the host waits for a plugin's approval preview (ms). */
+export const PREVIEW_MS = 2000;
+/**
+ * A plugin's answer to `preview`: prose and marks, `unavailable` with its reason, neither (it has no
+ * preview for this payload), or `failed`: ToolBelt's reason there's no answer (it didn't come in
+ * time, was refused, or the host couldn't ask).
+ */
+export type PreviewAnswer = { text?: string; marks?: PreviewMark[]; unavailable?: string } | { failed: string };
 
 export class PluginProcess {
   private readyResolve?: () => void;
@@ -270,6 +279,8 @@ export class PluginProcess {
   declaredForms: Record<string, FormDeclaration> = {};
   /** Events sent to this process: waiting for their result, or settled within the grace window. */
   private events = new Map<string, { surface: string; name: string; actor: Actor; sentAt: number; change?: EventChange; timer?: ReturnType<typeof setTimeout>; settled: boolean; navigated: boolean }>();
+  /** Approval previews waiting for the plugin's answer. */
+  private previews = new Map<string, (answer: PreviewAnswer) => void>();
   private proc?: ReturnType<typeof Bun.spawn>;
   private stderrTail: string[] = [];
   private restarts = 0;
@@ -528,10 +539,15 @@ export class PluginProcess {
             this.rejectRender(msg.surface, protocolReason(error), typeof msg.instance === "string" ? msg.instance : PERSON);
             continue;
           }
-          // A result too large (or otherwise wrong) costs only that event.
+          // A result too large (or otherwise wrong) costs only that event, a preview only itself.
           const result = msg as { type?: unknown; id?: unknown } | null;
           if (result && typeof result === "object" && result.type === "result" && typeof result.id === "string" && this.events.has(result.id)) {
             this.settle(result.id, { outcome: "error", error: `its result was refused (${protocolReason(error)})` });
+            continue;
+          }
+          if (result && typeof result === "object" && result.type === "preview" && typeof result.id === "string" && this.previews.has(result.id)) {
+            this.log(`preview refused: ${protocolReason(error)}`);
+            this.previews.get(result.id)!({ failed: "its answer was refused" });
             continue;
           }
           // Say what was wrong (which field, or which limit), so a plugin author can fix it.
@@ -784,6 +800,15 @@ export class PluginProcess {
           ...(msg.data !== undefined ? { data: msg.data } : {}),
         });
         break;
+      case "preview": {
+        const answer = this.previews.get(msg.id);
+        if (!answer) {
+          this.log("preview answer for an unknown or finished request ignored");
+          break;
+        }
+        answer({ ...(msg.text !== undefined ? { text: msg.text } : {}), ...(msg.marks !== undefined ? { marks: msg.marks } : {}), ...(msg.unavailable !== undefined ? { unavailable: msg.unavailable } : {}) });
+        break;
+      }
       case "badge":
         this.badge = msg.value;
         this.changed();
@@ -870,6 +895,7 @@ export class PluginProcess {
   private abandonEvents(reason: string) {
     for (const [id, e] of this.events) if (!e.settled) this.settle(id, { outcome: "no-answer", error: reason });
     this.events.clear();
+    for (const answer of [...this.previews.values()]) answer({ failed: reason });
   }
 
   /** Answers a plugin's `secret` request; values never reach the logs. */
@@ -1018,12 +1044,40 @@ export class PluginProcess {
     if (name === "field") {
       const p = payload as { form: string; field: string; rowId?: string; secret?: unknown };
       if (this.declaredForms[p.form]?.agent === false) return { refused: `form ${JSON.stringify(p.form)} isn't offered to agents` };
+      if (this.declaredForms[p.form]?.fields?.[p.field]?.agent === false) return { refused: `field ${JSON.stringify(p.field)} of form ${JSON.stringify(p.form)} is the person's` };
       if (p.secret !== undefined || findSecretField(tree, p.form, p.field, p.rowId)) return { refused: "secret fields aren't offered to agents" };
     }
     const id = crypto.randomUUID();
     const change = this.changeOf(name, payload, resolved.rows.map((r) => r.id));
     this.sendEvent(id, surface, instance, name, payload, actor, change ? { ...change, approval } : undefined);
     return { id };
+  }
+
+  /**
+   * Asks the plugin to describe an agent's event on one of its own instances before the person is
+   * asked to allow it (an action declared `preview: true` that the instance's tree offers). The
+   * answer, or `failed` after `PREVIEW_MS`. Nothing is journaled: a preview changes nothing.
+   */
+  preview(surface: string, instance: string, name: string, payload: unknown, actor: AgentActor): Promise<PreviewAnswer> {
+    const refuse = (failed: string) => Promise.resolve({ failed });
+    if (instance === PERSON || !surface.startsWith("screen:") || !this.declared(surface)) return refuse("previews are for agents' screens");
+    if (this.state !== "running") return refuse(`the plugin is ${this.state}`);
+    const declared = Object.hasOwn(this.declaredActions, name) ? this.declaredActions[name] : undefined;
+    if (!declared || declared.preview !== true || declared.agent === false) return refuse("the action has no preview");
+    const key = instanceKey(surface, instance);
+    const tree = this.renderErrors.has(key) ? undefined : this.trees.get(key);
+    if (!tree || isRefused(checkEvent(tree, name, payload, this.declaredViews[surface]))) return refuse("the screen doesn't offer it");
+    const id = crypto.randomUUID();
+    return new Promise<PreviewAnswer>((resolve) => {
+      const timer = setTimeout(() => finish({ failed: `no answer in ${PREVIEW_MS / 1000} s` }), PREVIEW_MS);
+      const finish = (answer: PreviewAnswer) => {
+        if (!this.previews.delete(id)) return;
+        clearTimeout(timer);
+        resolve(answer);
+      };
+      this.previews.set(id, finish);
+      this.send({ type: "preview", id, surface, instance, name, ...(payload !== undefined ? { payload } : {}), origin: "agent", agent: actor.client });
+    });
   }
 
   private secretProblem(text: string) {
@@ -1307,6 +1361,20 @@ export class PluginHost {
     const p = this.plugins.get(plugin);
     if (!p) return { refused: "the plugin isn't installed" };
     return p.agentEvent(surface, instance, name, payload, actor, approval);
+  }
+
+  /** An approval preview of an agent's event (`PluginProcess.preview`). */
+  preview(plugin: string, surface: string, instance: string, name: string, payload: unknown, actor: AgentActor): Promise<PreviewAnswer> {
+    if (typeof name !== "string" || name.length > 256 || typeof surface !== "string" || surface.length > 256 || typeof instance !== "string" || instance.length > 256)
+      return Promise.resolve({ failed: "invalid preview metadata" });
+    try {
+      validateEventPayload(payload);
+    } catch {
+      return Promise.resolve({ failed: "invalid payload" });
+    }
+    const p = this.plugins.get(plugin);
+    if (!p) return Promise.resolve({ failed: "the plugin isn't installed" });
+    return p.preview(surface, instance, name, payload, actor);
   }
 
   /** What a plugin declares its actions and forms do (empty until its hello). */

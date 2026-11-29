@@ -12,7 +12,7 @@ import { DateTimeField } from "./DateTimeField";
 import { DurationField } from "./DurationField";
 import { Timeline } from "./Timeline";
 import { Composer, InlineMarkdown, MarkdownBox, PaneRow, leaveToCollection } from "./compose";
-import { Frozen, ReadOnly, withoutActions } from "./read-only";
+import { Frozen, MarkNote, Marked, Marks, ReadOnly, markAt, useMark, withoutActions } from "./read-only";
 import type { ApprovalDetails } from "../../shared/agents";
 // Turns a plugin's UI tree into shadcn/ui components. Every node type in shared/protocol.ts
 // has one renderer here; plugins never ship their own components.
@@ -40,7 +40,7 @@ import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_SLOT, ROW_STEP, men
 import { createPortal } from "react-dom";
 import { ConversationView } from "./Conversation";
 import { ScrollStrip, SCROLL_STRIP } from "./ScrollStrip";
-import { parseMarkdown, safeHref, type Block, type Inline } from "./markdown";
+import { lightMarkdown, parseMarkdown, safeHref, type Block, type Inline } from "./markdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -1415,6 +1415,10 @@ const TableRow = memo(
 		const { row, depth } = v;
 		const hasChildren = !!row.children?.length;
 		const held = useRef(false);
+		// View details: a mark on the row, or on one of its cells.
+		const marks = useContext(Marks);
+		const rowMark = markAt(marks, (at) => "row" in at && at.row === row.id && at.column === undefined);
+		const cellMark = (key: string) => markAt(marks, (at) => "row" in at && at.row === row.id && at.column === key);
 		// Rows that appear after the table is up (expanded, new processes) fade in. The class goes
 		// once they have: a row moved in the DOM would replay it over its slide.
 		const [fresh, setFresh] = useState(() => ready.current);
@@ -1432,6 +1436,7 @@ const TableRow = memo(
 				aria-expanded={hasChildren ? expanded : undefined}
 				data-row-id={row.id}
 				data-selected={selected}
+				data-mark={rowMark?.kind}
 				{...(leaving ? leavingProps : {})}
 				style={leaving ? leavingProps.style : fresh ? enterStyle : undefined}
 				onClick={(e) => {
@@ -1486,7 +1491,7 @@ const TableRow = memo(
 					</td>
 				)}
 				{columns.map((c, i) => (
-					<td key={c.key} role="gridcell" className={cn("h-12 overflow-hidden px-3 align-middle text-sm", c.align === "right" && "text-right", !growOf(c) && "whitespace-nowrap", roomy.split(",").includes(c.key) && "tb-cell-roomy")} style={i === 0 ? { paddingLeft: 12 + v.offset } : undefined}>
+					<td key={c.key} role="gridcell" data-mark={cellMark(c.key)?.kind} className={cn("h-12 overflow-hidden px-3 align-middle text-sm", c.align === "right" && "text-right", !growOf(c) && "whitespace-nowrap", roomy.split(",").includes(c.key) && "tb-cell-roomy")} style={i === 0 ? { paddingLeft: 12 + v.offset } : undefined}>
 						{i === 0 ? (
 							<div className="relative flex min-w-0 items-center">
 								{/* Dots that don't fit the slot (`Row.dot` beside the unread dot, or any dot on a
@@ -1512,10 +1517,15 @@ const TableRow = memo(
 								)}
 								<div className={cn("min-w-0 flex-1", row.unread && "font-semibold")}>
 									<CellView cell={owned(row.cells,c.key)} col={c} />
+									{rowMark && <MarkNote mark={rowMark} />}
+									{cellMark(c.key) && <MarkNote mark={cellMark(c.key)!} />}
 								</div>
 							</div>
 						) : (
-							<CellView cell={owned(row.cells,c.key)} col={c} />
+							<>
+								<CellView cell={owned(row.cells,c.key)} col={c} />
+								{cellMark(c.key) && <MarkNote mark={cellMark(c.key)!} />}
+							</>
 						)}
 					</td>
 				))}
@@ -2785,6 +2795,7 @@ export function ReadOnlyDetails({ details, surface }: { details: ApprovalDetails
 	const body = (nodes: Node[]) => nodes.map((n, i) => <Render key={(n as { id?: string }).id ?? `${n.type}${i}`} node={n} emit={ignore} />);
 	return (
 		<ReadOnly.Provider value>
+			<Marks.Provider value={details.marks ?? null}>
 			<SurfaceContext.Provider value={surface}>
 				<LocalSelectionProvider>
 					{content.kind === "dialog" ? (
@@ -2802,6 +2813,7 @@ export function ReadOnlyDetails({ details, surface }: { details: ApprovalDetails
 					)}
 				</LocalSelectionProvider>
 			</SurfaceContext.Provider>
+			</Marks.Provider>
 		</ReadOnly.Provider>
 	);
 }
@@ -3156,13 +3168,14 @@ function InspectorActions({ groups, main, row, run }: { groups: Action[][]; main
 }
 
 function DetailRow({ d, run }: { d: DetailItem; run: (a: Action) => void }) {
+	const mark = useMark((at) => "detail" in at && at.detail === d.label);
 	const [copied, setCopied] = useState(false);
 	const [all, setAll] = useState(false);
 	const acts = d.actions ?? [];
 	const canCopy = !acts.length && (d.copy ?? d.mono);
 	const long = d.markdown ? d.value.length > 600 || d.value.split("\n").length > 12 : d.value.length > 200;
 	return (
-		<div className="group/detail relative px-3 py-2">
+		<div data-mark={mark?.kind} className="group/detail relative px-3 py-2">
 			{(d.label || d.dot) && (
 				<dt className={cn("flex items-center gap-1.5 text-[11px] text-muted-foreground", acts.length > 0 && (acts.length > 1 ? "pr-14" : "pr-6"))}>
 					{d.dot && <Dot dot={d.dot} className="size-1.5" />}
@@ -3193,6 +3206,7 @@ function DetailRow({ d, run }: { d: DetailItem; run: (a: Action) => void }) {
 					<Hl text={d.value} />
 				</dd>
 			)}
+			{mark && <MarkNote mark={mark} />}
 			{long && (
 				<button onClick={() => setAll((a) => !a)} className="mt-0.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
 					{all ? "Show less" : "Show all"}
@@ -3222,6 +3236,8 @@ function DetailRow({ d, run }: { d: DetailItem; run: (a: Action) => void }) {
 /** ↑/↓ move through the items, ↵ runs the item's first action. `keyboard` turns it on. */
 function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "list" }>; emit: Emit; keyboard?: boolean }) {
 	const { run, dialog } = useConfirm(emit);
+	const marks = useContext(Marks);
+	const markOf = (item: string) => markAt(marks, (at) => "item" in at && at.list === node.id && at.item === item);
     const self = useRef<HTMLDivElement>(null);
 	const [active, setActive, sharedTarget] = useCollectionSelection(`${node.id}:active`, `list:${node.id}`);
 	const domPrefix = `ls${useId().replace(/:/g, "")}`;
@@ -3289,7 +3305,7 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 		onFocusCapture={restoreSelection} className="flex flex-col outline-none">
 			{motion.rows.map((it) => (
 				<Fragment key={it.id}>
-				<div id={itemDomId(domPrefix, it.id)} role={keyboard ? "option" : "listitem"} aria-selected={keyboard ? it.id === active : undefined} data-item-id={it.id} data-active={it.id === active} {...(it.leaving ? leavingProps : motion.entering.has(it.id) ? { style: enterStyle } : {})} onMouseEnter={(e) => { if (canHoverNavigate(self.current) && pointerMoved(e)) { focusPopoverCollection(self.current); setActive(it.id); } }}
+				<div id={itemDomId(domPrefix, it.id)} role={keyboard ? "option" : "listitem"} aria-selected={keyboard ? it.id === active : undefined} data-item-id={it.id} data-active={it.id === active} data-mark={markOf(it.id)?.kind} {...(it.leaving ? leavingProps : motion.entering.has(it.id) ? { style: enterStyle } : {})} onMouseEnter={(e) => { if (canHoverNavigate(self.current) && pointerMoved(e)) { focusPopoverCollection(self.current); setActive(it.id); } }}
                     onMouseMove={(e) => { if (canHoverNavigate(self.current) && pointerMoved(e) && (active !== it.id || !self.current?.contains(document.activeElement))) { focusPopoverCollection(self.current); setActive(it.id); } }}
                     onPointerDown={() => { focusPopoverCollection(self.current); setActive(it.id); }}
                     // `open`: the item is a link; its action buttons stop the click themselves.
@@ -3314,6 +3330,7 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 						) : (
 							it.subtitle && <div className="truncate font-mono text-xs text-muted-foreground">{it.subtitle}</div>
 						)}
+						{markOf(it.id) && <MarkNote mark={markOf(it.id)!} />}
 					</div>
 					{(it.meta || it.metaAt !== undefined) && <span className="text-xs text-muted-foreground tabular-nums group-data-[active=true]/row:hidden">{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</span>}
 					{it.actions && it.actions.length > 0 && (
@@ -3413,17 +3430,20 @@ function Form({ node, emit }: { node: Extract<Node, { type: "form" }>; emit: Emi
  */
 function InlineForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit: Emit }) {
 	const change = (field: Field, value: FieldValue) => emit("field", fieldEvent(node.id, field, value));
+	const marks = useContext(Marks);
 	return (
 		<div data-inline-form className="grid grid-cols-[minmax(4.5rem,max-content)_minmax(0,1fr)] items-start gap-x-3 gap-y-px">
 			{node.fields.map((f) => {
 				const id = `${node.id}-${f.id}`;
+				// FieldControl marks itself; the inline-only controls are marked here.
+				const mark = markAt(marks, (at) => "field" in at && at.form === node.id && at.field === f.id);
 				const control =
 					f.type === "text" && f.heading ? (
-						<HeadingField id={id} field={f} onChange={(v) => change(f, v)} />
+						<Marked mark={mark}><HeadingField id={id} field={f} onChange={(v) => change(f, v)} /></Marked>
 					) : f.type === "text" ? (
-						<TextField id={id} field={f} onChange={(v) => change(f, v)} className="h-8 w-full" />
+						<Marked mark={mark}><TextField id={id} field={f} onChange={(v) => change(f, v)} className="h-8 w-full" /></Marked>
 					) : f.type === "textarea" && f.markdown ? (
-						<InlineMarkdown id={id} field={f} onChange={(v) => change(f, v)} />
+						<Marked mark={mark}><InlineMarkdown id={id} field={f} onChange={(v) => change(f, v)} /></Marked>
 					) : (
 						<FieldControl id={id} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} fill />
 					);
@@ -3631,7 +3651,14 @@ const fieldEvent = (form: string, f: Field, value: FieldValue) =>
 /** A `tags` field's `open`: a pill's text sends it with the pill's key and value. */
 const openTag = (form: string, f: Field, emit: Emit) => (f.type === "tags" && f.open && !f.open.disabled ? (t: TagValue) => emit(f.open!.id, payloadFor({ kind: "action", action: f.open!.id, form, field: f.id, tag: t })) : undefined);
 
-function FieldControl({ id, field, onChange, onOpen, fill }: { id: string; field: Field; onChange: (v: FieldValue) => void; onOpen?: (tag: TagValue) => void; fill?: boolean }) {
+/** A field's control (`FieldControlOf`), marked when View details has a mark on it (ids are `<form>-<field>`). */
+function FieldControl(props: { id: string; field: Field; onChange: (v: FieldValue) => void; onOpen?: (tag: TagValue) => void; fill?: boolean }) {
+	const form = props.id.endsWith(`-${props.field.id}`) ? props.id.slice(0, -props.field.id.length - 1) : props.id;
+	const mark = useMark((at) => "field" in at && at.form === form && at.field === props.field.id);
+	return <Marked mark={mark}><FieldControlOf {...props} /></Marked>;
+}
+
+function FieldControlOf({ id, field, onChange, onOpen, fill }: { id: string; field: Field; onChange: (v: FieldValue) => void; onOpen?: (tag: TagValue) => void; fill?: boolean }) {
 	const readOnly = useContext(ReadOnly);
 	switch (field.type) {
 		case "environment":
@@ -3900,9 +3927,10 @@ function ProgressNode({ node }: { node: Extract<Node, { type: "progress" }> }) {
 }
 
 // ── markdown ─────────────────────────────────────────────────────────────
-export function Markdown({ text, className }: { text: string; className?: string }) {
-	const blocks = useMemo(() => parseMarkdown(text), [text]);
-	return <div className={cn("space-y-3 text-sm leading-relaxed break-words select-text", className)}>{blocks.map((b, i) => <MdBlock key={i} b={b} />)}</div>;
+/** `light`: only paragraphs, lists, emphasis and code (an approval preview): links, headings and the rest as plain text. */
+export function Markdown({ text, className, light }: { text: string; className?: string; light?: boolean }) {
+	const blocks = useMemo(() => (light ? lightMarkdown(parseMarkdown(text)) : parseMarkdown(text)), [text, light]);
+	return <div data-md className={cn("space-y-3 text-sm leading-relaxed break-words select-text", className)}>{blocks.map((b, i) => <MdBlock key={i} b={b} />)}</div>;
 }
 
 const headingSize = ["", "text-lg font-semibold", "text-base font-semibold", "text-sm font-semibold", "text-sm font-medium", "text-sm font-medium", "text-xs font-medium uppercase text-muted-foreground"];

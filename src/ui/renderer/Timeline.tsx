@@ -15,6 +15,7 @@ import { MarkdownBox, PaneRow } from "./compose";
 import { entryActions, payloadFor } from "../../shared/actions";
 import { actionForEvent, formatKey } from "./pure";
 import { ENTERING, enterStyle, LEAVING, leavingProps, useRowMotion } from "./row-motion";
+import { MarkNote, Marks, markAt } from "./read-only";
 
 type TimelineNode = Extract<Node, { type: "timeline" }>;
 
@@ -28,6 +29,7 @@ const stamp = (at: number) => {
 export function Timeline({ node, emit }: { node: TimelineNode; emit: Emit }) {
 	const { run, dialog } = useConfirm(emit);
 	const inPane = useContext(PaneRow) !== undefined;
+	const marks = useContext(Marks);
 	const list = useRef<HTMLOListElement>(null);
 	const ids = node.entries.map((e) => e.id);
 	// Entries that arrive, leave or move animate like table rows.
@@ -100,11 +102,13 @@ export function Timeline({ node, emit }: { node: TimelineNode; emit: Emit }) {
 					const acts = entryActions(node, e);
 					const selected = e.id === node.selected;
 					const edited = e.edited !== undefined && e.edited > e.at + 60_000;
+					const mark = markAt(marks, (at) => "entry" in at && at.timeline === node.id && at.entry === e.id);
 					return (
 						<li
 							key={e.id}
 							{...(e.leaving ? leavingProps : motion.entering.has(e.id) ? { style: enterStyle } : {})}
 							data-entry={e.id}
+							data-mark={mark?.kind}
 							tabIndex={e.id === current ? 0 : -1}
 							aria-current={selected || undefined}
 							aria-keyshortcuts={acts.map((a) => a.key).filter(Boolean).join(" ") || undefined}
@@ -175,6 +179,7 @@ export function Timeline({ node, emit }: { node: TimelineNode; emit: Emit }) {
 							) : (
 								<Markdown text={e.text} className="mt-1 space-y-2" />
 							)}
+							{mark && <MarkNote mark={mark} />}
 						</li>
 					);
 				})}

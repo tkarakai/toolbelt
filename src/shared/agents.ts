@@ -1,6 +1,6 @@
 // The agent interface (docs/agent-interface.md): what AI agents may reach in ToolBelt, and what
 // Settings → Agents shows about them. Shared by the main process, the renderer and the CLI.
-import type { Dialog, Row } from "./protocol";
+import type { Dialog, PreviewMark, Row } from "./protocol";
 
 /** How far agents may go with a plugin: hidden, read its screens, or also run its actions and fill its forms. */
 export const AGENT_ACCESS = ["none", "read", "act"] as const;
@@ -148,6 +148,11 @@ export type AuditEntry = {
 	error?: string;
 	/** The event ids sent, as the change journal records them. */
 	events?: string[];
+	/**
+	 * change_approval: the plugin's description of the change (an approval preview) was shown
+	 * (`shown`), or the person was told it couldn't describe it (`unavailable`). Never its text.
+	 */
+	preview?: "shown" | "unavailable";
 };
 
 /**
@@ -241,13 +246,45 @@ export type ChangeRequest = {
 	grantable: boolean;
 	/** For an action in a dialog: whether the dialog's content was kept for View details. */
 	dialogDetails?: boolean;
+	/** How many marks point into the dialog's kept content. */
+	dialogMarks?: number;
+	/** The plugin's description of the change, for an action declared `preview: true`. */
+	preview?: ChangePreview;
 };
+
+/**
+ * An approval preview, as the dialog shows it: the plugin is `describing` (at most 2 s), its
+ * light Markdown prose with the marks that matched nothing on screen but say something
+ * (`unmatched`), or `unavailable`: it couldn't describe this change (no answer in time, an error,
+ * no handler, or it declined), with the action's declared `describe` and the plugin's `reason`
+ * where there are.
+ */
+export type ChangePreview =
+	| { state: "describing" }
+	| { state: "ready"; text: string; unmatched: PreviewMark[] }
+	| { state: "unavailable"; describe?: string; reason?: string };
 
 /**
  * A row an agent's change acts on, as the approval shows it: its id, title, and whether what its
  * details drawer showed when the agent asked was kept (View details, `approvalDetails`).
  */
-export type ChangeTarget = { id: string; title: string; details: boolean };
+export type ChangeTarget = { id: string; title: string; details: boolean; /** How many marks point at it or into its details. */ marks?: number };
+
+/**
+ * Where a mark sits in kept details (`ApprovalDetails`): a form field, a timeline entry, a list
+ * item, a row of a table in the details (`column`: one of its cells), a details item by its label,
+ * or the whole target (`label`: the column it named, when its details have no item for it).
+ */
+export type MarkPlace =
+	| { form: string; field: string }
+	| { timeline: string; entry: string }
+	| { list: string; item: string }
+	| { row: string; column?: string }
+	| { detail: string }
+	| { whole: true; label?: string };
+
+/** A mark matched in kept details, as View details draws it. */
+export type PlacedMark = { kind: PreviewMark["kind"]; from?: string; to?: string; note?: string; at: MarkPlace };
 
 /**
  * What a row's details drawer, or a dialog, showed when the agent asked, kept for the life of its
@@ -255,7 +292,10 @@ export type ChangeTarget = { id: string; title: string; details: boolean };
  * and `stats`, else details built from its cells under their column titles; its cells give the
  * drawer's header. `cut`: it was longer than ToolBelt keeps (`DETAILS_VALUES`), and the rest isn't shown.
  */
-export type ApprovalDetails = { kind: "row"; row: Row; cut: boolean } | { kind: "dialog"; dialog: Dialog; cut: boolean };
+export type ApprovalDetails = ({ kind: "row"; row: Row; cut: boolean } | { kind: "dialog"; dialog: Dialog; cut: boolean }) & {
+	/** What the change does there: the plugin's preview marks, or ToolBelt's for a form fill. */
+	marks?: PlacedMark[];
+};
 
 /** An agent asking the person: to change what their screens show, or to make a change (`change`). */
 export type ViewApproval = {

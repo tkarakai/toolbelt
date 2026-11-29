@@ -102,7 +102,7 @@ describe("the core keeps details while it asks", () => {
 		const s = core.openSession("looking-agent", "interactive");
 		const pending = core.call(s, "run_action", { plugin: "errands", action: "remove", row: "e4" });
 		const a = await asked();
-		expect(a.change!.targets).toEqual([{ id: "e4", title: "Order birthday cake", details: true }]);
+		expect(a.change!.targets).toEqual([{ id: "e4", title: "Order birthday cake", details: true, ...(a.change!.preview?.state === "ready" ? { marks: 1 } : {}) }]);
 		expect(a.change!.dialogDetails).toBeUndefined();
 		expect(JSON.stringify(core.state())).not.toContain('"pane"');
 		const details = world.agents.handle({ operation: "approvalDetails", id: a.id, target: "e4" }) as ApprovalDetails;

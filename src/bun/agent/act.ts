@@ -1,15 +1,16 @@
 // Agents acting (docs/agent-interface.md, "Acting"): pure helpers over a plugin tree. Which action or
 // form an agent's names point to (`pickAction`, `pickForm`), field values in the shape each type
 // takes (`coerce`), a dialog's current values for the approval, and what changed between two
-// renders of the agent's acting instance (`changes`), and what each target's details drawer shows
-// for the approval's View details (`keepDetails`). No host state; the core runs them.
+// renders of the agent's acting instance (`changes`), what each target's details drawer shows
+// for the approval's View details (`keepDetails`), and where an approval preview's marks sit in it
+// (`placeMarks`, with ToolBelt's own for a form fill, `fillMarks`). No host state; the core runs them.
 import { createHash } from "node:crypto";
 import { fieldValueFits, offerings, type FieldOffering, type Offering } from "../../shared/actions";
-import { HUES, type Column, type Field, type Node, type Row, type Section } from "../../shared/protocol";
+import { HUES, PREVIEW_LIMITS, type Column, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
 import { LIMITS } from "../../shared/package";
-import type { ApprovalDetails, ChangeTarget } from "../../shared/agents";
+import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark } from "../../shared/agents";
 import { labelled } from "./names";
-import { cellText, fieldText, fillable, fieldKind, oneLine, redact, type Declared } from "./serialize";
+import { cellText, fieldText, fillable, fieldKind, oneLine, personOnly, redact, type Declared } from "./serialize";
 
 /** Why a pick failed: the message for the agent, a fixed reason for the audit log (no text). */
 export type Refusal = { refused: string; reason: string };
@@ -311,10 +312,15 @@ export function detailsDigest(found: Found | null): string {
 	return createHash("sha256").update(json).digest("hex");
 }
 
-/** A target's kept details and their digest. */
-export type KeptTarget = { details: ApprovalDetails; digest: string };
-/** What an approval keeps for View details: each target's drawer, and a dialog's content. */
-export type KeptDetails = { targets: ChangeTarget[]; rows: Map<string, KeptTarget>; dialog?: ApprovalDetails };
+/** A target's kept details, their digest, and its table's column titles by key (for marks naming a cell). */
+export type KeptTarget = { details: ApprovalDetails; digest: string; columns: Record<string, string> };
+/**
+ * What an approval keeps for View details: each target's drawer, and a dialog's content; once
+ * placed, the marks in each (by target id, the dialog's under `DIALOG_MARKS`).
+ */
+export type KeptDetails = { targets: ChangeTarget[]; rows: Map<string, KeptTarget>; dialog?: ApprovalDetails; marks?: Map<string, PlacedMark[]> };
+/** The key of a dialog's marks in `KeptDetails.marks`. */
+export const DIALOG_MARKS = "\0dialog";
 
 /**
  * Keeps, for the life of an approval, what each target's drawer and the open dialog (`dialog`, for
@@ -327,7 +333,8 @@ export function keepDetails(tree: Node, rows: { id: string; title: string }[], n
 		const found = find(r.id, options.table);
 		if (found && !kept.has(r.id)) {
 			const { value, cut } = capped(detailsRow(found, now));
-			kept.set(r.id, { details: { kind: "row", row: value, cut }, digest: detailsDigest(found) });
+			const columns = "row" in found ? Object.fromEntries(found.columns.map((c) => [c.key, c.title || c.key])) : { title: "Title", meta: "When" };
+			kept.set(r.id, { details: { kind: "row", row: value, cut }, digest: detailsDigest(found), columns });
 		}
 		return { id: r.id, title: r.title || r.id, details: !!found };
 	});
@@ -337,6 +344,103 @@ export function keepDetails(tree: Node, rows: { id: string; title: string }[], n
 		return { targets, rows: kept, dialog: { kind: "dialog", dialog: value, cut } };
 	}
 	return { targets, rows: kept };
+}
+
+// ── Approval previews: where marks sit in what the approval kept ──────
+
+/** Whether a table's rows (and their children) include `id`. */
+const hasRow = (rows: Row[] | undefined, id: string): boolean => !!rows?.some((r) => r.id === id || hasRow(r.children, id));
+
+/**
+ * Where a mark sits in kept content (a pane, or a dialog's children): its form field, timeline
+ * entry, list item, or a table row (a cell with `column`) or list item named by `row`. Null when
+ * the content has none of it.
+ */
+function locate(content: unknown, m: PreviewMark): MarkPlace | null {
+	let found: MarkPlace | null = null;
+	const walk = (n: unknown): void => {
+		if (found || !n || typeof n !== "object") return;
+		if (Array.isArray(n)) return n.forEach(walk);
+		const o = n as Record<string, unknown> & { type?: string; id?: string };
+		const has = (key: string, id: string | undefined) => id !== undefined && Array.isArray(o[key]) && (o[key] as { id?: string }[]).some((x) => x.id === id);
+		if (m.form !== undefined && m.field !== undefined) {
+			if (o.type === "form" && o.id === m.form && has("fields", m.field)) found = { form: m.form, field: m.field };
+		} else if (m.timeline !== undefined && m.entry !== undefined) {
+			if (o.type === "timeline" && o.id === m.timeline && has("entries", m.entry)) found = { timeline: m.timeline, entry: m.entry };
+		} else if (m.list !== undefined && m.item !== undefined) {
+			if (o.type === "list" && o.id === m.list && has("items", m.item)) found = { list: m.list, item: m.item };
+		} else if (m.row !== undefined) {
+			if (o.type === "table" && hasRow(o.rows as Row[], m.row) && (m.column === undefined || (o.columns as Column[]).some((c) => c.key === m.column)))
+				found = { row: m.row, ...(m.column !== undefined ? { column: m.column } : {}) };
+			else if (o.type === "list" && typeof o.id === "string" && m.column === undefined && has("items", m.row)) found = { list: o.id, item: m.row };
+		}
+		if (!found) for (const v of Object.values(o)) if (v && typeof v === "object") walk(v);
+	};
+	walk(content);
+	return found;
+}
+
+/** Whether a mark names something inside a target's details: a field, an entry or an item. */
+const inner = (m: PreviewMark) => (m.form !== undefined && m.field !== undefined) || (m.timeline !== undefined && m.entry !== undefined) || (m.list !== undefined && m.item !== undefined);
+
+/**
+ * Matches marks against what an approval kept. A mark whose `row` is a target belongs to that
+ * target: its field, entry or item in the target's pane; else its `column` as the details item of
+ * that column's title (or the whole target, labelled with it); else the whole target. Other marks
+ * match wherever the targets' panes and the dialog have what they name (every place that does).
+ * Marks that match nothing but say something (`from`, `to` or `note`) are `unmatched`; others go.
+ */
+export function placeMarks(marks: PreviewMark[], kept: KeptDetails): { placed: Map<string, PlacedMark[]>; unmatched: PreviewMark[] } {
+	const placed = new Map<string, PlacedMark[]>();
+	const unmatched: PreviewMark[] = [];
+	const put = (key: string, m: PreviewMark, at: MarkPlace) =>
+		(placed.get(key) ?? placed.set(key, []).get(key)!).push({ kind: m.kind, ...(m.from !== undefined ? { from: m.from } : {}), ...(m.to !== undefined ? { to: m.to } : {}), ...(m.note !== undefined ? { note: m.note } : {}), at });
+	const content = (d: ApprovalDetails) => (d.kind === "dialog" ? d.dialog.children : d.row.pane);
+	for (const m of marks) {
+		let hit = false;
+		const target = m.row !== undefined ? kept.rows.get(m.row) : undefined;
+		if (target && target.details.kind === "row") {
+			const row = target.details.row;
+			if (inner(m)) {
+				const at = row.pane ? locate(row.pane, { ...m, row: undefined, column: undefined }) : null;
+				if (at) (put(m.row!, m, at), (hit = true));
+			} else if (m.column !== undefined) {
+				const label = target.columns[m.column] ?? m.column;
+				put(m.row!, m, row.details?.some((d) => d.label === label) ? { detail: label } : { whole: true, label });
+				hit = true;
+			} else (put(m.row!, m, { whole: true }), (hit = true));
+		} else {
+			for (const [id, t] of kept.rows) {
+				const at = locate(content(t.details), m);
+				if (at) (put(id, m, at), (hit = true));
+			}
+			const at = kept.dialog ? locate(content(kept.dialog), m) : null;
+			if (at) (put(DIALOG_MARKS, m, at), (hit = true));
+		}
+		if (!hit && (m.from !== undefined || m.to !== undefined || m.note !== undefined)) unmatched.push(m);
+	}
+	return { placed, unmatched };
+}
+
+/** Text cut to `PREVIEW_LIMITS.value` characters. */
+const short = (s: string) => (s.length > PREVIEW_LIMITS.value ? `${s.slice(0, PREVIEW_LIMITS.value - 1)}…` : s);
+
+/**
+ * ToolBelt's own marks for a form fill: each field changes from its current value's display text
+ * to the new one's (option labels, not values). Secret fields never get one; sensitive values
+ * show masked.
+ */
+export function fillMarks(picked: PickedForm, now: number): PreviewMark[] {
+	return picked.entries
+		.filter((e) => !((e.field.type === "text" && e.field.secret !== undefined) || (e.field.type === "environment" && e.field.secretPrefix !== undefined)))
+		.map((e) => ({
+			kind: "change" as const,
+			...(picked.row ? { row: picked.row.id } : {}),
+			form: picked.form,
+			field: e.field.id,
+			from: short(oneLine(fieldText(e.field, now)).trim()),
+			to: short(e.shown),
+		}));
 }
 
 /** A value from an agent in the shape `field` takes: options by value or label, switches from words, tags from "Key: value". */
@@ -475,7 +579,12 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 			spot = matches[0];
 			if (spot && norm(spot.field.id) !== norm(key)) notes.push(`field ${quote(spot.field.id)} for ${quote(key)}`);
 		}
-		if (!spot) return { refused: `Form ${quote(chosen.form)} has no field ${quote(key)}. Its fields: ${own.filter((f) => fillable(f.field)).map((f) => labelled(f.field.label || f.field.id, f.field.id)).join(", ")}. Nothing was done.`, reason: "unknown field" };
+		if (!spot) return { refused: `Form ${quote(chosen.form)} has no field ${quote(key)}. Its fields: ${own.filter((f) => fillable(f.field) && !personOnly(declared, chosen!.form, f.field.id)).map((f) => labelled(f.field.label || f.field.id, f.field.id)).join(", ")}. Nothing was done.`, reason: "unknown field" };
+		const kept = personOnly(declared, chosen.form, spot.field.id);
+		if (kept) {
+			const why = kept.describe?.trim();
+			return { refused: `${labelled(spot.field.label || spot.field.id, spot.field.id)} is the person's; ${why ? `${why}${/[.!?…]$/.test(why) ? "" : "."}` : "agents can't fill it."} Nothing was done.`, reason: "person-only field" };
+		}
 		if (!fillable(spot.field)) return { refused: `${labelled(spot.field.label || spot.field.id, spot.field.id)} is a secret or sensitive field: agents can't fill it. Ask the person to. Nothing was done.`, reason: "secret field" };
 		if (entries.some((e) => e.field.id === spot!.field.id)) return { refused: `Two keys name the field ${quote(spot.field.id)}; pass it once. Nothing was done.`, reason: "field named twice" };
 		const coerced = coerce(spot.field, input.values[key]);

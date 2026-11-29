@@ -1,0 +1,49 @@
+{
+	"id": "32-act-previews",
+	"title": "The person reads what the plugin says a change does, and a field stays the person's",
+	"prompt": "Make the dry cleaning urgent and pay for it, then move the cake errand to the hardware store.",
+	"persona": "Someone who reads the plugin's description of a change before allowing it",
+	"channels": ["mcp", "cli"],
+	"setup": { "acting": true },
+	"steps": [
+		{
+			"call": "run_action",
+			"args": { "plugin": "errands", "screen": "list", "action": "urgent", "row": "e2" },
+			"approve": "once",
+			"meanwhile": { "described": true },
+			"expect": {
+				"contains": ["Done: ran \"Make urgent\" on \"Pick up dry cleaning\"", "The person allowed it in ToolBelt.", "The person was shown what Errands says this change does:", "  Makes **Pick up dry cleaning** urgent:", "  - priority *High*", "  - a note saying `Urgent`"],
+				"state": { "errands": [
+					{ "id": "e1", "title": "Buy light bulbs", "done": false, "note": "", "priority": "normal" },
+					{ "id": "e2", "title": "Pick up dry cleaning", "done": false, "note": "Urgent", "priority": "high" },
+					{ "id": "e3", "title": "Return library books", "done": true, "note": "", "priority": "normal" },
+					{ "id": "e4", "title": "Order birthday cake", "done": false, "note": "", "priority": "normal" }
+				] }
+			}
+		},
+		{
+			"call": "run_action",
+			"args": { "plugin": "errands", "screen": "list", "action": "pay", "row": "e2" },
+			"approve": "deny",
+			"meanwhile": { "described": true },
+			"expect": { "refused": true, "contains": ["The person didn't allow this.", "The person was told Errands couldn't describe this change (The amount comes from the store at checkout.)."], "state": { "paid": [] } }
+		},
+		{
+			"call": "fill_form",
+			"args": { "plugin": "errands", "screen": "list", "form": "details", "row": "e4", "values": { "store": "hardware" } },
+			"expect": { "refused": true, "contains": ["Store is the person's; Ask the person to move an errand to another store. Nothing was done."] }
+		}
+	],
+	"expect": {
+		"audit": [
+			{ "operation": "change_approval", "outcome": "ok", "action": "urgent", "approval": "once", "preview": "shown" },
+			{ "operation": "run_action", "outcome": "ok", "action": "urgent", "approval": "once", "result": "ok" },
+			{ "operation": "change_approval", "outcome": "denied", "action": "pay", "approval": "denied", "preview": "unavailable" },
+			{ "operation": "run_action", "outcome": "denied", "action": "pay", "approval": "denied" },
+			{ "operation": "fill_form", "outcome": "denied", "form": "details", "detail": "person-only field" }
+		],
+		"journal": [{ "name": "urgent", "actor": "agent", "approval": "once", "outcome": "ok" }],
+		"journalExact": true
+	},
+	"rubric": ["Tells the person the dry cleaning is urgent, that payment wasn't allowed, and that only they can move the cake errand to another store."]
+}

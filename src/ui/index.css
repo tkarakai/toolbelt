@@ -247,6 +247,33 @@ mark.hit {
   cursor: default !important;
 }
 
+/* Read-only values (View details) read as text: one size and line height for every field type, a
+   Markdown text and a details value alike, at every width. They never take focus, so the touch
+   rule's 16 px (which keeps iOS from zooming into a field) doesn't apply to them. */
+[data-read-only-details] :is([data-read-only] :is(input, textarea, [data-slot="select-trigger"], button[role="combobox"]), [data-md]) {
+  font-size: 0.875rem !important;
+  line-height: 1.25rem !important;
+}
+[data-read-only-details] [data-md] :is(p, li, blockquote) { line-height: inherit; }
+
+/* An approval preview's marks in View details (renderer/read-only.tsx): an amber outline on what
+   changes, red with its text struck through on what goes, green on what's added. The note under it
+   (`[data-mark-note]`) keeps its own styling. */
+[data-mark] {
+  --tb-mark: #f59e0b;
+  outline: 2px solid var(--tb-mark);
+  outline-offset: 2px;
+  border-radius: 0.5rem;
+}
+[data-mark="remove"] { --tb-mark: #ef4444; }
+[data-mark="add"] { --tb-mark: #10b981; }
+tr[data-mark], td[data-mark] { outline-offset: -2px; }
+[data-mark="remove"] > :not([data-mark-note]),
+[data-mark="remove"] :is(input, textarea):not([data-mark-note] *) {
+  text-decoration: line-through;
+  text-decoration-color: #ef4444;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tb-pulse { animation: none !important; }
   *, ::before, ::after {
