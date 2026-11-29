@@ -1,6 +1,7 @@
 # SDK changelog
 
 ## Unreleased
+- `HOST_VERSION` is 0.11.0, the ToolBelt release that ships approval previews and person-only fields: plugin release tooling probes packages as it by default.
 - Approval previews: an action declared `preview: true` can describe what an agent's run of it would do before the person is asked to allow it. `onPreview(surface, name, payload, ctx, event)` (same arguments as `onEvent`) returns `{ text, marks? }` (light Markdown of at most 2,000 characters; at most 50 marks, each a `kind` of `change`, `remove` or `add`, at least one locator among `row`/`column`, `form`/`field`, `timeline`/`entry`, `list`/`item`, and `from`, `to` and `note` of at most 200 characters), `{ unavailable: reason }` or `null`. While it runs the SDK ignores `invalidate`, `badge`, `toast`, `copy`, `navigate`, `declare` and secret writes, logging each once; answers over the limits, thrown errors and a missing handler give no preview. New protocol messages: host and plugin `preview`. `fakeHost().preview(surface, name, payload, options?)` returns the answer and throws when the plugin sent anything else while describing.
 - Per-field agent access: a form declaration's `fields: { <field>: { agent: false, describe? } }` keeps a field for the person. ToolBelt shows agents the field as "person only" with `describe`, and refuses filling it.
 - Both are additive (no protocol bump); hosts without them ignore the new keys. New exports: `PreviewResult`, `PreviewMark`, `FormFieldDeclaration`, `PREVIEW_LIMITS`.
