@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.11.0 — 2026-11-29
 - Saving an edit to a timeline entry (such as an OnTrack update) with ⌘↵ saves it once; it used to be sent a second time as the editor closed, so the plugin and the change journal saw two edits. Text, notes and date fields in forms and drawers likewise send one change when you press ↵ (or ⌘↵) and then leave the field.
 - Checked rows in a table no longer outlive what you acted on: rows a bulk action moves into a collapsed group (such as archived ones) are unchecked, so the next bulk action doesn't reach rows you can't see, and rows that leave the table don't come back checked when they return (after an undo or a cleared filter). Rows you hid by collapsing a group yourself stay checked, and the selection bar says how many are hidden.
 - Dragging a row to just above a stand-in row (a parent task shown in another group) tells the plugin the real task it stands for, as the stand-in's other actions do.
