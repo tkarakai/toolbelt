@@ -1737,14 +1737,15 @@ export class AgentCore {
 
 	// ── sessions and audit ────────────────────────────────────────────────
 	/**
-	 * A connection's session. Connections that name the same `group` (the CLI sends its parent
-	 * process, so one script or shell's calls group) within GROUP_MS of the last one ending
+	 * A connection's session. Connections that name the same `group` (the CLI sends
+	 * TOOLBELT_SESSION or its nearest stable ancestor process, so one script or shell's calls
+	 * group) within GROUP_MS of the last one ending
 	 * continue its session id, so the audit log shows them as one session. Concurrent connections
 	 * get their own ids.
 	 */
 	openSession(client: string, mode: AgentMode, group?: string): AgentSession {
 		const name = client.slice(0, 64) || "agent";
-		const key = group ? `${name}\n${mode}\n${group.slice(0, 64)}` : null;
+		const key = group ? `${name}\n${mode}\n${group.slice(0, 128)}` : null;
 		const recent = key ? this.recentGroups.get(key) : undefined;
 		const id = recent && Date.now() - recent.closed < GROUP_MS && !this.sessions.has(recent.id) ? recent.id : crypto.randomUUID();
 		const session = { id, client: name, mode, since: Date.now() };
