@@ -1,6 +1,7 @@
 # SDK changelog
 
 ## Unreleased
+- Sandbox mode: `ctx.sandbox` is true when ToolBelt sets `TOOLBELT_SANDBOX=1` in the plugin's processes (sandboxed development profiles, the browser preview, scratch test runs). Then use fakes and scratch data under `dataDir()` instead of real commands, services and private data, and say "Sandbox" somewhere visible. The variable is the contract, so plugins on older SDKs can read it directly. `fakeHost(plugin, { sandbox })` sets it in tests. See docs/plugins.md, "Sandbox mode".
 
 ## 0.8.0 — 2026-11-29
 - `HOST_VERSION` is 0.11.0, the ToolBelt release that ships approval previews and person-only fields: plugin release tooling probes packages as it by default.

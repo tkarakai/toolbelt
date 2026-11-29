@@ -12,7 +12,7 @@ import { DevelopmentSettings } from "./Development";
 // previous tab · F6 / ⇧F6 next and previous region (sidebar, header, content, drawer) · ⌘B sidebar ·
 // ⌘W closes the window (app menu). The shared rules live in lib/keyboard.tsx.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, ChevronRight, ExternalLink, Check, FlaskConical, Menu, PanelLeft, RotateCw, Settings, X } from "lucide-react";
+import { ArrowLeft, Box, ChevronRight, ExternalLink, Check, FlaskConical, Menu, PanelLeft, RotateCw, Settings, X } from "lucide-react";
 import { defaultScreen, floatingOnly, PROTOCOL_VERSION, type Manifest } from "../shared/protocol";
 import { FloatingLayer, FloatingProvider, FloatingSidebarItems } from "./Floating";
 import type { PluginInfo } from "../shared/rpc";
@@ -291,10 +291,15 @@ function AppSidebar({ plugins, current, go: navigate, width, onResize }: { plugi
 			<SidebarFooter className={cn(isMobile && "pb-[max(env(safe-area-inset-bottom),0.5rem)]")}>
 				<FloatingSidebarItems row={row} active={isMobile ? "" : "bg-sidebar-accent"} />
 				<SidebarMenu>
-					{development?.active && <SidebarMenuItem>
-						<SidebarMenuButton tooltip={`Plugin development: ${development.profile}`} onClick={() => go(TOOLBELT, "plugins")}className={cn(row, pillClass("warning"), "hover:bg-amber-500/25")}>
+					{development?.active ? <SidebarMenuItem>
+						<SidebarMenuButton tooltip={`Plugin development: ${development.profile}${development.sandbox ? " (sandbox)" : ""}`} onClick={() => go(TOOLBELT, "plugins")}className={cn(row, pillClass("warning"), "hover:bg-amber-500/25")}>
 							<FlaskConical />
-							<span className="truncate">Development · <span className="font-mono">{development.profile}</span></span>
+							<span className="truncate">Development · <span className="font-mono">{development.profile}</span>{development.sandbox && " · sandbox"}</span>
+						</SidebarMenuButton>
+					</SidebarMenuItem> : development?.sandbox && <SidebarMenuItem>
+						<SidebarMenuButton tooltip="Sandbox: plugins use fakes, not real software or services" onClick={() => go(TOOLBELT, "plugins")} className={cn(row, pillClass("warning"), "hover:bg-amber-500/25")}>
+							<Box />
+							<span className="truncate">Sandbox</span>
 						</SidebarMenuButton>
 					</SidebarMenuItem>}
 					<SidebarMenuItem>

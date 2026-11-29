@@ -1,6 +1,6 @@
 // Plugin development mode (docs/plugin-development.md): named profiles, local archives,
 // watch and bounded diagnostics. Package validation and activation stay in PackageManager.
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, watch } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, watch } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { atomicJSON, extractArchive, type PackageManager } from "./packages";
@@ -32,6 +32,30 @@ export function developmentProfiles(configRoot: string): string[] {
     .filter((entry) => entry.isDirectory() && PROFILE_NAME.test(entry.name))
     .map((entry) => entry.name)
     .sort((a, b) => a.localeCompare(b));
+}
+
+/** `<profile>/profile.json`: settings saved with a development profile. */
+const profileFile = (configRoot: string, name: string) => join(developmentRoot(configRoot, name), "profile.json");
+
+/** Whether a development profile is saved as sandboxed (docs/plugins.md, "Sandbox mode"). */
+export function profileSandbox(configRoot: string, name: string): boolean {
+  try {
+    return JSON.parse(readFileSync(profileFile(configRoot, name), "utf8"))?.sandbox === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Saves a development profile as sandboxed or not, creating its folder for a new profile. */
+export function saveProfileSandbox(configRoot: string, name: string, sandbox: boolean) {
+  const file = profileFile(configRoot, name);
+  let saved: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) saved = parsed;
+  } catch {}
+  mkdirSync(dirname(file), { recursive: true });
+  atomicJSON(file, { ...saved, sandbox });
 }
 
 export type Diagnostic = DevelopmentDiagnostic;
@@ -287,9 +311,14 @@ export class DevelopmentController {
     private o: {
       configRoot: string;
       profile: string | null;
+      /** This process's plugins run sandboxed (src/bun/sandbox.ts). */
+      sandbox?: boolean;
       archives: LocalArchives | null;
       log: DiagnosticLog;
-      /** Relaunch into `profile` (null: normal mode). Resolves only if the relaunch failed to start. */
+      /**
+       * Relaunch into `profile` (null: normal mode; the current profile: apply its sandbox
+       * setting). Resolves only if the relaunch failed to start.
+       */
       switchMode: (profile: string | null) => Promise<void>;
       changed: (state: DevelopmentState) => void;
       /** Native file picker: the chosen path, or null when cancelled. */
@@ -297,11 +326,14 @@ export class DevelopmentController {
     },
   ) {}
   state(): DevelopmentState {
+    const profiles = developmentProfiles(this.o.configRoot);
     return {
       available: true,
       active: !!this.o.profile,
       profile: this.o.profile,
-      profiles: developmentProfiles(this.o.configRoot),
+      profiles,
+      sandbox: this.o.sandbox === true,
+      sandboxed: profiles.filter((name) => profileSandbox(this.o.configRoot, name)),
       sources: this.o.archives?.list() ?? [],
       switching: this.switching,
     };
@@ -309,20 +341,48 @@ export class DevelopmentController {
   emit() {
     this.o.changed(this.state());
   }
-  private async switchTo(profile: string | null) {
+  /**
+   * Relaunches into `profile`. `sandbox` is saved with that profile first and restored if the
+   * switch is refused, so a refused switch changes nothing.
+   */
+  private async switchTo(profile: string | null, sandbox?: boolean, same = false) {
     if (this.switching) throw new Error("ToolBelt is already switching modes");
-    if (profile === this.o.profile)
+    if (profile === this.o.profile && !same)
       throw new Error(
         profile ? `Already using development profile ${profile}` : "Already in normal mode",
       );
     this.switching = true;
     this.emit();
+    const configRoot = this.o.configRoot;
+    const existed = profile !== null && developmentProfiles(configRoot).includes(profile);
+    const previous = profile !== null && profileSandbox(configRoot, profile);
+    const changes = profile !== null && sandbox !== undefined && (sandbox !== previous || !existed);
     try {
+      if (changes) saveProfileSandbox(configRoot, profile, sandbox);
       await this.o.switchMode(profile);
+    } catch (error) {
+      if (changes) this.restoreSandbox(profile, existed, previous);
+      throw error;
     } finally {
       this.switching = false;
       this.emit();
     }
+  }
+  private restoreSandbox(profile: string, existed: boolean, previous: boolean) {
+    if (existed) saveProfileSandbox(this.o.configRoot, profile, previous);
+    else rmSync(developmentRoot(this.o.configRoot, profile), { recursive: true, force: true });
+  }
+  /** Saves a profile's sandbox setting; the running profile relaunches to apply it. */
+  private async setSandbox(profile: string, sandbox: boolean) {
+    if (profile === this.o.profile) {
+      if (sandbox === profileSandbox(this.o.configRoot, profile)) return;
+      await this.switchTo(profile, sandbox, true);
+      return;
+    }
+    if (!developmentProfiles(this.o.configRoot).includes(profile))
+      throw new Error(`No development profile ${profile}`);
+    saveProfileSandbox(this.o.configRoot, profile, sandbox);
+    this.emit();
   }
   private lastFolder?: string;
   private archives() {
@@ -345,7 +405,14 @@ export class DevelopmentController {
           return { state: this.state(), chosen: { archive, repo: await archivePublisher(archive) } };
         }
         case "enter":
-          await this.switchTo(developmentProfileName(request.profile));
+          await this.switchTo(
+            developmentProfileName(request.profile),
+            typeof request.sandbox === "boolean" ? request.sandbox : undefined,
+          );
+          break;
+        case "sandbox":
+          if (typeof request.sandbox !== "boolean") throw new Error("Say whether the profile is sandboxed (sandbox: true or false)");
+          await this.setSandbox(developmentProfileName(request.profile ?? this.o.profile ?? undefined), request.sandbox);
           break;
         case "exit":
           if (!this.o.profile) throw new Error("Already in normal mode");

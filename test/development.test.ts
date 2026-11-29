@@ -10,7 +10,10 @@ import {
   developmentProfiles,
   developmentRoot,
   folderOf,
+  profileSandbox,
+  saveProfileSandbox,
 } from "../src/bun/development";
+import { previewSandbox, previewSandboxNotice, resolveSandbox, sandboxEnv } from "../src/bun/sandbox";
 import { PackageManager, readRegistry, type RuntimeHooks } from "../src/bun/packages";
 
 const manifest = (version: string) => ({
@@ -288,4 +291,116 @@ test("choosing an archive reads its publisher without installing it", async () =
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a development profile's sandbox setting persists and shows in the state", async () => {
+  const { dir } = scratch();
+  try {
+    const switches: (string | null)[] = [];
+    let fail = false;
+    const controller = (profile: string | null, sandbox = false) =>
+      new DevelopmentController({
+        configRoot: dir,
+        profile,
+        sandbox,
+        archives: null,
+        log: new DiagnosticLog(),
+        changed: () => {},
+        switchMode: async (to) => {
+          switches.push(to);
+          if (fail) throw new Error("busy");
+        },
+      });
+    const normal = controller(null);
+    expect(normal.state()).toMatchObject({ sandbox: false, sandboxed: [], profiles: [] });
+
+    // Entering a new profile as sandboxed saves it before the relaunch.
+    expect((await normal.request({ operation: "enter", profile: "fakes", sandbox: true })).error).toBeUndefined();
+    expect(profileSandbox(dir, "fakes")).toBe(true);
+    expect(JSON.parse(readFileSync(join(dir, "development/fakes/profile.json"), "utf8"))).toEqual({ sandbox: true });
+    expect(normal.state()).toMatchObject({ profiles: ["fakes"], sandboxed: ["fakes"] });
+
+    // A refused switch leaves the setting as it was, and a new profile isn't left behind.
+    fail = true;
+    expect((await normal.request({ operation: "enter", profile: "fakes", sandbox: false })).error).toBe("busy");
+    expect(profileSandbox(dir, "fakes")).toBe(true);
+    expect((await normal.request({ operation: "enter", profile: "fresh", sandbox: true })).error).toBe("busy");
+    expect(existsSync(join(dir, "development/fresh"))).toBe(false);
+    fail = false;
+
+    // Entering without a choice keeps the saved one; inactive profiles toggle without relaunching.
+    expect((await normal.request({ operation: "enter", profile: "fakes" })).error).toBeUndefined();
+    expect(profileSandbox(dir, "fakes")).toBe(true);
+    const before = switches.length;
+    expect((await normal.request({ operation: "sandbox", profile: "fakes", sandbox: false })).error).toBeUndefined();
+    expect(switches.length).toBe(before);
+    expect(normal.state().sandboxed).toEqual([]);
+    expect((await normal.request({ operation: "sandbox", profile: "missing", sandbox: true })).error).toContain("No development profile");
+    expect((await normal.request({ operation: "sandbox", profile: "fakes" })).error).toContain("sandbox: true or false");
+
+    // The running profile relaunches into itself to apply a change, and keeps it only if it does.
+    saveProfileSandbox(dir, "fakes", true);
+    const active = controller("fakes", true);
+    expect(active.state()).toMatchObject({ active: true, profile: "fakes", sandbox: true, sandboxed: ["fakes"] });
+    fail = true;
+    expect((await active.request({ operation: "sandbox", sandbox: false })).error).toBe("busy");
+    expect(profileSandbox(dir, "fakes")).toBe(true);
+    fail = false;
+    const relaunches = switches.length;
+    // Asking for the setting it already runs with doesn't relaunch.
+    expect((await active.request({ operation: "sandbox", sandbox: true })).error).toBeUndefined();
+    expect(switches.length).toBe(relaunches);
+    expect((await active.request({ operation: "sandbox", sandbox: false })).error).toBeUndefined();
+    expect(switches.length).toBe(relaunches + 1);
+    expect(switches.at(-1)).toBe("fakes");
+    expect(profileSandbox(dir, "fakes")).toBe(false);
+
+    // Other settings in profile.json survive.
+    writeFileSync(join(dir, "development/fakes/profile.json"), JSON.stringify({ sandbox: true, note: "kept" }));
+    saveProfileSandbox(dir, "fakes", false);
+    expect(JSON.parse(readFileSync(join(dir, "development/fakes/profile.json"), "utf8"))).toEqual({ sandbox: false, note: "kept" });
+    writeFileSync(join(dir, "development/fakes/profile.json"), "not json");
+    expect(profileSandbox(dir, "fakes")).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TOOLBELT_SANDBOX counts only away from the app's own profile, and never in plain normal use", () => {
+  const own = "/Users/x/Library/Application Support/Toolbelt";
+  const logs: string[] = [];
+  const decide = (env: Record<string, string | undefined>, o: { root?: string; profile?: string | null; saved?: boolean } = {}) =>
+    resolveSandbox({ env, profileRoot: o.root ?? own, ownProfile: own, developmentProfile: o.profile ?? null, profileSandbox: o.saved ?? false, log: (l) => logs.push(l) });
+  // Normal mode on the person's profile: never, and saying so when asked.
+  expect(decide({})).toBe(false);
+  expect(logs).toEqual([]);
+  expect(decide({ TOOLBELT_SANDBOX: "1" })).toBe(false);
+  expect(decide({ TOOLBELT_SANDBOX: "1" }, { root: own + "/" })).toBe(false);
+  expect(logs.at(-1)).toContain("ignored on ToolBelt's own profile");
+  // A scratch TOOLBELT_CONFIG_DIR, or a development profile, may run sandboxed.
+  expect(decide({ TOOLBELT_SANDBOX: "1" }, { root: "/tmp/scratch" })).toBe(true);
+  expect(decide({ TOOLBELT_SANDBOX: "1" }, { root: own + "/development/feat", profile: "feat" })).toBe(true);
+  expect(decide({}, { root: "/tmp/scratch" })).toBe(false);
+  expect(decide({ TOOLBELT_SANDBOX: "0" }, { root: "/tmp/scratch" })).toBe(false);
+  expect(decide({ TOOLBELT_SANDBOX: "yes" }, { root: "/tmp/scratch" })).toBe(false);
+  expect(logs.at(-1)).toContain('isn\'t "1"');
+  // A development profile saved as sandboxed always is; the saved flag means nothing outside one.
+  expect(decide({}, { root: own + "/development/feat", profile: "feat", saved: true })).toBe(true);
+  expect(decide({}, { saved: true })).toBe(false);
+  expect(sandboxEnv(true)).toEqual({ TOOLBELT_SANDBOX: "1" });
+  expect(sandboxEnv(false)).toEqual({});
+});
+
+test("the browser preview is sandboxed unless PREVIEW_SANDBOX=0", () => {
+  const own = "/Users/x/Library/Application Support/Toolbelt";
+  const preview = "/Users/x/Library/Application Support/Toolbelt Preview V2";
+  const decide = (env: Record<string, string | undefined>, saved = false) =>
+    previewSandbox({ env, profileRoot: saved ? preview + "/development/p" : preview, ownProfile: own, developmentProfile: saved ? "p" : null, profileSandbox: saved });
+  expect(decide({})).toBe(true);
+  expect(decide({ PREVIEW_SANDBOX: "1" })).toBe(true);
+  expect(decide({ PREVIEW_SANDBOX: "0" })).toBe(false);
+  expect(decide({ PREVIEW_SANDBOX: "0", TOOLBELT_SANDBOX: "1" })).toBe(true);
+  expect(decide({ PREVIEW_SANDBOX: "0" }, true)).toBe(true);
+  expect(previewSandboxNotice(true)).toContain("PREVIEW_SANDBOX=0");
+  expect(previewSandboxNotice(false)).toContain("off");
 });

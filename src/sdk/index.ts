@@ -182,6 +182,12 @@ export type Context = {
   readonly mode: "probe" | "active";
   /** Negotiated host capabilities; authors provide fallbacks for unavailable optional features. */
   readonly capabilities: ReadonlySet<string>;
+  /**
+   * Sandbox mode (`TOOLBELT_SANDBOX=1`): ToolBelt is testing this plugin. Use fakes and scratch data
+   * under `dataDir()`; never run real commands that change the system, reach the network or real
+   * accounts, or read private data. False on older hosts and in normal use.
+   */
+  readonly sandbox: boolean;
   /** Re-render open surfaces (all, or the ones named), every open instance of each. */
   invalidate(...surfaces: string[]): void;
   badge(value: number | string | null): void;
@@ -322,6 +328,8 @@ export function definePlugin(
   io: {
     write?: (line: string) => void;
     input?: AsyncIterable<Uint8Array>;
+    /** Overrides `ctx.sandbox` (read from `TOOLBELT_SANDBOX` otherwise), for fake hosts. */
+    sandbox?: boolean;
   } = {},
 ) {
   const write = io.write ?? ((line: string) => void process.stdout.write(line));
@@ -434,6 +442,7 @@ export function definePlugin(
   const ctx: Context = {
     mode: process.env.TOOLBELT_LIFECYCLE_MODE === "probe" ? "probe" : "active",
     capabilities,
+    sandbox: io.sandbox ?? process.env.TOOLBELT_SANDBOX === "1",
     invalidate(...surfaces) {
       if (quiet("invalidate")) return;
       const wasIdle = pending === null;

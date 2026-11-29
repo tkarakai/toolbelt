@@ -116,6 +116,13 @@ activation. `prepare(reason, context)` returns `{ready, reason?}` and can defer 
 After accepting preparation, freeze application writes until shutdown. `stop(context)` releases
 owned helpers; never terminate observed or independently launched user jobs.
 
+`context.sandbox` is true when ToolBelt runs the plugin in sandbox mode (it sets
+`TOOLBELT_SANDBOX=1`; older SDKs can read the variable directly). Then use fakes, scratch data
+under `dataDir()` and only processes the plugin starts itself; never run real commands that change
+the system, reach the network or real accounts, or read private data, and say "Sandbox" somewhere
+honest, such as the page summary. `fakeHost(plugin, { sandbox: true })` tests it. See
+docs/plugins.md, "Sandbox mode".
+
 `defineMigration` supplies from/to versions and schemas, source/target directories and transaction
 ID. Change only staged managed data, keep retries safe, and emit progress via its helper.
 `data.supports` lists schemas a package can use without migration. Directory rollback cannot

@@ -23,7 +23,9 @@ import {
   LocalArchives,
   developmentProfileName,
   developmentRoot,
+  profileSandbox,
 } from "./development";
+import { resolveSandbox } from "./sandbox";
 import type { DevelopmentRequest } from "../shared/development";
 import { PluginHost, configDir, type PersonActor } from "./host";
 import { ChangeJournal } from "./journal";
@@ -77,12 +79,13 @@ let popoverDetails = false;
 let popoverAnchorTop = 0;
 const channel = await Updater.localInfo.channel();
 const variant = appVariant(channel === "dev");
+/** This app's own profile: where it keeps the person's plugins without TOOLBELT_CONFIG_DIR. */
+const ownProfile =
+  channel === "dev"
+    ? join(homedir(), "Library/Application Support", variant.settingsFolder)
+    : configDir(homedir(), {});
 if (channel === "dev" && !process.env.TOOLBELT_CONFIG_DIR)
-  process.env.TOOLBELT_CONFIG_DIR = join(
-    homedir(),
-    "Library/Application Support",
-    variant.settingsFolder,
-  );
+  process.env.TOOLBELT_CONFIG_DIR = ownProfile;
 let settings = loadSettings({
   ...DEFAULTS,
   shortcut: variant.shortcut,
@@ -106,6 +109,16 @@ const profileRoot = developmentProfile
   ? developmentRoot(configRoot, developmentProfile)
   : configRoot;
 mkdirSync(profileRoot, { recursive: true });
+// Sandbox mode (src/bun/sandbox.ts): a sandboxed development profile, or TOOLBELT_SANDBOX=1 away
+// from the app's own profile. Fixed for this process; changing it relaunches.
+const sandbox = resolveSandbox({
+  env: process.env,
+  profileRoot,
+  ownProfile,
+  developmentProfile,
+  profileSandbox: !!developmentProfile && profileSandbox(configRoot, developmentProfile),
+  log: (line) => console.error(line),
+});
 /** The amber menu-bar glyph marks ToolBelt Dev builds and development mode. */
 const amberTray = channel === "dev" || !!developmentProfile;
 const devServer =
@@ -139,6 +152,7 @@ let agentCommand: string[] | null = null;
 const secrets = new SecretStore(new KeychainBackend(), profileKey(profileRoot, configDir(homedir(), {})));
 const host = new PluginHost({
   agentCommand: () => agentCommand,
+  sandbox,
   secrets,
   dirs: [],
   registryRoot: profileRoot,
@@ -168,6 +182,7 @@ const packages = new PackageManager(
   undefined,
   undefined,
   !!developmentProfile,
+  sandbox,
 );
 // Recovery problems are reported in Settings → Plugins; they never stop ToolBelt from starting.
 await packages.recover().catch((error) => {
@@ -184,7 +199,7 @@ const agents = createAgentInterface({
     saveSettings(settings);
   },
   // The bundle this process runs from (…/ToolBelt Dev.app/Contents/MacOS/bun), so agents can tell builds apart.
-  app: () => ({ name: variant.name, version: pkg.version, channel, developmentProfile, location: process.execPath.match(/^(.*?\.app)\//)?.[1] ?? null }),
+  app: () => ({ name: variant.name, version: pkg.version, channel, developmentProfile, sandbox, location: process.execPath.match(/^(.*?\.app)\//)?.[1] ?? null }),
   appUpdate: () => {
     const s = updater.state();
     return { available: s.available?.version ?? null, lastChecked: s.lastChecked };
@@ -534,8 +549,10 @@ function showWindow(plugin?: string, screen?: string, selection?: NavigationSele
   pendingWindowFocus = true;
   win = new BrowserWindow({
     title: developmentProfile
-      ? `${variant.name} — Plugin development (${developmentProfile})`
-      : variant.name,
+      ? `${variant.name} — Plugin development (${developmentProfile}${sandbox ? ", sandbox" : ""})`
+      : sandbox
+        ? `${variant.name} — Sandbox`
+        : variant.name,
     url: viewUrl(hash),
     frame: { width: 1180, height: 760 },
     titleBarStyle: "hiddenInset",
@@ -720,6 +737,7 @@ const updater = new AppUpdater({
 const development = new DevelopmentController({
   configRoot,
   profile: developmentProfile,
+  sandbox,
   archives: localArchives,
   log: developmentLog,
   changed: (state) => views.forEach((v) => v.send.developmentState(state)),
@@ -1012,7 +1030,7 @@ setInterval(() => {
   if (trayAlert) showTrayAlert(true); // the menu bar may have changed shade
 }, 60_000);
 console.log(
-  `ToolBelt ${pkg.version} (${channel}${developmentProfile ? `, development profile ${developmentProfile}` : ""}) — plugins: ${
+  `ToolBelt ${pkg.version} (${channel}${developmentProfile ? `, development profile ${developmentProfile}` : ""}${sandbox ? ", sandbox" : ""}) — plugins: ${
     host
       .list()
       .map((p) => p.manifest.id)

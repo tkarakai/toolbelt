@@ -1,4 +1,5 @@
 import { terminateOwned } from "./owned-process";
+import { sandboxEnv } from "./sandbox";
 // Finds plugins, starts each as a Bun child process, and relays its UI trees to the web views.
 // No Electrobun imports here, so it can be tested on its own.
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
@@ -302,6 +303,8 @@ export class PluginProcess {
       views?: PersonViews;
       /** How to start `toolbelt` against this ToolBelt (null while there's no CLI script). */
       agentCommand?: () => string[] | null;
+      /** Run with `TOOLBELT_SANDBOX=1` (src/bun/sandbox.ts). */
+      sandbox?: boolean;
       /** The plugin's secrets, when its manifest declares the `secrets` capability. */
       secrets?: PluginSecrets;
     },
@@ -381,6 +384,8 @@ export class PluginProcess {
         // The command that reaches this ToolBelt's agent socket (`… mcp` is its MCP server), for
         // plugins that hand ToolBelt to an agent they start, like an in-app chat.
         ...(this.opts.agentCommand?.() ? { TOOLBELT_AGENT_COMMAND: JSON.stringify(this.opts.agentCommand()) } : {}),
+        // Only the host's own setting: never inherited from ToolBelt's environment.
+        ...sandboxEnv(this.opts.sandbox),
         ...Object.fromEntries(
           Object.entries(this.opts.env).filter(([k]) =>
             k.startsWith("TOOLBELT_TEST_"),
@@ -1219,6 +1224,8 @@ export class PluginHost {
       views?: PersonViews;
       /** How to start `toolbelt` against this ToolBelt, passed to plugins as `TOOLBELT_AGENT_COMMAND`. */
       agentCommand?: () => string[] | null;
+      /** Plugin processes (probes too) get `TOOLBELT_SANDBOX=1` (docs/plugins.md, "Sandbox mode"). */
+      sandbox?: boolean;
       /** Where plugins that declare `secrets` keep them; without it they're refused. */
       secrets?: SecretStore;
       /** Records every settled event that may have changed data (src/bun/journal.ts). */
@@ -1459,6 +1466,7 @@ export class PluginHost {
         diagnostic: this.opts.diagnostic,
         views: this.opts.views,
         agentCommand: this.opts.agentCommand,
+        sandbox: this.opts.sandbox,
         secrets:
           this.opts.secrets && declares(manifest, "secrets")
             ? this.opts.secrets.forPlugin({ id: manifest.id, name: manifest.name, repo: (manifest as PackageManifest).repo })

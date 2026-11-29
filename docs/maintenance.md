@@ -20,7 +20,8 @@ bun run views
 `bun run dev` starts ToolBelt Dev with its own identity, profile, amber icon and shortcut
 ⌃⌥⇧⌘T. The official shortcut defaults to ⌃⌥⇧T. `TOOLBELT_CONFIG_DIR` overrides the profile.
 `bun run preview` builds the seed/UI and serves the real host/manager at localhost:5174;
-`PORT` selects another port. It uses an independent preview profile. `/#popover` chooses
+`PORT` selects another port. It uses an independent preview profile and runs plugins in sandbox
+mode ([plugins.md](plugins.md#sandbox-mode)); `PREVIEW_SANDBOX=0` turns that off. `/#popover` chooses
 the popover surface on page load, so reload after changing the hash.
 `bun run preview` and `bun run views` first run `scripts/devkit.ts`, which prepares the
 git-ignored Electrobun devkit (`.hutch/devkit`, imported by `vite.config.ts`) with `bun run
@@ -30,7 +31,8 @@ themselves, and `bun test` doesn't need it.
 `bun run build` creates the official-identity app and update bundle under `build.noindex/`
 and `artifacts/`. `bun run dmg` creates a verified disk image from the real update-bundle
 app. `bun scripts/run-evaluation.ts` copies a built app outside the checkout and launches
-with temporary profile, renderer preferences, TUI installation home and distinct shortcut.
+with temporary profile, renderer preferences, TUI installation home and distinct shortcut
+(prefix `TOOLBELT_SANDBOX=1` to run its plugins in sandbox mode).
 Generated apps are unregistered from Launch Services after builds.
 
 Dev and app builds share a lock. If an existing dev session is running, leave it alone and
@@ -81,7 +83,8 @@ or restarts an app. The browser preview also has its existing simulated update f
 | Installer/lifecycle/data | Packages, activation-integrity, owned-process and power-recovery tests; real package install/prepare/probe/restore/remove with isolated data |
 | Assets | Asset-path/content validation tests and rendered icons/images on both surfaces |
 | Manager | Real service/RPC/UI review/install, channel/check/cancel/cleanup/remove/recovery and reactive state; backend validation remains authoritative |
-| Development mode | Development tests; preview with `TOOLBELT_DEVELOPMENT_PROFILE`; isolated native enter/exit relaunch, refusal, local load/watch/reset |
+| Development mode | Development tests; preview with `TOOLBELT_DEVELOPMENT_PROFILE`; isolated native enter/exit relaunch, refusal, local load/watch/reset, sandbox toggle |
+| Sandbox mode | Development, host, packages and SDK tests (environment per mode and profile, never on the app's own profile, `ctx.sandbox`, the preview default); the "sandbox" label in the sidebar footer, popover and window title |
 | Remote access | Tailscale, remote-server, remote-access and remote-client tests; preview Tailscale scenarios and phone emulation; isolated native server and owner-check probe |
 | Plugin secrets | `test/secrets.test.ts` (memory backend, host write path, SDK); `TOOLBELT_TEST_KEYCHAIN=1 bun test test/secrets.test.ts` also round-trips the real login Keychain under a throwaway service it deletes. Preview keeps secrets in memory (`PREVIEW_KEYCHAIN=1` uses the preview profile's own Keychain services) |
 | Change journal | `test/journal.test.ts`: entries per actor from a real fixture process, what isn't journaled, coalescing, outcomes, no values, the chain's checks, an unwritable journal and plugin removal |
@@ -90,7 +93,10 @@ or restarts an app. The browser preview also has its existing simulated update f
 
 Plugin behavior belongs in plugin repositories. Host tests use generic valid/broken fixtures;
 consume real released archives for integration without maintaining duplicate plugin source.
-Use fake software providers and scratch commands for mutating actions.
+Use fake software providers and scratch commands for mutating actions. Run real plugin archives
+in sandbox mode: the preview (its default), a sandboxed development profile, or
+`TOOLBELT_SANDBOX=1` with a scratch `TOOLBELT_CONFIG_DIR`, and confirm with process monitoring
+that the plugin starts no real tools.
 
 ## Debugging
 
@@ -121,7 +127,7 @@ host history. Diagnostics send no additional GitHub requests.
 For a disposable native run:
 
 ```sh
-TOOLBELT_CONFIG_DIR=/tmp/toolbelt-debug-profile TOOLBELT_DEBUG_PORT=47811 bun run dev
+TOOLBELT_CONFIG_DIR=/tmp/toolbelt-debug-profile TOOLBELT_SANDBOX=1 TOOLBELT_DEBUG_PORT=47811 bun run dev
 curl http://127.0.0.1:47811/state
 curl -X POST 'http://127.0.0.1:47811/eval?target=window' -d 'document.title'
 ```
