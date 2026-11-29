@@ -621,6 +621,7 @@ upgrade.
 | 10 | Wave B1, specified in [agent-actions.md](agent-actions.md): B1.0 dual-era MCP server (2026-07-28 and legacy), B1.1 action resolver, B1.2 protocol 3, B1.3 agents act (`run_action`, `fill_form`, approvals, write grants), B1.4 plugin upgrades. Typed `params` and plugin management are not in it | Phase B1 (step 1, action side) | R1–R5, R9–R12 | 9 |
 | 11 | History wave, to be specified after B1: snapshots of plugin data after changes, with restore and a preview (host, every plugin); per-record history, a history UI element and revert (SDK, plugin by plugin, OnTrack first); views of the change journal | — | — | 10 |
 | 12 | Revisit the approval rules: changes that history can undo ask less | — | R3, R4 | 11 |
+| 12a | Approval previews and per-field agent access, specified in [approval-previews.md](approval-previews.md): plugins describe what a change will do (light Markdown) and mark what it touches in View details; the host marks form fills; single form fields can be closed to agents | — | R3, R4 | 10 |
 | 13 | Autonomous sessions under standing grants, built on MCP 2026-07-28: pending approvals as Tasks-extension tasks, changes through `subscriptions/listen`, triggers through the Events extension, with plain-result fallbacks for clients without them | Phase B2 | R13 | 10 |
 | 14 | Remaining plugin-declared tools, per plugin | Rest of step 5 | R7 | 10 |
 | 15 | ToolBelt-hosted autonomous agents (scheduled ACP sessions under standing grants, on the same MCP 2026-07-28 features as item 13) | New step 6, optional | R13 | 9, 13 |
