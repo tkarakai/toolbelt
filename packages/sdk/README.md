@@ -36,7 +36,7 @@ the host rejects a render that uses anything undeclared. `onEvent`'s fifth argum
 `{ id, instance, origin, agent?, view }`; its return value (nothing, `false` or `{ data }`) and
 thrown errors become the event's `result`, which the SDK sends. `onOpen`/`onClose` fire per
 instance, `onView` may refuse a view change by returning `false`, and `ctx.declare()` re-sends
-the declarations. See docs/plugins.md, "Actions, forms and events". `Context.capabilities` contains negotiated
+the declarations. See docs/plugins.md, "Actions, forms and events", and its "Designing actions for agents" (one id per meaning, openers `view`, one approval per change). `Context.capabilities` contains negotiated
 host support. Declare used features required or implement an actual fallback when optional
 capabilities are absent. Keep stdout protocol-only; use stderr for diagnostics.
 
