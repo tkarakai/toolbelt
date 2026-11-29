@@ -156,7 +156,7 @@ function DevelopmentWorkspace() {
 function SandboxSwitch() {
     const state = useDevelopment()!;
     const saved = !!state.profile && state.sandboxed.includes(state.profile);
-    // TOOLBELT_SANDBOX=1 on ToolBelt itself keeps it sandboxed whatever the profile says.
+    // TOOLBELT_SANDBOX=1 on ToolBelt (or the preview's default) keeps it sandboxed whatever the profile says.
     const forced = state.sandbox && !saved;
     const [confirming, setConfirming] = useState(false);
     return <div className="flex flex-wrap items-start justify-between gap-3 border-b p-5">
@@ -165,7 +165,7 @@ function SandboxSwitch() {
             <span className="min-w-0">
                 <span className="inline-flex items-center gap-1.5">Sandbox{state.sandbox && <Box className="size-3.5 text-muted-foreground" />}</span>
                 <span id="development-sandbox-state" className="block text-xs text-muted-foreground">
-                    {forced ? "On because ToolBelt was started with TOOLBELT_SANDBOX=1. " : ""}{state.sandbox ? SANDBOX_HINT : "Off: plugins can run real commands and reach real services."}
+                    {forced ? "On for all of this ToolBelt (started with TOOLBELT_SANDBOX=1, or the browser preview). " : ""}{state.sandbox ? SANDBOX_HINT : "Off: plugins can run real commands and reach real services."}
                 </span>
             </span>
         </label>

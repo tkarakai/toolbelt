@@ -71,7 +71,7 @@ for a new profile and shows an existing profile's saved choice; it is saved in
 `<profile>/profile.json` before the relaunch and restored if the switch is refused. In development
 mode the same switch, under the group's header, relaunches into the same profile to apply a change
 (plugins are asked to prepare as for any mode switch). It is locked on when ToolBelt itself was
-started with `TOOLBELT_SANDBOX=1`.
+started with `TOOLBELT_SANDBOX=1`, and in the browser preview unless `PREVIEW_SANDBOX=0`.
 
 Sandbox mode is a promise plugins keep, not isolation: a plugin that ignores the variable still
 runs real commands. Check that the plugin under test adopts it, and watch its processes.
