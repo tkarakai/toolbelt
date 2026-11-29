@@ -3,7 +3,7 @@
 // else the cells; capped and marked cut), fetched only while it's pending, a longer wait while the
 // person inspects (at most `inspectMs`), the destructive re-check of what the person looked at, and
 // the renderer's read-only mode that draws it (no events, no editable controls, no actions).
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { capped, detailsDigest, findTarget, keepDetails, DETAILS_VALUES } from "../src/bun/agent/act";
 import type { ApprovalDetails } from "../src/shared/agents";
@@ -213,6 +213,9 @@ describe("the renderer's read-only mode", () => {
 		stub("document", { documentElement: { dataset: {}, style: {} }, head: el(), body: el(), createElement: el, createTextNode: () => ({}), getElementsByTagName: () => [el()], addEventListener() {}, removeEventListener() {}, querySelector: () => null });
 		stub("navigator", { userAgent: "" });
 		stub("addEventListener", () => {});
+		// The renderer's store imports Electrobun's view API, which comes from the Hutch devkit, not
+		// node_modules (CI's test job has no devkit). The browser path never uses it.
+		mock.module("electrobun/view", () => ({ Electroview: class { static defineRPC = () => ({}) } }));
 		({ ReadOnlyDetails } = await import("../src/ui/renderer/Render"));
 	});
 	afterAll(() => {
