@@ -49,6 +49,7 @@ export const CAPABILITIES = [
   "ui.floating",
   "ui.collapsible-cards",
   "secrets",
+  "ui.voice",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,
@@ -74,6 +75,15 @@ export const LIMITS = {
   resultBytes: 64 * 1024,
   /** How long the host waits for an event's `result` before reporting no answer. */
   resultMs: 10000,
+  /** The longest base64 `pcm` in one `voice-audio` message, either way (`ui.voice`). */
+  voiceChunk: 64 * 1024,
+  /**
+   * `voice-*` messages a plugin may send per second (`ui.voice`). They have their own budget,
+   * outside `messagesPerSecond`, so streaming a voice doesn't crowd out renders.
+   */
+  voiceMessagesPerSecond: 100,
+  /** The sample rates `voice-audio` may use (`ui.voice`). */
+  voiceRates: [8000, 48000] as [number, number],
 };
 /**
  * A secret's name (`secrets`): what the plugin calls it, such as `openai/api-key`. Environment

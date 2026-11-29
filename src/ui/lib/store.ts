@@ -61,6 +61,10 @@ export function useCommand(fn: (name: string) => void) {
   }, [fn]);
 }
 
+/** Voice messages (src/ui/lib/voice.ts registers itself, so the store doesn't import audio code). */
+let voiceListener: ((m: Messages["voice"]) => void) | null = null;
+export const onVoice = (fn: (m: Messages["voice"]) => void) => void (voiceListener = fn);
+
 export const pluginManagerListeners = new Set<
   (state: Messages["pluginManagerState"]) => void
 >();
@@ -107,6 +111,7 @@ const handlers: { [K in keyof Messages]: (p: Messages[K]) => void } = {
   remoteAccessState: (s) => setRemoteAccess(s),
   agentsState: (s) => setAgents(s),
   command: ({ name }) => commandListeners.forEach((l) => l(name)),
+  voice: (m) => voiceListener?.(m),
   confirmQuit: () => commandListeners.forEach((l) => l("confirmQuit")),
 };
 
@@ -248,6 +253,9 @@ function suspendSurfaces() {
   for (const { plugin, surface } of watched.values())
     void rpc.request.close({ plugin, surface }).catch(() => {});
 }
+
+/** A surface's latest tree, if this view has one (for keyboard shortcuts outside React). */
+export const treeOf = (plugin: string, surface: string): Node | null => state.trees[key(plugin, surface)] ?? null;
 
 /** Watch a surface while mounted; returns its latest UI tree (or null until the first one). */
 export function useSurface(plugin: string, surface: string): Node | null {

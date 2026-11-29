@@ -10,6 +10,18 @@ export type { PluginInfo, PluginState } from "./plugin-state";
 
 export type Surface = { plugin: string; surface: string };
 
+/**
+ * Voice messages to views (`ui.voice`). The view holding a session gets its audio to play,
+ * ducking, flushing and its end; every view gets `held` when a plugin's microphone is taken or
+ * released, to show where the conversation is (`session` null: released).
+ */
+export type VoiceToView =
+	| { op: "audio"; session: string; clip: string; pcm: string; rate: number; last?: boolean }
+	| { op: "duck"; session: string; on: boolean }
+	| { op: "flush"; session: string }
+	| { op: "end"; session: string }
+	| { op: "held"; plugin: string; surface: string; composer: string; session: string | null; device: string | null };
+
 export type ToolbeltRPC = {
 	bun: RPCSchema<{
 		requests: {
@@ -22,6 +34,11 @@ export type ToolbeltRPC = {
 			open: { params: Surface; response: Node | null };
 			close: { params: Surface; response: true };
 			event: { params: Surface & { name: string; payload?: unknown }; response: true };
+			/**
+			 * The person tapped a composer's microphone (`ui.voice`): this view holds the session until
+			 * it sends `voiceStop` or gets `voice` `end`. Its audio goes as `voiceAudio`.
+			 */
+			voiceStart: { params: Surface & { composer: string }; response: { session: string; rate: number } | { refused: string } };
 			restartPlugin: { params: { plugin: string }; response: true };
 			settings: { params: {}; response: { shortcut: string; shortcutLabel: string; shortcutError: string | null; theme: string; mode: "system" | "light" | "dark"; badgePlugins: string[] } };
 			/** Remote access (docs/remote-access.md); changes arrive as `remoteAccessState`. */
@@ -58,6 +75,12 @@ export type ToolbeltRPC = {
 			/** Debug channel: the value of a script the main process evaluated in this view. */
 			debugReport: { id: number; value: unknown };
 			quit: {};
+			/** Microphone audio of the session this view holds: base64 PCM16 at the session's rate. */
+			voiceAudio: { session: string; pcm: string };
+			/** A clip finished or was cut short. Times are this view's clock; `at` is when it sent this. */
+			voicePlayed: { session: string; clip: string; outcome: "played" | "stopped"; startedAt?: number; endedAt: number; at: number };
+			/** The person ended the session (End, Esc), or this view lost the microphone. */
+			voiceStop: { session: string; reason: import("./protocol").VoiceStopReason };
 		};
 	}>;
 	webview: RPCSchema<{
@@ -84,6 +107,8 @@ export type ToolbeltRPC = {
 			agentsState: import("./agents").AgentsState;
 			/** From the app menu: a command for the window (toggleSidebar…). */
 			command: { name: string };
+			/** Voice (`ui.voice`): for the view holding a session, or (`held`) for every view. */
+			voice: VoiceToView;
 		};
 	}>;
 };

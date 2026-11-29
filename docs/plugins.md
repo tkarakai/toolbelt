@@ -465,6 +465,61 @@ A plugin that starts an AI agent can give it ToolBelt's MCP server: `agentComman
 and `"--client", "<name>"` so grants and the audit log name the session
 ([agent-interface.md](agent-interface.md)). It is undefined when ToolBelt has no CLI to offer.
 
+### Voice
+
+With capability `ui.voice` (ToolBelt 0.11.0 or newer), a floating window's `composer` can take
+voice: give it `voice` and the person can talk to the plugin instead of typing. ToolBelt owns the
+microphone and the speaker on every screen (the Mac's window and paired phones); the plugin owns
+the conversation: deciding when the person finished, what they said, what to answer and the voice
+it answers in.
+
+```ts
+{ type: "composer", id: "ask", single: true, action: { id: "ask", label: "Ask" },
+  voice: { state: "holding", hint: "Take your time", words: "Show me the tasks that are due in the…",
+           note: { text: "Not answered: “mm-hmm”", action: { id: "heard", label: "That was me" } } } }
+```
+
+- **Starting.** A microphone button sits beside the box (and in the ask bar); ⌘⇧ and the window's
+  shortcut letter (⌘⇧K for ⌘K) opens the window and starts talking from anywhere but Settings. The
+  first time, macOS (or the phone's browser) asks for the microphone. ToolBelt plays a short rising
+  tone and the plugin gets `voice.start` with the session, the composer and the device.
+- **The voice strip** replaces the box while a conversation is on: the level, what it's doing, and
+  End. `voice.state` says what: `listening`, `holding` (waiting through a pause: "Still
+  listening…"), `thinking`, `speaking` or `waiting` (for the person, such as an approval); `hint`
+  replaces the strip's second line, `words` shows above it what was heard so far, and `note` a short
+  line with an optional action (declared, like every action). The plugin renders these as it goes;
+  every screen showing the window shows them. Leave `state` out while no conversation is on.
+- **Audio.** The plugin's `voice.audio` gets mono PCM16 at the session's `rate` (16 kHz) about every
+  60 ms, captured with echo cancellation, noise suppression and automatic gain (and voice isolation
+  where the browser has it). It answers with `ctx.voice.play(session, clip, pcm, { rate, last })`:
+  mono PCM16 at any rate from 8 to 48 kHz, played back to back through Web Audio, so echo
+  cancellation keeps the answer out of the microphone. A clip (one sentence, say) can come in several
+  calls; `last` on its final one, and `voice.played` reports it once it finished (`played`) or was
+  cut short (`stopped`), with when it started and ended on the host's clock.
+- **Being talked over.** `ctx.voice.duck(session, true)` plays quieter (about −14 dB) while the plugin
+  decides whether the person is interrupting; `duck(session, false)` restores it, and
+  `ctx.voice.flush(session)` stops playing and drops what's queued.
+- **Ending.** End, or Esc while talking (a second Esc minimizes as usual), ends the session:
+  `voice.stop` with reason `person`. A closed window, a dropped connection or a phone that locks
+  gives `lost`. `ctx.voice.end(session)` ends it from the plugin (say, after a quiet spell): ToolBelt
+  closes the microphone and plays a falling tone. A plugin that stops or crashes loses its session.
+- **One device at a time.** A plugin's microphone is held by the screen that tapped it; the others
+  show "Talking on <device>" without End, and their microphone button is refused while it's held.
+  Minimizing the window keeps the conversation; its sidebar item shows a microphone.
+- **Typing.** The strip's keyboard button shows the box again without ending the conversation;
+  "Talking" brings the strip back.
+- `voice.only` draws the strip only, without a text box (recording a voice sample in settings): a
+  tray with the placeholder and the microphone until the person taps it.
+
+Voice messages are handled in order among themselves, apart from events: a slow event doesn't hold
+up the audio. Keep `voice.audio` quick. The plugin's `voice-*` messages have their own budget
+(`LIMITS.voiceMessagesPerSecond`, 100 per second; base64 chunks of at most `LIMITS.voiceChunk`),
+outside the 120 messages per second; `ctx.voice.play` splits large buffers for you. Voice messages
+from a plugin that doesn't declare `ui.voice` stop it. Older hosts ignore `voice` and show the
+plain composer. Test with `fakeHost`: `voiceStart(surface, composer, options?)` returns the session,
+`voiceAudio(session, pcm)`, `voicePlayed(session, clip, outcome?)`, `voiceStop(session, reason?)`, and
+`voice(session)` lists what the plugin sent (decoded audio, ducking, flushes, its end).
+
 ## Manifest
 
 Place `toolbelt.json` at the archive root beside the bundled entrypoint:
@@ -509,7 +564,7 @@ explicit targets such as `darwin-arm64` or `darwin-x64`; ship every required bin
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards` ([collapsible cards](#collapsible-cards)) and `secrets` ([secrets](#secrets)). Require what cannot be omitted. For optional features, test
+`ui.collapsible-cards` ([collapsible cards](#collapsible-cards)), `secrets` ([secrets](#secrets)) and `ui.voice` ([voice](#voice)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
 `handoffActions` lists plugin action IDs needing host foreground ordering before focusing
@@ -626,7 +681,8 @@ the host's checks: `hello()`, `open(surface, instance?, view?)`, `closeInstance`
 `event(surface, name, payload?, { instance, origin, agent })` (resolving to the result with the
 toasts, clipboard text and navigation tagged with it), `tree(surface, instance?)`,
 `declarations`, `rejected` (renders the host would reject, with why), `refusals` (refused view
-changes), `invalid` (messages that fail validation), and the raw `messages`, `send` and `close`.
+changes), `invalid` (messages that fail validation), `voiceStart`, `voiceAudio`, `voicePlayed`,
+`voiceStop` and `voice` ([voice](#voice)), and the raw `messages`, `send` and `close`.
 Use real bounded host integration as well as the in-memory tests for packaging and readiness.
 
 Archive with portable ustar headers and no macOS metadata:

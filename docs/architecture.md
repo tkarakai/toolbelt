@@ -122,6 +122,20 @@ trees may use, with their effects), replaced by `declarations` messages. Plugin 
 complete render trees, badges, toasts, clipboard requests, screen navigation and event results.
 stdout is protocol only; stderr is diagnostic output.
 
+**Voice** (`ui.voice`, [plugins.md](plugins.md#voice)). A view's `voiceStart` request (the person
+tapped a composer's microphone) reaches `PluginHost.voiceStart`, which opens a session when the
+plugin declares the capability, is running, its person tree shows that composer with `voice`, and no
+other view holds its microphone (one session per plugin); the plugin gets `voice-start`.
+`VoiceRoutes` (`src/bun/voice-routes.ts`, used by the app's `index.ts` and the browser preview)
+records the view that started it: only that view's `voiceAudio`, `voicePlayed` (times moved onto
+the Mac's clock) and `voiceStop` reach the plugin, and the plugin's `voice-audio`, `voice-duck`,
+`voice-flush` and `voice-end` go to that view alone, as `voice` messages. Every view hears `held`
+when a plugin's microphone is taken or released. A view that closes or disconnects stops its
+sessions (`lost`); a plugin that stops, fails or exits ends its session for the view. The renderer
+(`src/ui/lib/voice.ts`) captures 16 kHz PCM16 through an AudioWorklet in 60 ms chunks and plays
+the plugin's clips through Web Audio; `src/ui/renderer/voice.tsx` draws the microphone button and
+the voice strip. Microphone audio is never logged; the diagnostic log shows a chunk's length.
+
 **Event ids and results.** `PluginHost.event(plugin, surface, name, payload, actor)` returns the
 id it gave the event (null when the event was refused). The actor is `{ kind: "person", via:
 "window" | "popover" | "remote", device? }` or, for an agent, `{ kind: "agent", client, session,
@@ -163,6 +177,7 @@ effects ignored (`invalidate`, `badge`, `toast`, `copy`, `navigate`, `declare`, 
 
 The host validates every message, tree and host action payload. Limits include a 4 MiB frame,
 32 levels, 50,000 tree values/nodes, 120 messages and 16 MiB per second, 30 renders per second per instance (every open view re-renders on an invalidation),
+100 voice messages per second (their own budget) with base64 audio chunks of at most 64 KiB,
 and 64 KiB bounded log handling. Handshake and prepare deadlines are 10 seconds; migration
 completion is bounded to 60 seconds. Archive limits are 64 MiB compressed, 256 MiB expanded
 and 10,000 entries. `src/shared/package.ts` is authoritative for limits.

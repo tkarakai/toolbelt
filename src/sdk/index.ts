@@ -32,6 +32,7 @@ import {
   type ToastAction,
   type ViewDeclaration,
   type ViewState,
+  type VoiceStopReason,
 } from "../shared/protocol";
 import { applyView, cleanView, resolveView, viewChange, viewProblem, type View } from "../shared/views";
 import { previewProblem, resultDataProblem } from "../shared/validation";
@@ -88,6 +89,9 @@ export type {
   PreviewMark,
   Declarations,
   Origin,
+  ComposerVoice,
+  VoiceState,
+  VoiceStopReason,
 } from "../shared/protocol";
 export { HUES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RESERVED_EVENTS } from "../shared/protocol";
 export { applyView, cleanView, resolveView, viewProblem, type View } from "../shared/views";
@@ -177,6 +181,26 @@ export type Secrets = {
   delete(name: string): Promise<void>;
 };
 
+/** A voice session the person started on a composer (`ui.voice`): where, and on which device. */
+export type VoiceStart = Omit<Extract<HostMessage, { type: "voice-start" }>, "type">;
+/** A clip finished playing or was cut short (host clock, ms since the epoch). */
+export type VoicePlayed = Omit<Extract<HostMessage, { type: "voice-played" }>, "type">;
+/** Talking back on a voice session (capability `ui.voice`). Calls without the capability do nothing. */
+export type Voice = {
+  /**
+   * Play mono PCM16 samples at `rate` Hz on the session's device, after what's already queued.
+   * A clip (say, one sentence) can come in several calls; `last` on its final one, so the host
+   * reports it in `voice.played`. Large buffers are split into chunks for you.
+   */
+  play(session: string, clip: string, pcm: Int16Array, options: { rate: number; last?: boolean }): void;
+  /** Play quieter while someone talks over it, or at full volume again. */
+  duck(session: string, on: boolean): void;
+  /** Stop playing now and drop what's queued (clips not finished are reported `stopped`). */
+  flush(session: string): void;
+  /** End the conversation: the host closes the microphone and plays its closing tone. */
+  end(session: string): void;
+};
+
 export type Context = {
   /** Probe startup must avoid external side effects; final activation uses active mode. */
   readonly mode: "probe" | "active";
@@ -209,6 +233,8 @@ export type Context = {
   readonly open: ReadonlySet<string>;
   /** The plugin's secrets in the Keychain (capability `secrets`). */
   readonly secrets: Secrets;
+  /** Voice sessions (capability `ui.voice`): play audio, duck, flush, end. */
+  readonly voice: Voice;
   /**
    * Re-read `views`, `actions` and `forms` (those that are functions) and send the declarations to
    * the host. Call it when the data they come from changed, such as filters built from labels the
@@ -305,6 +331,20 @@ export type PluginDefinition = {
    * (an opening one starts from the declared defaults) and the host is told.
    */
   onView?: (surface: string, view: View, ctx: Context) => void | false;
+  /**
+   * Voice conversations on composers with `voice` (capability `ui.voice`). `start`: the person
+   * tapped the microphone; `audio`: its mono PCM16 at the session's `rate`, about every 60 ms;
+   * `played`: a clip the plugin sent finished or was cut short; `stop`: the session ended on the
+   * host's side (the person ended it, or their device went away). Voice messages are handled in
+   * order among themselves, apart from events, so a slow event doesn't hold up the audio (and
+   * the other way round): keep `audio` quick and do heavy work off it.
+   */
+  voice?: {
+    start?: (start: VoiceStart, ctx: Context) => void | Promise<void>;
+    audio?: (session: string, pcm: Int16Array, ctx: Context) => void | Promise<void>;
+    played?: (played: VoicePlayed, ctx: Context) => void | Promise<void>;
+    stop?: (session: string, reason: VoiceStopReason, ctx: Context) => void | Promise<void>;
+  };
   /** Called once after the host said hello. */
   start?: (ctx: Context) => void | Promise<void>;
   /** An instance of a surface opened (every instance; `ctx.open` already lists the surface). */
@@ -455,6 +495,26 @@ export function definePlugin(
     },
     open,
     secrets,
+    voice: {
+      play(session, clip, pcm, options) {
+        if (quiet("voice") || !capabilities.has("ui.voice")) return;
+        const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+        // Whole samples per chunk, within LIMITS.voiceChunk characters of base64.
+        const step = Math.floor(LIMITS.voiceChunk / 4) * 3;
+        const rate = options.rate;
+        if (!bytes.length) {
+          if (options.last) send({ type: "voice-audio", session, clip, pcm: "", rate, last: true });
+          return;
+        }
+        for (let i = 0; i < bytes.length; i += step) {
+          const end = Math.min(bytes.length, i + step);
+          send({ type: "voice-audio", session, clip, pcm: Buffer.from(bytes.subarray(i, end)).toString("base64"), rate, ...(options.last && end === bytes.length ? { last: true } : {}) });
+        }
+      },
+      duck: (session, on) => void (quiet("voice") || !capabilities.has("ui.voice") || send({ type: "voice-duck", session, on })),
+      flush: (session) => void (quiet("voice") || !capabilities.has("ui.voice") || send({ type: "voice-flush", session })),
+      end: (session) => void (quiet("voice") || !capabilities.has("ui.voice") || send({ type: "voice-end", session })),
+    },
     declare() {
       if (quiet("declare")) return;
       send({ type: "declarations", declarations: readDeclarations() });
@@ -651,6 +711,27 @@ export function definePlugin(
       case "preview":
         await runPreview(msg);
         break;
+      case "voice-start": {
+        const { type: _t, ...start } = msg;
+        await def.voice?.start?.(start, ctx);
+        break;
+      }
+      case "voice-audio": {
+        const b = Buffer.from(msg.pcm, "base64");
+        // Copied so the samples are aligned whatever offset Buffer's pool gave them.
+        const pcm = new Int16Array(b.byteLength >> 1);
+        new Uint8Array(pcm.buffer).set(b.subarray(0, pcm.byteLength));
+        await def.voice?.audio?.(msg.session, pcm, ctx);
+        break;
+      }
+      case "voice-played": {
+        const { type: _t, ...played } = msg;
+        await def.voice?.played?.(played, ctx);
+        break;
+      }
+      case "voice-stop":
+        await def.voice?.stop?.(msg.session, msg.reason, ctx);
+        break;
     }
   };
 
@@ -659,6 +740,8 @@ export function definePlugin(
     // Messages are handled one at a time, in order, except secret answers: an event handler (or
     // start) waiting for a secret must get its answer while it's still running.
     let queue = Promise.resolve();
+    // Voice messages keep their own order, apart from events (a slow event mustn't stall audio).
+    let voiceQueue = Promise.resolve();
     const decoder = new TextDecoder();
     let buf = "";
     for await (const chunk of input) {
@@ -676,10 +759,13 @@ export function definePlugin(
         }
         const message = msg;
         if (message?.type === "secret") void handle(message);
+        else if (typeof message?.type === "string" && message.type.startsWith("voice-"))
+          voiceQueue = voiceQueue.then(() => handle(message)).catch((e) => console.error("toolbelt sdk:", e));
         else queue = queue.then(() => handle(message)).catch((e) => console.error("toolbelt sdk:", e));
       }
     }
     await queue;
+    await voiceQueue;
     // The host closed our stdin: Toolbelt quit or stopped us.
     if (!io.input) process.exit(0);
   })();

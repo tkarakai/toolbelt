@@ -1,6 +1,7 @@
 # SDK changelog
 
 ## Unreleased
+- Voice (capability `ui.voice`): a composer's `voice` (`ComposerVoice`: `label`, `state` of `listening`, `holding`, `thinking`, `speaking` or `waiting`, `hint`, `words`, `note` with an optional declared action, `only`) lets the person talk to the plugin. `definePlugin({ voice: { start, audio, played, stop } })` hears sessions (`VoiceStart`: session, surface, instance, composer, rate, via, device), mono PCM16 microphone audio at 16 kHz, playback reports (`VoicePlayed`) and stops (`VoiceStopReason`: `person` or `lost`); voice messages are handled in their own order, apart from events. `ctx.voice.play(session, clip, pcm, { rate, last })`, `duck`, `flush` and `end` talk back; `play` splits large buffers. New protocol messages: host `voice-start`, `voice-audio`, `voice-played`, `voice-stop`; plugin `voice-audio`, `voice-duck`, `voice-flush`, `voice-end`, with their own budget (`LIMITS.voiceMessagesPerSecond`, `voiceChunk`, `voiceRates`). `fakeHost()` gains `voiceStart`, `voiceAudio`, `voicePlayed`, `voiceStop` and `voice(session)`. Additive: older hosts ignore `voice`.
 
 ## 0.8.0 — 2026-11-29
 - `HOST_VERSION` is 0.11.0, the ToolBelt release that ships approval previews and person-only fields: plugin release tooling probes packages as it by default.

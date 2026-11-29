@@ -699,6 +699,16 @@ const node: Schema = (v, p) => {
         text(v, p);
         if (!/^[a-z0-9]$/.test(v as string)) fail(p);
       }),
+      voice: optional(
+        object({
+          label: optional(text),
+          state: optional(enumeration("listening", "holding", "thinking", "speaking", "waiting")),
+          hint: optional(text),
+          words: optional(text),
+          note: optional(object({ text, action: optional(action) })),
+          only: optional(bool),
+        }),
+      ),
     }),
     segmented,
     choice,
@@ -848,6 +858,26 @@ export function previewProblem(answer: unknown): string | null {
   }
   return null;
 }
+/** A voice session or clip id: short, plain. */
+const voiceSession: Schema = (v, p) => {
+  text(v, p);
+  if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(v as string)) fail(p);
+};
+/** Base64 audio, at most `LIMITS.voiceChunk` characters. */
+const voicePcm: Schema = (v, p) => {
+  text(v, p);
+  const s = v as string;
+  if (s.length > LIMITS.voiceChunk || s.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(s)) fail(p);
+};
+const voiceRate: Schema = (v, p) => {
+  number(v, p);
+  const r = v as number;
+  if (!Number.isInteger(r) || r < LIMITS.voiceRates[0] || r > LIMITS.voiceRates[1]) fail(p);
+};
+/** Microphone audio from a renderer, checked like the plugin's own (`voice-audio`). */
+export function validateVoicePcm(value: unknown) {
+  voicePcm(value, "pcm");
+}
 export function validateMessage(
   value: unknown,
 ): asserts value is PluginMessage {
@@ -920,6 +950,10 @@ export function validateMessage(
       if ((m.op === "set") !== (m.value !== undefined)) fail(`${p}.value`);
       if (m.value !== undefined && (m.value === "" || Buffer.byteLength(m.value) > LIMITS.secretBytes)) fail(`${p}.value`);
     },
+    "voice-audio": object({ type: literal("voice-audio"), session: voiceSession, clip: voiceSession, pcm: voicePcm, rate: voiceRate, last: optional(bool) }),
+    "voice-duck": object({ type: literal("voice-duck"), session: voiceSession, on: bool }),
+    "voice-flush": object({ type: literal("voice-flush"), session: voiceSession }),
+    "voice-end": object({ type: literal("voice-end"), session: voiceSession }),
   };
   const schema = Object.hasOwn(schemas, v?.type) ? schemas[v?.type] : undefined;
   if (!schema) fail("message.type");

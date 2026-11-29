@@ -1,0 +1,2 @@
+{ "id": "mute", "name": "Mute", "icon": "mic-off", "version": "1.0.0", "protocol": 3, "agent": { "access": "none" }, "entry": "index.ts",
+  "screens": [], "floating": { "shortcut": "l" } }

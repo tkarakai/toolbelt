@@ -291,6 +291,7 @@ function offered(tree: Node): Offered {
 				return;
 			case "composer":
 				offer(ctx, { name: node.action.id, kind: "composer", action: node.action, place: `composer ${quote(node.id)}`, base: { composer: node.id }, text: true });
+				if (node.voice?.note?.action) offer(ctx, { name: node.voice.note.action.id, kind: "composer", action: node.voice.note.action, place: `voice note of composer ${quote(node.id)}`, base: { composer: node.id }, text: false });
 				return;
 			case "segmented":
 			case "choice":
