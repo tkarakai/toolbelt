@@ -148,7 +148,14 @@ export function pickAction(tree: Node, declared: Declared, input: ActionInput): 
 	const enabled = candidates.filter((o) => !o.action.disabled);
 	if (!enabled.length) return { refused: `${what} is disabled right now (${candidates[0].place}). Nothing was done.`, reason: "disabled" };
 	// The same action twice in one place (a row menu and an inline button) is one place.
-	const places = [...new Map(enabled.map((o) => [`${o.place}\n${JSON.stringify(o.payload)}`, o])).values()];
+	let places = [...new Map(enabled.map((o) => [`${o.place}\n${JSON.stringify(o.payload)}`, o])).values()];
+	// Places that differ in taking text (a row's menu item and the composer in its drawer, sharing
+	// an id): whether the agent passed text says which one it means.
+	if (places.length > 1) {
+		const wantsText = typeof input.text === "string" && input.text.trim() !== "";
+		const fitting = places.filter((o) => o.text === wantsText);
+		if (fitting.length) places = fitting;
+	}
 	if (places.length > 1)
 		return {
 			refused: `${what} is offered in several places: ${places.slice(0, 6).map((o) => o.place).join("; ")}. Pass ${places.some((o) => o.dialog) ? "dialog" : "table"} to pick one. Nothing was done.`,
