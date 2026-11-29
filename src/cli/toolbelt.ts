@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { bundledSettingsFolder } from "../shared/variant";
+import { sessionGroup } from "./session-group";
 import skill from "./SKILL.md" with { type: "text" };
 
 const HELP = `toolbelt — read ToolBelt's plugin screens, and act in the ones you allow, from the terminal or an AI agent.
@@ -55,9 +56,14 @@ Options:
   --autonomous     Mark this session as autonomous: nobody is watching it
   --json           Print the structured result as JSON (every command but mcp and skill)
 
+Environment:
+  TOOLBELT_SESSION   A label (up to 64 characters) that makes every command run with it one
+                     session, from any shell. Agents running many commands: export it once,
+                     set to something unique (TOOLBELT_SESSION=claude-$RANDOM).
+
 ToolBelt must be running with Settings → Agents → "Let agents use ToolBelt" on.
-One script's or shell's commands are one session: act and fill share an acting copy, and its
-drafts, for 10 minutes after the last command.
+One shell's or script's commands are one session, pipes and $(…) included: act and fill share
+an acting copy, and its drafts, for 10 minutes after the last command.
 Exit codes: 1 when ToolBelt can't be reached, 2 when the call was refused, denied or failed or
 the command line is wrong.`;
 
@@ -315,8 +321,9 @@ async function call(path: string, autonomous: boolean, tool: string, args: Recor
 			pending.set(id, resolve);
 			socket.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
 		});
-	// One shell or script's calls (same parent process) group into one session in the audit log.
-	socket.write(JSON.stringify({ toolbelt: 1, client: "toolbelt-cli", mode: autonomous ? "autonomous" : "interactive", group: `ppid:${process.ppid}` }) + "\n");
+	// One shell's, script's or agent's calls group into one session: its acting copy, drafts and
+	// "this session" grants carry over (TOOLBELT_SESSION, else the nearest stable ancestor process).
+	socket.write(JSON.stringify({ toolbelt: 1, client: "toolbelt-cli", mode: autonomous ? "autonomous" : "interactive", group: sessionGroup(process.env, process.ppid) }) + "\n");
 	// A modern (MCP 2026-07-28) request needs no handshake: it names its version itself.
 	const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "toolbelt-cli", version: "1" }, "io.modelcontextprotocol/clientCapabilities": {} };
 	const response = await request("tools/call", { name: tool, arguments: args, _meta: meta });

@@ -22,6 +22,10 @@ bun run views
 `bun run preview` builds the seed/UI and serves the real host/manager at localhost:5174;
 `PORT` selects another port. It uses an independent preview profile. `/#popover` chooses
 the popover surface on page load, so reload after changing the hash.
+`bun run preview` and `bun run views` first run `scripts/devkit.ts`, which prepares the
+git-ignored Electrobun devkit (`.hutch/devkit`, imported by `vite.config.ts`) with `bun run
+devkit` when a fresh checkout or worktree lacks it; `dev`, `build` and `typecheck` prepare it
+themselves, and `bun test` doesn't need it.
 
 `bun run build` creates the official-identity app and update bundle under `build.noindex/`
 and `artifacts/`. `bun run dmg` creates a verified disk image from the real update-bundle
