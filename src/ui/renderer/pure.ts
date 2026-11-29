@@ -1,8 +1,8 @@
 // The renderer's pure parts — layout decisions and text helpers — kept free of React and the
 // web view, so the tests can import them.
-import type { Action, Column, DetailItem, Filter, Message, Row, Section } from "../../shared/protocol";
+import type { Action, Column, DetailItem, Filter, Message, Node, Row, Section, TimelineEntry } from "../../shared/protocol";
 import { flatSections, rowSection, sectionAncestors, sectionDepth, sectionGroup } from "../../shared/sections";
-import { withAlternatives } from "../../shared/actions";
+import { payloadFor, withAlternatives } from "../../shared/actions";
 export { rowSection };
 
 /**
@@ -382,6 +382,33 @@ export function groupSummaryLayout(columns: Column[], column: string | undefined
 /** Where a dragged row goes: into `section` (a section or sub-section id), before row `before` (null: the end, or the plugin's choice). */
 export type RowMove = { rowId: string; section: string; before: string | null };
 
+/**
+ * `contextSelect`: each context row (`Row.context`, at any depth) and the row it stands for, whose
+ * id its events carry. Empty without `contextSelect`.
+ */
+export function contextRows(rows: Row[], contextSelect: boolean | undefined): Map<string, string> {
+	const out = new Map<string, string>();
+	if (!contextSelect) return out;
+	const walk = (rs: Row[]) => rs.forEach((r) => (r.context !== undefined && out.set(r.id, r.context), r.children && walk(r.children)));
+	walk(rows);
+	return out;
+}
+
+/**
+ * A `reorder` event's payload. `standFor` maps a context row to the row it stands for (see
+ * `contextRows`), so a drop before a context row names that row, as its other events do.
+ */
+export function reorderPayload(table: string, move: RowMove & { onto?: string }, standFor: (id: string) => string = (id) => id): Record<string, unknown> {
+	return payloadFor({
+		kind: "reorder",
+		table,
+		row: standFor(move.rowId),
+		section: move.section,
+		before: move.before === null ? null : standFor(move.before),
+		...(move.onto !== undefined && { onto: standFor(move.onto) }),
+	});
+}
+
 
 /** The group a row gets when it moves into `section`, keeping any groups it has inside its section. */
 function withSection(group: Row["group"], section: string, sections: Section[]): Row["group"] {
@@ -694,4 +721,67 @@ export function showsStamp(messages: Message[], i: number): boolean {
 		return p.role !== m.role || p.at === undefined || m.at - p.at > STAMP_GAP;
 	}
 	return true;
+}
+
+// ── checked rows (bulk actions) ─────────────────────────────────────────
+
+/** Each top-level row's innermost group, and the collapsed group header hiding it, if any. */
+export type Placement = Map<string, { group: string; hiddenBy?: string }>;
+
+/** A row the tree (not the person collapsing a group) moved out of sight, into a collapsed group. */
+export const movedOutOfSight = (at: { group: string; hiddenBy?: string }, was: { group: string; hiddenBy?: string } | undefined): boolean =>
+	!!at.hiddenBy && !!was && !was.hiddenBy && was.group !== at.group;
+
+/**
+ * The checked rows left when a table's rows change (`now`; `before`: where they were, null when
+ * the person just changed the view, which moves rows too). Rows no longer in the table go, and so
+ * do rows moved into a collapsed group (archived onto a closed shelf), as the selection leaves
+ * them. Rows a group the person collapsed hides stay checked. `checked` itself when none go.
+ */
+export function pruneChecked(checked: string[], now: Placement, before: Placement | null): string[] {
+	const kept = checked.filter((id) => {
+		const at = now.get(id);
+		return !!at && !(before && movedOutOfSight(at, before.get(id)));
+	});
+	return kept.length === checked.length ? checked : kept;
+}
+
+/** How many checked rows collapsed groups hide. */
+export const hiddenCount = (checked: Iterable<string>, now: Placement): number => [...checked].filter((id) => now.get(id)?.hiddenBy).length;
+
+// ── in-place editing ────────────────────────────────────────────────────
+
+/** What an in-place field last sent (`value`), and the plugin's value it was sent over. */
+export type Sent<T> = { over: T; value: T } | null;
+
+/**
+ * Whether committing `next` sends: it differs from the plugin's `value` or, while the plugin hasn't
+ * answered (its value still the one it was sent over), from what the field last sent. ↵ (or ⌘↵)
+ * and the blur that follows are then one commit; typing on and committing again sends again.
+ */
+export const freshCommit = <T>(next: T, value: T, sent: Sent<T>): boolean => next !== (sent && sent.over === value ? sent.value : value);
+
+/**
+ * The edit open in an editor that opens and closes in place (a timeline entry's text): ⌘↵ ends it
+ * and sends, and the blur as the editor goes is the same ending; Esc ends it with nothing sent.
+ * `end(id)` is true only for the first ending of the edit open on `id`.
+ */
+export function editSession() {
+	let open: string | null = null;
+	return {
+		begin(id: string) {
+			open = id;
+		},
+		end(id: string): boolean {
+			if (open !== id) return false;
+			open = null;
+			return true;
+		},
+	};
+}
+
+/** The `edit` event a timeline entry's edit sends: the trimmed text, when it changed (null: nothing to send). */
+export function entryEditPayload(node: Extract<Node, { type: "timeline" }>, entry: TimelineEntry, text: string | null): Record<string, unknown> | null {
+	if (!node.edit || text === null || !text.trim() || text === entry.text) return null;
+	return payloadFor({ kind: "action", action: node.edit.id, timeline: node.id, entry: entry.id, text: text.trim() });
 }

@@ -12,11 +12,25 @@ import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { dotClass, pillClass, pillTint, shadeStyle } from "./colors";
+import { freshCommit, type Sent } from "./pure";
 
 type Of<T extends Field["type"]> = Extract<Field, { type: T }>;
 
 /** Fields drawn under their label, across the form's width. */
 export const WIDE_FIELDS = new Set<Field["type"]>(["environment", "textarea", "tags", "color", "options"]);
+
+/**
+ * A field's commit, sent only when it's new (pure.ts `freshCommit`): ↵ or ⌘↵ and the blur that
+ * follows send the value once, and blurring again without typing sends nothing.
+ */
+export function useCommit<T>(value: T, onChange: (v: T) => void): (next: T) => void {
+	const sent = useRef<Sent<T>>(null);
+	return (next) => {
+		if (!freshCommit(next, value, sent.current)) return;
+		sent.current = { over: value, value: next };
+		onChange(next);
+	};
+}
 
 // ── several lines ───────────────────────────────────────────────────────
 
@@ -36,7 +50,8 @@ export function TextAreaField({ id, field, onChange }: { id: string; field: Of<"
 function PlainTextArea({ id, field, onChange }: { id: string; field: Of<"textarea">; onChange: (v: string) => void }) {
 	const [v, setV] = useState(field.value);
 	useEffect(() => setV(field.value), [field.value]);
-	const commit = () => v !== field.value && onChange(v);
+	const send = useCommit(field.value, onChange);
+	const commit = () => send(v);
 	return (
 		<Textarea
 			id={id}

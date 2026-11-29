@@ -1024,7 +1024,8 @@ export type EventPayloads = {
 	 * end, or anywhere in a `"fixed"` section). `section` is a sub-section's id for a drop into
 	 * that sub-section, and `before` then a row in it. With `reorderOnto`, a drop onto a row
 	 * carries `onto`: that row's id (for a context row, the row it stands for), with `before` null
-	 * and the row's section.
+	 * and the row's section. In a `contextSelect` table, a drop before a context row has `before`:
+	 * the row it stands for, as its other events name it.
 	 */
 	reorder: { table: string; rowId: string; section: string; before: string | null; onto?: string };
 };

@@ -296,6 +296,14 @@ describe("checkEvent: fields and view events", () => {
 		expect(refused(checkEvent(tree, "reorder", { table: "tasks", rowId: "1", section: "today", before: "gone" }))).toBeTruthy();
 		expect(refused(checkEvent(tree, "reorder", { table: "tasks", rowId: "gone", section: "today", before: null }))).toBeTruthy();
 		expect(refused(checkEvent(tree, "reorder", { table: "tasks", rowId: "1", section: "today", before: null, onto: "gone" }))).toBeTruthy();
+		// contextSelect: a drop before a context row names the row it stands for (as the renderer
+		// sends it, pure.ts `reorderPayload`), never the context row itself.
+		expect(ok(checkEvent(tree, "reorder", { table: "tasks", rowId: "2", section: "later", before: "1" })).payload).toEqual({ table: "tasks", rowId: "2", section: "later", before: "1" });
+		expect(refused(checkEvent(tree, "reorder", { table: "tasks", rowId: "2", section: "later", before: "c1@later" }))).toBe('row "c1@later" isn\'t on the screen');
+		expect(refused(checkEvent(tree, "reorder", { table: "tasks", rowId: "c4@later", section: "today", before: null }))).toBe('row "c4@later" isn\'t on the screen');
+		// Without contextSelect, rows are named by their own ids, context rows included.
+		const plain = { ...tree, children: tree.type === "page" ? tree.children.map((c) => (c.type === "table" ? { ...c, contextSelect: undefined } : c)) : [] } as Node;
+		ok(checkEvent(plain, "reorder", { table: "tasks", rowId: "2", section: "later", before: "c1@later" }));
 	});
 });
 

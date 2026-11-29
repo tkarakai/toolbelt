@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { KeyHint } from "@/components/key-hint";
+import { useCommit } from "./fields";
 import { defaultPresets, formatTime, formatValue, isoDate, join, monthGrid, moveFocus, parseInput, parseTime, relativeDay, sameMonth, split, toDate, weekStart, type Parts } from "./datetime";
 
 type DateTime = Extract<Field, { type: "datetime" }>;
@@ -26,10 +27,9 @@ export function DateTimeField({ id, field, onChange, past = false }: { id: strin
 	const [seed, setSeed] = useState("");
 	const today = isoDate(new Date());
 	const parts = split(field.value);
-	const send = (p: Parts | null) => {
-		const next = join(p, withTime);
-		if (next !== field.value) onChange(next);
-	};
+	// ↵ in the time box closes the panel, and the blur that follows commits the same value: sent once.
+	const commit = useCommit(field.value, onChange);
+	const send = (p: Parts | null) => commit(join(p, withTime));
 	const shown = parts ? formatValue(parts, today) : null;
 	const rel = parts ? relativeDay(parts.date, today) : null;
 	return (

@@ -443,7 +443,9 @@ function checkBuiltIn(found: Offered, name: string, p: Record<string, unknown>, 
 			if (bad) return refuse(bad);
 			const t = tableOf(found, p.table);
 			if (!t?.node.reorder) return refuse(`table ${quote(String(p.table))} can't be reordered`);
-			const has = (id: unknown) => typeof id === "string" && t.titles.has(id);
+			// With `contextSelect`, a context row's events name the row it stands for, never itself.
+			const ids = t.node.contextSelect ? selectable(t.node) : t.titles;
+			const has = (id: unknown) => typeof id === "string" && ids.has(id);
 			if (!has(p.rowId)) return refuse(`row ${quote(String(p.rowId))} isn't on the screen`);
 			if (p.before !== null && !has(p.before)) return refuse(`row ${quote(String(p.before))} isn't on the screen`);
 			const sections = new Set(["", ...flatSections(t.node.sections).map((s) => s.id), ...t.node.rows.map((r) => rowSection(r, t.node.sections))]);

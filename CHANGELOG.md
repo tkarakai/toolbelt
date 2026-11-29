@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Saving an edit to a timeline entry (such as an OnTrack update) with ⌘↵ saves it once; it used to be sent a second time as the editor closed, so the plugin and the change journal saw two edits. Text, notes and date fields in forms and drawers likewise send one change when you press ↵ (or ⌘↵) and then leave the field.
+- Checked rows in a table no longer outlive what you acted on: rows a bulk action moves into a collapsed group (such as archived ones) are unchecked, so the next bulk action doesn't reach rows you can't see, and rows that leave the table don't come back checked when they return (after an undo or a cleared filter). Rows you hid by collapsing a group yourself stay checked, and the selection bar says how many are hidden.
+- Dragging a row to just above a stand-in row (a parent task shown in another group) tells the plugin the real task it stands for, as the stand-in's other actions do.
 - Approval dialogs have View details: before allowing an agent's change you can open everything the details drawer shows for each item it acts on (and a dialog's full content before its Save), as it was when the agent asked, read only and without the plugin's buttons. With several items, step through them with previous and next. While you look, the agent waits longer for your answer, up to 5 minutes from when it asked, and the countdown shows it. If an item you're asked to delete changes before you allow it, nothing is deleted and the agent is told it changed since you looked.
 
 ## 0.10.1 — 2026-11-29
