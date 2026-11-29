@@ -11,6 +11,7 @@ import { tags as t } from "@lezer/highlight";
 import type { Field } from "../../shared/protocol";
 import { cn } from "@/lib/utils";
 import type { BoxProps, MarkdownBoxHandle } from "./compose";
+import { freshCommit, type Sent } from "./pure";
 
 /**
  * Markdown styled as it's typed: headings grow, emphasis and code look the part, and the
@@ -47,10 +48,15 @@ export function MarkdownEditor({ id, field, onChange }: { id: string; field: Ext
 	const view = useRef<EditorView | null>(null);
 	const latest = useRef({ value: field.value, onChange });
 	latest.current = { value: field.value, onChange };
+	// ⌘↵ then leaving is one commit (pure.ts `freshCommit`).
+	const sent = useRef<Sent<string>>(null);
 	useEffect(() => {
 		const commit = () => {
 			const text = view.current?.state.doc.toString() ?? "";
-			if (text !== latest.current.value) latest.current.onChange(text);
+			const { value, onChange } = latest.current;
+			if (!freshCommit(text, value, sent.current)) return;
+			sent.current = { over: value, value: text };
+			onChange(text);
 		};
 		view.current = new EditorView({
 			parent: host.current!,

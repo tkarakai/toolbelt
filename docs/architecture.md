@@ -178,12 +178,14 @@ answer row shortcut keys. Pages can place segmented controls beside search; opti
 and selection is immediate in the renderer before the field event reaches the plugin.
 Forms add `textarea` (with a CodeMirror editor that styles Markdown as typed), `datetime`,
 `color`, `combobox` and `tags` fields in `renderer/fields.tsx` and `renderer/DateTimeField.tsx`;
-values commit on blur or pick. The date picker's reading of typed dates and times, month grid
+values commit on blur or pick, once: ↵ or ⌘↵ and the blur that follows send one `field` event
+(`useCommit`, pure.ts `freshCommit`). The date picker's reading of typed dates and times, month grid
 and wording are pure code in `renderer/datetime.ts`. `renderer/OptionsField.tsx` draws the
 `options` list editor; it keeps row identity across renders (by key, or by text until the
 plugin keys a new item) so focus survives and moves animate, and it picks new items' colors with
 `shared/hues.ts`, which the SDK also exports. `renderer/Timeline.tsx` draws `timeline`
-nodes with roving focus and in-place entry editing. `renderer/compose.tsx` holds the Markdown box
+nodes with roving focus and in-place entry editing; an edit ends once (pure.ts `editSession`),
+so ⌘↵ and the editor's blur send one `edit` event and Esc none. `renderer/compose.tsx` holds the Markdown box
 that sends on ⌘↵ and cancels on Esc, the `composer` node and the inline Markdown field. The CodeMirror
 editors live in `renderer/editor.tsx` and xterm.js in `renderer/Terminal.tsx`; both are lazy chunks
 loaded on first use, behind same-size placeholders, to keep the main bundle small. A row's
@@ -212,13 +214,17 @@ Tables can declare `sections`, nested up to `MAX_SECTION_DEPTH` levels, mark row
 drop lands, which drops change nothing, the optimistic move shown until the next tree) is pure
 code in `renderer/pure.ts`. When a row moves into a collapsed group, that group's header flashes
 (`tb-received`) instead of the row vanishing; refreshes right after a view control don't count.
+Checked rows (bulk actions) follow the same placements (pure.ts `pruneChecked`): rows that leave
+the table, or that the tree moves into a collapsed group, are unchecked; rows hidden by a group
+the person collapsed stay checked, and the bulk bar counts them as hidden.
 Arranged filters (`Filter.group`) render as one `FilterRow` in the page toolbar: the sequence
 logic (divider, toggling, stepping, dragging, the depth refusal) is pure code in
 `renderer/pure.ts`, and the row slides filters to their new places (FLIP), keeping focus and an
 open menu with the moved filter. With `reorderOnto`, rows at any depth drag and the middle of a
 row is an `onto` target; `Row.context` rows are dimmed, uncounted and pass selection to the row
 they stand for, unless the table's `contextSelect` keeps it: then `DataTable` rewrites `rowId`
-in their events (`emitAction`, `select`) to that row, and `TableRow`'s `echo` tints the
+in their events (`emitAction`, `select`) and `reorder`'s ids (pure.ts `reorderPayload`) to that
+row, and `TableRow`'s `echo` tints the
 selection's other copies. `Row.dot` and the unread dot share the leading slot; dots that don't
 fit sit absolutely to its left, in the indent. `paneButtons` makes `RowPane` end with the
 details drawer's `InspectorActions`. The `choice` control is `Choice` in `Render.tsx`.
@@ -312,7 +318,8 @@ there, so the renderer and the host can't drift:
   field (in the row's drawer when `rowId` is given, a page control when `form` and `field` are
   its id), a value of the field type's shape, and a `secret` mark only on the field's own secret.
   `select` needs a `selectEvents` table and one of its rows; `reorder` a `reorder` table, its
-  rows and a section it has (`onto` with `reorderOnto`); `dialog-close` the open dialog. View
+  rows and a section it has (`onto` with `reorderOnto`; in a `contextSelect` table, rows by the
+  ids its events use, never a context row's own); `dialog-close` the open dialog. View
   events pass when the page shows that control (a sortable column for `sort`, every filter id for
   `filter-arrange`) or the view declaration covers it, as the SDK's `viewChange` applies it.
   Built-in event names can't be declared as action ids (`RESERVED_EVENTS`), so a tree can't

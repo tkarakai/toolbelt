@@ -2,8 +2,8 @@
 // task's status updates. Keyboard: ↑/↓ (or J/K) move between entries, Home/End to the ends,
 // ↵ runs the entry's first action, an action's own key runs it, ⌫/Delete runs its destructive
 // action (after its confirmation). Focus is roving: Tab enters on the selected entry. With `edit`
-// (capability `ui.composer`), that action edits the entry's text in place: ⌘↵ or leaving saves,
-// Esc cancels.
+// (capability `ui.composer`), that action edits the entry's text in place: ⌘↵ or leaving saves
+// (one `edit` event either way), Esc cancels.
 import { useContext, useEffect, useRef, useState } from "react";
 import type { Action, Node, TimelineEntry } from "../../shared/protocol";
 import { cn } from "@/lib/utils";
@@ -12,8 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { EmptyState, Markdown, When, useConfirm, type Emit } from "./Render";
 import { MarkdownBox, PaneRow } from "./compose";
-import { entryActions, payloadFor } from "../../shared/actions";
-import { actionForEvent, formatKey } from "./pure";
+import { entryActions } from "../../shared/actions";
+import { actionForEvent, editSession, entryEditPayload, formatKey } from "./pure";
 import { ENTERING, enterStyle, LEAVING, leavingProps, useRowMotion } from "./row-motion";
 
 type TimelineNode = Extract<Node, { type: "timeline" }>;
@@ -42,16 +42,25 @@ export function Timeline({ node, emit }: { node: TimelineNode; emit: Emit }) {
 	}, [node.selected]);
 
 	const [editing, setEditing] = useState<string | null>(null);
-	const runOn = (a: Action, e: TimelineEntry) => (a === node.edit ? (setActive(e.id), setEditing(e.id)) : run(a, { timeline: node.id, entry: e.id }));
+	// ⌘↵ ends an edit, and the blur as the editor goes ends it again with this render's handlers:
+	// the session lets only the first ending send.
+	const [session] = useState(editSession);
+	const startEdit = (e: TimelineEntry) => {
+		session.begin(e.id);
+		setActive(e.id);
+		setEditing(e.id);
+	};
+	const runOn = (a: Action, e: TimelineEntry) => (a === node.edit ? startEdit(e) : run(a, { timeline: node.id, entry: e.id }));
 	const focusEntry = (id: string) => {
 		setActive(id);
 		list.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(id)}"]`)?.focus();
 	};
 	/** Leave the editor: send the text when it changed (`null`: cancelled). */
 	const finishEdit = (e: TimelineEntry, text: string | null, refocus: boolean) => {
-		if (editing !== e.id) return;
+		if (editing !== e.id || !session.end(e.id)) return;
 		setEditing(null);
-		if (text !== null && text.trim() && text !== e.text && node.edit) emit(node.edit.id, payloadFor({ kind: "action", action: node.edit.id, timeline: node.id, entry: e.id, text: text.trim() }));
+		const payload = entryEditPayload(node, e, text);
+		if (payload && node.edit) emit(node.edit.id, payload);
 		if (refocus) setTimeout(() => focusEntry(e.id));
 	};
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { HUES, type Action, type Column, type Message } from "../src/shared/protocol";
-import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp } from "../src/ui/renderer/pure";
+import { HUES, type Action, type Column, type Message, type Node, type Row, type TimelineEntry } from "../src/shared/protocol";
+import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, type Placement, type Sent } from "../src/ui/renderer/pure";
 
 const cols: Column[] = [
 	{ key: "name", title: "Process", grow: true, minWidth: 260 },
@@ -599,5 +599,149 @@ describe("conversation stamps", () => {
 	];
 	test("the first of a run from one side, or after a long pause; tool calls don't break a run", () => {
 		expect(msgs.map((_, i) => showsStamp(msgs, i))).toEqual([true, false, true, false, false, true, false, false, true]);
+	});
+});
+
+describe("in-place editors: one event per commit, none on Esc", () => {
+	const node: Extract<Node, { type: "timeline" }> = { type: "timeline", id: "history", edit: { id: "edit-entry", label: "Edit" }, entries: [] };
+	const entry: TimelineEntry = { id: "e1", at: 1, text: "hello" };
+	/** The timeline's editor as Timeline.tsx drives it: ⌘↵, Esc and blur all end the edit. */
+	const timeline = () => {
+		const session = editSession();
+		const sent: string[] = [];
+		const finish = (text: string | null, on = entry) => {
+			if (!session.end(on.id)) return;
+			const p = entryEditPayload(node, on, text);
+			if (p) sent.push(JSON.stringify(p));
+		};
+		return { open: (on = entry) => session.begin(on.id), submit: (t: string) => finish(t), cancel: () => finish(null), blur: (t: string, on = entry) => finish(t, on), sent };
+	};
+	const EDIT = `{"timeline":"history","entryId":"e1","text":"hello world"}`;
+
+	test("⌘↵ and the blur as the editor goes send one edit event", () => {
+		const t = timeline();
+		t.open();
+		t.submit("hello world ");
+		t.blur("hello world ");
+		expect(t.sent).toEqual([EDIT]);
+	});
+	test("leaving alone saves once; Esc and the blur after it send nothing", () => {
+		const left = timeline();
+		left.open();
+		left.blur("hello world");
+		left.blur("hello world");
+		expect(left.sent).toEqual([EDIT]);
+		const esc = timeline();
+		esc.open();
+		esc.cancel();
+		esc.blur("hello world");
+		expect(esc.sent).toEqual([]);
+	});
+	test("unchanged or blank text sends nothing; each new edit sends its own", () => {
+		const t = timeline();
+		t.open();
+		t.submit("hello");
+		t.open();
+		t.submit("   ");
+		t.open();
+		t.submit("hello world");
+		t.blur("hello world");
+		expect(t.sent).toEqual([EDIT]);
+	});
+	test("another entry's late blur doesn't end the open edit", () => {
+		const t = timeline();
+		t.open();
+		t.blur("other", { id: "e2", at: 2, text: "x" });
+		t.submit("hello world");
+		expect(t.sent).toEqual([EDIT]);
+	});
+
+	/** A field that stays put (text, textarea, Markdown, date) as fields.tsx `useCommit` drives it. */
+	const field = (initial: string) => {
+		let value = initial;
+		let sent: Sent<string> = null;
+		const out: string[] = [];
+		return {
+			commit(next: string) {
+				if (!freshCommit(next, value, sent)) return;
+				sent = { over: value, value: next };
+				out.push(JSON.stringify({ form: "task", field: "title", value: next }));
+			},
+			answer: (v: string) => void (value = v),
+			out,
+		};
+	};
+	test("↵ (or ⌘↵) and the blur after it send one field event", () => {
+		const f = field("Plan");
+		f.commit("Plan offsite");
+		f.commit("Plan offsite");
+		expect(f.out).toEqual([`{"form":"task","field":"title","value":"Plan offsite"}`]);
+	});
+	test("typing on commits again; back to the plugin's value before it answers sends that too", () => {
+		const f = field("Plan");
+		f.commit("Plan offsite");
+		f.commit("Plan offsite!");
+		f.commit("Plan");
+		expect(f.out.map((j) => JSON.parse(j).value)).toEqual(["Plan offsite", "Plan offsite!", "Plan"]);
+	});
+	test("once the plugin answers, blurring without typing sends nothing", () => {
+		const f = field("Plan");
+		f.commit("Plan offsite");
+		f.answer("Plan offsite");
+		f.commit("Plan offsite");
+		f.commit("Plan");
+		expect(f.out.map((j) => JSON.parse(j).value)).toEqual(["Plan offsite", "Plan"]);
+	});
+});
+
+describe("checked rows follow the table's rows (bulk actions)", () => {
+	const placed = (entries: [string, string, string?][]): Placement => new Map(entries.map(([id, group, hiddenBy]) => [id, { group, ...(hiddenBy && { hiddenBy }) }]));
+	const before = placed([["a", "open"], ["b", "open"], ["c", "open"], ["d", "done", "h:done"]]);
+
+	test("rows that left the table go; nothing to prune returns the same list", () => {
+		const now = placed([["a", "open"], ["c", "open"], ["d", "done", "h:done"]]);
+		expect(pruneChecked(["a", "b", "c"], now, before)).toEqual(["a", "c"]);
+		const same = ["a", "c"];
+		expect(pruneChecked(same, now, before)).toBe(same);
+	});
+	test("rows the tree moved into a collapsed group go (a bulk Archive onto a closed shelf)", () => {
+		const now = placed([["a", "done", "h:done"], ["b", "done", "h:done"], ["c", "open"], ["d", "done", "h:done"]]);
+		expect(pruneChecked(["a", "b", "c", "d"], now, before)).toEqual(["c", "d"]);
+	});
+	test("rows hidden by a group the person collapsed stay checked and are counted", () => {
+		const now = placed([["a", "open", "h:open"], ["b", "open", "h:open"], ["c", "open", "h:open"], ["d", "done", "h:done"]]);
+		const checked = ["a", "c", "d"];
+		expect(pruneChecked(checked, now, before)).toBe(checked);
+		expect(hiddenCount(checked, now)).toBe(3);
+		expect(hiddenCount(checked, before)).toBe(1);
+	});
+	test("after the person changes the view (no before), only rows still present count", () => {
+		const now = placed([["a", "x", "h:x"], ["c", "y"]]);
+		expect(pruneChecked(["a", "b", "c"], now, null)).toEqual(["a", "c"]);
+	});
+});
+
+describe("reorder payloads name real rows (contextSelect)", () => {
+	const rows: Row[] = [
+		{ id: "1", cells: {}, group: "today", children: [{ id: "c9@today", cells: {}, context: "9" }] },
+		{ id: "2", cells: {}, group: "later" },
+		{ id: "c1@later", cells: {}, group: "later", context: "1", children: [{ id: "1b", cells: {} }] },
+	];
+	const standFor = (map: Map<string, string>) => (id: string) => map.get(id) ?? id;
+
+	test("context rows at any depth, only with contextSelect", () => {
+		expect([...contextRows(rows, true)]).toEqual([["c9@today", "9"], ["c1@later", "1"]]);
+		expect(contextRows(rows, false).size).toBe(0);
+	});
+	test("a drop before a context row names the row it stands for", () => {
+		const to = standFor(contextRows(rows, true));
+		expect(JSON.stringify(reorderPayload("tasks", { rowId: "2", section: "later", before: "c1@later" }, to))).toBe(`{"table":"tasks","rowId":"2","section":"later","before":"1"}`);
+		expect(JSON.stringify(reorderPayload("tasks", { rowId: "2", section: "today", before: null }, to))).toBe(`{"table":"tasks","rowId":"2","section":"today","before":null}`);
+		expect(JSON.stringify(reorderPayload("tasks", { rowId: "1b", section: "today", before: null, onto: "c9@today" }, to))).toBe(`{"table":"tasks","rowId":"1b","section":"today","before":null,"onto":"9"}`);
+	});
+	test("without contextSelect, the ids are sent as they are", () => {
+		const to = standFor(contextRows(rows, false));
+		expect(JSON.stringify(reorderPayload("tasks", { rowId: "2", section: "later", before: "c1@later" }, to))).toBe(`{"table":"tasks","rowId":"2","section":"later","before":"c1@later"}`);
+		expect(JSON.stringify(reorderPayload("tasks", { rowId: "2", section: "later", before: "1" }))).toBe(`{"table":"tasks","rowId":"2","section":"later","before":"1"}`);
 	});
 });

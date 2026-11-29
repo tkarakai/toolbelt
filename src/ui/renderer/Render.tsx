@@ -6,7 +6,7 @@ import { ownsCollectionKeyboard, focusPopoverCollection, canHoverNavigate, point
 import { firstFocusable, focusIsIdle, focusRegion, itemDomId, overlayOpen, ownsKey, useDefaultAction, useWindowKeys } from "@/lib/keyboard";
 import { EnvironmentEditor } from "./EnvironmentEditor";
 import { SecretField } from "./SecretField";
-import { ColorField, ComboboxField, TagsField, TextAreaField, WIDE_FIELDS } from "./fields";
+import { ColorField, ComboboxField, TagsField, TextAreaField, useCommit, WIDE_FIELDS } from "./fields";
 import { OptionsField } from "./OptionsField";
 import { DateTimeField } from "./DateTimeField";
 import { DurationField } from "./DurationField";
@@ -36,7 +36,7 @@ import { openUrl, useCommand } from "@/lib/store";
 import { SurfaceContext, uiState, usePersisted, useUIState } from "@/lib/uistate";
 import { ariaShortcut, stepIndex } from "@/lib/keys";
 import { cardOpen, type CardOpen, allowsSequence, arrangesFilters, atFilterDefault, COMPACT_TOOLBAR, STACK_TOOLBAR, edgeScrollSpeed, FILTER_DIVIDER, filterOptionGroups, filterSequence, keyboardMove, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup } from "./pure";
-import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_SLOT, ROW_STEP, menuActionForEvent, applyMove, formatKey, isNoopMove, resolveDrop, rowSection, type DropSlot, type RowMove, detailSections, dragBoundary, groupActions, withAlternatives, groupSummaryLayout, growOf, hasBoundary, isReorderable, layoutColumns, moveColumn, orderColumns, readSavedLayout, type SavedLayout } from "./pure";
+import { contextRows, hiddenCount, movedOutOfSight, pruneChecked, reorderPayload, actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_SLOT, ROW_STEP, menuActionForEvent, applyMove, formatKey, isNoopMove, resolveDrop, rowSection, type DropSlot, type RowMove, detailSections, dragBoundary, groupActions, withAlternatives, groupSummaryLayout, growOf, hasBoundary, isReorderable, layoutColumns, moveColumn, orderColumns, readSavedLayout, type SavedLayout } from "./pure";
 import { createPortal } from "react-dom";
 import { ConversationView } from "./Conversation";
 import { ScrollStrip, SCROLL_STRIP } from "./ScrollStrip";
@@ -1555,13 +1555,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 	// (settled into a collapsed section, deleted), the selection moves to its neighbor.
 	const lastAction = useRef(0);
 	// `contextSelect`: a context row acts as the row it stands for, so its events name that row.
-	const contextOf = useMemo(() => {
-		const out = new Map<string, string>();
-		if (!node.contextSelect) return out;
-		const walk = (rows: Row[]) => rows.forEach((r) => (r.context !== undefined && out.set(r.id, r.context), r.children && walk(r.children)));
-		walk(node.rows);
-		return out;
-	}, [node.rows, node.contextSelect]);
+	const contextOf = useMemo(() => contextRows(node.rows, node.contextSelect), [node.rows, node.contextSelect]);
 	const standFor = useCallback((id: string) => contextOf.get(id) ?? id, [contextOf]);
 	const emitAction = useCallback<Emit>(
 		(name, payload) => {
@@ -1897,11 +1891,15 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 		const before = lastPlacement.current;
 		const now = placement.current;
 		lastPlacement.current = now;
-		if (!before || performance.now() - viewChangedAt.current < VIEW_QUIET_MS) return;
+		const viewChanged = performance.now() - viewChangedAt.current < VIEW_QUIET_MS;
+		// Checked rows that left the table go, and so do those moved out of sight (pure.ts `pruneChecked`).
+		const kept = pruneChecked(checkedList, now, viewChanged ? null : before);
+		if (kept !== checkedList) setChecked(kept);
+		if (!before || viewChanged) return;
 		const flash = new Set<string>();
 		for (const [id, at] of now) {
 			const was = before.get(id);
-			if (at.hiddenBy && was && !was.hiddenBy && was.group !== at.group) flash.add(at.hiddenBy);
+			if (movedOutOfSight(at, was)) flash.add(at.hiddenBy!);
 		}
 		if (!flash.size) return;
 		setReceived(flash);
@@ -1911,6 +1909,8 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 	useEffect(() => setPending((p) => (p && p.rows !== node.rows ? null : p)), [node.rows]);
 
 	const current = items.find((it) => it.id === selected) ?? null;
+	// Checked rows a collapsed group hides stay checked (the person collapsed it); the bulk bar counts them.
+	const hiddenChecked = useMemo(() => (checked.size ? hiddenCount(checked, placement.current) : 0), [checked, items]);
 	const domPrefix = `tb${useId().replace(/:/g, "")}`;
 	// Expandable rows or groups make it a tree grid (rows announce their level and state).
 	const tree = items.some((it) => it.kind === "header" || it.v.depth > 0 || !!it.v.row.children?.length);
@@ -1964,8 +1964,8 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 	/** `onto`: a drop onto a row (`reorderOnto`), sent as `reorder` with that row's id. */
 	type RowDropTarget = (Omit<RowMove, "rowId"> & { whole: boolean; onto?: string }) | null;
 	const [rowDrag, setRowDrag] = useState<{ rowId: string; title: string; x: number; y: number; target?: RowDropTarget; label?: string; mark?: { top: number; left: number; width: number; height: number } } | null>(null);
-	const live = useRef({ items, rows, nodeRows: node.rows, sections, columns: allColumns, hidesDrops, onto: node.reorderOnto });
-	live.current = { items, rows, nodeRows: node.rows, sections, columns: allColumns, hidesDrops, onto: node.reorderOnto };
+	const live = useRef({ items, rows, nodeRows: node.rows, sections, columns: allColumns, hidesDrops, onto: node.reorderOnto, standFor });
+	live.current = { items, rows, nodeRows: node.rows, sections, columns: allColumns, hidesDrops, onto: node.reorderOnto, standFor };
 	// A dropped row slides from under the pointer (set once the row motion below exists).
 	const landDrop = useRef((_id: string, _y: number) => {});
 	const suppressRowClick = useRef(false);
@@ -2082,13 +2082,13 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 				setRowDrag(null);
 				if (!commit || !target) return;
 				if (target.onto) {
-					emit("reorder", payloadFor({ kind: "reorder", table: node.id, row: row.id, section: target.section, before: null, onto: target.onto }));
+					emit("reorder", reorderPayload(node.id, { rowId: row.id, section: target.section, before: null, onto: target.onto }, live.current.standFor));
 					return;
 				}
 				const m: RowMove = { rowId: row.id, section: target.section, before: target.before };
 				// A nested row has no place of its own among the top-level rows to show early.
 				if (!live.current.rows.some((r) => r.id === row.id)) {
-					emit("reorder", payloadFor({ kind: "reorder", table: node.id, row: m.rowId, section: m.section, before: m.before }));
+					emit("reorder", reorderPayload(node.id, m, live.current.standFor));
 					return;
 				}
 				if (isNoopMove(live.current.rows, m, live.current.sections)) return;
@@ -2096,7 +2096,8 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 				addPending(live.current.nodeRows, m);
 				// Into a collapsed section, the row goes out of sight: don't select what can't be seen.
 				if (!live.current.hidesDrops(m.section)) setSelected(row.id);
-				emit("reorder", payloadFor({ kind: "reorder", table: node.id, row: m.rowId, section: m.section, before: m.before }));
+				// The early move keeps the context row's own id; the event names the row it stands for.
+				emit("reorder", reorderPayload(node.id, m, live.current.standFor));
 			};
 			const up = () => finish(true);
 			const cancel = () => finish(false);
@@ -2126,7 +2127,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 		// A collapsed section opens to show the row arriving.
 		if (hidesDrops(m.section)) setCollapsedGroups((c) => ({ ...c, ...Object.fromEntries(openingKeys(m.section).map((k) => [k, false])) }));
 		addPending(node.rows, m);
-		emit("reorder", payloadFor({ kind: "reorder", table: node.id, row: m.rowId, section: m.section, before: m.before }));
+		emit("reorder", reorderPayload(node.id, m, standFor));
 		requestAnimationFrame(() => rowElement(wrap.current, row.id)?.scrollIntoView({ block: "nearest" }));
 	};
 	
@@ -2400,7 +2401,10 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 			<div className="flex min-w-0 flex-1 flex-col">
 				{checked.size > 0 && (
 					<div className="flex shrink-0 items-center gap-2 border-b bg-muted/40 px-4 py-2 animate-in fade-in-0 slide-in-from-top-1 duration-200">
-						<span className="text-sm tabular-nums">{checked.size} selected</span>
+						<span className="text-sm tabular-nums">
+							{checked.size} selected
+							{hiddenChecked > 0 && <span className="text-muted-foreground" title="In collapsed groups; the bulk actions include them">{` · ${hiddenChecked} hidden`}</span>}
+						</span>
 						<Button variant="ghost" size="sm" onClick={() => setChecked([])}>
 							Clear
 						</Button>
@@ -3687,7 +3691,9 @@ function TextField({ id, field, onChange, className }: { id: string; field: Extr
 function PlainTextField({ id, field, onChange, className }: { id: string; field: Extract<Field, { type: "text" }>; onChange: (v: string) => void; className?: string }) {
 	const [v, setV] = useState(field.value);
 	useEffect(() => setV(field.value), [field.value]);
-	const commit = () => v !== field.value && onChange(v);
+	// ↵ then leaving is one commit.
+	const send = useCommit(field.value, onChange);
+	const commit = () => send(v);
 	return <Input id={id} type={field.sensitive ? "password" : "text"} className={className} value={v} placeholder={field.placeholder} onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && commit()} />;
 }
 

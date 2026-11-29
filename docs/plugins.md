@@ -941,7 +941,8 @@ Nest rows with `Row.children` as usual, `open: true` to start expanded.
 With `ui.context-select`, the table's `contextSelect: true` lets people select context rows
 like any other, so the keyboard moves through them in place. Give a context row the actions,
 `targets` and `pane` of the row it stands for: they show as usual, and every event from it
-(actions, pane events, `select`) carries `rowId`: that row's id, so it acts as that row. While
+(actions, pane events, `select`) carries `rowId`: that row's id, so it acts as that row. A drop
+before it sends `reorder` with `before`: that row's id too, with the section the drop is in. While
 a row or one of its context rows is selected, the others are drawn with a soft version of the
 selection color, showing they're the same thing.
 
