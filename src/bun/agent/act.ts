@@ -583,7 +583,7 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 		const kept = personOnly(declared, chosen.form, spot.field.id);
 		if (kept) {
 			const why = kept.describe?.trim();
-			return { refused: `${labelled(spot.field.label || spot.field.id, spot.field.id)} is the person's; ${why ? `${why}${/[.!?…]$/.test(why) ? "" : "."}` : "agents can't fill it."} Nothing was done.`, reason: "person-only field" };
+			return { refused: `${labelled(spot.field.label || spot.field.id, spot.field.id)} is the person's: agents can't fill it.${why ? ` ${why}${/[.!?…]$/.test(why) ? "" : "."}` : ""} Nothing was done.`, reason: "person-only field" };
 		}
 		if (!fillable(spot.field)) return { refused: `${labelled(spot.field.label || spot.field.id, spot.field.id)} is a secret or sensitive field: agents can't fill it. Ask the person to. Nothing was done.`, reason: "secret field" };
 		if (entries.some((e) => e.field.id === spot!.field.id)) return { refused: `Two keys name the field ${quote(spot.field.id)}; pass it once. Nothing was done.`, reason: "field named twice" };

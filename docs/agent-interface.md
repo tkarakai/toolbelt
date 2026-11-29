@@ -478,7 +478,7 @@ other agents' and the person's screens never show them.
   read as "person only" with its `describe` (`read_screen` text; `personOnly` and
   `personOnlyDescribe` in JSON), named as not fillable in `list_screens` ("details (write; person
   only, not fillable: store)"), and refused by `fill_form` before anything is sent: "<Field> is the
-  person's; <describe> Nothing was done." (audited `person-only field`). The host refuses such a
+  person's: agents can't fill it. <describe> Nothing was done." (audited `person-only field`). The host refuses such a
   field event too. The person's own edits are unchanged.
 - The core resolves the event (`checkEvent`) before anything is asked, and the host checks it again
   against the instance's tree as it sends it (`PluginHost.agentEvent`).

@@ -31,7 +31,7 @@
 		{
 			"call": "fill_form",
 			"args": { "plugin": "errands", "screen": "list", "form": "details", "row": "e4", "values": { "store": "hardware" } },
-			"expect": { "refused": true, "contains": ["Store is the person's; Ask the person to move an errand to another store. Nothing was done."] }
+			"expect": { "refused": true, "contains": ["Store is the person's: agents can't fill it. Ask the person to move an errand to another store. Nothing was done."] }
 		}
 	],
 	"expect": {

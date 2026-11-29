@@ -262,7 +262,7 @@ describe("the core asks for a preview while it asks the person", () => {
 		const before = world.journal().length;
 		const refused = await core().call(s, "fill_form", { plugin: "errands", form: "details", row: "e4", values: { store: "hardware" } });
 		expect(refused).toMatchObject({ isError: true, kind: "refused" });
-		expect(refused.text).toBe("Store is the person's; Ask the person to move an errand to another store. Nothing was done.");
+		expect(refused.text).toBe("Store is the person's: agents can't fill it. Ask the person to move an errand to another store. Nothing was done.");
 		expect(core().state().approvals).toEqual([]);
 		expect(world.journal().length).toBe(before);
 		expect(world.audit().filter((e) => e.session === s.id).at(-1)).toMatchObject({ operation: "fill_form", outcome: "denied", detail: "person-only field" });
