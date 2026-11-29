@@ -445,8 +445,10 @@ fill_form({ plugin, screen, form, values: { [field]: value }, row?, view?, open_
   - Body: the action's label; the plugin and screen; the target rows' titles (the first 5 and a
     count); the `confirm` text; and for a dialog's main action, the dialog's title with its
     field labels and current values.
-  - Buttons: **Deny**, **Allow once** and, for an uncovered write, **Allow changes in OnTrack**
-    with a duration (the existing `GRANT_DURATIONS`, default today).
+  - Buttons: **Deny** and one primary **Allow** button. For an uncovered write it is a split
+    button whose menu chooses between **Allow once** (always the default) and allowing changes
+    in OnTrack for one of the existing `GRANT_DURATIONS`; the button's label says which it will
+    do. For a call that asks every time it is a plain **Allow once**.
   - Destructive actions use the destructive button tone.
 - **Write grants** are `{ client, plugin, granted, until, duration }`, saved beside view grants
   (session ones in memory). They are listed with view grants in Settings → Agents and can be

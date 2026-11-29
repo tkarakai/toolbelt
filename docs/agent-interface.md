@@ -24,7 +24,7 @@ in [plans/agent-interface.md](../plans/agent-interface.md) and
 | Wiring for the app and the browser preview | `src/bun/agent/index.ts`, `src/bun/index.ts`, `scripts/preview.ts` |
 | `toolbelt` CLI, stdio MCP shim, skill file | `src/cli/toolbelt.ts`, `src/cli/SKILL.md` |
 | Settings → Agents | `src/ui/Agents.tsx` |
-| The approval dialogs (view and change) and "Shown by" notice on the person's screens | `src/ui/AgentPrompts.tsx` |
+| The approval dialogs (view and change) and "Shown by" notice on the person's screens; their Allow split button and its choices | `src/ui/AgentPrompts.tsx`; `src/ui/components/allow-button.tsx`, `src/ui/lib/approval-choice.ts` |
 | Views and instances (SDK, host, the person's saved view) | `src/shared/views.ts`, `src/sdk/index.ts`, `src/bun/host.ts`, `src/bun/views.ts`; see [plugins.md](plugins.md#views) |
 
 ## Access
@@ -387,9 +387,14 @@ It needs the plugin at `read` access.
   one is enough) and the full `view` to call again with; otherwise it says the screen has no such
   row, with close ids.
 - **A view-control grant.** The first call from an agent (by client name) without a grant asks
-  on every open person's screen: the dialog (`ViewApprovalDialog`) names the agent and what it
-  wants to show, offers how long to allow it (this session, 1 hour, today, 7 days, 30 days;
-  default today; never forever) and counts down. The call waits up to 60 s (`approvalMs`). No
+  on every open person's screen: the dialog (`ViewGrantDialog`, shown by `ViewApprovalDialog`)
+  names the agent and what it wants to show and counts down. Its footer is **Deny** and one
+  primary **Allow** split button (`AllowButton`, `src/ui/components/allow-button.tsx`): the chevron
+  opens a menu of how long to allow it (this session, 1 hour, today, 7 days, 30 days; never
+  forever), choosing only relabels the button ("Allow until midnight", "Allow for 7 days") and the
+  line above the footer, and pressing it answers with that duration. Every dialog starts on today;
+  view grants are always timed, so there is no "once". The Allow button has the focus, so Enter
+  allows; Esc or closing the dialog refuses. The call waits up to 60 s (`approvalMs`). No
   answer or a refusal returns a refusal and changes nothing; the two say so differently (no answer:
   ask whether to try again; refused: don't ask again unless the person asks). Saved grants
   (`settings.json` → `agents.grants`) end at their time; a this-session grant lives in memory and
@@ -486,9 +491,21 @@ other agents' and the person's screens never show them.
   "<agent> wants to run “<label>”" (or "change “<form>”"), the plugin and screen, what the effect
   means, the target rows' titles (the first 5 and a count), the plugin's `confirm` text, and for an
   action in a dialog, the dialog's title with its field labels and current values (for a fill, the
-  values it sets). Buttons: **Deny** (focused), **Allow once** (destructive tone for destructive
-  actions) and, for an uncovered write, **Allow changes in <plugin>** with a duration
-  (`GRANT_DURATIONS`, default today). Closing the dialog denies.
+  values it sets). The footer is **Deny** and one primary **Allow** button (`AllowButton`; choices,
+  labels and answers in `src/ui/lib/approval-choice.ts`):
+  - For an uncovered write it is a split button. Its chevron opens a menu: **Allow once**, then
+    under "Allow changes in <plugin> for…" the `GRANT_DURATIONS` (this session, 1 hour, today,
+    7 days, 30 days), the current choice marked with the `selected` token. Choosing only changes
+    the choice: the button's label ("Allow once", "Allow for this session", "Allow for 1 hour",
+    "Allow until midnight", "Allow for 7 days", "Allow for 30 days") and the line above the footer
+    ("<agent> will make this change. Until midnight it can also make other changes in <plugin>
+    without asking.") follow it, and pressing the button answers: `scope: "once"`, or
+    `scope: "grant"` with the duration. Every dialog starts on Allow once; no wider choice carries
+    over to the next dialog.
+  - For a call a grant never covers (`external`, `destructive`, or `confirm`) it is a plain
+    **Allow once** (destructive tone for destructive actions), with no menu and no grant line.
+  - The Allow button has the focus, so Enter allows, except for a destructive action, where
+    **Deny** keeps the focus. Esc (once the menu is closed) or closing the dialog denies.
 - **Re-resolution:** after Allow, the core resolves the call again against the acting instance's
   current tree and sends only if it matches what the person approved (the same action and payload,
   rows and their titles, `confirm` text, and for a dialog, its values; for a fill, the same form,
@@ -507,7 +524,8 @@ other agents' and the person's screens never show them.
 
 ### Write grants
 
-**Allow changes in <plugin>** saves `{ client, plugin, granted, until, duration }` in
+Allowing a change with a duration (the Allow button's menu under "Allow changes in <plugin>
+for…") saves `{ client, plugin, granted, until, duration }` in
 `settings.json` → `agents.writeGrants` (a this-session grant lives in memory and ends with its
 session; a grouped CLI session keeps it while a later command may continue the group). A grant
 covers this agent (by client name) in that plugin, for `write` actions without `confirm` and
@@ -594,7 +612,7 @@ Three layers run in `bun test` (and so in CI), without a model:
 
 | Layer | Where | What it checks |
 | --- | --- | --- |
-| Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/views.test.ts`, `test/sdk.test.ts` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling |
+| Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/views.test.ts`, `test/sdk.test.ts`, `test/approval-choice.test.tsx` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling; the approval dialogs' Allow button (choices, default, labels, the answer per choice, no menu for calls that always ask) |
 | Scenarios | `test/agent-scenarios.test.ts`, `test/agent-scenarios/` | Life-like prompts with the tool calls an agent makes to answer them, run through every channel each lists, against real plugin processes |
 | MCP conformance | `test/agent-mcp-conformance.test.ts` | Both eras: acting refusals and denials as `isError` results, progress and cancellation during an approval wait; modern `server/discover`, `_meta` checks (`-32602`, `-32022`), `resultType`, server identity and cache hints, removed methods, `subscriptions/listen` (acknowledgment, tagging, cancel), both eras on one connection, and the shim reopening modern streams; legacy version negotiation (also unsupported versions), tool input schemas compiled as JSON Schema 2020-12 in strict mode, annotations, JSON-RPC error codes (-32601, -32602, -32600, -32700), refusals as `isError` results, in-order answers, hello-less connections, resources (list, read, templates, subscribe and unsubscribe, `list_changed`) |
 

@@ -8,11 +8,12 @@ import { Bot, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { AllowButton } from "@/components/allow-button";
 import { agentsRequest, useAgents } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { allowAnswer, approvalChoices, changeSentence, defaultChoice, denyAnswer, viewSentence, type ApprovalChoice } from "@/lib/approval-choice";
 import { pillClass } from "./renderer/colors";
-import { DEFAULT_GRANT, GRANT_DURATIONS, type ChangeRequest, type GrantDuration, type ViewApproval } from "../shared/agents";
+import type { ChangeRequest, GrantDuration, ViewApproval } from "../shared/agents";
 
 async function run(request: Parameters<typeof agentsRequest>[0]) {
 	try {
@@ -33,23 +34,19 @@ function useSecondsLeft(at: number | undefined) {
 	return at ? Math.max(0, Math.ceil((at - now) / 1000)) : 0;
 }
 
-/** How long to allow it: the grant durations, today by default. */
-function DurationSelect({ value, onChange, label }: { value: GrantDuration; onChange: (d: GrantDuration) => void; label: string }) {
-	return (
-		<Select value={value} onValueChange={(v) => onChange(v as GrantDuration)}>
-			<SelectTrigger size="sm" className="w-36" aria-label={label}>
-				<SelectValue />
-			</SelectTrigger>
-			<SelectContent position="popper" align="end">
-				{GRANT_DURATIONS.map((d) => (
-					<SelectItem key={d.id} value={d.id}>
-						{d.label}
-					</SelectItem>
-				))}
-			</SelectContent>
-		</Select>
-	);
-}
+/** The line above the footer: what pressing Allow will do, read out when the choice changes. */
+const Explanation = ({ children }: { children: string }) => (
+	<p aria-live="polite" className="text-sm break-words text-muted-foreground">
+		{children}
+	</p>
+);
+
+/** "It waits 55s for your answer", ticking. */
+const Countdown = ({ left }: { left: number }) => (
+	<span className="mr-auto text-xs text-muted-foreground tabular-nums" aria-live="off">
+		It waits {left}s for your answer
+	</span>
+);
 
 /** What a change does, in a sentence, by its declared effect. */
 const EFFECT_TEXT: Record<ChangeRequest["effect"], (plugin: string) => string> = {
@@ -68,20 +65,22 @@ const EFFECT_PILL: Record<ChangeRequest["effect"], { label: string; tone: "defau
 /**
  * An agent asking to run an action or fill a form. Everything shown is what ToolBelt resolved in
  * the agent's copy of the screen: the action's label, the plugin and screen, the rows' titles, the
- * plugin's own question and the dialog's values. "Allow changes in <plugin>" is offered only for a
- * plain write.
+ * plugin's own question and the dialog's values. The Allow button's menu offers "Allow changes in
+ * <plugin>" for a while only for a plain write; it always opens on "Allow once".
  */
 function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { change: ChangeRequest } }) {
 	const c = approval.change;
-	const [duration, setDuration] = useState<GrantDuration>(DEFAULT_GRANT);
+	// Keyed by the approval: every dialog starts on "Allow once".
+	const [choice, setChoice] = useState<ApprovalChoice>(defaultChoice({ kind: "change" }));
 	const left = useSecondsLeft(approval.expires);
-	useEffect(() => setDuration(DEFAULT_GRANT), [approval.id]);
-	const answer = (allow: boolean, scope: "once" | "grant" = "once") => void run({ operation: "answer", id: approval.id, allow, duration, scope });
+	const deny = () => void run(denyAnswer(approval.id));
+	const allow = () => void run(allowAnswer(approval.id, "change", choice));
+	const choices = approvalChoices({ kind: "change", grantable: c.grantable });
 	const destructive = c.effect === "destructive";
 	const pill = EFFECT_PILL[c.effect];
 	const more = c.rowCount - c.rows.length;
 	return (
-		<Dialog open onOpenChange={(open) => !open && answer(false)}>
+		<Dialog open onOpenChange={(open) => !open && deny()}>
 			<DialogContent showCloseButton={false} className="sm:max-w-lg">
 				<DialogHeader>
 					<DialogTitle icon={destructive ? <TriangleAlert className="size-5 text-destructive" /> : <Bot className="size-5" />}>
@@ -138,27 +137,16 @@ function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { change:
 						</div>
 					)}
 				</div>
-				{c.grantable && (
-					<div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
-						<span className="min-w-0">Or let {approval.client} make changes in {c.pluginName} without asking, for</span>
-						<div className="flex flex-wrap items-center gap-2">
-							<DurationSelect value={duration} onChange={setDuration} label={`How long to let ${approval.client} make changes in ${c.pluginName}`} />
-							<Button variant="secondary" onClick={() => answer(true, "grant")}>
-								Allow changes in {c.pluginName}
-							</Button>
-						</div>
-					</div>
-				)}
+				{choices.length > 1 && <Explanation>{changeSentence(choice, approval.client, c.pluginName)}</Explanation>}
 				<DialogFooter className="flex-row flex-wrap items-center justify-end gap-2">
-					<span className="mr-auto text-xs text-muted-foreground tabular-nums" aria-live="off">
-						It waits {left}s for your answer
-					</span>
-					<Button variant="outline" autoFocus onClick={() => answer(false)}>
-						Deny
-					</Button>
-					<Button variant={destructive ? "destructive" : "default"} onClick={() => answer(true)}>
-						Allow once
-					</Button>
+					<Countdown left={left} />
+					{/* Enter answers with the Allow button, except for a destructive change, where Deny keeps the focus. */}
+					<div className="ml-auto flex min-w-0 items-center gap-2">
+						<Button variant="outline" autoFocus={destructive} onClick={deny}>
+							Deny
+						</Button>
+						<AllowButton choices={choices} choice={choice} onChoose={setChoice} onAllow={allow} heading={`Allow changes in ${c.pluginName} for…`} destructive={destructive} autoFocus={!destructive} />
+					</div>
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
@@ -169,14 +157,21 @@ function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { change:
 export function ViewApprovalDialog() {
 	const state = useAgents();
 	const approval = state?.approvals[0];
-	const [duration, setDuration] = useState<GrantDuration>(DEFAULT_GRANT);
-	const left = useSecondsLeft(approval?.expires);
-	useEffect(() => setDuration(DEFAULT_GRANT), [approval?.id]);
 	if (!approval) return null;
 	if (approval.change) return <ChangeApprovalDialog key={approval.id} approval={approval as ViewApproval & { change: ChangeRequest }} />;
-	const answer = (allow: boolean) => void run({ operation: "answer", id: approval.id, allow, duration });
+	return <ViewGrantDialog key={approval.id} approval={approval} />;
+}
+
+/**
+ * An agent asking to change what the person's screens show. View grants are always timed, so the
+ * Allow button's menu offers only durations; every dialog starts on today.
+ */
+function ViewGrantDialog({ approval }: { approval: ViewApproval }) {
+	const [choice, setChoice] = useState<ApprovalChoice>(defaultChoice({ kind: "view" }));
+	const left = useSecondsLeft(approval.expires);
+	const deny = () => void run(denyAnswer(approval.id));
 	return (
-		<Dialog open onOpenChange={(open) => !open && answer(false)}>
+		<Dialog open onOpenChange={(open) => !open && deny()}>
 			<DialogContent showCloseButton={false} className="sm:max-w-md">
 				<DialogHeader>
 					<DialogTitle icon={<Bot className="size-5" />}>{approval.client} wants to change your view</DialogTitle>
@@ -184,20 +179,15 @@ export function ViewApprovalDialog() {
 						It wants to show you <span className="font-medium text-foreground">{approval.what}</span> on every ToolBelt screen you have open, here and on paired devices, as if you had set it yourself. You can put your view back with Restore.
 					</DialogDescription>
 				</DialogHeader>
-				<label className="flex flex-wrap items-center justify-between gap-3 text-sm">
-					<span>Allow it to change your view for</span>
-					<DurationSelect value={duration} onChange={setDuration} label="How long to allow it" />
-				</label>
+				<Explanation>{viewSentence(choice as GrantDuration, approval.client)}</Explanation>
 				<DialogFooter className="flex-row flex-wrap items-center justify-end gap-2">
-					<span className="mr-auto text-xs text-muted-foreground tabular-nums" aria-live="off">
-						It waits {left}s for your answer
-					</span>
-					<Button variant="outline" onClick={() => answer(false)}>
-						Don’t allow
-					</Button>
-					<Button autoFocus onClick={() => answer(true)}>
-						Allow
-					</Button>
+					<Countdown left={left} />
+					<div className="ml-auto flex min-w-0 items-center gap-2">
+						<Button variant="outline" onClick={deny}>
+							Deny
+						</Button>
+						<AllowButton choices={approvalChoices({ kind: "view" })} choice={choice} onChoose={setChoice} onAllow={() => void run(allowAnswer(approval.id, "view", choice))} heading={`Let ${approval.client} change your view for…`} autoFocus />
+					</div>
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>

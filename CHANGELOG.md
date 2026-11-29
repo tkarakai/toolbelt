@@ -2,6 +2,7 @@
 
 ## Unreleased
 - Agents know which plugins they may change: ToolBelt's status tells them each plugin's access, and when a plugin supports acting but you allow agents only to read it, they're told that it's your choice in Settings → Agents → Plugin access, instead of that the plugin doesn't allow it.
+- Approval dialogs have one Allow button: its menu chooses between allowing once and allowing changes for a while (or, for showing you a screen, how long), and the button and the line above it say which it will do. Every dialog starts on Allow once; choosing in the menu doesn't answer until you press the button.
 
 ## 0.10.0 — 2026-11-28
 - **Plugins need upgrading.** ToolBelt speaks plugin protocol 3 and runs only plugins built for it; older plugins show that they need an update until their next release. Plugins now declare what each of their actions does (whether it only changes the view, changes their data, reaches outside ToolBelt or deletes something), which lets ToolBelt ask you before an agent changes anything.
