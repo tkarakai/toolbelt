@@ -427,6 +427,27 @@ describe("MCP conformance: acting", () => {
 			if (era === "modern") expect(json.resultType).toBe("complete");
 		});
 
+		test(`${era}: while the person inspects an approval's details, progress says so and the wait grows`, async () => {
+			const { send, client } = await connect(initialize);
+			const id = `inspect-${era}`;
+			const start = client.notifications().length;
+			send({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "run_action", arguments: { plugin: "errands", screen: "list", action: "remove", row: "e4" }, ...meta({ progressToken: `inspect-${era}` }) } });
+			const asked = await until(() => acting.agents.core.state().approvals.find((a) => a.change), 4000, "the approval");
+			await Bun.sleep(1200);
+			acting.agents.handle({ operation: "inspecting", id: asked.id });
+			const progress = await until(() => client.notifications().slice(start).find((n) => n.method === "notifications/progress" && (n.params as { message?: string }).message === "The person is inspecting the details in ToolBelt"), 4000, "inspecting progress");
+			// The total is the wait so far plus approvalMs from the signal: past the first 3 s.
+			expect(progress.params).toMatchObject({ progressToken: `inspect-${era}`, total: 4 });
+			// Progress only ever increases.
+			const values = client.notifications().slice(start).filter((n) => n.method === "notifications/progress").map((n) => (n.params as { progress: number }).progress);
+			expect(values.every((v, i) => i === 0 || v > values[i - 1]!)).toBe(true);
+			expect(acting.agents.core.state().approvals.find((a) => a.id === asked.id)!.expires).toBeGreaterThan(asked.expires);
+			acting.agents.handle({ operation: "answer", id: asked.id, allow: false });
+			const reply = await until(() => client.lines.map((l) => JSON.parse(l)).find((m) => m.id === id), 4000, "the result");
+			expect(reply.result.isError).toBe(true);
+			expect((await acting.state()).removed).toEqual([]);
+		});
+
 		test(`${era}: an approval wait reports progress, and cancelling withdraws its dialog`, async () => {
 			const { send, client } = await connect(initialize);
 			const id = `wait-${era}`;

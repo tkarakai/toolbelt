@@ -229,7 +229,7 @@ describe("the core acting on real plugins", () => {
 		const s = core.openSession("granted-agent", "interactive");
 		const pending = core.call(s, "fill_form", { plugin: "errands", form: "details", row: "e4", values: { note: "x" } });
 		const asked = await until(() => core.state().approvals.find((a) => a.change), 4000, "the approval");
-		expect(asked.change).toMatchObject({ kind: "fill", label: "details", effect: "write", rows: ["Order birthday cake"], rowCount: 1, grantable: true, fields: { values: [{ label: "Note", value: "x" }] } });
+		expect(asked.change).toMatchObject({ kind: "fill", label: "details", effect: "write", targets: [{ id: "e4", title: "Order birthday cake", details: true }], rowCount: 1, grantable: true, fields: { values: [{ label: "Note", value: "x" }] } });
 		world.agents.handle({ operation: "answer", id: asked.id, allow: true, scope: "grant", duration: "hour" });
 		await pending;
 		expect(world.settings().writeGrants).toMatchObject([{ client: "granted-agent", plugin: "errands", duration: "hour" }]);

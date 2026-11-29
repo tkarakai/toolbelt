@@ -56,6 +56,9 @@ export type WorldOptions = {
 	hostVersion?: string;
 	/** Writes plugin data into `<data>/<plugin id>/` before the plugins start. */
 	prepare?: (data: string) => void | Promise<void>;
+	/** How long approvals wait (default 3 s), and at most while the person inspects details (default 5 minutes). */
+	approvalMs?: number;
+	inspectMs?: number;
 };
 
 /** ToolBelt with the fixture plugins and the agent interface, in temporary folders. */
@@ -99,7 +102,8 @@ export async function createWorld(setup: Scenario["setup"] = {}, options: WorldO
 		changed: () => {},
 		now: options.now ?? (() => NOW),
 		holdMs: 5000,
-		approvalMs: 3000,
+		approvalMs: options.approvalMs ?? 3000,
+		...(options.inspectMs ? { inspectMs: options.inspectMs } : {}),
 		settleRenderMs: 300,
 		person: {
 			devices: () => [{ name: "the Mac", kind: "mac" as const, showing: devices.window }, ...devices.paired.map((d) => ({ name: d.name, kind: "device" as const, showing: d.connected }))],
@@ -207,6 +211,14 @@ export async function createWorld(setup: Scenario["setup"] = {}, options: WorldO
 			} else if ("toast" in action) {
 				const id = host.event(action.toast.plugin, "toast", action.toast.action, action.toast.payload);
 				await until(() => id !== null && settled.has(id), 4000, `${action.toast.plugin} to answer its toast's ${action.toast.action}`);
+			} else if ("inspect" in action) {
+				// The approval dialog's View details: the panel fetches what was kept, and tells the core the person is looking.
+				const asked = await until(() => agents.core.state().approvals.find((a) => a.change), 4000, "a change approval to inspect");
+				const details = agents.handle({ operation: "approvalDetails", id: asked.id, ...(action.inspect === "dialog" ? {} : { target: action.inspect }) });
+				if (!details) throw new Error(`no details were kept for ${action.inspect}`);
+				agents.handle({ operation: "inspecting", id: asked.id });
+				const after = agents.core.state().approvals.find((a) => a.id === asked.id);
+				if (!after || after.expires < asked.expires) throw new Error("inspecting didn't keep the approval waiting");
 			} else if ("revoke" in action) {
 				// "*": every agent's grants, view and write.
 				const state = agents.core.state();

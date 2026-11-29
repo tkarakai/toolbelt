@@ -191,6 +191,20 @@ loaded on first use, behind same-size placeholders, to keep the main bundle smal
 `rowId` to its events and draws cards as sections; inline forms get their text-like controls
 from `[data-inline-form]` rules in `index.css`. The table ignores keys from inside the drawer
 (`[data-inspector]`), whose Esc hands the keyboard back to the table.
+**Read-only mode** (`renderer/read-only.tsx`) draws plugin content to look at, not to use: an
+approval's View details (`ReadOnlyDetails` in `Render.tsx`, docs/agent-interface.md, Approvals)
+renders a kept row drawer (`pane`, else `RowDetails`) or dialog with the same components. Its
+`emit` does nothing, and `withoutActions` first takes every action out of the content: tables'
+row and bulk actions, drag and ↵ action, cards', list items' and detail items' actions, a list's
+and a tags field's `open`, a timeline's edit and entry actions, and composer nodes. Components
+consult the `ReadOnly` context for what remains interactive. Forms and page controls render inside
+a disabled fieldset (`Frozen`), so their values show but nothing takes input or editing focus;
+`[data-read-only]` in `index.css` undoes the disabled fading. Markdown fields render as formatted
+text instead of their editors, and composers draw nothing. Sensitive and secret fields stay masked
+as everywhere. Presentation stays live: collapsing cards, "Show all", list and timeline focus,
+copying a value and scrolling. Collapsed-card state is keyed by the approval
+(`SurfaceContext`), apart from the screens'. It doesn't use `inert`, which would stop scrolling
+and collapsing.
 Tables can declare `sections`, nested up to `MAX_SECTION_DEPTH` levels, mark rows `unread`, send
 `select` once the selection rests 400 ms, and let people drag rows between sections.
 `shared/sections.ts` places a row whose group names a nested section under its ancestors
@@ -447,8 +461,9 @@ plugin's `navigate` carries), after the person grants it on those screens for a 
 `run_action` and `fill_form` act in a private instance per session and screen
 (`agent:<session>:<screen>`): the core resolves the agent's names against that instance's tree
 (`src/bun/agent/act.ts` over the resolver's `offerings`), asks the person on ToolBelt's own screens
-when the declared effect calls for it (host-drawn, showing the host's resolution), resolves again
-after an Allow and sends through `PluginHost.agentEvent`. Write grants, limits, routing and audit
+when the declared effect calls for it (host-drawn, showing the host's resolution, with each
+target's details drawer kept for View details), resolves again after an Allow and sends through
+`PluginHost.agentEvent`. Write grants, limits, routing and audit
 are in agent-interface.md.
 
 ## Keyboard

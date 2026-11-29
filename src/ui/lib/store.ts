@@ -10,7 +10,7 @@ import { inApp } from "./device";
 import { createSocketTransport, type ConnectionStatus } from "./connection";
 import { deviceLabel, installContext } from "./install";
 import type { RemoteAccessRequest, RemoteAccessState } from "../../shared/remote";
-import type { AgentsRequest, AgentsState, AuditFilter, AuditPage } from "../../shared/agents";
+import type { AgentsRequest, AgentsState, ApprovalDetails, AuditFilter, AuditPage } from "../../shared/agents";
 import type { Node } from "../../shared/protocol";
 import type { PluginInfo, ToolbeltRPC, UpdateState } from "../../shared/rpc";
 import {
@@ -470,10 +470,17 @@ function setAgents(next: AgentsState) {
   agentsListeners.forEach((l) => l());
 }
 /** Runs a Settings → Agents operation; the new state also arrives as a message. */
-export async function agentsRequest(request: Exclude<AgentsRequest, { operation: "audit" }>) {
+export async function agentsRequest(request: Exclude<AgentsRequest, { operation: "audit" | "approvalDetails" }>) {
   const next = (await rpc.request.agents(request)) as AgentsState;
   setAgents(next);
   return next;
+}
+/**
+ * What a pending change's target row (or, without `target`, its dialog) showed when the agent
+ * asked: null once the approval isn't pending. Fetched only when the person opens View details.
+ */
+export async function approvalDetails(id: string, target?: string) {
+  return (await rpc.request.agents({ operation: "approvalDetails", id, ...(target !== undefined ? { target } : {}) })) as ApprovalDetails | null;
 }
 /** A page of agent activity, newest first: older than `before`, or newer than `after`. */
 export async function agentAudit(query: { before?: number; after?: number; limit?: number; filter?: AuditFilter }) {

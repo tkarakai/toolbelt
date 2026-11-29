@@ -1,5 +1,6 @@
 // The agent interface (docs/agent-interface.md): what AI agents may reach in ToolBelt, and what
 // Settings → Agents shows about them. Shared by the main process, the renderer and the CLI.
+import type { Dialog, Row } from "./protocol";
 
 /** How far agents may go with a plugin: hidden, read its screens, or also run its actions and fill its forms. */
 export const AGENT_ACCESS = ["none", "read", "act"] as const;
@@ -229,8 +230,8 @@ export type ChangeRequest = {
 	/** The action's label, or the form's title. */
 	label: string;
 	effect: ActionEffect;
-	/** Titles of the first rows it acts on (at most 5), and how many rows in all. */
-	rows: string[];
+	/** The rows it acts on (every one, at most `BULK_ROWS`): the dialog lists the first 5 and a count. */
+	targets: ChangeTarget[];
 	rowCount: number;
 	/** The plugin's own question (`confirm`). */
 	confirm?: string;
@@ -238,7 +239,23 @@ export type ChangeRequest = {
 	fields?: { title?: string; values: { label: string; value: string }[] };
 	/** Whether "Allow changes in <plugin>" is offered: a write that no grant covers and that doesn't ask every time. */
 	grantable: boolean;
+	/** For an action in a dialog: whether the dialog's content was kept for View details. */
+	dialogDetails?: boolean;
 };
+
+/**
+ * A row an agent's change acts on, as the approval shows it: its id, title, and whether what its
+ * details drawer showed when the agent asked was kept (View details, `approvalDetails`).
+ */
+export type ChangeTarget = { id: string; title: string; details: boolean };
+
+/**
+ * What a row's details drawer, or a dialog, showed when the agent asked, kept for the life of its
+ * approval and fetched on demand (`approvalDetails`). A row keeps its `pane`, else its `details`
+ * and `stats`, else details built from its cells under their column titles; its cells give the
+ * drawer's header. `cut`: it was longer than ToolBelt keeps (`DETAILS_VALUES`), and the rest isn't shown.
+ */
+export type ApprovalDetails = { kind: "row"; row: Row; cut: boolean } | { kind: "dialog"; dialog: Dialog; cut: boolean };
 
 /** An agent asking the person: to change what their screens show, or to make a change (`change`). */
 export type ViewApproval = {
@@ -297,6 +314,13 @@ export type AgentsRequest =
 	 * (allow changes in that plugin for `duration`, offered only when the request is grantable).
 	 */
 	| { operation: "answer"; id: string; allow: boolean; duration?: GrantDuration; scope?: "once" | "grant" }
+	/**
+	 * View details: what a change's target row (`target`, its id), or without one its dialog, showed
+	 * when the agent asked. Answers null once the approval isn't pending, or for what wasn't kept.
+	 */
+	| { operation: "approvalDetails"; id: string; target?: string }
+	/** The person has a change's details open: the agent waits longer for the answer (`INSPECT_MS` at most). */
+	| { operation: "inspecting"; id: string }
 	| { operation: "revokeGrant"; client: string }
 	| { operation: "revokeWriteGrant"; client: string; plugin: string }
 	/** Put back the person's view from before an agent changed it, or keep it and drop the notice. */

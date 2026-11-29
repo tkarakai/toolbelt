@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Approval dialogs have View details: before allowing an agent's change you can open everything the details drawer shows for each item it acts on (and a dialog's full content before its Save), as it was when the agent asked, read only and without the plugin's buttons. With several items, step through them with previous and next. While you look, the agent waits longer for your answer, up to 5 minutes from when it asked, and the countdown shows it. If an item you're asked to delete changes before you allow it, nothing is deleted and the agent is told it changed since you looked.
 
 ## 0.10.1 — 2026-11-29
 - Approval dialogs have one Allow button: its menu chooses between allowing once and allowing changes for a while (or, for showing you a screen, how long), and the button and the line above it say which it will do. Every dialog starts on Allow once; choosing in the menu doesn't answer until you press the button.

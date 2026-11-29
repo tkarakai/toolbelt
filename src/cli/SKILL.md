@@ -70,11 +70,12 @@ request was refused or failed (unknown plugin, screen, table or option, plugin n
   `act` its main action. Run them directly from that one shell: a command in a pipe (`toolbelt
   act … | head`), a subshell or a new shell is another session, without your draft. View flags (or `--person`) on `act`/`fill` change that copy's view first;
   use `--person` to act on a row you found with `read --person`.
-- Changes ask the person on their ToolBelt screens and the command waits up to a minute. Run a
-  change only when the person asked for it or agreed, and say what you're about to do. Exit code 2
-  with "didn't allow": don't ask again unless they ask; "didn't answer": ask whether to try again;
-  "the screen changed": read it again first. "Nobody can approve this": ask the person to open
-  ToolBelt, or whether to pass `--open-window`.
+- Changes ask the person on their ToolBelt screens and the command waits up to a minute (up to 5
+  while they look at the details). Run a change only when the person asked for it or agreed, and
+  say what you're about to do. Exit code 2 with "didn't allow": don't ask again unless they ask;
+  "didn't answer": ask whether to try again; "the screen changed" or "changed since the person
+  looked": read it again first. "Nobody can approve this": ask the person to open ToolBelt, or
+  whether to pass `--open-window`.
 - A row the view hides is refused with the view that shows it: pass that view. Bulk actions take
   at most 200 rows. Toasts, clipboard text and navigation an action causes come back to you in the
   result; nothing reaches the person's clipboard or moves their screens (use `show` for that).

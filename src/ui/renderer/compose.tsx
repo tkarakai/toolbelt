@@ -14,6 +14,7 @@ import { KeyHint } from "@/components/key-hint";
 import { ArrowUp } from "lucide-react";
 import { FloatingSurface } from "./floating-context";
 import { Markdown, type Emit } from "./Render";
+import { ReadOnly } from "./read-only";
 import { payloadFor } from "../../shared/actions";
 
 /** The row whose drawer pane holds what's rendered (its events carry it as `rowId`). */
@@ -224,6 +225,7 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
  * ↵ or Space. Leaving it or ⌘↵ commits; Esc puts the text back.
  */
 export function InlineMarkdown({ id, field, onChange }: { id: string; field: Extract<Field, { type: "textarea" }>; onChange: (v: string) => void }) {
+	const readOnly = useContext(ReadOnly);
 	const [editing, setEditing] = useState(false);
 	const preview = useRef<HTMLDivElement>(null);
 	const done = useRef(false);
@@ -234,6 +236,13 @@ export function InlineMarkdown({ id, field, onChange }: { id: string; field: Ext
 		setEditing(false);
 		if (refocus) setTimeout(() => preview.current?.focus({ preventScroll: true }));
 	};
+	// Read-only (an approval's View details): only the formatted text, never an editor.
+	if (readOnly)
+		return (
+			<div id={id} className="-mx-2 w-[calc(100%+1rem)] px-2 py-1.5">
+				{field.value.trim() ? <Markdown text={field.value} className="space-y-2" /> : <span className="text-sm text-muted-foreground">{field.placeholder || "Empty"}</span>}
+			</div>
+		);
 	if (editing)
 		return (
 			<MarkdownBox
