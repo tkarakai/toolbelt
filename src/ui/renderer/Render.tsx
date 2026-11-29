@@ -12,6 +12,8 @@ import { DateTimeField } from "./DateTimeField";
 import { DurationField } from "./DurationField";
 import { Timeline } from "./Timeline";
 import { Composer, InlineMarkdown, MarkdownBox, PaneRow, leaveToCollection } from "./compose";
+import { Frozen, ReadOnly, withoutActions } from "./read-only";
+import type { ApprovalDetails } from "../../shared/agents";
 // Turns a plugin's UI tree into shadcn/ui components. Every node type in shared/protocol.ts
 // has one renderer here; plugins never ship their own components.
 //
@@ -339,6 +341,7 @@ function Choice({ node, emit }: { node: Extract<Node, { type: "choice" }>; emit:
 const Control = ({ node, emit }: { node: Extract<Node, { type: "segmented" | "choice" }>; emit: Emit }) => (node.type === "choice" ? <Choice node={node} emit={emit} /> : <Segmented node={node} emit={emit} />);
 
 export function Render({ node, emit }: { node: Node; emit: Emit }): ReactNode {
+	const readOnly = useContext(ReadOnly);
 	switch (node.type) {
 		case "page":
 			return <Page node={node} emit={emit} />;
@@ -392,11 +395,11 @@ export function Render({ node, emit }: { node: Node; emit: Emit }): ReactNode {
 		case "timeline":
 			return <Timeline node={node} emit={emit} />;
 		case "composer":
-			return <Composer node={node} emit={emit} />;
+			return readOnly ? null : <Composer node={node} emit={emit} />;
 		case "segmented":
-			return <Segmented node={node} emit={emit} />;
+			return <Frozen><Segmented node={node} emit={emit} /></Frozen>;
 		case "choice":
-			return <Choice node={node} emit={emit} />;
+			return <Frozen><Choice node={node} emit={emit} /></Frozen>;
 		default:
 			return <EmptyState title="Unknown component" description={`This ToolBelt can't draw “${(node as { type: string }).type}” yet.`} icon="puzzle" />;
 	}
@@ -2769,6 +2772,40 @@ function InspectorBody({ item, selected, actions, paneButtons, enter, run, emit,
 	return <RowDetails row={item.v.row} actions={actions} run={run} />;
 }
 
+const ignore: Emit = () => {};
+
+/**
+ * What a row's details drawer, or a dialog, showed when an agent asked to change it, for the
+ * approval's View details (docs/agent-interface.md, Approvals): drawn by the drawer's and the
+ * dialog's own components in read-only mode, with every action taken out and no events sent.
+ * `surface` keys presentation state (collapsed cards) apart from the screens'.
+ */
+export function ReadOnlyDetails({ details, surface }: { details: ApprovalDetails; surface: string }) {
+	const content = useMemo(() => withoutActions(details), [details]);
+	const body = (nodes: Node[]) => nodes.map((n, i) => <Render key={(n as { id?: string }).id ?? `${n.type}${i}`} node={n} emit={ignore} />);
+	return (
+		<ReadOnly.Provider value>
+			<SurfaceContext.Provider value={surface}>
+				<LocalSelectionProvider>
+					{content.kind === "dialog" ? (
+						<InDialog.Provider value>
+							<div data-read-only-details className="min-h-0 flex-1 space-y-4 overflow-auto px-4 py-4">{body(content.dialog.children)}</div>
+						</InDialog.Provider>
+					) : content.row.pane ? (
+						<PaneRow.Provider value={content.row.id}>
+							<div data-read-only-details className="min-h-0 flex-1 space-y-5 overflow-auto px-4 pt-3 pb-8">{body(content.row.pane)}</div>
+						</PaneRow.Provider>
+					) : (
+						<div data-read-only-details className="flex min-h-0 flex-1 flex-col">
+							<RowDetails row={content.row} actions={[]} run={() => {}} />
+						</div>
+					)}
+				</LocalSelectionProvider>
+			</SurfaceContext.Provider>
+		</ReadOnly.Provider>
+	);
+}
+
 /**
  * A narrow screen's details: a sheet from the bottom with a grab handle, which a downward swipe
  * (on the handle or header, or on content scrolled to its top), a tap outside or Esc closes. Editable panes get a fixed tall sheet, so it doesn't jump as they
@@ -3367,8 +3404,7 @@ const InDialog = createContext(false);
 const GROUP_LABEL = new Set<Field["type"]>(["environment", "tags", "color", "options"]);
 
 function Form({ node, emit }: { node: Extract<Node, { type: "form" }>; emit: Emit }) {
-	if (node.appearance === "inline") return <InlineForm node={node} emit={emit} />;
-	return <BoxedForm node={node} emit={emit} />;
+	return <Frozen>{node.appearance === "inline" ? <InlineForm node={node} emit={emit} /> : <BoxedForm node={node} emit={emit} />}</Frozen>;
 }
 
 /**
@@ -3596,6 +3632,7 @@ const fieldEvent = (form: string, f: Field, value: FieldValue) =>
 const openTag = (form: string, f: Field, emit: Emit) => (f.type === "tags" && f.open && !f.open.disabled ? (t: TagValue) => emit(f.open!.id, payloadFor({ kind: "action", action: f.open!.id, form, field: f.id, tag: t })) : undefined);
 
 function FieldControl({ id, field, onChange, onOpen, fill }: { id: string; field: Field; onChange: (v: FieldValue) => void; onOpen?: (tag: TagValue) => void; fill?: boolean }) {
+	const readOnly = useContext(ReadOnly);
 	switch (field.type) {
 		case "environment":
             return <EnvironmentEditor value={field.value} onChange={onChange} keychain={field.secretPrefix !== undefined} />;
@@ -3619,6 +3656,13 @@ function FieldControl({ id, field, onChange, onOpen, fill }: { id: string; field
 		case "text":
 			return <TextField id={id} field={field} onChange={onChange} className={fill ? "w-full" : "w-64"} />;
 		case "textarea":
+			// Read-only, a Markdown text is its formatted text: the editor isn't a native control a disabled form stops.
+			if (readOnly && field.markdown)
+				return (
+					<div id={id} className="w-full rounded-lg border border-input px-3 py-2 dark:bg-input/30">
+						{field.value.trim() ? <Markdown text={field.value} className="space-y-2" /> : <span className="text-sm text-muted-foreground">{field.placeholder || "Empty"}</span>}
+					</div>
+				);
 			return <TextAreaField id={id} field={field} onChange={onChange} />;
 		case "datetime":
 			return <DateTimeField id={id} field={field} onChange={onChange} />;

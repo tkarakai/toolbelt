@@ -18,13 +18,13 @@ in [plans/agent-interface.md](../plans/agent-interface.md) and
 | --- | --- |
 | Shared types: access levels, settings, sessions, audit entries, Settings → Agents requests | `src/shared/agents.ts` |
 | Core: access, the agent's view of surfaces, operations, acting, approvals, grants, sessions, audit | `src/bun/agent/core.ts`, `audit.ts` |
-| Acting: which action, form and values an agent names, a dialog's values, changes between renders | `src/bun/agent/act.ts` (over `offerings` in `src/shared/actions.ts`) |
+| Acting: which action, form and values an agent names, a dialog's values, changes between renders, what an approval keeps for View details | `src/bun/agent/act.ts` (over `offerings` in `src/shared/actions.ts`) |
 | Trees as text and JSON, redaction, paging | `src/bun/agent/serialize.ts` |
 | MCP over the agent socket | `src/bun/agent/mcp.ts`, `server.ts` |
 | Wiring for the app and the browser preview | `src/bun/agent/index.ts`, `src/bun/index.ts`, `scripts/preview.ts` |
 | `toolbelt` CLI, stdio MCP shim, skill file | `src/cli/toolbelt.ts`, `src/cli/SKILL.md` |
 | Settings → Agents | `src/ui/Agents.tsx` |
-| The approval dialogs (view and change) and "Shown by" notice on the person's screens; their Allow split button and its choices | `src/ui/AgentPrompts.tsx`; `src/ui/components/allow-button.tsx`, `src/ui/lib/approval-choice.ts` |
+| The approval dialogs (view and change) and "Shown by" notice on the person's screens; their Allow split button and its choices; View details and the renderer's read-only mode | `src/ui/AgentPrompts.tsx`; `src/ui/components/allow-button.tsx`, `src/ui/lib/approval-choice.ts`; `ReadOnlyDetails` in `src/ui/renderer/Render.tsx`, `src/ui/renderer/read-only.tsx` |
 | Views and instances (SDK, host, the person's saved view) | `src/shared/views.ts`, `src/sdk/index.ts`, `src/bun/host.ts`, `src/bun/views.ts`; see [plugins.md](plugins.md#views) |
 
 ## Access
@@ -491,10 +491,11 @@ other agents' and the person's screens never show them.
   as view approvals are; plugins never draw it. It shows only what the host resolved in the
   acting instance (`ChangeRequest` in `src/shared/agents.ts`), never text the agent supplied:
   "<agent> wants to run “<label>”" (or "change “<form>”"), the plugin and screen, what the effect
-  means, the target rows' titles (the first 5 and a count), the plugin's `confirm` text, and for an
-  action in a dialog, the dialog's title with its field labels and current values (for a fill, the
-  values it sets). The footer is **Deny** and one primary **Allow** button (`AllowButton`; choices,
-  labels and answers in `src/ui/lib/approval-choice.ts`):
+  means, the target rows' titles (the first 5 and a count) each with **View details**, the
+  plugin's `confirm` text, and for an action in a dialog, the dialog's title with its field labels
+  and current values (for a fill, the values it sets) and View details for the dialog. The footer
+  is **Deny** and one primary **Allow** button (`AllowButton`; choices, labels and answers in
+  `src/ui/lib/approval-choice.ts`):
   - For an uncovered write it is a split button. Its chevron opens a menu: **Allow once**, then
     under "Allow changes in <plugin> for…" the `GRANT_DURATIONS` (this session, 1 hour, today,
     7 days, 30 days), the current choice marked with the `selected` token. Choosing only changes
@@ -508,13 +509,54 @@ other agents' and the person's screens never show them.
     **Allow once** (destructive tone for destructive actions), with no menu and no grant line.
   - The Allow button has the focus, so Enter allows, except for a destructive action, where
     **Deny** keeps the focus. Esc (once the menu is closed) or closing the dialog denies.
+- **View details** shows what a target's details drawer, or the dialog, showed when the agent
+  asked, without asking the plugin and with no protocol change:
+  - **Kept at question time.** When the core opens a change approval it keeps, for the life of the
+    approval, each target's drawer from the acting instance's tree (`keepDetails` in `act.ts`): the
+    row's `pane` if it has one, else its `details` (with `stats`), else details built from all its
+    cells under their column titles (a list item's title, subtitle and time likewise), with the
+    row's cells for the drawer's header. For a dialog's action (its Save) it keeps the dialog's
+    content too. Each is capped at `DETAILS_VALUES` (a fifth of the tree complexity limit
+    `LIMITS.nodes`, counted the same way; lists keep their first items, text over 100,000
+    characters is cut) and marked `cut` when shortened, and each target keeps a digest of what its
+    drawer shows (`detailsDigest`). The approval sent to renderers (`ChangeRequest`) lists
+    `targets` as `{ id, title, details }` (every row, at most `BULK_ROWS`) and `dialogDetails`;
+    it carries no subtrees.
+  - **Fetched on demand.** `{ operation: "approvalDetails", id, target? }` returns a target's kept
+    drawer (`ApprovalDetails`), or without `target` the dialog's, only while that approval is
+    pending; otherwise null. It goes over the same RPC the Mac window and paired devices use, so a
+    phone fetches only what the person opens.
+  - **Read only.** The panel draws it with the renderer's read-only mode (`ReadOnlyDetails`,
+    [architecture.md](architecture.md), "Transport and rendering"): the drawer's own components,
+    values shown, no plugin buttons, composers, entry actions or drag handles, no editing, no
+    events; sensitive and secret fields stay masked. Collapsing cards, "Show all" and scrolling work.
+  - **The panel** opens over the approval dialog: a wide dialog up to 80% of the window's height
+    with its content scrolling, a full-height sheet on a phone. Its header has the target's title,
+    "As it was when <agent> asked", the countdown and **Back**; with several targets, previous and
+    next and "n of m" step through every target with details. Allow and Deny stay in the approval
+    dialog. Esc or Back goes back to it without answering. It appears in 200 ms easing out and
+    leaves in about 150 ms (reduced motion respected).
+  - **Time to look.** While the panel is open the renderer sends `{ operation: "inspecting", id }`
+    every 10 s. Each signal moves the approval's end to 60 s (`approvalMs`) from then, never past
+    5 minutes after the agent asked (`inspectMs`, `INSPECT_MS`), and the countdown shows it.
+    Closing the panel never shortens what's left. A call waiting with a `progressToken` gets
+    progress "The person is inspecting the details in ToolBelt" (within 15 s of a signal), its
+    total the new end.
 - **Re-resolution:** after Allow, the core resolves the call again against the acting instance's
   current tree and sends only if it matches what the person approved (the same action and payload,
   rows and their titles, `confirm` text, and for a dialog, its values; for a fill, the same form,
   row and fields). Otherwise nothing is sent and the call is refused with what changed (audited
-  `changed`).
-- **Answers** are worded as show_screen's: no answer within 60 s (`approvalMs`) is refused with
-  "ask them whether to try again"; a refusal with "don't ask again unless they ask you to".
+  `changed`). For a `destructive` action it also compares each target's drawer digest with the
+  one kept when the person was asked: if any differs, it's refused with ""<title>" changed since
+  the person looked; nothing was done" (audited `changed`, detail "details changed after
+  approval"). The digest covers the pane, details or cells as the plugin sent them (moments, not
+  relative times) and leaves out live figures (`stats`, sparklines) and actions. Other changes
+  don't compare drawers: rows that update by themselves (a timer, a sync status, a comment count)
+  would refuse every write the person allowed, and a write's effect is recorded in the change
+  journal, while a deletion can't be taken back.
+- **Answers** are worded as show_screen's: no answer within 60 s (`approvalMs`, longer while the
+  person inspects details) is refused with "ask them whether to try again"; a refusal with "don't
+  ask again unless they ask you to".
 - **Nobody to ask:** with no person's screen open, a call that would ask is refused at once
   (which devices don't show ToolBelt); `open_window: true` (after the person agrees) opens the
   window on the Mac and asks there.
@@ -614,9 +656,9 @@ Three layers run in `bun test` (and so in CI), without a model:
 
 | Layer | Where | What it checks |
 | --- | --- | --- |
-| Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/views.test.ts`, `test/sdk.test.ts`, `test/approval-choice.test.tsx` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling; the approval dialogs' Allow button (choices, default, labels, the answer per choice, no menu for calls that always ask) |
+| Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/views.test.ts`, `test/sdk.test.ts`, `test/approval-choice.test.tsx`, `test/approval-details.test.tsx` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling; the approval dialogs' Allow button (choices, default, labels, the answer per choice, no menu for calls that always ask); View details (what's kept per target: pane, details, cells, a list item, a dialog; the cap and `cut`; the digest; fetching only while pending; the longer wait while inspecting and its limit; the destructive re-check and none for writes) and the renderer's read-only mode (no actions, composers or editable controls, masked sensitive fields) |
 | Scenarios | `test/agent-scenarios.test.ts`, `test/agent-scenarios/` | Life-like prompts with the tool calls an agent makes to answer them, run through every channel each lists, against real plugin processes |
-| MCP conformance | `test/agent-mcp-conformance.test.ts` | Both eras: acting refusals and denials as `isError` results, progress and cancellation during an approval wait; modern `server/discover`, `_meta` checks (`-32602`, `-32022`), `resultType`, server identity and cache hints, removed methods, `subscriptions/listen` (acknowledgment, tagging, cancel), both eras on one connection, and the shim reopening modern streams; legacy version negotiation (also unsupported versions), tool input schemas compiled as JSON Schema 2020-12 in strict mode, annotations, JSON-RPC error codes (-32601, -32602, -32600, -32700), refusals as `isError` results, in-order answers, hello-less connections, resources (list, read, templates, subscribe and unsubscribe, `list_changed`) |
+| MCP conformance | `test/agent-mcp-conformance.test.ts` | Both eras: acting refusals and denials as `isError` results, progress and cancellation during an approval wait, progress while the person inspects details (increasing, with the longer total); modern `server/discover`, `_meta` checks (`-32602`, `-32022`), `resultType`, server identity and cache hints, removed methods, `subscriptions/listen` (acknowledgment, tagging, cancel), both eras on one connection, and the shim reopening modern streams; legacy version negotiation (also unsupported versions), tool input schemas compiled as JSON Schema 2020-12 in strict mode, annotations, JSON-RPC error codes (-32601, -32602, -32600, -32700), refusals as `isError` results, in-order answers, hello-less connections, resources (list, read, templates, subscribe and unsubscribe, `list_changed`) |
 
 ### Scenarios
 
@@ -631,7 +673,9 @@ A scenario (`test/agent-scenarios/format.ts`, one JSON file per case in
   `--json`), resource steps (`read`, `subscribe`, `unsubscribe`, MCP only) and person actions:
   `open` and `close` a screen, a UI `event` such as `search`, `filter` or an action id, `access`
   for a plugin, the `agents` switch, `restore` on a screen an agent changed, `revoke` an agent's
-  view and write grants (`"*"` for every agent's), or press a `toast` button. A `show_screen`
+  view and write grants (`"*"` for every agent's), press a `toast` button, or `inspect` the pending
+  change approval's View details for a target row (`"dialog"` for its dialog), which must have
+  been kept and keeps the approval waiting. A `show_screen`
   call step takes `answer` (`allow`, `duration`): the person's answer as soon as they're asked;
   without it nobody answers. A `run_action` or `fill_form` step takes `approve`: `"once"`,
   `"deny"`, `{ "grant": "<duration>" }` or `"cancel"` (the agent withdraws the call: MCP
@@ -692,8 +736,9 @@ cases. Its extras add scenarios 18–22: the person's dialog and filter, the age
 Scenarios 23–30 are written directly as JSON: acting through a dialog with one approval (23),
 denied, unanswered, withdrawn and changed approvals that never run (24), write grants and what
 they never cover (25), two sessions' drafts (26), names by label and rows hidden by the acting view
-or found in the person's (27), autonomous refusal (28), nobody to ask and the bulk limit (29), and
-routing (30). New scenarios can be added to the converter's extras or written directly as JSON.
+or found in the person's (27), autonomous refusal (28), nobody to ask and the bulk limit (29),
+routing (30), and View details before a deletion, with the deletion refused when the row's details
+changed while the person decided (31). New scenarios can be added to the converter's extras or written directly as JSON.
 
 `bun run test:agents` runs the three layers. `AGENT_SCENARIOS_OUT=<dir>` also writes each
 scenario run as Markdown (`<id>.<channel>.md`: the prompt, every step with what the agent got
@@ -708,7 +753,8 @@ tools, against worlds from `createWorld` that run a pinned OnTrack release with 
 `kit` and `vault` fixtures. It grades answers with deterministic checks and an optional judge model,
 and records speed, context and memory. It has its own dependencies and is not part of `bun test`
 or CI, except its grading unit tests. `createWorld`'s `WorldOptions` (plugin folders, clock, host
-version, data seeding) exist for it; scenarios use the defaults.
+version, data seeding) exist for it, and its approval timings for the View details tests; scenarios
+use the defaults.
 
 `TOOLBELT_MCP_INSPECTOR=1 bun test test/agent-mcp-conformance.test.ts` also runs the MCP
 Inspector CLI against the shim. It needs the network for `bunx`, so CI doesn't run it.

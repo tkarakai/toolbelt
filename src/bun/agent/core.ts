@@ -11,7 +11,7 @@ import type { NavigationSelection } from "../../shared/navigation";
 import type { EventSettled, EventTag } from "../host";
 import { checkEvent, isRefused } from "../../shared/actions";
 import { LIMITS } from "../../shared/package";
-import { changes, dialogValues, pickAction, pickForm, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
+import { changes, detailsDigest, dialogValues, keepDetails, targetFinder, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	atLeast,
 	DEFAULT_GRANT,
@@ -29,6 +29,7 @@ import {
 	type AuditEntry,
 	type AuditPage,
 	type ActionEffect,
+	type ApprovalDetails,
 	type ChangeApprovalOutcome,
 	type ChangeRequest,
 	type GrantDuration,
@@ -126,6 +127,12 @@ export type AgentCoreOptions = {
 	person?: PersonScreens;
 	/** How long `show_screen`, `run_action` and `fill_form` wait for the person to answer (ms). Default 60 s. */
 	approvalMs?: number;
+	/**
+	 * How long a change's approval may wait in all, from when the agent asked, while the person
+	 * inspects its details (ms): each `inspecting` signal moves the end to `approvalMs` from then,
+	 * up to this. Default 5 minutes (`INSPECT_MS`).
+	 */
+	inspectMs?: number;
 	/** How long an acting instance stays open after its session's last call (ms). Default 10 minutes. */
 	actingHoldMs?: number;
 	/** How long `run_action` and `fill_form` wait for the acting instance's next render after the plugin answers (ms). Default 2 s. */
@@ -141,6 +148,10 @@ export type CallHooks = { progress?(message: string, progress: number, total: nu
 export const ACTIONS_PER_MINUTE = 30;
 /** Rows a bulk action may name, at most. */
 export const BULK_ROWS = 200;
+/** How long a change's approval may wait in all while the person inspects its details (ms). */
+export const INSPECT_MS = 5 * 60_000;
+/** How long after the renderer's last `inspecting` signal the person counts as inspecting (ms). */
+const INSPECTING_MS = 15_000;
 
 /** The person's answer to an approval. */
 type Answer = { allow: boolean; duration?: GrantDuration; scope?: "once" | "grant" };
@@ -856,7 +867,11 @@ export class AgentCore {
 
 	// ── the person's view: grants, approvals, show and restore ─────────────
 	private sessionGrants = new Map<string, ViewGrant & { session: string }>();
-	private approvals = new Map<string, ViewApproval & { session: string; resolve: (answer: Answer | null | "cancelled") => void }>();
+	/**
+	 * Questions waiting for the person. A change's keeps what its targets' drawers and its dialog
+	 * showed (`kept`, for View details) and can wait longer while the person inspects them (`inspect`).
+	 */
+	private approvals = new Map<string, ViewApproval & { session: string; resolve: (answer: Answer | null | "cancelled") => void; kept?: KeptDetails; inspect?: () => void }>();
 	/** Screens an agent changed: what the person's view was before, and what it was set to. */
 	private shown = new Map<string, ShownView & { previous: ViewState; set: ViewState }>();
 
@@ -873,15 +888,25 @@ export class AgentCore {
 	/**
 	 * Asks every person's screen; resolves with the answer, null when nobody answered in time, or
 	 * "cancelled" when the agent withdrew the call (or its session ended) while it waited. While it
-	 * waits, `hooks.progress` hears about it every 5 s.
+	 * waits, `hooks.progress` hears about it every 5 s. A change's question keeps `kept` for View
+	 * details, and each `inspecting` signal moves its end to `approvalMs` from then, up to
+	 * `inspectMs` after it was asked (`waited` says how long it waited when nobody answered).
 	 */
-	private ask(session: AgentSession, what: string, change?: ChangeRequest, hooks?: CallHooks) {
+	private ask(session: AgentSession, what: string, change?: ChangeRequest, hooks?: CallHooks, kept?: KeptDetails, waited?: { ms: number }) {
 		const id = crypto.randomUUID();
 		const wait = this.o.approvalMs ?? 60_000;
+		const most = this.o.inspectMs ?? INSPECT_MS;
 		return new Promise<Answer | null | "cancelled">((resolve) => {
 			const started = Date.now();
-			const progress = () => hooks?.progress?.("Waiting for your approval in ToolBelt", Math.round((Date.now() - started) / 1000), Math.round(wait / 1000));
-			const timer = setTimeout(() => finish(null), wait);
+			let inspected = -Infinity;
+			// Seconds waited, to a tenth, and always more than the last report (MCP progress must increase).
+			let reported = -1;
+			const progress = () => {
+				if (!hooks?.progress) return;
+				reported = Math.max(reported + 0.1, Math.round((Date.now() - started) / 100) / 10);
+				hooks.progress(Date.now() - inspected < INSPECTING_MS ? "The person is inspecting the details in ToolBelt" : "Waiting for your approval in ToolBelt", Math.round(reported * 10) / 10, Math.round((entry.expires - started) / 1000));
+			};
+			let timer = setTimeout(() => finish(null), wait);
 			const ticks = hooks?.progress ? setInterval(progress, 5000) : undefined;
 			const abort = () => finish("cancelled");
 			hooks?.signal?.addEventListener("abort", abort);
@@ -889,10 +914,23 @@ export class AgentCore {
 				clearTimeout(timer);
 				clearInterval(ticks);
 				hooks?.signal?.removeEventListener("abort", abort);
+				if (answer === null && waited) waited.ms = entry.expires - started;
 				if (this.approvals.delete(id)) this.emit();
 				resolve(answer);
 			};
-			this.approvals.set(id, { id, client: session.client, mode: session.mode, what, at: Date.now(), expires: Date.now() + wait, ...(change ? { change } : {}), session: session.id, resolve: finish });
+			const inspect = () => {
+				inspected = Date.now();
+				const until = Math.min(started + most, Math.max(entry.expires, Date.now() + wait));
+				if (until > entry.expires) {
+					entry.expires = until;
+					clearTimeout(timer);
+					timer = setTimeout(() => finish(null), until - Date.now());
+					this.emit();
+				}
+				progress();
+			};
+			const entry = { id, client: session.client, mode: session.mode, what, at: started, expires: started + wait, ...(change ? { change } : {}), session: session.id, resolve: finish, ...(kept ? { kept, inspect } : {}) };
+			this.approvals.set(id, entry);
 			this.emit();
 			progress();
 			if (hooks?.signal?.aborted) abort();
@@ -1204,7 +1242,7 @@ export class AgentCore {
 	 * Autonomous sessions never ask (wave B2). Records the question as a `change_approval` entry.
 	 * Resolves when allowed (with a write grant when the person chose one); throws otherwise.
 	 */
-	private async approveChange(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, request: ChangeRequest, op: string, openWindow: boolean, hooks: CallHooks | undefined, audit: ActAudit) {
+	private async approveChange(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, request: ChangeRequest, op: string, openWindow: boolean, hooks: CallHooks | undefined, audit: ActAudit, kept: KeptDetails) {
 		const words = request.kind === "run" ? `"${request.label}"` : `this change to ${request.label}`;
 		if (session.mode === "autonomous")
 			throw new ActRefusal(
@@ -1223,7 +1261,8 @@ export class AgentCore {
 				"nobody to ask",
 				"denied",
 			);
-		const answer = await this.ask(session, `${p.name} › ${screen.title}`, request, hooks);
+		const waited = { ms: this.o.approvalMs ?? 60_000 };
+		const answer = await this.ask(session, `${p.name} › ${screen.title}`, request, hooks, kept, waited);
 		const asked = (outcome: AuditEntry["outcome"], approval: ChangeApprovalOutcome, detail: string) =>
 			this.record(session, { operation: "change_approval", plugin: p.id, screen: screen.id, outcome, detail, ...(audit.action ? { action: audit.action } : {}), ...(audit.form ? { form: audit.form } : {}), rows: audit.rows ?? 0, effect: request.effect, approval });
 		if (answer === "cancelled") {
@@ -1232,7 +1271,7 @@ export class AgentCore {
 		}
 		if (!answer) {
 			asked("denied", "timed out", "no answer in time");
-			throw new ActRefusal(`The person didn't answer within ${Math.round((this.o.approvalMs ?? 60_000) / 1000)} seconds, so nothing was done. Ask them whether to try again.`, "no answer in time", "timed out");
+			throw new ActRefusal(`The person didn't answer within ${Math.round(waited.ms / 1000)} seconds, so nothing was done. Ask them whether to try again.`, "no answer in time", "timed out");
 		}
 		if (!answer.allow) {
 			asked("denied", "denied", "the person said no");
@@ -1429,6 +1468,8 @@ export class AgentCore {
 		if (effect !== "view") {
 			if (!asksAlways && this.writeGrant(session, p.id)) approval = "grant";
 			else {
+				// What each target's drawer, and the dialog, show now: the person can look before answering.
+				const kept = keepDetails(a.tree, picked.rows, this.now(), { table: picked.offering.table ?? picked.offering.list, dialog: dialog ? picked.offering.dialog : undefined });
 				const request: ChangeRequest = {
 					kind: "run",
 					plugin: p.id,
@@ -1436,13 +1477,14 @@ export class AgentCore {
 					screen: screen.title,
 					label: picked.offering.action.label,
 					effect,
-					rows: picked.rows.slice(0, 5).map((r) => r.title || r.id),
+					targets: kept.targets,
 					rowCount: picked.rows.length,
 					...(confirm !== undefined ? { confirm } : {}),
 					...(dialog ? { fields: { title: dialog.title, values: dialog.values } } : {}),
 					grantable: !asksAlways,
+					...(kept.dialog ? { dialogDetails: true } : {}),
 				};
-				await this.approveChange(session, p, screen, request, "run_action", params.open_window === true, hooks, audit);
+				await this.approveChange(session, p, screen, request, "run_action", params.open_window === true, hooks, audit, kept);
 				approval = "once";
 				// Only what the person saw runs: resolved again against the acting copy as it is now.
 				const now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
@@ -1461,6 +1503,17 @@ export class AgentCore {
 										? "the dialog's values changed"
 										: null;
 				if (changed) throw new ActRefusal(`The screen changed while the person was deciding (${changed}), so nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.`, "changed after approval", "changed");
+				// What can't be undone runs only on what the person could look at: each target's drawer
+				// must show what it showed when they were asked. Other changes don't compare drawers, so
+				// rows that update by themselves (a timer, a status) don't refuse them.
+				if (effect === "destructive") {
+					const find = targetFinder(now!);
+					for (const t of kept.targets) {
+						const was = kept.rows.get(t.id);
+						if (was && detailsDigest(find(t.id, picked.offering.table ?? picked.offering.list)) !== was.digest)
+							throw new ActRefusal(`"${t.title}" changed since the person looked; nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.`, "details changed after approval", "changed");
+					}
+				}
 				before = now!;
 			}
 		}
@@ -1535,6 +1588,7 @@ export class AgentCore {
 		if (effect === "write") {
 			if (this.writeGrant(session, p.id)) approval = "grant";
 			else {
+				const kept = keepDetails(a.tree, picked.row ? [picked.row] : [], this.now());
 				const request: ChangeRequest = {
 					kind: "fill",
 					plugin: p.id,
@@ -1542,12 +1596,12 @@ export class AgentCore {
 					screen: screen.title,
 					label: picked.title,
 					effect,
-					rows: picked.row ? [picked.row.title || picked.row.id] : [],
+					targets: kept.targets,
 					rowCount: picked.row ? 1 : 0,
 					fields: { title: picked.title, values: picked.entries.map((e) => ({ label: e.label, value: e.shown })) },
 					grantable: true,
 				};
-				await this.approveChange(session, p, screen, request, "fill_form", params.open_window === true, hooks, audit);
+				await this.approveChange(session, p, screen, request, "fill_form", params.open_window === true, hooks, audit, kept);
 				approval = "once";
 				const now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
 				const again = now ? pickForm(now, declared, input, this.now()) : null;
@@ -1896,7 +1950,7 @@ export class AgentCore {
 				name: "show_screen",
 				title: "Show the person a screen",
 				description:
-					"Show the person a plugin screen on every ToolBelt screen they have open (the Mac's window and paired devices), optionally with a view: search, filters, sort and controls, as if they had set them, and optionally with one row selected and its details open. Use it when the person asks you to show them something; to show them a task's (or any row's) details, pass its row id as row. If the row isn't on the screen with that view, nothing changes and the result says which search or filter hides it and the view to pass instead. The first time, their screens ask them to allow it and for how long; the call waits up to a minute for the answer. The result says which devices show it and which don't: tell the person about the ones that don't and ask what to do. The person can Restore their previous view.",
+					"Show the person a plugin screen on every ToolBelt screen they have open (the Mac's window and paired devices), optionally with a view: search, filters, sort and controls, as if they had set them, and optionally with one row selected and its details open. Use it when the person asks you to show them something; to show them a task's (or any row's) details, pass its row id as row. If the row isn't on the screen with that view, nothing changes and the result says which search or filter hides it and the view to pass instead. The first time, their screens ask them to allow it and for how long; the call waits up to a minute for the answer (up to 5 minutes while the person looks at the details). The result says which devices show it and which don't: tell the person about the ones that don't and ask what to do. The person can Restore their previous view.",
 				risk: "view",
 				params: {
 					type: "object",
@@ -1949,7 +2003,7 @@ export class AgentCore {
 				name: "run_action",
 				title: "Run an action",
 				description:
-					"Run one action a plugin screen offers, as the person would in ToolBelt: a row's action (row, or rows for a bulk action), a toolbar or card button, or a button in a dialog you opened. Only for plugins agents may act on: read_screen lists each action with its id and what it does: (write) changes data, (external, asks) or (destructive, asks) reach outside the plugin or can't be undone. It runs in your acting copy of the screen (read it with read_screen acting: true); view replaces that copy's view, view: \"person\" copies the person's. Actions that only open or change something in your copy run at once; changes ask the person on their ToolBelt screens first, unless they allowed changes in that plugin, and the call waits up to a minute for the answer. Destructive, external and confirmed actions ask every time. Don't run changes the person didn't ask for or agree to. If no ToolBelt screen is open, it's refused: ask the person, and pass open_window: true only when they agree. A refused or unanswered approval means nothing changed: after no answer, ask whether to try again; after a refusal, don't ask again unless they ask. The result says what the plugin did, any toast, clipboard text or navigation (none of which reaches the person's screens except toasts of changes), and what changed in your copy.",
+					"Run one action a plugin screen offers, as the person would in ToolBelt: a row's action (row, or rows for a bulk action), a toolbar or card button, or a button in a dialog you opened. Only for plugins agents may act on: read_screen lists each action with its id and what it does: (write) changes data, (external, asks) or (destructive, asks) reach outside the plugin or can't be undone. It runs in your acting copy of the screen (read it with read_screen acting: true); view replaces that copy's view, view: \"person\" copies the person's. Actions that only open or change something in your copy run at once; changes ask the person on their ToolBelt screens first, unless they allowed changes in that plugin, and the call waits up to a minute for the answer (up to 5 minutes while the person looks at the details). Destructive, external and confirmed actions ask every time. Don't run changes the person didn't ask for or agree to. If no ToolBelt screen is open, it's refused: ask the person, and pass open_window: true only when they agree. A refused or unanswered approval means nothing changed: after no answer, ask whether to try again; after a refusal, don't ask again unless they ask. The result says what the plugin did, any toast, clipboard text or navigation (none of which reaches the person's screens except toasts of changes), and what changed in your copy.",
 				risk: "act",
 				annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
 				audits: true,
@@ -2037,7 +2091,7 @@ export class AgentCore {
 				duration: g.duration,
 				...(g.session ? { session: g.session } : {}),
 			})),
-			approvals: [...this.approvals.values()].map(({ resolve: _r, session: _s, ...a }) => a),
+			approvals: [...this.approvals.values()].map(({ resolve: _r, session: _s, kept: _k, inspect: _i, ...a }) => a),
 			shown: [...this.shown.values()].map(({ previous: _p, set: _v, ...s }) => s),
 		};
 	}
@@ -2050,7 +2104,7 @@ export class AgentCore {
 	}
 
 	/** Settings → Agents requests. `enable` starts or stops the transport. */
-	handle(request: AgentsRequest, enable: (on: boolean) => void): AgentsState | AuditPage {
+	handle(request: AgentsRequest, enable: (on: boolean) => void): AgentsState | AuditPage | ApprovalDetails | null {
 		const settings = this.o.settings();
 		switch (request.operation) {
 			case "read":
@@ -2080,6 +2134,15 @@ export class AgentCore {
 				return this.audit.query({ limit: Math.max(1, Math.min(500, request.limit ?? 50)), before: request.before, after: request.after, filter: request.filter });
 			case "answer":
 				this.approvals.get(request.id)?.resolve({ allow: request.allow === true, duration: request.duration, scope: request.scope === "grant" ? "grant" : "once" });
+				return this.state();
+			case "approvalDetails": {
+				// Only while the approval waits: its details go with it.
+				const kept = this.approvals.get(request.id)?.kept;
+				if (!kept) return null;
+				return typeof request.target === "string" ? (kept.rows.get(request.target)?.details ?? null) : (kept.dialog ?? null);
+			}
+			case "inspecting":
+				this.approvals.get(request.id)?.inspect?.();
 				return this.state();
 			case "revokeWriteGrant": {
 				this.o.save({ ...settings, writeGrants: (settings.writeGrants ?? []).filter((g) => !(g.client === request.client && g.plugin === request.plugin)) });

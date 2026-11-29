@@ -1,9 +1,13 @@
 // Agents acting (docs/agent-interface.md, "Acting"): pure helpers over a plugin tree. Which action or
 // form an agent's names point to (`pickAction`, `pickForm`), field values in the shape each type
 // takes (`coerce`), a dialog's current values for the approval, and what changed between two
-// renders of the agent's acting instance (`changes`). No host state; the core runs them.
+// renders of the agent's acting instance (`changes`), and what each target's details drawer shows
+// for the approval's View details (`keepDetails`). No host state; the core runs them.
+import { createHash } from "node:crypto";
 import { fieldValueFits, offerings, type FieldOffering, type Offering } from "../../shared/actions";
-import { HUES, type Field, type Node, type Row, type Section } from "../../shared/protocol";
+import { HUES, type Column, type Field, type Node, type Row, type Section } from "../../shared/protocol";
+import { LIMITS } from "../../shared/package";
+import type { ApprovalDetails, ChangeTarget } from "../../shared/agents";
 import { labelled } from "./names";
 import { cellText, fieldText, fillable, fieldKind, oneLine, redact, type Declared } from "./serialize";
 
@@ -190,6 +194,149 @@ export function dialogValues(tree: Node, dialog: string, now: number): { title: 
 	};
 	walk(d.children);
 	return { title: d.title, values: formValues(fields, now) };
+}
+
+// ── View details: what each target's drawer showed when the agent asked ──
+
+/** Values one target's (or a dialog's) kept details may hold, at most: a fifth of a tree's `LIMITS.nodes`. */
+export const DETAILS_VALUES = LIMITS.nodes / 5;
+/** The longest text kept in one value. */
+export const DETAILS_TEXT = 100_000;
+
+/**
+ * A copy of `value` within `budget` values, counted as the protocol's complexity limit counts
+ * them: lists keep their first items while the budget lasts (then end empty), and text longer
+ * than `DETAILS_TEXT` is cut. Objects keep every key, so nodes keep their shape. `cut` says
+ * whether anything was left out.
+ */
+export function capped<T>(value: T, budget = DETAILS_VALUES): { value: T; cut: boolean } {
+	let left = budget;
+	let cut = false;
+	const walk = (v: unknown): unknown => {
+		left--;
+		if (typeof v === "string" && v.length > DETAILS_TEXT) return (cut = true), `${v.slice(0, DETAILS_TEXT)}…`;
+		if (Array.isArray(v)) {
+			const out: unknown[] = [];
+			for (const x of v) {
+				if (left <= 0) {
+					cut = true;
+					break;
+				}
+				out.push(walk(x));
+			}
+			return out;
+		}
+		if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+		return v;
+	};
+	return { value: walk(value) as T, cut };
+}
+
+type ListItem = Extract<Node, { type: "list" }>["items"][number];
+/** A target as the tree has it: a table row with its table's columns, or a list item. */
+type Found = { row: Row; columns: Column[] } | { item: ListItem };
+
+/**
+ * Finds rows and list items in a tree, indexed once (a bulk action names up to 200): `find(id,
+ * table)` gives the row (tables first, `table` first among them when given), a row itself before a
+ * context row standing in for it (`ui.row-tree`), else a list item.
+ */
+export function targetFinder(tree: Node): (id: string, table?: string) => Found | null {
+	const rows = new Map<string, Found[]>();
+	const standIns = new Map<string, Found[]>();
+	const items = new Map<string, Found>();
+	const add = (map: Map<string, Found[]>, id: string, f: Found) => (map.get(id) ?? map.set(id, []).get(id)!).push(f);
+	const tableOf = new WeakMap<Found, string>();
+	const walk = (n: unknown): void => {
+		if (Array.isArray(n)) return n.forEach(walk);
+		if (!n || typeof n !== "object") return;
+		const o = n as { type?: string };
+		if (o.type === "table" && Array.isArray((o as { rows?: unknown }).rows)) {
+			const t = o as Extract<Node, { type: "table" }>;
+			const visit = (list: Row[]) =>
+				list.forEach((r) => {
+					const f: Found = { row: r, columns: t.columns };
+					tableOf.set(f, t.id);
+					if (r.context === undefined) add(rows, r.id, f);
+					else add(standIns, r.context, f);
+					if (r.children) visit(r.children);
+				});
+			visit(t.rows);
+		}
+		if (o.type === "list" && Array.isArray((o as { items?: unknown }).items))
+			for (const i of (o as Extract<Node, { type: "list" }>).items) if (!items.has(i.id)) items.set(i.id, { item: i });
+		for (const v of Object.values(o)) if (v && typeof v === "object") walk(v);
+	};
+	walk(tree);
+	const pick = (found: Found[] | undefined, table?: string) => (found ? (found.find((f) => tableOf.get(f) === table) ?? found[0]) : undefined);
+	return (id, table) => pick(rows.get(id), table) ?? pick(standIns.get(id), table) ?? items.get(id) ?? null;
+}
+
+/** The row or list item `id` in a tree (see `targetFinder`). */
+export const findTarget = (tree: Node, id: string, table?: string): Found | null => targetFinder(tree)(id, table);
+
+/**
+ * What a target's details drawer shows, as the approval keeps it: the row's `pane`, else its
+ * `details` and `stats`, else its cells as details under their column titles (a list item's
+ * title, subtitle and time likewise). The row's cells stay for the drawer's header; its actions,
+ * children and the rest are left out.
+ */
+export function detailsRow(found: Found, now: number): Row {
+	const row: Row = "row" in found ? found.row : { id: found.item.id, cells: { title: { text: found.item.title, ...(found.item.subtitle ? { sub: found.item.subtitle } : {}), ...(found.item.icon ? { icon: found.item.icon } : {}), ...(found.item.prefix ? { prefix: found.item.prefix } : {}), ...(found.item.tags ? { tags: found.item.tags } : {}) }, ...(found.item.metaAt !== undefined ? { meta: { text: "", at: found.item.metaAt } } : found.item.meta ? { meta: found.item.meta } : {}) }, ...(found.item.dot ? { dot: found.item.dot } : {}) };
+	const columns: Column[] = "row" in found ? found.columns : [{ key: "title", title: "Title" }, { key: "meta", title: "When" }];
+	const base: Row = { id: row.id, cells: row.cells, ...(row.dot ? { dot: row.dot } : {}) };
+	if (row.pane) return { ...base, pane: row.pane };
+	if (row.details?.length) return { ...base, details: row.details, ...(row.stats ? { stats: row.stats } : {}) };
+	const details = columns
+		.map((c) => {
+			const cell = row.cells[c.key];
+			const value = cellText(cell, now);
+			const tone = cell && typeof cell === "object" ? cell.tone : undefined;
+			return { label: c.title || c.key, value, ...(c.mono || (cell && typeof cell === "object" && cell.mono) ? { mono: true } : {}), ...(tone ? { tone } : {}) };
+		})
+		.filter((d) => d.value);
+	return { ...base, details, ...(row.stats ? { stats: row.stats } : {}) };
+}
+
+/**
+ * A digest of what a target's drawer shows, for the destructive re-check: its pane, details or
+ * cells as the plugin sent them (times as moments, not "2h ago"). Live figures are left out, so a
+ * process's CPU doesn't count as a change: `stats` and sparklines.
+ */
+export function detailsDigest(found: Found | null): string {
+	if (!found) return "";
+	const row = "row" in found ? found.row : null;
+	const source = row ? (row.pane ? { pane: row.pane } : row.details?.length ? { details: row.details } : { cells: row.cells }) : { item: (found as { item: ListItem }).item };
+	const json = JSON.stringify(source, (key, value) => (key === "spark" || key === "actions" ? undefined : value));
+	return createHash("sha256").update(json).digest("hex");
+}
+
+/** A target's kept details and their digest. */
+export type KeptTarget = { details: ApprovalDetails; digest: string };
+/** What an approval keeps for View details: each target's drawer, and a dialog's content. */
+export type KeptDetails = { targets: ChangeTarget[]; rows: Map<string, KeptTarget>; dialog?: ApprovalDetails };
+
+/**
+ * Keeps, for the life of an approval, what each target's drawer and the open dialog (`dialog`, for
+ * its main action) show in the acting instance's tree, each within `DETAILS_VALUES`.
+ */
+export function keepDetails(tree: Node, rows: { id: string; title: string }[], now: number, options: { table?: string; dialog?: string } = {}): KeptDetails {
+	const kept = new Map<string, KeptTarget>();
+	const find = targetFinder(tree);
+	const targets = rows.map((r) => {
+		const found = find(r.id, options.table);
+		if (found && !kept.has(r.id)) {
+			const { value, cut } = capped(detailsRow(found, now));
+			kept.set(r.id, { details: { kind: "row", row: value, cut }, digest: detailsDigest(found) });
+		}
+		return { id: r.id, title: r.title || r.id, details: !!found };
+	});
+	const open = options.dialog !== undefined ? openDialog(tree) : null;
+	if (open && open.id === options.dialog) {
+		const { value, cut } = capped(open);
+		return { targets, rows: kept, dialog: { kind: "dialog", dialog: value, cut } };
+	}
+	return { targets, rows: kept };
 }
 
 /** A value from an agent in the shape `field` takes: options by value or label, switches from words, tags from "Key: value". */

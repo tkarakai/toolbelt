@@ -1,0 +1,272 @@
+// An approval's View details (docs/agent-interface.md, Approvals): what each target's details drawer
+// and a dialog showed when the agent asked, kept for the life of the approval (pane, else details,
+// else the cells; capped and marked cut), fetched only while it's pending, a longer wait while the
+// person inspects (at most `inspectMs`), the destructive re-check of what the person looked at, and
+// the renderer's read-only mode that draws it (no events, no editable controls, no actions).
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { capped, detailsDigest, findTarget, keepDetails, DETAILS_VALUES } from "../src/bun/agent/act";
+import type { ApprovalDetails } from "../src/shared/agents";
+import type { Node, Row } from "../src/shared/protocol";
+import { withoutActions } from "../src/ui/renderer/read-only";
+import { createWorld, until, type World } from "./agent-scenarios/harness";
+
+const NOW = Date.UTC(2026, 10, 29, 12);
+
+const table = (rows: Row[]): Node => ({
+	type: "page",
+	children: [{ type: "table", id: "tasks", columns: [{ key: "title", title: "Task" }, { key: "owner", title: "Owner" }, { key: "due", title: "Due" }], actions: [{ id: "done", label: "Done" }], rows }],
+	dialog: { id: "new", title: "New task", children: [{ type: "form", id: "draft", fields: [{ type: "text", id: "title", label: "Title", value: "Plan" }] }], actions: [{ id: "save", label: "Save", primary: true }] },
+});
+
+describe("what an approval keeps for View details", () => {
+	const tree = table([
+		{ id: "p", cells: { title: "With a pane", owner: "Ann" }, pane: [{ type: "form", id: "f", appearance: "inline", fields: [{ type: "text", id: "note", label: "Note", value: "hi" }] }], actions: ["done"] },
+		{ id: "d", cells: { title: "With details" }, details: [{ label: "Where", value: "Desk" }], stats: [{ label: "CPU", value: "3%", spark: [1, 2] }] },
+		{ id: "c", cells: { title: { text: "Only cells", sub: "second line" }, owner: "Bo", due: { text: "", at: NOW + 7_200_000 } }, children: [{ id: "c1", cells: { title: "Nested" } }] },
+	]);
+
+	test("a row's pane, else its details and stats, else its cells under their column titles", () => {
+		const kept = keepDetails(tree, [{ id: "p", title: "With a pane" }, { id: "d", title: "With details" }, { id: "c", title: "" }, { id: "c1", title: "Nested" }, { id: "gone", title: "Gone" }], NOW);
+		expect(kept.targets).toEqual([
+			{ id: "p", title: "With a pane", details: true },
+			{ id: "d", title: "With details", details: true },
+			{ id: "c", title: "c", details: true },
+			{ id: "c1", title: "Nested", details: true },
+			{ id: "gone", title: "Gone", details: false },
+		]);
+		const row = (id: string) => (kept.rows.get(id)!.details as Extract<ApprovalDetails, { kind: "row" }>).row;
+		// The pane as the drawer shows it, the cells for its header; no actions or children.
+		expect(row("p")).toEqual({ id: "p", cells: { title: "With a pane", owner: "Ann" }, pane: [{ type: "form", id: "f", appearance: "inline", fields: [{ type: "text", id: "note", label: "Note", value: "hi" }] }] });
+		expect(row("d")).toEqual({ id: "d", cells: { title: "With details" }, details: [{ label: "Where", value: "Desk" }], stats: [{ label: "CPU", value: "3%", spark: [1, 2] }] });
+		expect(row("c").details).toEqual([
+			{ label: "Task", value: "Only cells — second line" },
+			{ label: "Owner", value: "Bo" },
+			{ label: "Due", value: expect.stringContaining("in 2h") },
+		]);
+		expect(row("c").children).toBeUndefined();
+		expect(kept.rows.has("gone")).toBe(false);
+		expect(kept.dialog).toBeUndefined();
+		for (const k of kept.rows.values()) expect(k.details.cut).toBe(false);
+	});
+
+	test("a dialog's content for its main action; a list item's title and time", () => {
+		const kept = keepDetails(tree, [], NOW, { dialog: "new" });
+		expect(kept.dialog).toMatchObject({ kind: "dialog", cut: false, dialog: { id: "new", title: "New task", children: [{ type: "form", id: "draft" }] } });
+		expect(keepDetails(tree, [], NOW, { dialog: "other" }).dialog).toBeUndefined();
+		const list: Node = { type: "list", id: "l", items: [{ id: "i1", title: "Item", subtitle: "Sub", metaAt: NOW - 60_000 }] };
+		const item = keepDetails(list, [{ id: "i1", title: "Item" }], NOW).rows.get("i1")!.details as Extract<ApprovalDetails, { kind: "row" }>;
+		expect(item.row.details).toEqual([{ label: "Title", value: "Item — Sub" }, { label: "When", value: expect.stringContaining("1m ago") }]);
+	});
+
+	test("each target is capped at the complexity budget, and a cut one says so", () => {
+		const entries = Array.from({ length: DETAILS_VALUES }, (_, i) => ({ id: `e${i}`, at: NOW, text: `entry ${i}` }));
+		const big = table([{ id: "b", cells: { title: "Busy" }, pane: [{ type: "timeline", id: "t", entries }, { type: "text", text: "x".repeat(200_000) }] }]);
+		const kept = keepDetails(big, [{ id: "b", title: "Busy" }], NOW).rows.get("b")!;
+		expect(kept.details.cut).toBe(true);
+		const pane = (kept.details as Extract<ApprovalDetails, { kind: "row" }>).row.pane!;
+		const timeline = pane[0] as Extract<Node, { type: "timeline" }>;
+		expect(timeline.entries.length).toBeGreaterThan(0);
+		expect(timeline.entries.length).toBeLessThan(entries.length);
+		// Nodes keep their shape: a list that ran out of budget is empty, not missing.
+		expect(JSON.stringify(pane).length).toBeLessThan(JSON.stringify(entries).length);
+		expect(capped({ a: [1, 2, 3] }, 3)).toEqual({ value: { a: [1] }, cut: true });
+		expect(capped("y".repeat(100_001)).cut).toBe(true);
+		expect(capped({ a: [1, 2] }, 10)).toEqual({ value: { a: [1, 2] }, cut: false });
+	});
+
+	test("the digest follows what the drawer shows, not live figures or actions", () => {
+		const digest = (row: Row) => detailsDigest(findTarget(table([row]), row.id));
+		const base: Row = { id: "d", cells: { title: "T" }, details: [{ label: "Where", value: "Desk" }], stats: [{ label: "CPU", value: "3%" }] };
+		expect(digest(base)).toBe(digest({ ...base, stats: [{ label: "CPU", value: "90%" }], actions: ["done"] }));
+		expect(digest(base)).not.toBe(digest({ ...base, details: [{ label: "Where", value: "Garage" }] }));
+		const cells: Row = { id: "c", cells: { title: { text: "T", spark: [1, 2] } } };
+		expect(digest(cells)).toBe(digest({ ...cells, cells: { title: { text: "T", spark: [5, 9] } } }));
+		expect(digest(cells)).not.toBe(digest({ ...cells, cells: { title: "U" } }));
+		expect(detailsDigest(null)).toBe("");
+	});
+});
+
+describe("the core keeps details while it asks", () => {
+	let world: World;
+	beforeAll(async () => {
+		world = await createWorld({ acting: true });
+	});
+	afterAll(async () => {
+		await world.stop();
+	});
+	const asked = () => until(() => world.agents.core.state().approvals.find((a) => a.change), 4000, "the approval");
+
+	test("a target's drawer and a dialog's content, only while the approval is pending; the state carries no subtrees", async () => {
+		const core = world.agents.core;
+		const s = core.openSession("looking-agent", "interactive");
+		const pending = core.call(s, "run_action", { plugin: "errands", action: "remove", row: "e4" });
+		const a = await asked();
+		expect(a.change!.targets).toEqual([{ id: "e4", title: "Order birthday cake", details: true }]);
+		expect(a.change!.dialogDetails).toBeUndefined();
+		expect(JSON.stringify(core.state())).not.toContain('"pane"');
+		const details = world.agents.handle({ operation: "approvalDetails", id: a.id, target: "e4" }) as ApprovalDetails;
+		expect(details).toMatchObject({ kind: "row", cut: false, row: { id: "e4", cells: { title: "Order birthday cake" }, pane: [{ type: "form", id: "details" }] } });
+		expect(world.agents.handle({ operation: "approvalDetails", id: a.id, target: "e1" })).toBeNull();
+		expect(world.agents.handle({ operation: "approvalDetails", id: a.id })).toBeNull();
+		expect(world.agents.handle({ operation: "approvalDetails", id: "nope", target: "e4" })).toBeNull();
+		world.agents.handle({ operation: "answer", id: a.id, allow: false });
+		expect((await pending).text).toContain("didn't allow");
+		expect(world.agents.handle({ operation: "approvalDetails", id: a.id, target: "e4" })).toBeNull();
+
+		// A dialog's Save keeps the dialog.
+		await core.call(s, "run_action", { plugin: "errands", action: "new-errand" });
+		await core.call(s, "fill_form", { plugin: "errands", form: "draft", values: { title: "Buy stamps" } });
+		const save = core.call(s, "run_action", { plugin: "errands", action: "add" });
+		const d = await asked();
+		expect(d.change!.dialogDetails).toBe(true);
+		const dialog = world.agents.handle({ operation: "approvalDetails", id: d.id }) as Extract<ApprovalDetails, { kind: "dialog" }>;
+		expect(dialog).toMatchObject({ kind: "dialog", cut: false, dialog: { id: "new-errand", title: "New errand" } });
+		expect(dialog.dialog.children[0]).toMatchObject({ type: "form", id: "draft", fields: expect.arrayContaining([expect.objectContaining({ id: "title", value: "Buy stamps" })]) });
+		world.agents.handle({ operation: "answer", id: d.id, allow: false });
+		await save;
+		core.closeSession(s);
+	});
+
+	test("after Allow, a destructive action refuses when a target's details changed; a write doesn't compare them", async () => {
+		const core = world.agents.core;
+		const s = core.openSession("careful-agent", "interactive");
+		const note = (row: string, value: string) => world.person({ event: { screen: "errands/list", name: "field", payload: { form: "details", field: "note", value, rowId: row } } });
+		const removing = core.call(s, "run_action", { plugin: "errands", action: "remove", row: "e2" });
+		const a = await asked();
+		await note("e2", "it's at the counter");
+		await Bun.sleep(100);
+		world.agents.handle({ operation: "answer", id: a.id, allow: true, scope: "once" });
+		const refused = await removing;
+		expect(refused).toMatchObject({ isError: true, kind: "refused" });
+		expect(refused.text).toContain('"Pick up dry cleaning" changed since the person looked; nothing was done.');
+		expect((await world.state()).removed).toEqual([]);
+		expect(world.audit().filter((e) => e.operation === "run_action").at(-1)).toMatchObject({ action: "remove", approval: "changed", detail: "details changed after approval", outcome: "denied" });
+
+		// Mark done is a write: a drawer that changed meanwhile doesn't refuse it.
+		const marking = core.call(s, "run_action", { plugin: "errands", action: "done", row: "e1" });
+		const b = await asked();
+		await note("e1", "the 60 W ones");
+		await Bun.sleep(100);
+		world.agents.handle({ operation: "answer", id: b.id, allow: true, scope: "once" });
+		const done = await marking;
+		expect(done.isError).toBeUndefined();
+		expect(done.text).toContain('Done: ran "Mark done"');
+		core.closeSession(s);
+	});
+});
+
+describe("inspecting details waits longer, up to a limit", () => {
+	let world: World;
+	beforeAll(async () => {
+		world = await createWorld({ acting: true }, { approvalMs: 400, inspectMs: 1200 });
+	});
+	afterAll(async () => {
+		await world.stop();
+	});
+
+	test("each signal moves the end to approvalMs from then, never past inspectMs after asking; stopping keeps what's left", async () => {
+		const core = world.agents.core;
+		const s = core.openSession("patient-agent", "interactive");
+		const started = Date.now();
+		const pending = core.call(s, "run_action", { plugin: "errands", action: "remove", row: "e4" });
+		const a = await until(() => core.state().approvals.find((x) => x.change), 4000, "the approval");
+		expect(a.expires - a.at).toBe(400);
+		// Inspecting past the first end: still waiting, with a later end.
+		const ends: number[] = [];
+		while (Date.now() - a.at < 1500) {
+			const state = world.agents.handle({ operation: "inspecting", id: a.id }) as ReturnType<typeof core.state>;
+			const now = state.approvals.find((x) => x.id === a.id);
+			if (!now) break;
+			ends.push(now.expires);
+			await Bun.sleep(100);
+		}
+		const result = await pending;
+		const waited = Date.now() - started;
+		expect(result.text).toContain("didn't answer");
+		expect(Math.max(...ends)).toBe(a.at + 1200);
+		expect(ends.every((e, i) => i === 0 || e >= ends[i - 1]!)).toBe(true);
+		expect(waited).toBeGreaterThanOrEqual(1150);
+		expect(waited).toBeLessThan(2500);
+		expect(world.audit().filter((e) => e.operation === "change_approval").at(-1)).toMatchObject({ approval: "timed out" });
+
+		// Signals for a view question, or one that's gone, change nothing.
+		expect(() => world.agents.handle({ operation: "inspecting", id: a.id })).not.toThrow();
+		core.closeSession(s);
+	});
+});
+
+// The renderer in read-only mode, server-rendered: it needs a few browser globals to load.
+describe("the renderer's read-only mode", () => {
+	const g = globalThis as Record<string, unknown>;
+	const added: string[] = [];
+	const stub = (name: string, value: unknown) => {
+		if (g[name] === undefined) (g[name] = value), added.push(name);
+	};
+	let ReadOnlyDetails: typeof import("../src/ui/renderer/Render").ReadOnlyDetails;
+	beforeAll(async () => {
+		const el = () => ({ appendChild() {}, setAttribute() {}, style: {}, dataset: {}, styleSheet: null, childNodes: [] });
+		stub("location", new URL("http://localhost/"));
+		stub("window", globalThis);
+		stub("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
+		stub("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+		stub("document", { documentElement: { dataset: {}, style: {} }, head: el(), body: el(), createElement: el, createTextNode: () => ({}), getElementsByTagName: () => [el()], addEventListener() {}, removeEventListener() {}, querySelector: () => null });
+		stub("navigator", { userAgent: "" });
+		stub("addEventListener", () => {});
+		({ ReadOnlyDetails } = await import("../src/ui/renderer/Render"));
+	});
+	afterAll(() => {
+		for (const name of added) delete g[name];
+	});
+
+	const pane: Node[] = [
+		{ type: "form", id: "f", appearance: "inline", fields: [{ type: "text", id: "title", label: "", value: "Ship it", heading: true }, { type: "text", id: "note", label: "Note", value: "by Friday" }, { type: "text", id: "pin", label: "PIN", value: "4321", sensitive: true }, { type: "textarea", id: "body", label: "Body", value: "**bold** text", markdown: true }, { type: "select", id: "status", label: "Status", value: "todo", options: [{ value: "todo", label: "To do" }] }] },
+		{ type: "card", id: "more", title: "More", collapsible: true, actions: [{ id: "archive", label: "Archive" }], children: [{ type: "text", text: "inside" }] },
+		{ type: "timeline", id: "log", edit: { id: "edit", label: "Edit" }, actions: [{ id: "delete-entry", label: "Delete entry", tone: "destructive" }], entries: [{ id: "x", at: NOW, text: "first" }] },
+		{ type: "composer", id: "reply", action: { id: "reply", label: "Reply" } },
+		{ type: "list", id: "links", open: { id: "open-link", label: "Open" }, items: [{ id: "l1", title: "Spec", actions: [{ id: "unlink", label: "Unlink" }] }] },
+		{ type: "segmented", id: "mode", value: "a", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }] },
+	];
+	const html = (details: ApprovalDetails) => renderToStaticMarkup(<ReadOnlyDetails details={details} surface="approval:test" />);
+
+	test("withoutActions takes out every action, drag, open, edit and composer", () => {
+		const t = withoutActions({ type: "table", id: "t", columns: [], reorder: true, enter: "done", bulkActions: [{ id: "x", label: "X" }], actions: [{ id: "y", label: "Y", menu: [{ id: "z", label: "Z" }] }], rows: [{ id: "r", cells: {}, actions: ["y"], details: [{ label: "L", value: "V", actions: [{ id: "peek", label: "Peek" }] }] }] });
+		expect(t as unknown).toEqual({ type: "table", id: "t", columns: [], rows: [{ id: "r", cells: {}, details: [{ label: "L", value: "V" }] }] });
+		expect(withoutActions(pane)).toHaveLength(pane.length - 1);
+		const text = JSON.stringify(withoutActions(pane));
+		for (const gone of ["archive", "delete-entry", '"edit"', "reply", "open-link", "unlink"]) expect(text).not.toContain(gone);
+		// A collapsible card keeps its own `open`.
+		expect(withoutActions({ type: "card", open: true, children: [] })).toEqual({ type: "card", open: true, children: [] });
+	});
+
+	test("a pane: values shown, every control disabled, sensitive values masked, Markdown formatted, no actions or composer", () => {
+		const out = html({ kind: "row", cut: false, row: { id: "r", cells: { title: "Ship it" }, pane } });
+		expect(out).toContain("Ship it");
+		expect(out).toContain("by Friday");
+		expect(out).toMatch(/<strong[^>]*>bold<\/strong>/);
+		// A sensitive value stays a password field, as on the person's screen.
+		expect(out).toMatch(/<input type="password"[^>]*id="f-pin"/);
+		// Forms and page controls sit in disabled fieldsets: nothing in them takes input or focus.
+		expect(out).toContain('<fieldset disabled="" data-read-only="true" class="contents">');
+		const inputs = out.match(/<(input|textarea|select)\b[^>]*>/g) ?? [];
+		expect(inputs.length).toBeGreaterThan(0);
+		for (const input of inputs) expect(out.slice(out.lastIndexOf("<fieldset", out.indexOf(input)), out.indexOf(input))).toContain("disabled");
+		expect(out).not.toContain('role="button"');
+		for (const label of ["Archive", "Delete entry", "Edit", "Reply", "Unlink", "Open"]) expect(out).not.toContain(`aria-label="${label}"`);
+		expect(out).not.toContain("Write a");
+		// Collapsing a card is presentation: its button stays.
+		expect(out).toContain("More");
+		expect(out).toContain("aria-expanded");
+	});
+
+	test("details and a dialog render read-only, with no action buttons", () => {
+		const details = html({ kind: "row", cut: false, row: { id: "d", cells: { title: "Row title" }, details: [{ label: "Where", value: "Desk", actions: [{ id: "peek", label: "Peek", icon: "eye" }] }] } });
+		expect(details).toContain("Row title");
+		expect(details).toContain("Desk");
+		expect(details).not.toContain('aria-label="Peek"');
+		const dialog = html({ kind: "dialog", cut: false, dialog: { id: "new", title: "New task", children: [{ type: "form", id: "draft", fields: [{ type: "text", id: "title", label: "Title", value: "Plan" }, { type: "switch", id: "urgent", label: "Urgent", value: true }] }], actions: [{ id: "save", label: "Save", primary: true }] } });
+		expect(dialog).toContain('value="Plan"');
+		expect(dialog).toContain("<fieldset disabled");
+		expect(dialog).not.toContain(">Save<");
+	});
+});

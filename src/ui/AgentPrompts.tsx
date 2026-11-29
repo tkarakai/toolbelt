@@ -1,19 +1,21 @@
 // What agents ask of the person's screens (docs/agent-interface.md, Showing the person a screen and
 // Approvals): the dialog that asks whether an agent may change their view and for how long, or
 // make a change in a plugin, shown on every person's screen at once and drawn by ToolBelt from
-// what it resolved (never the agent's words), and the "Shown by" notice on a screen an agent
+// what it resolved (never the agent's words), with View details over it for what each item the
+// change acts on showed when the agent asked, and the "Shown by" notice on a screen an agent
 // changed, with Restore.
-import { useEffect, useState } from "react";
-import { Bot, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Bot, ChevronLeft, ChevronRight, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AllowButton } from "@/components/allow-button";
-import { agentsRequest, useAgents } from "@/lib/store";
+import { agentsRequest, approvalDetails, useAgents } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { allowAnswer, approvalChoices, changeSentence, defaultChoice, denyAnswer, viewSentence, type ApprovalChoice } from "@/lib/approval-choice";
 import { pillClass } from "./renderer/colors";
-import type { ChangeRequest, GrantDuration, ViewApproval } from "../shared/agents";
+import { ReadOnlyDetails } from "./renderer/Render";
+import type { ApprovalDetails, ChangeRequest, GrantDuration, ViewApproval } from "../shared/agents";
 
 async function run(request: Parameters<typeof agentsRequest>[0]) {
 	try {
@@ -62,23 +64,30 @@ const EFFECT_PILL: Record<ChangeRequest["effect"], { label: string; tone: "defau
 	destructive: { label: "Can’t be undone", tone: "danger" },
 };
 
+/** What View details shows: a target row (its id), or the dialog (null). */
+type Looking = { target: string | null };
+
 /**
  * An agent asking to run an action or fill a form. Everything shown is what ToolBelt resolved in
  * the agent's copy of the screen: the action's label, the plugin and screen, the rows' titles, the
  * plugin's own question and the dialog's values. The Allow button's menu offers "Allow changes in
- * <plugin>" for a while only for a plain write; it always opens on "Allow once".
+ * <plugin>" for a while only for a plain write; it always opens on "Allow once". Each row, and a
+ * dialog's values, have View details: what its details drawer (or the dialog) showed when the
+ * agent asked, in a panel over this dialog; Allow and Deny stay here.
  */
 function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { change: ChangeRequest } }) {
 	const c = approval.change;
 	// Keyed by the approval: every dialog starts on "Allow once".
 	const [choice, setChoice] = useState<ApprovalChoice>(defaultChoice({ kind: "change" }));
+	const [looking, setLooking] = useState<Looking | null>(null);
 	const left = useSecondsLeft(approval.expires);
 	const deny = () => void run(denyAnswer(approval.id));
 	const allow = () => void run(allowAnswer(approval.id, "change", choice));
 	const choices = approvalChoices({ kind: "change", grantable: c.grantable });
 	const destructive = c.effect === "destructive";
 	const pill = EFFECT_PILL[c.effect];
-	const more = c.rowCount - c.rows.length;
+	const shown = c.targets.slice(0, 5);
+	const more = c.rowCount - shown.length;
 	return (
 		<Dialog open onOpenChange={(open) => !open && deny()}>
 			<DialogContent showCloseButton={false} className="sm:max-w-lg">
@@ -107,11 +116,18 @@ function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { change:
 							</span>
 						)}
 					</div>
-					{c.rows.length > 0 && (
-						<ul aria-label="What it acts on" className="space-y-1 rounded-lg border bg-muted/40 px-3 py-2">
-							{c.rows.map((title, i) => (
-								<li key={i} className="truncate" title={title}>
-									{title}
+					{shown.length > 0 && (
+						<ul aria-label="What it acts on" className="space-y-0.5 rounded-lg border bg-muted/40 py-1.5 pr-1.5 pl-3">
+							{shown.map((t) => (
+								<li key={t.id} className="flex min-h-7 min-w-0 items-center gap-2">
+									<span className="min-w-0 flex-1 truncate" title={t.title}>
+										{t.title}
+									</span>
+									{t.details && (
+										<Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={`View details of ${t.title}`} onClick={() => setLooking({ target: t.id })}>
+											View details
+										</Button>
+									)}
 								</li>
 							))}
 							{more > 0 && <li className="text-xs text-muted-foreground">and {more} more</li>}
@@ -125,7 +141,16 @@ function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { change:
 					)}
 					{c.fields && c.fields.values.length > 0 && (
 						<div className="rounded-lg border px-3 py-2">
-							{c.fields.title && <span className="block text-xs font-medium text-muted-foreground">{c.kind === "fill" ? "It sets" : c.fields.title}</span>}
+							{(c.fields.title || c.dialogDetails) && (
+								<div className="flex min-h-6 items-center gap-2">
+									<span className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">{c.kind === "fill" ? "It sets" : c.fields.title}</span>
+									{c.dialogDetails && (
+										<Button size="xs" variant="ghost" className="-mr-1.5 shrink-0 text-muted-foreground hover:text-foreground" aria-label={`View details of ${c.fields.title ?? "the dialog"}`} onClick={() => setLooking({ target: null })}>
+											View details
+										</Button>
+									)}
+								</div>
+							)}
 							<dl className="mt-1 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1">
 								{c.fields.values.map((f, i) => (
 									<div key={i} className="contents">
@@ -148,6 +173,99 @@ function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { change:
 						<AllowButton choices={choices} choice={choice} onChoose={setChoice} onAllow={allow} heading={`Allow changes in ${c.pluginName} for…`} destructive={destructive} autoFocus={!destructive} />
 					</div>
 				</DialogFooter>
+			</DialogContent>
+			<DetailsPanel approval={approval} looking={looking} onLook={setLooking} onClose={() => setLooking(null)} left={left} />
+		</Dialog>
+	);
+}
+
+/** How often an open details panel tells the core the person is still looking (ms): it waits longer. */
+const INSPECTING_EVERY_MS = 10_000;
+
+/**
+ * View details: what a target's details drawer, or the dialog, showed when the agent asked, read
+ * only, over the approval dialog (a full-height sheet on a phone). Fetched only when opened. With
+ * several targets, previous and next step through them. While it's open the agent waits longer
+ * (`inspecting`, up to 5 minutes from when it asked); Esc or Back goes back to the approval
+ * without answering it.
+ */
+function DetailsPanel({ approval, looking, onLook, onClose, left }: { approval: ViewApproval & { change: ChangeRequest }; looking: Looking | null; onLook: (l: Looking) => void; onClose: () => void; left: number }) {
+	const c = approval.change;
+	const open = looking !== null;
+	// The last target stays while the panel animates away.
+	const last = useRef<Looking>({ target: null });
+	if (looking) last.current = looking;
+	const at = looking ?? last.current;
+	const key = at.target === null ? "\0dialog" : at.target;
+	const [fetched, setFetched] = useState<Record<string, ApprovalDetails | null>>({});
+	useEffect(() => {
+		if (!open || key in fetched) return;
+		let live = true;
+		approvalDetails(approval.id, at.target ?? undefined)
+			.then((d) => live && setFetched((f) => ({ ...f, [key]: d })))
+			.catch(() => live && setFetched((f) => ({ ...f, [key]: null })));
+		return () => void (live = false);
+	}, [open, key, fetched, approval.id, at.target]);
+	// While it's open, the agent waits longer for the answer.
+	useEffect(() => {
+		if (!open) return;
+		const tell = () => void agentsRequest({ operation: "inspecting", id: approval.id }).catch(() => {});
+		tell();
+		const t = setInterval(tell, INSPECTING_EVERY_MS);
+		return () => clearInterval(t);
+	}, [open, approval.id]);
+	const browsable = c.targets.filter((t) => t.details);
+	const index = at.target === null ? -1 : browsable.findIndex((t) => t.id === at.target);
+	const title = at.target === null ? (c.fields?.title ?? c.label) : (browsable[index]?.title ?? at.target);
+	const details = fetched[key];
+	// One dialog at every width (a phone gets it as a full-height sheet: `[data-full-sheet]` in
+	// index.css), so crossing the phone width while it's open keeps it open.
+	return (
+		<Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+			<DialogContent data-full-sheet showCloseButton={false} className="flex max-h-[80vh] flex-col gap-0 overflow-hidden p-0 ease-out data-closed:duration-150 sm:max-w-3xl">
+				<div className="flex shrink-0 items-start gap-2 border-b px-3 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-4">
+					<Button variant="ghost" size="sm" className="-ml-1 shrink-0" onClick={onClose}>
+						<ArrowLeft />
+						Back
+					</Button>
+					<div className="min-w-0 flex-1 pt-0.5">
+						<DialogTitle icon={null} className="text-base leading-snug font-semibold text-foreground">
+							{title}
+						</DialogTitle>
+						<DialogDescription className="mt-0.5 flex flex-col text-xs text-muted-foreground sm:flex-row sm:flex-wrap sm:gap-x-2">
+							<span>As it was when {approval.client} asked</span>
+							<span aria-hidden className="hidden sm:inline">
+								·
+							</span>
+							<span className="tabular-nums">It waits {left}s for your answer</span>
+						</DialogDescription>
+					</div>
+					{index >= 0 && browsable.length > 1 && (
+						<div className="flex shrink-0 items-center gap-0.5">
+							<Button variant="ghost" size="icon-sm" aria-label="Previous item" disabled={index === 0} onClick={() => onLook({ target: browsable[index - 1]!.id })}>
+								<ChevronLeft />
+							</Button>
+							<span className="min-w-12 text-center text-xs text-muted-foreground tabular-nums" aria-live="polite">
+								{index + 1} of {browsable.length}
+							</span>
+							<Button variant="ghost" size="icon-sm" aria-label="Next item" disabled={index === browsable.length - 1} onClick={() => onLook({ target: browsable[index + 1]!.id })}>
+								<ChevronRight />
+							</Button>
+						</div>
+					)}
+				</div>
+				<div className="flex min-h-0 flex-1 flex-col bg-background">
+					{details === undefined ? (
+						<p className="px-4 py-6 text-sm text-muted-foreground">Loading…</p>
+					) : details === null ? (
+						<p className="px-4 py-6 text-sm text-muted-foreground">These details aren’t available any more.</p>
+					) : (
+						<>
+							<ReadOnlyDetails key={key} details={details} surface={`approval:${approval.id}`} />
+							{details.cut && <p className="shrink-0 border-t px-4 py-2 text-xs text-muted-foreground">Shortened: this was longer than ToolBelt keeps for an approval.</p>}
+						</>
+					)}
+				</div>
 			</DialogContent>
 		</Dialog>
 	);

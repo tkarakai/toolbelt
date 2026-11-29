@@ -224,6 +224,29 @@ mark.hit {
   animation: tb-received 900ms ease-out;
 }
 
+/* An approval's View details on a phone (AgentPrompts.tsx): a full-height sheet rather than the
+   usual bottom sheet. In the utilities layer, where its higher specificity outranks the important
+   `phone:` overrides DialogContent applies (important layered rules beat unlayered ones). */
+@layer utilities {
+  @media (width < 48rem) {
+    html:not([data-surface="popover"]) [data-slot="dialog-content"][data-full-sheet] {
+      top: 0 !important;
+      height: 100svh !important;
+      max-height: 100svh !important;
+      border-radius: 0 !important;
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+  }
+}
+
+/* The renderer's read-only mode (renderer/read-only.tsx): a form there is a disabled fieldset; its
+   controls show their values as they are, not faded and without the not-allowed cursor. */
+[data-read-only] :disabled,
+[data-read-only] [data-slot="label"] {
+  opacity: 1 !important;
+  cursor: default !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tb-pulse { animation: none !important; }
   *, ::before, ::after {
