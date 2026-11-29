@@ -45,6 +45,14 @@ export function effectNote(effect: ActionDeclaration["effect"] | undefined, conf
 	return `${effect}, asks`;
 }
 
+/** A form field the plugin keeps for the person (`fields.<id>.agent: false`): its declaration, else null. */
+export function personOnly(declared: Declared | undefined, form: string, field: string): { describe?: string } | null {
+	if (!declared || !Object.hasOwn(declared.forms, form)) return null;
+	const fields = declared.forms[form].fields;
+	const d = fields && Object.hasOwn(fields, field) ? fields[field] : undefined;
+	return d?.agent === false ? { ...(d.describe ? { describe: d.describe } : {}) } : null;
+}
+
 /** Whether agents may fill a field: never secret (Keychain) or sensitive ones. */
 export const fillable = (f: Field) => !((f.type === "text" && (f.secret !== undefined || f.sensitive)) || (f.type === "environment" && f.secretPrefix !== undefined));
 
@@ -572,7 +580,11 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 				out.lines.push(`## Form${node.title ? `: ${node.title}` : ""} [${node.id}] (fill_form; ${form.effect === "write" ? "saves as it changes, write" : "a draft: changes nothing until its action runs"})${node.description ? ` — ${node.description}` : ""}`);
 			else if (node.title || node.description) out.lines.push(`## Form${node.title ? `: ${node.title}` : ""}${node.description ? ` — ${node.description}` : ""}`);
 			if (form) {
-				for (const f of node.fields) out.lines.push(`- ${f.label ? `${oneLine(f.label)} ` : ""}[${f.id}] (${fieldKind(f)}): ${oneLine(fieldText(f, now)).trim() || "(empty)"}`);
+				for (const f of node.fields) {
+					const kept = personOnly(opts.declared, node.id, f.id);
+					const kind = kept ? `person only${kept.describe ? `: ${oneLine(kept.describe)}` : ""}` : fieldKind(f);
+					out.lines.push(`- ${f.label ? `${oneLine(f.label)} ` : ""}[${f.id}] (${kind}): ${oneLine(fieldText(f, now)).trim() || "(empty)"}`);
+				}
 				return;
 			}
 			for (const f of node.fields) {
@@ -755,6 +767,13 @@ export function treeJson(tree: Node, options: ReadOptions = {}): Node {
 		}
 		// Acting: what running an action does, as declared.
 		if (!ctx.data && options.acting && options.declared && isAction(source) && Object.hasOwn(options.declared.actions, source.id)) o.effect = options.declared.actions[source.id].effect;
+		// Acting: fields the plugin keeps for the person say so.
+		const form = value as { type?: unknown; id?: unknown };
+		if (!ctx.data && options.acting && form.type === "form" && typeof form.id === "string" && Array.isArray(o.fields))
+			for (const f of o.fields as Record<string, unknown>[]) {
+				const kept = typeof f.id === "string" ? personOnly(options.declared, form.id as string, f.id) : null;
+				if (kept) Object.assign(f, { personOnly: true }, kept.describe ? { personOnlyDescribe: kept.describe } : {});
+			}
 		if (choices) {
 			const f = source as Field;
 			if (f.type === "tags") o.valueLabels = tagLabels(f);

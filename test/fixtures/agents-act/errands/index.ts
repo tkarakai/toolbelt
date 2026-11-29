@@ -2,7 +2,12 @@
 // on (`agent.access: "act"`). It has an action of every effect, one with `confirm`, a dialog with a
 // draft form (`view`, per instance) and a row drawer form (`write`, with a sensitive field), an
 // action kept from agents (`agent: false`), a toast with Undo, a bulk action, an action that
-// returns `data`, one that copies text and one that navigates. The fixture-only `debug` screen
+// returns `data`, one that copies text and one that navigates. Approval previews (`onPreview`):
+// Mark done marks the errand's move (a change), Make urgent its priority (a change on a field) and
+// a note (an addition), Remove the errand (a removal), the bulk Mark done adds a mark nothing on
+// screen shows (unmatched), Pay declines with a reason, Add errand has no preview for its payload
+// (null), and Open map answers too late (a timeout). The drawer's Store field is the person's
+// (`fields.store.agent: false`). The fixture-only `debug` screen
 // shows its state as JSON for the harness's `expect.state`: how many times each event ran, the
 // errands, what was removed and paid, and the open drafts.
 import type { Node } from "../../../../src/shared/protocol";
@@ -64,7 +69,8 @@ function list(view: View): Node {
 				id: "errands",
 				columns: [{ key: "title", title: "Errand" }, { key: "store", title: "Store" }],
 				actions: [
-					{ id: "done", label: "Mark done" },
+				{ id: "done", label: "Mark done" },
+				{ id: "urgent", label: "Make urgent" },
 					{ id: "pay", label: "Pay", confirm: "Pay for this errand now?" },
 					{ id: "remove", label: "Remove", tone: "destructive" },
 					{ id: "reset-code", label: "Reset door code" },
@@ -85,6 +91,7 @@ function list(view: View): Node {
 								{ type: "text", id: "note", label: "Note", value: e.note },
 								{ type: "select", id: "priority", label: "Priority", value: e.priority, options: ["low", "normal", "high"].map((p) => ({ value: p, label: p[0].toUpperCase() + p.slice(1) })) },
 								{ type: "text", id: "code", label: "Door code", value: e.code, sensitive: true },
+								{ type: "select", id: "store", label: "Store", value: e.store, options: STORES },
 							],
 						},
 					],
@@ -125,21 +132,50 @@ definePlugin({
 	views: { "screen:list": { search: true, filters: { status: ["open"] } } },
 	actions: {
 		"new-errand": { effect: "view" },
-		add: { effect: "write", describe: "Adds the dialog's errand to the list" },
-		done: { effect: "write" },
+		add: { effect: "write", describe: "Adds the dialog's errand to the list", preview: true },
+		done: { effect: "write", preview: true },
+		urgent: { effect: "write", preview: true },
 		undo: { effect: "write" },
-		"done-all": { effect: "write" },
-		pay: { effect: "write" },
-		remove: { effect: "destructive" },
-		"open-map": { effect: "external" },
+		"done-all": { effect: "write", preview: true },
+		pay: { effect: "write", preview: true },
+		remove: { effect: "destructive", preview: true },
+		"open-map": { effect: "external", preview: true },
 		"copy-list": { effect: "view" },
 		"show-debug": { effect: "view" },
 		"reset-code": { effect: "write", agent: false },
 	},
-	forms: { draft: { effect: "view" }, details: { effect: "write" } },
+	forms: { draft: { effect: "view" }, details: { effect: "write", fields: { store: { agent: false, describe: "Ask the person to move an errand to another store." } } } },
 	render: {
 		"screen:list": (_ctx, view) => list(view),
 		"screen:debug": () => ({ type: "page", children: [{ type: "text", text: JSON.stringify(state()) }] }),
+	},
+	async onPreview(_surface, name, payload) {
+		const e = errands.find((x) => x.id === payload.rowId);
+		const priority = (p: string) => p[0].toUpperCase() + p.slice(1);
+		if (name === "done" && e) return { text: `Marks **${e.title}** done; it moves from *Open* to *Done*.`, marks: [{ kind: "change", row: e.id, from: "Open", to: "Done", note: "Section" }] };
+		if (name === "urgent" && e)
+			return {
+				text: `Makes **${e.title}** urgent:\n\n- priority *High*\n- a note saying \`Urgent\``,
+				marks: [
+					{ kind: "change", row: e.id, form: "details", field: "priority", from: priority(e.priority), to: "High" },
+					e.note ? { kind: "change", row: e.id, form: "details", field: "note", from: e.note, to: `${e.note} (urgent)` } : { kind: "add", row: e.id, form: "details", field: "note", to: "Urgent" },
+				],
+			};
+		if (name === "remove" && e) return { text: `Removes **${e.title}** from the list for good.`, marks: [{ kind: "remove", row: e.id }, ...(e.note ? [{ kind: "remove" as const, row: e.id, form: "details", field: "note", from: e.note }] : [])] };
+		if (name === "done-all") {
+			const titles = (payload.rowIds as string[]).map((id) => errands.find((x) => x.id === id)?.title ?? id);
+			const open = errands.filter((x) => !x.done).length;
+			return {
+				text: `Marks ${titles.length} errands done:\n\n${titles.map((t) => `- ${t}`).join("\n")}`,
+				marks: [...(payload.rowIds as string[]).map((id) => ({ kind: "change" as const, row: id, from: "Open", to: "Done" })), { kind: "change", list: "summary", item: "open", note: "Open errands", from: String(open), to: String(open - titles.length) }],
+			};
+		}
+		if (name === "pay") return { unavailable: "The amount comes from the store at checkout." };
+		if (name === "open-map") {
+			await Bun.sleep(2500);
+			return { text: "Opens the map." };
+		}
+		return null;
 	},
 	onEvent(_surface, name, payload, ctx, { instance }) {
 		counts[name] = (counts[name] ?? 0) + 1;
@@ -165,6 +201,12 @@ definePlugin({
 			if (e) {
 				e.done = true;
 				ctx.toast(`Marked “${e.title}” done`, "success", { id: "undo", label: "Undo", payload: { id: e.id } });
+			}
+		} else if (name === "urgent") {
+			const e = find(payload.rowId);
+			if (e) {
+				e.priority = "high";
+				e.note = e.note ? `${e.note} (urgent)` : "Urgent";
 			}
 		} else if (name === "undo") {
 			const e = find(payload.id);

@@ -1,11 +1,12 @@
 // What agents ask of the person's screens (docs/agent-interface.md, Showing the person a screen and
 // Approvals): the dialog that asks whether an agent may change their view and for how long, or
 // make a change in a plugin, shown on every person's screen at once and drawn by ToolBelt from
-// what it resolved (never the agent's words), with View details over it for what each item the
-// change acts on showed when the agent asked, and the "Shown by" notice on a screen an agent
-// changed, with Restore.
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Bot, ChevronLeft, ChevronRight, RotateCcw, TriangleAlert, X } from "lucide-react";
+// what it resolved (never the agent's words), with the plugin's own description of the change
+// (an approval preview, labelled as the plugin's), View details over it for what each item the
+// change acts on showed when the agent asked (with what the change does there marked), and the
+// "Shown by" notice on a screen an agent changed, with Restore.
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Bot, ChevronLeft, ChevronRight, LoaderCircle, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,8 +15,9 @@ import { agentsRequest, approvalDetails, useAgents } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { allowAnswer, approvalChoices, changeSentence, defaultChoice, denyAnswer, viewSentence, type ApprovalChoice } from "@/lib/approval-choice";
 import { pillClass } from "./renderer/colors";
-import { ReadOnlyDetails } from "./renderer/Render";
-import type { ApprovalDetails, ChangeRequest, GrantDuration, ViewApproval } from "../shared/agents";
+import { Markdown, ReadOnlyDetails } from "./renderer/Render";
+import { MarkNote } from "./renderer/read-only";
+import type { ApprovalDetails, ChangePreview, ChangeRequest, GrantDuration, PlacedMark, ViewApproval } from "../shared/agents";
 
 async function run(request: Parameters<typeof agentsRequest>[0]) {
 	try {
@@ -63,6 +65,69 @@ const EFFECT_PILL: Record<ChangeRequest["effect"], { label: string; tone: "defau
 	external: { label: "Outside ToolBelt", tone: "warning" },
 	destructive: { label: "Can’t be undone", tone: "danger" },
 };
+
+/** "2 changes": how many marks point at a target or into a dialog's content. */
+const MarkCount = ({ n }: { n?: number }) =>
+	n ? <span className={cn("shrink-0 rounded-full px-1.5 text-[0.6875rem] leading-4 font-medium", pillClass("warning"))}>{n === 1 ? "1 change" : `${n} changes`}</span> : null;
+
+/** Its height follows its content's, easing over 200 ms (not on first paint). */
+function SmoothHeight({ children }: { children: ReactNode }) {
+	const inner = useRef<HTMLDivElement>(null);
+	const [height, setHeight] = useState<number>();
+	useLayoutEffect(() => {
+		const el = inner.current;
+		if (!el) return;
+		const observer = new ResizeObserver(() => setHeight(el.offsetHeight));
+		observer.observe(el);
+		return () => observer.disconnect();
+	}, []);
+	return (
+		<div style={{ height }} className="overflow-hidden transition-[height] duration-200 ease-out motion-reduce:transition-none">
+			<div ref={inner}>{children}</div>
+		</div>
+	);
+}
+
+/**
+ * The plugin's description of the change (an approval preview): "<Plugin> is describing this
+ * change…" until it answers, then its light Markdown under "<Plugin> says", with the marks that
+ * point at nothing on screen listed under it; or that it couldn't describe it, with the action's
+ * own description and the plugin's reason where there are.
+ */
+function PreviewBox({ preview, plugin }: { preview: ChangePreview; plugin: string }) {
+	return (
+		<div aria-live="polite" className="rounded-lg border px-3 py-2">
+			<SmoothHeight>
+				{preview.state === "describing" ? (
+					<p className="flex items-center gap-2 text-muted-foreground">
+						<LoaderCircle aria-hidden className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
+						{plugin} is describing this change…
+					</p>
+				) : preview.state === "ready" ? (
+					<div className="animate-in fade-in-0 duration-200 ease-out">
+						<span className="block text-xs font-medium text-muted-foreground">{plugin} says</span>
+						<Markdown light text={preview.text} className="mt-0.5 space-y-2" />
+						{preview.unmatched.length > 0 && (
+							<ul aria-label="Other changes" className="mt-2 space-y-1 border-t pt-2">
+								{preview.unmatched.map((m, i) => (
+									<li key={i} className="min-w-0">
+										<MarkNote mark={m} className="mt-0" lead />
+									</li>
+								))}
+							</ul>
+						)}
+					</div>
+				) : (
+					<div className="space-y-1 animate-in fade-in-0 duration-200 ease-out">
+						<p className="text-muted-foreground">{plugin} couldn’t describe this change</p>
+						{preview.describe && <p className="break-words">{preview.describe}</p>}
+						{preview.reason && <p className="break-words text-muted-foreground">{preview.reason}</p>}
+					</div>
+				)}
+			</SmoothHeight>
+		</div>
+	);
+}
 
 /** What View details shows: a target row (its id), or the dialog (null). */
 type Looking = { target: string | null };
@@ -123,6 +188,7 @@ function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { change:
 									<span className="min-w-0 flex-1 truncate" title={t.title}>
 										{t.title}
 									</span>
+									<MarkCount n={t.marks} />
 									{t.details && (
 										<Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={`View details of ${t.title}`} onClick={() => setLooking({ target: t.id })}>
 											View details
@@ -144,6 +210,7 @@ function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { change:
 							{(c.fields.title || c.dialogDetails) && (
 								<div className="flex min-h-6 items-center gap-2">
 									<span className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">{c.kind === "fill" ? "It sets" : c.fields.title}</span>
+									<MarkCount n={c.dialogMarks} />
 									{c.dialogDetails && (
 										<Button size="xs" variant="ghost" className="-mr-1.5 shrink-0 text-muted-foreground hover:text-foreground" aria-label={`View details of ${c.fields.title ?? "the dialog"}`} onClick={() => setLooking({ target: null })}>
 											View details
@@ -161,6 +228,8 @@ function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { change:
 							</dl>
 						</div>
 					)}
+					{/* After what ToolBelt resolved: the plugin's own description. */}
+					{c.preview && <PreviewBox preview={c.preview} plugin={c.pluginName} />}
 				</div>
 				{choices.length > 1 && <Explanation>{changeSentence(choice, approval.client, c.pluginName)}</Explanation>}
 				<DialogFooter className="flex-row flex-wrap items-center justify-end gap-2">
@@ -198,6 +267,9 @@ function DetailsPanel({ approval, looking, onLook, onClose, left }: { approval: 
 	const at = looking ?? last.current;
 	const key = at.target === null ? "\0dialog" : at.target;
 	const [fetched, setFetched] = useState<Record<string, ApprovalDetails | null>>({});
+	// Marks arrive with the plugin's preview: what was fetched before it is fetched again.
+	const described = c.preview?.state;
+	useEffect(() => setFetched({}), [described]);
 	useEffect(() => {
 		if (!open || key in fetched) return;
 		let live = true;
@@ -261,6 +333,7 @@ function DetailsPanel({ approval, looking, onLook, onClose, left }: { approval: 
 						<p className="px-4 py-6 text-sm text-muted-foreground">These details aren’t available any more.</p>
 					) : (
 						<>
+							<WholeMarks marks={details.marks} />
 							<ReadOnlyDetails key={key} details={details} surface={`approval:${approval.id}`} />
 							{details.cut && <p className="shrink-0 border-t px-4 py-2 text-xs text-muted-foreground">Shortened: this was longer than ToolBelt keeps for an approval.</p>}
 						</>
@@ -268,6 +341,25 @@ function DetailsPanel({ approval, looking, onLook, onClose, left }: { approval: 
 				</div>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+/** What a mark on the whole item says when it carries no values. */
+const WHOLE: Record<PlacedMark["kind"], string> = { change: "This item changes", remove: "This item is removed", add: "This item is added" };
+
+/** Marks on the whole item (it goes, say), above its details. */
+function WholeMarks({ marks }: { marks?: PlacedMark[] }) {
+	const whole = (marks ?? []).filter((m) => "whole" in m.at);
+	if (!whole.length) return null;
+	return (
+		<ul aria-label="What changes" className="shrink-0 space-y-1 border-b px-4 py-2">
+			{whole.map((m, i) => (
+				<li key={i} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs">
+					{"whole" in m.at && m.at.label && <span className="text-muted-foreground">{m.at.label}</span>}
+					<MarkNote mark={m.from === undefined && m.to === undefined && !m.note ? { ...m, note: WHOLE[m.kind] } : m} className="mt-0 w-auto flex-1" />
+				</li>
+			))}
+		</ul>
 	);
 }
 

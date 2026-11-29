@@ -9,6 +9,8 @@
 //   const r = await host.event("screen:main", "done", { rowId: "1" });
 //   expect(r).toMatchObject({ handled: true });
 //   expect(r.toasts[0].text).toBe("Done");
+//   const p = await host.preview("screen:main", "done", { rowId: "1" }, { instance: "agent:a:main" });
+//   expect(p.text).toContain("Marks");
 import { definePlugin, type PluginDefinition } from "./index";
 import { PERSON, PROTOCOL_VERSION, type Declarations, type HostMessage, type Node, type Origin, type PluginMessage, type ViewState } from "../shared/protocol";
 import { CAPABILITIES } from "../shared/package";
@@ -16,6 +18,10 @@ import { validateMessage } from "../shared/validation";
 import { undeclared } from "../shared/actions";
 
 type Result = Extract<PluginMessage, { type: "result" }>;
+type Preview = Extract<PluginMessage, { type: "preview" }>;
+
+/** A preview's answer: prose and marks, `unavailable` with a reason, or neither (no preview). */
+export type FakePreview = Omit<Preview, "type" | "id">;
 type Tagged = Extract<PluginMessage, { type: "toast" | "clipboard" | "navigate" }>;
 
 /** An event's answer, with the toasts, clipboard text and navigation the plugin tagged with it. */
@@ -41,6 +47,7 @@ export function fakeHost(def: PluginDefinition) {
 	const trees = new Map<string, Node>();
 	let declarations: Declarations = { views: {}, actions: {}, forms: {} };
 	const waiting = new Map<string, (r: Result) => void>();
+	const previews = new Map<string, { resolve: (p: Preview) => void; reject: (reason: string) => void }>();
 	let ready = false;
 	let wake: (() => void) | undefined;
 	let ended = false;
@@ -61,7 +68,10 @@ export function fakeHost(def: PluginDefinition) {
 		try {
 			validateMessage(m);
 		} catch (error) {
-			invalid.push({ message: m, reason: error instanceof Error ? error.message : String(error) });
+			const reason = error instanceof Error ? error.message : String(error);
+			invalid.push({ message: m, reason });
+			const id = (m as { type?: unknown; id?: unknown })?.type === "preview" ? String((m as { id?: unknown }).id) : null;
+			if (id !== null) previews.get(id)?.reject(reason);
 			return;
 		}
 		if (m.type === "hello") declarations = m.declarations;
@@ -75,6 +85,9 @@ export function fakeHost(def: PluginDefinition) {
 		else if (m.type === "result") {
 			waiting.get(m.id)?.(m);
 			waiting.delete(m.id);
+		} else if (m.type === "preview") {
+			previews.get(m.id)?.resolve(m);
+			previews.delete(m.id);
 		}
 	};
 	const context = definePlugin(def, { input, write: receive });
@@ -153,6 +166,33 @@ export function fakeHost(def: PluginDefinition) {
 				clipboard: tagged.flatMap((m) => (m.type === "clipboard" ? [m.text] : [])),
 				navigations: tagged.flatMap((m) => (m.type === "navigate" ? [{ screen: m.screen, ...(m.select !== undefined ? { select: m.select } : {}) }] : [])),
 			};
+		},
+		/**
+		 * Asks the plugin to describe an agent event (an action declared `preview: true`), as the host
+		 * does before asking the person, and returns its answer. It throws when the answer isn't one
+		 * the host takes (over the limits), or when the plugin sent anything else while describing
+		 * (a render, toast, badge, clipboard text, navigation, declarations or a secret write):
+		 * previews must not change anything. Compare the plugin's own state before and after too.
+		 */
+		async preview(surface: string, name: string, payload?: unknown, options: { instance?: string; agent?: string; timeout?: number } = {}): Promise<FakePreview> {
+			await host.idle();
+			const id = `p${++ids}`;
+			const from = messages.length;
+			const answer = new Promise<Preview>((resolve, reject) => {
+				const timer = setTimeout(() => reject(new Error(`no preview of ${name} in ${options.timeout ?? 2000} ms`)), options.timeout ?? 2000);
+				previews.set(id, {
+					resolve: (p) => (clearTimeout(timer), resolve(p)),
+					reject: (reason) => (clearTimeout(timer), previews.delete(id), reject(new Error(`the preview of ${name} isn't one the host takes: ${reason}`))),
+				});
+			});
+			send({ type: "preview", id, surface, instance: options.instance ?? "agent:test", name, ...(payload !== undefined ? { payload } : {}), origin: "agent", agent: options.agent ?? "test agent" });
+			const p = await answer;
+			await host.idle();
+			// Reading a secret is fine; anything else the plugin sends would be an effect.
+			const other = messages.slice(from).filter((m) => !(m.type === "preview" && m.id === id) && !(m.type === "secret" && (m.op === "get" || m.op === "has")));
+			if (other.length) throw new Error(`the plugin sent ${other.map((m) => m.type).join(", ")} while describing ${name}: previews must not change anything`);
+			const { type: _t, id: _i, ...rest } = p;
+			return rest;
 		},
 		/** Waits until the plugin has handled what was sent and rendered. */
 		async idle() {

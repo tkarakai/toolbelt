@@ -8,10 +8,10 @@ import { PERSON, type Cell, type Manifest, type Node, type Row, type ViewDeclara
 import type { PluginInfo } from "../../shared/plugin-state";
 import { cleanView, viewProblem } from "../../shared/views";
 import type { NavigationSelection } from "../../shared/navigation";
-import type { EventSettled, EventTag } from "../host";
+import type { EventSettled, EventTag, PreviewAnswer } from "../host";
 import { checkEvent, isRefused } from "../../shared/actions";
 import { LIMITS } from "../../shared/package";
-import { changes, detailsDigest, dialogValues, keepDetails, targetFinder, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
+import { changes, detailsDigest, dialogValues, DIALOG_MARKS, fillMarks, keepDetails, placeMarks, targetFinder, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	atLeast,
 	DEFAULT_GRANT,
@@ -31,6 +31,7 @@ import {
 	type ActionEffect,
 	type ApprovalDetails,
 	type ChangeApprovalOutcome,
+	type ChangePreview,
 	type ChangeRequest,
 	type GrantDuration,
 	type ShownView,
@@ -67,6 +68,8 @@ export type AgentHost = {
 	setView?(plugin: string, surface: string, instance: string, view: ViewState): void;
 	/** An agent's event on one of its own instances: its id, or why the host refused it. */
 	agentEvent?(plugin: string, surface: string, instance: string, name: string, payload: unknown, actor: { kind: "agent"; client: string; session: string; mode: AgentMode }, approval: "none" | "grant" | "once"): { id: string } | { refused: string };
+	/** Asks the plugin to describe an agent's event before the person is asked to allow it (an approval preview). */
+	preview?(plugin: string, surface: string, instance: string, name: string, payload: unknown, actor: { kind: "agent"; client: string; session: string; mode: AgentMode }): Promise<PreviewAnswer>;
 };
 
 /** A device that can show ToolBelt: the Mac's window, or a paired device with ToolBelt open. */
@@ -167,6 +170,18 @@ type SentEvent = {
 };
 /** What a run_action or fill_form entry in the audit log says, filled in as the call goes. */
 type ActAudit = Partial<Pick<AuditEntry, "plugin" | "screen" | "action" | "form" | "rows" | "effect" | "approval" | "result" | "error" | "events">>;
+/**
+ * An approval preview to ask for: the agent's event as the plugin would get it, and the action's
+ * declared `describe`. `shown`: what the person was shown before answering (prose, or that the
+ * plugin couldn't describe it, with its reason).
+ */
+type Previewing = { surface: string; instance: string; name: string; payload: unknown; actor: { kind: "agent"; client: string; session: string; mode: AgentMode }; describe?: string; shown?: { text?: string; reason?: string } };
+
+/** What the person was shown of an approval preview, as result lines for the agent. */
+function previewText(plugin: string, shown: { text?: string; reason?: string }): string[] {
+	if (shown.text === undefined) return [`The person was told ${plugin} couldn't describe this change${shown.reason ? ` (${oneLine(shown.reason)})` : ""}.`];
+	return [`The person was shown what ${plugin} says this change does:`, ...shown.text.split("\n").filter((l) => l.trim()).map((l) => `  ${l}`)];
+}
 /** How long the host waits for a plugin's result, in seconds. */
 const NO_ANSWER_S = LIMITS.resultMs / 1000;
 
@@ -401,12 +416,12 @@ function usedIds(tree: unknown, out = { actions: new Set<string>(), forms: new S
 }
 
 /** A screen's actions and forms for agents, after its list_screens entry. */
-function actionsText(actions: { id: string; label?: string; effect: ActionEffect; describe?: string }[], forms: { id: string; effect: "view" | "write" }[], rendered: boolean) {
+function actionsText(actions: { id: string; label?: string; effect: ActionEffect; describe?: string }[], forms: { id: string; effect: "view" | "write"; personOnly?: string[] }[], rendered: boolean) {
 	const parts = actions.map((a) => {
 		const note = [effectNote(a.effect, false), a.describe].filter(Boolean).join(": ");
 		return `${a.label ? labelled(a.label, a.id) : a.id}${note ? ` (${note})` : ""}`;
 	});
-	return `${parts.length ? `\n    actions${rendered ? "" : " (declared; read the screen to see which it offers)"}: ${parts.join(", ")}` : ""}${forms.length ? `\n    forms: ${forms.map((f) => `${f.id} (${f.effect === "write" ? "write" : "draft"})`).join(", ")}` : ""}`;
+	return `${parts.length ? `\n    actions${rendered ? "" : " (declared; read the screen to see which it offers)"}: ${parts.join(", ")}` : ""}${forms.length ? `\n    forms: ${forms.map((f) => `${f.id} (${f.effect === "write" ? "write" : "draft"}${f.personOnly ? `; person only, not fillable: ${f.personOnly.join(", ")}` : ""})`).join(", ")}` : ""}`;
 }
 
 /** A screen's view controls on one line, after its list_screens entry. */
@@ -671,7 +686,10 @@ export class AgentCore {
 			.map(([id, d]) => ({ id, ...(labels.has(id) ? { label: labels.get(id)! } : {}), effect: d.effect, ...(d.describe ? { describe: d.describe } : {}) }));
 		const forms = Object.entries(declared.forms)
 			.filter(([id, d]) => d.agent !== false && (!used || used.forms.has(id)))
-			.map(([id, d]) => ({ id, effect: d.effect }));
+			.map(([id, d]) => {
+				const kept = Object.entries(d.fields ?? {}).filter(([, f]) => f.agent === false).map(([field]) => field);
+				return { id, effect: d.effect, ...(kept.length ? { personOnly: kept } : {}) };
+			});
 		return { actions, forms, rendered: !!tree };
 	}
 
@@ -892,7 +910,7 @@ export class AgentCore {
 	 * details, and each `inspecting` signal moves its end to `approvalMs` from then, up to
 	 * `inspectMs` after it was asked (`waited` says how long it waited when nobody answered).
 	 */
-	private ask(session: AgentSession, what: string, change?: ChangeRequest, hooks?: CallHooks, kept?: KeptDetails, waited?: { ms: number }) {
+	private ask(session: AgentSession, what: string, change?: ChangeRequest, hooks?: CallHooks, kept?: KeptDetails, waited?: { ms: number }, opened?: (id: string) => void) {
 		const id = crypto.randomUUID();
 		const wait = this.o.approvalMs ?? 60_000;
 		const most = this.o.inspectMs ?? INSPECT_MS;
@@ -933,6 +951,7 @@ export class AgentCore {
 			this.approvals.set(id, entry);
 			this.emit();
 			progress();
+			opened?.(id);
 			if (hooks?.signal?.aborted) abort();
 		});
 	}
@@ -1242,7 +1261,7 @@ export class AgentCore {
 	 * Autonomous sessions never ask (wave B2). Records the question as a `change_approval` entry.
 	 * Resolves when allowed (with a write grant when the person chose one); throws otherwise.
 	 */
-	private async approveChange(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, request: ChangeRequest, op: string, openWindow: boolean, hooks: CallHooks | undefined, audit: ActAudit, kept: KeptDetails) {
+	private async approveChange(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, request: ChangeRequest, op: string, openWindow: boolean, hooks: CallHooks | undefined, audit: ActAudit, kept: KeptDetails, preview?: Previewing) {
 		const words = request.kind === "run" ? `"${request.label}"` : `this change to ${request.label}`;
 		if (session.mode === "autonomous")
 			throw new ActRefusal(
@@ -1262,26 +1281,62 @@ export class AgentCore {
 				"denied",
 			);
 		const waited = { ms: this.o.approvalMs ?? 60_000 };
-		const answer = await this.ask(session, `${p.name} › ${screen.title}`, request, hooks, kept, waited);
+		const answer = await this.ask(session, `${p.name} › ${screen.title}`, request, hooks, kept, waited, preview ? (id) => void this.describe(id, p, kept, preview) : undefined);
+		const shown = preview?.shown;
 		const asked = (outcome: AuditEntry["outcome"], approval: ChangeApprovalOutcome, detail: string) =>
-			this.record(session, { operation: "change_approval", plugin: p.id, screen: screen.id, outcome, detail, ...(audit.action ? { action: audit.action } : {}), ...(audit.form ? { form: audit.form } : {}), rows: audit.rows ?? 0, effect: request.effect, approval });
+			this.record(session, { operation: "change_approval", plugin: p.id, screen: screen.id, outcome, detail, ...(audit.action ? { action: audit.action } : {}), ...(audit.form ? { form: audit.form } : {}), rows: audit.rows ?? 0, effect: request.effect, approval, ...(shown ? { preview: shown.text !== undefined ? ("shown" as const) : ("unavailable" as const) } : {}) });
+		// What the person read before answering, for the agent.
+		const told = shown ? ` ${previewText(p.name, shown).map((l) => l.trim()).join(" ")}` : "";
 		if (answer === "cancelled") {
 			asked("denied", "cancelled", "withdrawn by the agent");
 			throw new ActRefusal("You withdrew the request, so nothing was done.", "cancelled", "cancelled");
 		}
 		if (!answer) {
 			asked("denied", "timed out", "no answer in time");
-			throw new ActRefusal(`The person didn't answer within ${Math.round(waited.ms / 1000)} seconds, so nothing was done. Ask them whether to try again.`, "no answer in time", "timed out");
+			throw new ActRefusal(`The person didn't answer within ${Math.round(waited.ms / 1000)} seconds, so nothing was done. Ask them whether to try again.${told}`, "no answer in time", "timed out");
 		}
 		if (!answer.allow) {
 			asked("denied", "denied", "the person said no");
-			throw new ActRefusal("The person didn't allow this. Nothing was done. Don't ask again unless they ask you to.", "the person said no", "denied");
+			throw new ActRefusal(`The person didn't allow this. Nothing was done. Don't ask again unless they ask you to.${told}`, "the person said no", "denied");
 		}
 		if (answer.scope === "grant" && request.grantable) {
 			const duration = GRANT_DURATIONS.some((d) => d.id === answer.duration) ? answer.duration! : DEFAULT_GRANT;
 			this.grantWrites(session, p.id, duration);
 			asked("ok", "once", `allowed, and changes in this plugin for ${GRANT_DURATIONS.find((d) => d.id === duration)!.label.toLowerCase()}`);
 		} else asked("ok", "once", "allowed once");
+	}
+
+	/**
+	 * An approval preview while its question is open: asks the plugin to describe the change, then
+	 * shows its prose (marks placed in what the approval kept) or that it couldn't, if the question
+	 * is still open. `preview.shown` records what the person was shown.
+	 */
+	private async describe(id: string, p: AgentPlugin & { info: PluginInfo }, kept: KeptDetails, preview: Previewing) {
+		let answer: PreviewAnswer;
+		try {
+			answer = (await this.o.host.preview?.(p.id, preview.surface, preview.instance, preview.name, preview.payload, preview.actor)) ?? { failed: "this ToolBelt can't ask for previews" };
+		} catch (error) {
+			answer = { failed: error instanceof Error ? error.message : String(error) };
+		}
+		const entry = this.approvals.get(id);
+		if (!entry?.change) return;
+		let next: ChangePreview;
+		let targets = entry.change.targets;
+		let dialogMarks: number | undefined;
+		if (!("failed" in answer) && answer.unavailable === undefined && typeof answer.text === "string" && answer.text.trim()) {
+			const { placed, unmatched } = placeMarks(answer.marks ?? [], kept);
+			kept.marks = placed;
+			targets = targets.map((t) => ({ ...t, ...(placed.get(t.id)?.length ? { marks: placed.get(t.id)!.length } : {}) }));
+			dialogMarks = placed.get(DIALOG_MARKS)?.length;
+			next = { state: "ready", text: answer.text, unmatched };
+			preview.shown = { text: answer.text };
+		} else {
+			const reason = "failed" in answer ? undefined : answer.unavailable?.trim() || undefined;
+			next = { state: "unavailable", ...(preview.describe ? { describe: preview.describe } : {}), ...(reason ? { reason } : {}) };
+			preview.shown = { ...(reason ? { reason } : {}) };
+		}
+		entry.change = { ...entry.change, preview: next, targets, ...(dialogMarks ? { dialogMarks } : {}) };
+		this.emit();
 	}
 
 	/** Remembers an agent's event until a minute after it settles: what it caused goes into the result. */
@@ -1465,11 +1520,17 @@ export class AgentCore {
 		const asksAlways = effect === "external" || effect === "destructive" || confirm !== undefined;
 		let approval: "none" | "grant" | "once" = "none";
 		let before = a.tree;
+		let previewing: Previewing | undefined;
 		if (effect !== "view") {
 			if (!asksAlways && this.writeGrant(session, p.id)) approval = "grant";
 			else {
 				// What each target's drawer, and the dialog, show now: the person can look before answering.
 				const kept = keepDetails(a.tree, picked.rows, this.now(), { table: picked.offering.table ?? picked.offering.list, dialog: dialog ? picked.offering.dialog : undefined });
+				// The plugin describes the change while the person is asked (an action declared `preview: true`).
+				previewing =
+					declared.actions[name]?.preview === true && this.o.host.preview
+						? { surface: a.surface, instance: a.instance, name, payload: picked.payload, actor: { kind: "agent", client: session.client, session: session.id, mode: session.mode }, ...(declared.actions[name].describe ? { describe: declared.actions[name].describe } : {}) }
+						: undefined;
 				const request: ChangeRequest = {
 					kind: "run",
 					plugin: p.id,
@@ -1483,8 +1544,9 @@ export class AgentCore {
 					...(dialog ? { fields: { title: dialog.title, values: dialog.values } } : {}),
 					grantable: !asksAlways,
 					...(kept.dialog ? { dialogDetails: true } : {}),
+					...(previewing ? { preview: { state: "describing" as const } } : {}),
 				};
-				await this.approveChange(session, p, screen, request, "run_action", params.open_window === true, hooks, audit, kept);
+				await this.approveChange(session, p, screen, request, "run_action", params.open_window === true, hooks, audit, kept, previewing);
 				approval = "once";
 				// Only what the person saw runs: resolved again against the acting copy as it is now.
 				const now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
@@ -1537,7 +1599,8 @@ export class AgentCore {
 						? `Failed: ${p.name} reported an error running "${label}"${on}: ${s.error ?? "no details"}.`
 						: `No answer: ${p.name} didn't answer about "${label}" within ${NO_ANSWER_S} seconds; it may still act. Read the screen (read_screen with acting: true) before trying again.`;
 		const names = [...a.notes, ...(picked.notes.length ? [`Names read as: ${picked.notes.join("; ")}.`] : [])];
-		const lines = [head, this.approvalText(approval, p, session, effect), ...names, ...this.sideEffects(p, [sent.record], [s.data]), ...this.changeLines(before, after)];
+		const shown = previewing?.shown;
+		const lines = [head, this.approvalText(approval, p, session, effect), ...(shown ? previewText(p.name, shown) : []), ...names, ...this.sideEffects(p, [sent.record], [s.data]), ...this.changeLines(before, after)];
 		const diff = after.tree ? changes(before, after.tree, this.now()) : { lines: [], more: 0 };
 		const at = Date.now();
 		return {
@@ -1551,6 +1614,7 @@ export class AgentCore {
 				action: { id: name, label, effect },
 				rows: picked.rows,
 				approval,
+				preview: shown ? (shown.text !== undefined ? { shown: true, text: shown.text } : { shown: false, ...(shown.reason ? { reason: shown.reason } : {}) }) : null,
 				namesRead: names,
 				data: s.data ?? null,
 				toasts: sent.record.toasts.map((t) => ({ ...t, shownToPerson: effect !== "view" })),
@@ -1589,6 +1653,9 @@ export class AgentCore {
 			if (this.writeGrant(session, p.id)) approval = "grant";
 			else {
 				const kept = keepDetails(a.tree, picked.row ? [picked.row] : [], this.now());
+				// ToolBelt marks each field it sets in View details: from what it shows now to the new value.
+				const { placed } = placeMarks(fillMarks(picked, this.now()), kept);
+				kept.marks = placed;
 				const request: ChangeRequest = {
 					kind: "fill",
 					plugin: p.id,
@@ -1596,7 +1663,7 @@ export class AgentCore {
 					screen: screen.title,
 					label: picked.title,
 					effect,
-					targets: kept.targets,
+					targets: kept.targets.map((t) => ({ ...t, ...(placed.get(t.id)?.length ? { marks: placed.get(t.id)!.length } : {}) })),
 					rowCount: picked.row ? 1 : 0,
 					fields: { title: picked.title, values: picked.entries.map((e) => ({ label: e.label, value: e.shown })) },
 					grantable: true,
@@ -2139,7 +2206,9 @@ export class AgentCore {
 				// Only while the approval waits: its details go with it.
 				const kept = this.approvals.get(request.id)?.kept;
 				if (!kept) return null;
-				return typeof request.target === "string" ? (kept.rows.get(request.target)?.details ?? null) : (kept.dialog ?? null);
+				const details = typeof request.target === "string" ? (kept.rows.get(request.target)?.details ?? null) : (kept.dialog ?? null);
+				const marks = kept.marks?.get(typeof request.target === "string" ? request.target : DIALOG_MARKS);
+				return details && marks?.length ? { ...details, marks } : details;
 			}
 			case "inspecting":
 				this.approvals.get(request.id)?.inspect?.();

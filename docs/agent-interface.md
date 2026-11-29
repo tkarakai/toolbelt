@@ -474,6 +474,12 @@ other agents' and the person's screens never show them.
   Flag` text, colors a hue; a value that doesn't fit is refused with the field's type and choices.
   Each value is one `field` event, in order; a refused or failed one stops the rest, and the result
   says which were set.
+- **Person-only fields:** a field the plugin declares `forms.<id>.fields.<field>.agent: false` is
+  read as "person only" with its `describe` (`read_screen` text; `personOnly` and
+  `personOnlyDescribe` in JSON), named as not fillable in `list_screens` ("details (write; person
+  only, not fillable: store)"), and refused by `fill_form` before anything is sent: "<Field> is the
+  person's; <describe> Nothing was done." (audited `person-only field`). The host refuses such a
+  field event too. The person's own edits are unchanged.
 - The core resolves the event (`checkEvent`) before anything is asked, and the host checks it again
   against the instance's tree as it sends it (`PluginHost.agentEvent`).
 
@@ -493,7 +499,9 @@ other agents' and the person's screens never show them.
   "<agent> wants to run “<label>”" (or "change “<form>”"), the plugin and screen, what the effect
   means, the target rows' titles (the first 5 and a count) each with **View details**, the
   plugin's `confirm` text, and for an action in a dialog, the dialog's title with its field labels
-  and current values (for a fill, the values it sets) and View details for the dialog. The footer
+  and current values (for a fill, the values it sets) and View details for the dialog. After all of
+  that comes the plugin's own description of the change, when the action declares a preview
+  (below). The footer
   is **Deny** and one primary **Allow** button (`AllowButton`; choices, labels and answers in
   `src/ui/lib/approval-choice.ts`):
   - For an uncovered write it is a split button. Its chevron opens a menu: **Allow once**, then
@@ -542,6 +550,35 @@ other agents' and the person's screens never show them.
     Closing the panel never shortens what's left. A call waiting with a `progressToken` gets
     progress "The person is inspecting the details in ToolBelt" (within 15 s of a signal), its
     total the new end.
+- **Previews** ([plugins.md](plugins.md), "Approval previews"): for an action declared
+  `preview: true`, once the core knows it will ask (after the grant, autonomous and
+  nobody-to-ask checks), it asks the plugin to describe the agent's event on its acting instance
+  (`PluginHost.preview`, a host `preview` message) while the dialog opens. The request carries
+  `preview: { state: "describing" }`, and the dialog shows "<Plugin> is describing this change…".
+  The host waits at most 2 s (`PREVIEW_MS`).
+  - **An answer with text** becomes `{ state: "ready", text, unmatched }`: the dialog shows the
+    light Markdown under "<Plugin> says", and the core matches its marks against what it kept for
+    View details (`placeMarks` in `act.ts`). Each target gets `marks` (its count, shown as
+    "n changes" on its line), a dialog's content `dialogMarks`, and `approvalDetails` returns the
+    matched marks with the snapshot (`ApprovalDetails.marks`, each with its place: a field, entry,
+    item, nested row or cell, details item, or the whole target). Marks that match nothing but have
+    `from`, `to` or `note` are `unmatched`, listed under the text.
+  - **Everything else** (no answer in 2 s, a refused answer, an error, no handler, `null` or
+    `unavailable`) is one state, `{ state: "unavailable", describe?, reason? }`: "<Plugin>
+    couldn't describe this change", then the action's declared `describe` and the plugin's reason
+    where there are.
+  - The answer only informs the person: what asks, and when, is unchanged. An answer that arrives
+    after the person answered is dropped. Nothing is journaled; the `change_approval` audit entry
+    records `preview: "shown"` or `"unavailable"`, never the text.
+  - The agent's result (and a denial or timeout) says what the person was shown: "The person was
+    shown what <Plugin> says this change does:" with the text indented, or "The person was told
+    <Plugin> couldn't describe this change (<reason>)."; JSON has `preview: { shown, text? |
+    reason? }` (null without one).
+- **Host marks for fills:** for `fill_form` on a `write` form, the core marks each field it sets
+  itself (`fillMarks`): a change from the current value's display text in the acting tree to the
+  new one (option labels, not values; sensitive values masked, secret fields never). They're
+  matched like a preview's marks, so the row's line shows the count and View details outlines the
+  fields, for every plugin. Unmatched ones are dropped: the dialog already lists the values.
 - **Re-resolution:** after Allow, the core resolves the call again against the acting instance's
   current tree and sends only if it matches what the person approved (the same action and payload,
   rows and their titles, `confirm` text, and for a dialog, its values; for a fill, the same form,
@@ -656,7 +693,7 @@ Three layers run in `bun test` (and so in CI), without a model:
 
 | Layer | Where | What it checks |
 | --- | --- | --- |
-| Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/views.test.ts`, `test/sdk.test.ts`, `test/approval-choice.test.tsx`, `test/approval-details.test.tsx` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling; the approval dialogs' Allow button (choices, default, labels, the answer per choice, no menu for calls that always ask); View details (what's kept per target: pane, details, cells, a list item, a dialog; the cap and `cut`; the digest; fetching only while pending; the longer wait while inspecting and its limit; the destructive re-check and none for writes) and the renderer's read-only mode (no actions, composers or editable controls, masked sensitive fields) |
+| Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/views.test.ts`, `test/sdk.test.ts`, `test/sdk-preview.test.ts`, `test/approval-choice.test.tsx`, `test/approval-details.test.tsx`, `test/approval-previews.test.tsx` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling; the approval dialogs' Allow button (choices, default, labels, the answer per choice, no menu for calls that always ask); View details (what's kept per target: pane, details, cells, a list item, a dialog; the cap and `cut`; the digest; fetching only while pending; the longer wait while inspecting and its limit; the destructive re-check and none for writes) and the renderer's read-only mode (no actions, composers or editable controls, masked sensitive fields, one text size for every value); approval previews (the SDK's `onPreview`, effects ignored while it runs, limits, declines, `fakeHost.preview`; the core's describing, ready and unavailable states with `describe` and reasons, the timeout, marks placed in kept details and unmatched ones, no request under a grant or in an autonomous session, the result text and audit flag; host fill marks; person-only fields in reads, `list_screens`, `fill_form` and the host; marks drawn in View details; light Markdown) |
 | Scenarios | `test/agent-scenarios.test.ts`, `test/agent-scenarios/` | Life-like prompts with the tool calls an agent makes to answer them, run through every channel each lists, against real plugin processes |
 | MCP conformance | `test/agent-mcp-conformance.test.ts` | Both eras: acting refusals and denials as `isError` results, progress and cancellation during an approval wait, progress while the person inspects details (increasing, with the longer total); modern `server/discover`, `_meta` checks (`-32602`, `-32022`), `resultType`, server identity and cache hints, removed methods, `subscriptions/listen` (acknowledgment, tagging, cancel), both eras on one connection, and the shim reopening modern streams; legacy version negotiation (also unsupported versions), tool input schemas compiled as JSON Schema 2020-12 in strict mode, annotations, JSON-RPC error codes (-32601, -32602, -32600, -32700), refusals as `isError` results, in-order answers, hello-less connections, resources (list, read, templates, subscribe and unsubscribe, `list_changed`) |
 
@@ -673,9 +710,10 @@ A scenario (`test/agent-scenarios/format.ts`, one JSON file per case in
   `--json`), resource steps (`read`, `subscribe`, `unsubscribe`, MCP only) and person actions:
   `open` and `close` a screen, a UI `event` such as `search`, `filter` or an action id, `access`
   for a plugin, the `agents` switch, `restore` on a screen an agent changed, `revoke` an agent's
-  view and write grants (`"*"` for every agent's), press a `toast` button, or `inspect` the pending
+  view and write grants (`"*"` for every agent's), press a `toast` button, `inspect` the pending
   change approval's View details for a target row (`"dialog"` for its dialog), which must have
-  been kept and keeps the approval waiting. A `show_screen`
+  been kept and keeps the approval waiting, or wait until its preview is `described` (answered or
+  failed), so the person has read it before answering. A `show_screen`
   call step takes `answer` (`allow`, `duration`): the person's answer as soon as they're asked;
   without it nobody answers. A `run_action` or `fill_form` step takes `approve`: `"once"`,
   `"deny"`, `{ "grant": "<duration>" }` or `"cancel"` (the agent withdraws the call: MCP

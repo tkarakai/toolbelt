@@ -9,6 +9,10 @@
 //     onEvent: (surface, name, payload, ctx, { instance, origin }) => { … ctx.invalidate(); },
 //   });
 //
+// An action declared `preview: true` can describe what an agent's run of it would do before the
+// person is asked to allow it: `onPreview` (same arguments as `onEvent`) returns light Markdown
+// and marks on what changes. It must not change anything: the SDK ignores effects while it runs.
+//
 // `render` functions are called once per open instance of a surface (every person's screens
 // share one, each agent view has its own), whenever `ctx.invalidate()` is called, with that
 // instance's view. Unchanged trees aren't sent again. Trees may use only declared action and
@@ -21,6 +25,7 @@ import {
   type Declarations,
   type FormDeclaration,
   type HostMessage,
+  type PreviewMark,
   type Node,
   type Origin,
   type PluginMessage,
@@ -29,7 +34,7 @@ import {
   type ViewState,
 } from "../shared/protocol";
 import { applyView, cleanView, resolveView, viewChange, viewProblem, type View } from "../shared/views";
-import { resultDataProblem } from "../shared/validation";
+import { previewProblem, resultDataProblem } from "../shared/validation";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolve, sep } from "node:path";
 import {
@@ -79,10 +84,12 @@ export type {
   Effect,
   ActionDeclaration,
   FormDeclaration,
+  FormFieldDeclaration,
+  PreviewMark,
   Declarations,
   Origin,
 } from "../shared/protocol";
-export { HUES, MAX_SECTION_DEPTH, PERSON, RESERVED_EVENTS } from "../shared/protocol";
+export { HUES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RESERVED_EVENTS } from "../shared/protocol";
 export { applyView, cleanView, resolveView, viewProblem, type View } from "../shared/views";
 export { leastUsedHue } from "../shared/hues";
 export { duration, relative } from "../shared/time";
@@ -225,6 +232,14 @@ export type EventInfo = { id: string; instance: string; origin: Origin; agent?: 
  */
 export type EventResult = void | false | { data?: unknown };
 
+/**
+ * What `onPreview` returns: light Markdown prose (bold, italics, code, lists and paragraphs; at
+ * most `PREVIEW_LIMITS.text` characters) and optional marks on what changes in the target's
+ * details (at most `PREVIEW_LIMITS.marks`); `{ unavailable }` with a reason the person reads; or
+ * null: no preview for this payload.
+ */
+export type PreviewResult = { text: string; marks?: PreviewMark[] } | { unavailable: string } | null;
+
 type Declared<T> = Record<string, T> | ((ctx: Context) => Record<string, T>);
 
 export type PluginDefinition = {
@@ -270,6 +285,21 @@ export type PluginDefinition = {
     event: EventInfo,
   ) => EventResult | Promise<EventResult>;
   /**
+   * Describe what an agent's run of an action declared `preview: true` would do, before the person
+   * is asked to allow it (same arguments as `onEvent`; `event.origin` is "agent"). Return
+   * `PreviewResult`. It must not change anything: while it runs, the SDK ignores `invalidate`,
+   * `badge`, `toast`, `copy`, `navigate`, `declare` and secret writes (logging each once), and the
+   * plugin must not change its data. A thrown error counts as unavailable, without a reason. The
+   * host waits at most 2 s, and messages are handled in order, so keep it quick.
+   */
+  onPreview?: (
+    surface: string,
+    name: string,
+    payload: any,
+    ctx: Context,
+    event: EventInfo,
+  ) => PreviewResult | Promise<PreviewResult>;
+  /**
    * An instance's view is about to change (a view event, the host setting it, or an instance
    * opening with a view), before it renders. Return false to refuse: the instance keeps its view
    * (an opening one starts from the declared defaults) and the host is told.
@@ -307,6 +337,19 @@ export function definePlugin(
   const readDeclarations = () => (declarations = { views: read(def.views), actions: read(def.actions), forms: read(def.forms) });
   const views = () => declarations.views;
 
+  // A preview running: effects called from its async context are ignored, each logged once.
+  const previewing = new AsyncLocalStorage<Set<string>>();
+  /** True (and logs once per preview) when an effect is called while a preview runs. */
+  const quiet = (effect: string) => {
+    const logged = previewing.getStore();
+    if (!logged) return false;
+    if (!logged.has(effect)) {
+      logged.add(effect);
+      console.error(`toolbelt sdk: ${effect} ignored: onPreview must not change anything`);
+    }
+    return true;
+  };
+
   // The event being handled: messages sent from its handler's async context while it runs carry
   // its id. Timers and other work started elsewhere (or still running after it) carry none.
   const handling = new AsyncLocalStorage<string>();
@@ -340,8 +383,14 @@ export function definePlugin(
   const secrets: Secrets = {
     get: async (name) => (await secretRequest("get", name)).value ?? null,
     has: async (name) => (await secretRequest("has", name)).exists === true,
-    set: async (name, value) => void (await secretRequest("set", name, value)),
-    delete: async (name) => void (await secretRequest("delete", name)),
+    set: async (name, value) => {
+      if (quiet("secrets.set")) return;
+      await secretRequest("set", name, value);
+    },
+    delete: async (name) => {
+      if (quiet("secrets.delete")) return;
+      await secretRequest("delete", name);
+    },
   };
 
   const renderInstance = async (surface: string, instance: string, state: ViewState) => {
@@ -386,6 +435,7 @@ export function definePlugin(
     mode: process.env.TOOLBELT_LIFECYCLE_MODE === "probe" ? "probe" : "active",
     capabilities,
     invalidate(...surfaces) {
+      if (quiet("invalidate")) return;
       const wasIdle = pending === null;
       if (surfaces.length === 0 || pending === "all") pending = "all";
       else {
@@ -395,17 +445,18 @@ export function definePlugin(
       // Coalesce bursts of invalidations into one render pass.
       if (wasIdle) queueMicrotask(() => void flush());
     },
-    badge: (value) => send({ type: "badge", value }),
-    toast: (text, tone, action) => send({ type: "toast", text, tone, action, ...tag() }),
-    copy: (text) => send({ type: "clipboard", text, ...tag() }),
+    badge: (value) => void (quiet("badge") || send({ type: "badge", value })),
+    toast: (text, tone, action) => void (quiet("toast") || send({ type: "toast", text, tone, action, ...tag() })),
+    copy: (text) => void (quiet("copy") || send({ type: "clipboard", text, ...tag() })),
     navigate(screen, options) {
-      if (!capabilities.has("navigate")) return false;
+      if (quiet("navigate") || !capabilities.has("navigate")) return false;
       send({ type: "navigate", screen, ...(options?.select !== undefined && { select: options.select }), ...tag() });
       return true;
     },
     open,
     secrets,
     declare() {
+      if (quiet("declare")) return;
       send({ type: "declarations", declarations: readDeclarations() });
       // Declared ids may have gone: each instance keeps only what is still declared.
       for (const [surface, of] of instances)
@@ -478,6 +529,40 @@ export function definePlugin(
       result(id, { handled: true, error: message(e) || "the handler failed" });
     } finally {
       running = undefined;
+    }
+  };
+
+  /**
+   * Describes an agent event without running it: `onPreview`'s answer, checked against the limits.
+   * No handler, null, a thrown error or an answer over the limits: no preview (the last two are
+   * logged). Effects called meanwhile are ignored.
+   */
+  const runPreview = async (msg: Extract<HostMessage, { type: "preview" }>) => {
+    const id = typeof msg.id === "string" ? msg.id : "";
+    const answer = (a: { text?: string; marks?: PreviewMark[]; unavailable?: string }) => send({ type: "preview", id, ...a });
+    if (!def.onPreview) return answer({});
+    const instance = typeof msg.instance === "string" ? msg.instance : PERSON;
+    const declared = views()[msg.surface];
+    const info: EventInfo = {
+      id,
+      instance,
+      origin: "agent",
+      ...(typeof msg.agent === "string" ? { agent: msg.agent } : {}),
+      view: resolveView(declared, instances.get(msg.surface)?.get(instance) ?? {}, instance),
+    };
+    try {
+      const r = await previewing.run(new Set(), () => def.onPreview!(msg.surface, msg.name, msg.payload, ctx, info));
+      if (!r || typeof r !== "object") return answer({});
+      const out = "unavailable" in r ? { unavailable: String(r.unavailable).slice(0, 1000) } : { text: r.text, ...(r.marks !== undefined ? { marks: r.marks } : {}) };
+      const problem = previewProblem(out);
+      if (problem) {
+        console.error(`toolbelt sdk: onPreview's result for ${JSON.stringify(msg.name)} was dropped: ${problem}`);
+        return answer({});
+      }
+      answer(out);
+    } catch (e) {
+      console.error(`toolbelt sdk: onPreview failed for ${JSON.stringify(msg.name)}: ${message(e)}`);
+      answer({});
     }
   };
 
@@ -562,6 +647,9 @@ export function definePlugin(
       }
       case "event":
         await runEvent(msg);
+        break;
+      case "preview":
+        await runPreview(msg);
         break;
     }
   };

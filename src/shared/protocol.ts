@@ -89,13 +89,50 @@ export type ActionDeclaration = {
 	agent?: boolean;
 	/** One line for agents when the label isn't enough ("Hides the task until the date"). */
 	describe?: string;
+	/**
+	 * True: before the person is asked to allow an agent's run of this action, the host asks the
+	 * plugin to describe the change (`onPreview`, a `preview` message), and the approval shows it.
+	 * Hosts without previews ignore it.
+	 */
+	preview?: boolean;
 };
+
+/**
+ * One field of a form, for agents: `agent: false` keeps it for the person (agents read it as
+ * "person only" with `describe`, and can't fill it); `describe` says what to do instead. Hosts
+ * without per-field access ignore it.
+ */
+export type FormFieldDeclaration = { agent?: boolean; describe?: string };
 
 /**
  * A form id's declaration (`definePlugin({ forms })`). `view`: edits a draft or this instance only
  * (a dialog before Save). `write`: saves as it changes (a row pane, settings).
  */
-export type FormDeclaration = { effect: "view" | "write"; agent?: boolean };
+export type FormDeclaration = { effect: "view" | "write"; agent?: boolean; /** Field id → what agents may do with it. */ fields?: Record<string, FormFieldDeclaration> };
+
+/** The most an approval preview's prose may hold (characters), its marks, and each mark's text. */
+export const PREVIEW_LIMITS = { text: 2000, marks: 50, value: 200 } as const;
+
+/**
+ * What a plugin's approval preview points at in the target's details (View details): a row or list
+ * item (`row`, with `column` a cell), a form field, a timeline entry or a list item, as the screen
+ * names them; at least one. `kind`: the value changes (`from` → `to`), goes, or is added. `from`,
+ * `to` and `note` are short display text (`PREVIEW_LIMITS.value` characters each).
+ */
+export type PreviewMark = {
+	kind: "change" | "remove" | "add";
+	row?: string;
+	column?: string;
+	form?: string;
+	field?: string;
+	timeline?: string;
+	entry?: string;
+	list?: string;
+	item?: string;
+	from?: string;
+	to?: string;
+	note?: string;
+};
 
 /**
  * Everything a plugin declares, sent in its hello and again in a `declarations` message: each
@@ -903,6 +940,12 @@ export type HostMessage =
 	 */
 	| { type: "event"; id: string; surface: string; instance: string; name: string; payload?: unknown; origin: Origin; agent?: string }
 	/**
+	 * Describe what this agent event would do, without doing it (an action declared `preview`):
+	 * the person is about to be asked. Answered by a plugin `preview` message with the same `id`.
+	 * The plugin must not change anything while it describes.
+	 */
+	| { type: "preview"; id: string; surface: string; instance: string; name: string; payload?: unknown; origin: "agent"; agent: string }
+	/**
 	 * The answer to the plugin's `secret` request (capability `secrets`): `value` for `get` (null
 	 * when there's no such secret), `exists` for `has`, or why it failed.
 	 */
@@ -927,6 +970,12 @@ export type PluginMessage =
 	 * `data` (JSON, at most `LIMITS.resultBytes`): such as created ids.
 	 */
 	| { type: "result"; id: string; handled: boolean; error?: string; data?: unknown }
+	/**
+	 * The answer to a host `preview`: light Markdown prose (`text`, at most `PREVIEW_LIMITS.text`
+	 * characters) and `marks` (at most `PREVIEW_LIMITS.marks`), or `unavailable` with a reason, or
+	 * neither: no preview for this payload.
+	 */
+	| { type: "preview"; id: string; text?: string; marks?: PreviewMark[]; unavailable?: string }
 	| { type: "badge"; value: number | string | null }
 	/** `event`: the event being handled when it was sent (as on clipboard and navigate). */
 	| { type: "toast"; text: string; tone?: "default" | "success" | "error"; action?: ToastAction; event?: string }

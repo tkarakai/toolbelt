@@ -75,7 +75,10 @@ request was refused or failed (unknown plugin, screen, table or option, plugin n
   say what you're about to do. Exit code 2 with "didn't allow": don't ask again unless they ask;
   "didn't answer": ask whether to try again; "the screen changed" or "changed since the person
   looked": read it again first. "Nobody can approve this": ask the person to open ToolBelt, or
-  whether to pass `--open-window`.
+  whether to pass `--open-window`. When the plugin described the change to the person, the result
+  says what they were shown: use it when you tell them what happened.
+- A field read as "person only" is the person's to change: don't fill it; use what its note names,
+  or ask the person.
 - A row the view hides is refused with the view that shows it: pass that view. Bulk actions take
   at most 200 rows. Toasts, clipboard text and navigation an action causes come back to you in the
   result; nothing reaches the person's clipboard or moves their screens (use `show` for that).

@@ -1,5 +1,5 @@
 import { LIMITS, SECRET_NAME } from "./package";
-import { MAX_SECTION_DEPTH, RESERVED_EVENTS, type Declarations, type Node, type PluginMessage } from "./protocol";
+import { MAX_SECTION_DEPTH, PREVIEW_LIMITS, RESERVED_EVENTS, type Declarations, type Node, type PluginMessage } from "./protocol";
 
 type Schema = (value: unknown, path: string) => void;
 const fail = (path: string): never => {
@@ -777,8 +777,8 @@ const shortText: Schema = (v, p) => {
 };
 const declarations: Schema = object({
   views: record(viewDeclaration),
-  actions: ids(object({ effect: enumeration("view", "write", "external", "destructive"), agent: optional(bool), describe: optional(shortText) }), RESERVED_EVENTS),
-  forms: ids(object({ effect: enumeration("view", "write"), agent: optional(bool) })),
+  actions: ids(object({ effect: enumeration("view", "write", "external", "destructive"), agent: optional(bool), describe: optional(shortText), preview: optional(bool) }), RESERVED_EVENTS),
+  forms: ids(object({ effect: enumeration("view", "write"), agent: optional(bool), fields: optional(ids(object({ agent: optional(bool), describe: optional(shortText) }))) })),
 });
 /** A plugin's declarations (`Declarations`), as its hello and `declarations` message carry them. */
 export function validateDeclarations(value: unknown): asserts value is Declarations {
@@ -808,6 +808,46 @@ export function resultDataProblem(data: unknown): string | null {
   }
   return null;
 }
+/** Text of at most `max` characters. */
+const capped =
+  (max: number): Schema =>
+  (v, p) => {
+    text(v, p);
+    if ((v as string).length > max) fail(p);
+  };
+const LOCATORS = ["row", "form", "field", "timeline", "entry", "list", "item"] as const;
+/** An approval preview's mark (`PreviewMark`): a kind, at least one locator, short texts. */
+const previewMark: Schema = (v, p) => {
+  const id = optional(capped(256));
+  const value = optional(capped(PREVIEW_LIMITS.value));
+  object({ kind: enumeration("change", "remove", "add"), row: id, column: id, form: id, field: id, timeline: id, entry: id, list: id, item: id, from: value, to: value, note: value })(v, p);
+  const m = v as Record<string, unknown>;
+  if (!LOCATORS.some((k) => m[k] !== undefined)) fail(p);
+};
+const previewAnswer: Schema = object({ text: optional(capped(PREVIEW_LIMITS.text)), marks: optional(previewMarks), unavailable: optional(shortText) });
+function previewMarks(v: unknown, p: string) {
+  array(previewMark)(v, p);
+  if ((v as unknown[]).length > PREVIEW_LIMITS.marks) fail(p);
+}
+/**
+ * Why an approval preview's answer (`{ text, marks, unavailable }`) isn't one the host takes: prose
+ * over `PREVIEW_LIMITS.text` characters, more than `PREVIEW_LIMITS.marks` marks, a mark without a
+ * locator or with text over `PREVIEW_LIMITS.value` characters. Null when it's fine.
+ */
+export function previewProblem(answer: unknown): string | null {
+  try {
+    bounded(answer);
+    previewAnswer(answer, "preview");
+  } catch (error) {
+    const reason = protocolReason(error);
+    const at = reason.match(/at (preview\S*)/)?.[1] ?? "preview";
+    if (at.startsWith("preview.text")) return `its text is longer than ${PREVIEW_LIMITS.text} characters, or isn't text`;
+    if (at === "preview.marks") return `it has more than ${PREVIEW_LIMITS.marks} marks, or they aren't a list`;
+    if (at.startsWith("preview.marks[")) return `${at.slice("preview.".length)} isn't a mark: it needs a kind (change, remove or add), at least one of row, form, field, timeline, entry, list or item, and from, to and note of at most ${PREVIEW_LIMITS.value} characters`;
+    return `it isn't { text, marks } or { unavailable } (${reason})`;
+  }
+  return null;
+}
 export function validateMessage(
   value: unknown,
 ): asserts value is PluginMessage {
@@ -834,6 +874,10 @@ export function validateMessage(
     result: (v, p) => {
       object({ type: literal("result"), id: eventId, handled: bool, error: optional(text), data: any })(v, p);
       if (resultDataProblem((v as { data?: unknown }).data)) fail(`${p}.data`);
+    },
+    preview: (v, p) => {
+      object({ type: literal("preview"), id: eventId })(v, p);
+      previewAnswer(v, p);
     },
     badge: object({
       type: literal("badge"),

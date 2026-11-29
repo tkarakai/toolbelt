@@ -183,3 +183,43 @@ export function inline(src: string): Inline[] {
 
 /** Only web and mail links are followed; anything else renders as text. */
 export const safeHref = (href: string) => /^(https?:|mailto:)/i.test(href);
+
+/**
+ * Light Markdown, as an approval preview shows it: paragraphs, lists, bold, italics and code. A
+ * link shows its text, an image (`![alt](src)`) its alt text; headings and table cells become
+ * paragraphs, quotes their content; rules go. Strikethrough shows as plain text.
+ */
+export function lightMarkdown(blocks: Block[]): Block[] {
+	const inl = (nodes: Inline[]): Inline[] => {
+		const out: Inline[] = [];
+		for (const n of nodes) {
+			if (n.t === "link") {
+				// `![alt](src)`: the "!" ends the text before it.
+				const prev = out[out.length - 1];
+				if (prev?.t === "text" && prev.text.endsWith("!")) prev.text = prev.text.slice(0, -1);
+				out.push(...inl(n.children));
+			} else if (n.t === "del") out.push(...inl(n.children));
+			else if (n.t === "strong" || n.t === "em") out.push({ t: n.t, children: inl(n.children) });
+			else out.push(n);
+		}
+		return out;
+	};
+	const blk = (b: Block): Block[] => {
+		switch (b.t) {
+			case "heading":
+			case "paragraph":
+				return [{ t: "paragraph", children: inl(b.children) }];
+			case "quote":
+				return b.children.flatMap(blk);
+			case "list":
+				return [{ ...b, items: b.items.map((item) => item.flatMap(blk)) }];
+			case "table":
+				return [b.head, ...b.rows].map((cells) => ({ t: "paragraph" as const, children: cells.flatMap((c, i) => [...(i ? [{ t: "text" as const, text: " · " }] : []), ...inl(c)]) }));
+			case "rule":
+				return [];
+			case "code":
+				return [b];
+		}
+	};
+	return blocks.flatMap(blk);
+}

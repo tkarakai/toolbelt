@@ -12,7 +12,7 @@
 			"expect": {
 				"contains": [
 					"Toolbar actions: New errand [new-errand], Open map [open-map] (external, asks), Copy list [copy-list], Show state [show-debug]",
-					"Row actions: Mark done [done] (write), Pay (write, asks), Remove (destructive, asks)",
+					"Row actions: Mark done [done] (write), Make urgent [urgent] (write), Pay (write, asks), Remove (destructive, asks)",
 					"Bulk actions: Mark done [done-all] (write)"
 				],
 				"absent": ["Reset door code", "reset-code"]
@@ -21,7 +21,7 @@
 		{
 			"call": "list_screens",
 			"args": { "plugin": "errands" },
-			"expect": { "contains": ["add (write: Adds the dialog's errand to the list)", "remove (destructive, asks)", "forms: draft (draft), details (write)"], "absent": ["reset-code"] }
+			"expect": { "contains": ["add (write: Adds the dialog's errand to the list)", "remove (destructive, asks)", "forms: draft (draft), details (write; person only, not fillable: store)"], "absent": ["reset-code"] }
 		},
 		{
 			"call": "run_action",

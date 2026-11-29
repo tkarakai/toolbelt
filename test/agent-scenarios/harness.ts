@@ -219,6 +219,9 @@ export async function createWorld(setup: Scenario["setup"] = {}, options: WorldO
 				agents.handle({ operation: "inspecting", id: asked.id });
 				const after = agents.core.state().approvals.find((a) => a.id === asked.id);
 				if (!after || after.expires < asked.expires) throw new Error("inspecting didn't keep the approval waiting");
+			} else if ("described" in action) {
+				// The approval dialog fills in the plugin's description (or that it couldn't give one).
+				await until(() => agents.core.state().approvals.find((a) => a.change?.preview && a.change.preview.state !== "describing"), 4000, "the plugin to describe the change");
 			} else if ("revoke" in action) {
 				// "*": every agent's grants, view and write.
 				const state = agents.core.state();
