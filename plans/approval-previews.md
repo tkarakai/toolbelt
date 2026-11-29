@@ -147,7 +147,7 @@ forms: {
 - `fields: Record<fieldId, { agent?: false; describe?: string }>` on a form declaration.
 - Agents:
   - `read_screen` shows the field with "person only", plus its `describe`;
-  - `fill_form` refuses it before anything is sent: "<Field> is the person's; <describe>";
+  - `fill_form` refuses it before anything is sent: "<Field> is the person's: agents can't fill it. <describe>";
   - the host doesn't offer it in `list_screens`' fillable forms.
 - The person's own edits are unchanged. Hosts without this addition ignore the key, and the field
   stays open to agents there.
