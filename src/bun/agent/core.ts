@@ -262,6 +262,19 @@ function tableIds(tree: unknown, ids: string[] = []): string[] {
 /** How long after a grouped connection ends a new one in its group continues its session. */
 const GROUP_MS = 10 * 60_000;
 
+/** Why agents can't act on a plugin: the plugin's own limit, or the person's lower choice. */
+function actLimit(p: { name: string; ceiling: string; effective: string }) {
+	return p.ceiling === "act"
+		? `The person lets agents only read ${p.name}: it supports acting, and they can choose "Read and act" for it in ToolBelt's Settings → Agents → Plugin access.`
+		: `${p.name} lets agents read its screens but not act on them.`;
+}
+
+/** A plugin's access as toolbelt_status says it. */
+function accessText(p: { name: string; ceiling: string; effective: string }) {
+	if (p.effective === "act") return "you can read and act (changes ask the person)";
+	return p.ceiling === "act" ? "you can read; it supports acting, but the person allows only reading" : "you can read";
+}
+
 /** The agent instance for a view: one per distinct view, shared by sessions asking the same. */
 function instanceOf(view: ViewState): string {
 	const canonical = (v: unknown): unknown =>
@@ -801,7 +814,7 @@ export class AgentCore {
 		let snap: ReturnType<AgentHost["snapshot"]>;
 		if (options.acting) {
 			// The session's acting copy, dialogs and drafts included, as its last call left it.
-			if (p.effective !== "act") throw new AgentRefusal(`${p.name} doesn't let agents act, so there's no acting copy to read: read it without acting.`);
+			if (p.effective !== "act") throw new AgentRefusal(`${actLimit(p)} So there's no acting copy to read: read it without acting.`);
 			if (options.view !== undefined) throw new ViewRefusal("acting: true reads your acting copy with the view it has; pass view to run_action or fill_form to change it, or read without acting.");
 			const a = await this.actingInstance(options.acting, p, screen, undefined);
 			({ instance, notes: names } = a);
@@ -1181,9 +1194,7 @@ export class AgentCore {
 			return;
 		}
 		throw new ActRefusal(
-			p.ceiling === "act"
-				? `The person lets agents only read ${p.name} (Settings → Agents → Plugin access). Nothing was done. Tell the person what you would change, so they can do it or allow agents to act.`
-				: `${p.name} lets agents read its screens but not act on them. Nothing was done. Tell the person what to do in ToolBelt instead.`,
+			`${actLimit(p)} Nothing was done. ${p.ceiling === "act" ? "Tell the person what you would change, so they can do it or allow agents to act." : "Tell the person what to do in ToolBelt instead."}`,
 			"plugin doesn't allow acting",
 		);
 	}
@@ -1709,7 +1720,7 @@ export class AgentCore {
 						update?.available ? `App update available: ${update.available}` : `No app update available${update?.lastChecked ? ` (checked ${when(update.lastChecked, this.now())})` : ""}`,
 						"",
 						"Plugins agents can read:",
-						...plugins.map((p) => `- ${p.name} (${p.id}) ${p.info.manifest.version}: ${p.info.state}${p.info.state !== "running" ? " (can't be read until the person restarts it)" : badgeOf(p.info) !== null ? `, badge ${badgeOf(p.info)}` : ""}${p.update ? `; update available: ${p.update}` : ""}. Screens: ${p.info.manifest.screens.map((s) => `${s.title} (${s.id})`).join(", ")}`),
+						...plugins.map((p) => `- ${p.name} (${p.id}) ${p.info.manifest.version}: ${p.info.state}${p.info.state !== "running" ? " (can't be read until the person restarts it)" : badgeOf(p.info) !== null ? `, badge ${badgeOf(p.info)}` : ""}${p.update ? `; update available: ${p.update}` : ""}. Screens: ${p.info.manifest.screens.map((s) => `${s.title} (${s.id})`).join(", ")}. Access: ${accessText(p)}`),
 						...(plugins.length ? [] : ["- none"]),
 						...(hidden > 0 ? ["", `${hidden} more plugin${hidden === 1 ? " is" : "s are"} not available to agents (the plugin doesn't allow it, or the person hasn't).`] : []),
 					];
@@ -1718,7 +1729,7 @@ export class AgentCore {
 						data: {
 							app: { ...app, location: app.location ?? null, pid: process.pid },
 							update: update ? { ...update, lastCheckedIso: iso(update.lastChecked) } : null,
-							plugins: plugins.map((p) => ({ id: p.id, name: p.name, version: p.info.manifest.version, state: p.info.state, badge: badgeOf(p.info), access: p.effective, availableVersion: p.update ?? null, screens: p.info.manifest.screens.map((s) => ({ id: s.id, title: s.title })) })),
+							plugins: plugins.map((p) => ({ id: p.id, name: p.name, version: p.info.manifest.version, state: p.info.state, badge: badgeOf(p.info), access: p.effective, ceiling: p.ceiling, availableVersion: p.update ?? null, screens: p.info.manifest.screens.map((s) => ({ id: s.id, title: s.title })) })),
 							hiddenPlugins: Math.max(0, hidden),
 						},
 					};

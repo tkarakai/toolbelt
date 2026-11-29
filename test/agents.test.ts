@@ -721,6 +721,18 @@ describe("agent core", () => {
 		expect(r.text).toContain('control "due" has no option "someday". Its options: today, week.');
 	});
 
+	test("a plugin that supports acting, capped at read by the person: status and refusals say whose choice it is", async () => {
+		const host = fakeHost([manifest("tasks", { agent: { access: "act" } })]);
+		const { core } = makeCore(host, { tasks: "read" });
+		const session = core.openSession("t", "interactive");
+		expect((await core.call(session, "toolbelt_status")).text).toContain("Access: you can read; it supports acting, but the person allows only reading");
+		const r = await core.call(session, "read_screen", { plugin: "tasks", acting: true });
+		expect(r.isError).toBe(true);
+		expect(r.text).toContain('The person lets agents only read Tasks: it supports acting, and they can choose "Read and act" for it');
+		const { core: open } = makeCore(fakeHost([manifest("tasks", { agent: { access: "act" } })]));
+		expect((await open.call(open.openSession("t", "interactive"), "toolbelt_status")).text).toContain("Access: you can read and act (changes ask the person)");
+	});
+
 	test("the person's choice lowers access", async () => {
 		const host = fakeHost([manifest("tasks")]);
 		const { core } = makeCore(host, { tasks: "none" });
