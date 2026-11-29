@@ -36,7 +36,9 @@ import {
   LocalArchives,
   developmentProfileName,
   developmentRoot,
+  profileSandbox,
 } from "../src/bun/development";
+import { previewSandbox, previewSandboxNotice } from "../src/bun/sandbox";
 
 // Settings live in memory here (the preview doesn't touch the app's settings file).
 // The preview's pretend remote access listens away from the app's port.
@@ -61,6 +63,17 @@ const root = developmentProfile
   ? developmentRoot(configDir(homedir()), developmentProfile)
   : configDir(homedir());
 mkdirSync(root, { recursive: true });
+// Sandbox mode is on by default here (docs/plugins.md, "Sandbox mode"): plugins get
+// TOOLBELT_SANDBOX=1 and use fakes. PREVIEW_SANDBOX=0 turns it off, unless TOOLBELT_SANDBOX=1 or a
+// sandboxed development profile keeps it on. The preview always runs on its own profile.
+const sandbox = previewSandbox({
+  env: process.env,
+  profileRoot: root,
+  ownProfile: configDir(homedir(), {}),
+  developmentProfile,
+  profileSandbox: !!developmentProfile && profileSandbox(configDir(homedir()), developmentProfile),
+  log: (line) => console.error(line),
+});
 const developmentLog = new DiagnosticLog();
 const personViews = new ViewStore(join(root, "views.json"));
 const journal = new ChangeJournal(join(root, "journal/changes.jsonl"));
@@ -74,6 +87,7 @@ const secrets = new SecretStore(
 );
 const host = new PluginHost({
   agentCommand: () => agentCommand,
+  sandbox,
   secrets,
   dirs: [],
   registryRoot: root,
@@ -98,6 +112,7 @@ const packages = new PackageManager(
   undefined,
   undefined,
   !!developmentProfile,
+  sandbox,
 );
 await packages.recover();
 const manager = new PluginManagerService(packages, host);
@@ -108,7 +123,7 @@ const agents = createAgentInterface({
   save: (next) => {
     settings = { ...settings, agents: next };
   },
-  app: () => ({ name: "Toolbelt preview", version: pkg.version, channel: "preview", developmentProfile, location: join(import.meta.dir, "..") }),
+  app: () => ({ name: "Toolbelt preview", version: pkg.version, channel: "preview", developmentProfile, sandbox, location: join(import.meta.dir, "..") }),
   appUpdate: () => ({ available: update.available?.version ?? null, lastChecked: update.lastChecked }),
   installed: () =>
     manager.read().plugins.map((p) => ({
@@ -153,12 +168,15 @@ const localArchives = developmentProfile
 const development = new DevelopmentController({
   configRoot: configDir(homedir()),
   profile: developmentProfile,
+  sandbox,
   archives: localArchives,
   log: developmentLog,
   changed: (state) => broadcast("developmentState", state),
   switchMode: async (profile) => {
     throw new Error(
-      `The browser preview can't relaunch. Restart it ${profile ? `with ${DEVELOPMENT_ENV}=${profile}` : `without ${DEVELOPMENT_ENV}`}.`,
+      profile && profile === developmentProfile
+        ? "The browser preview can't relaunch to change sandbox mode. Restart it (PREVIEW_SANDBOX=0 turns the default sandbox off)."
+        : `The browser preview can't relaunch. Restart it ${profile ? `with ${DEVELOPMENT_ENV}=${profile}` : `without ${DEVELOPMENT_ENV}`}.`,
     );
   },
 });
@@ -464,5 +482,6 @@ void agents.start();
 console.log(
   `Toolbelt preview: http://localhost:${port}  (popover: http://localhost:${port}/#popover)`,
 );
+console.log(previewSandboxNotice(sandbox));
 process.on("SIGINT", () => (agents.stop(), host.stop(), process.exit(0)));
 process.on("SIGTERM", () => (agents.stop(), host.stop(), process.exit(0)));

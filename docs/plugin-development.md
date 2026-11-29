@@ -8,7 +8,8 @@ normal profile: a plugin becomes installable there only through a GitHub release
 This is the only supported way to test unreleased plugins; it replaces the former standalone
 Plugin Tester app. It requires ToolBelt 0.4.0 or later.
 The browser preview (`bun run preview`) runs a development profile when started with
-`TOOLBELT_DEVELOPMENT_PROFILE`; it cannot relaunch, so it only reports mode switches.
+`TOOLBELT_DEVELOPMENT_PROFILE`; it cannot relaunch, so it only reports mode switches. It runs
+plugins in sandbox mode unless started with `PREVIEW_SANDBOX=0`, and says which on start.
 
 `src/bun/development.ts` owns profiles, local archives, watch, diagnostics and the request
 controller shared by the app, preview and debug channel. `src/ui/Development.tsx` is the
@@ -27,6 +28,7 @@ ToolBelt runs in exactly one mode per process:
 | SDK Explorer seed | Installed once per profile | Not installed |
 | Settings (theme, shortcut) | `settings.json` in `configDir` | Same file, shared with normal mode |
 | Renderer preferences | Namespaced by profile | Namespaced by the development profile |
+| Sandbox mode | Never on the app's own profile | Saved with each profile |
 
 `TOOLBELT_DEVELOPMENT_PROFILE=<name>` selects development mode at launch. Names use letters,
 digits, underscores and dashes (up to 64 characters). Without the variable ToolBelt starts in
@@ -42,7 +44,8 @@ profile directory.
 **Settings → Plugins → Plugin development** relaunches into a named profile; existing profiles
 are offered by name. In development mode that group moves to the top of the Plugins tab with
 **Return to normal mode**, which the app menu also offers. The sidebar footer, popover header
-and an amber menu-bar glyph show the active profile, and the window title names it.
+and an amber menu-bar glyph show the active profile, and the window title names it, each with
+"sandbox" when the profile is sandboxed.
 
 A switch is a relaunch of the same app bundle (`open -n` once the current process exits), so
 ToolBelt Dev started by `bun run dev` relaunches its built bundle detached from the terminal:
@@ -58,6 +61,20 @@ ToolBelt Dev started by `bun run dev` relaunches its built bundle detached from 
 
 While development mode runs, released plugins are stopped: their scheduled work does not run
 until normal mode starts again from their own retained state.
+
+## Sandbox mode
+
+Test plugins in sandboxed profiles. A sandboxed profile's plugins run with `TOOLBELT_SANDBOX=1`
+and, if they adopt it, use fakes and scratch data instead of real software, services and private
+data ([plugins.md](plugins.md#sandbox-mode)). The **Sandbox** switch under the profile name is on
+for a new profile and shows an existing profile's saved choice; it is saved in
+`<profile>/profile.json` before the relaunch and restored if the switch is refused. In development
+mode the same switch, under the group's header, relaunches into the same profile to apply a change
+(plugins are asked to prepare as for any mode switch). It is locked on when ToolBelt itself was
+started with `TOOLBELT_SANDBOX=1`.
+
+Sandbox mode is a promise plugins keep, not isolation: a plugin that ignores the variable still
+runs real commands. Check that the plugin under test adopts it, and watch its processes.
 
 ## Local archives
 
@@ -121,24 +138,27 @@ showing that plugin's recent lifecycle events.
 ## Automation
 
 When the debug channel is enabled (`TOOLBELT_DEBUG_PORT`, see [maintenance.md](maintenance.md#debugging)),
-`GET /state` includes the mode, profile and each local plugin's source archive and watch, and `POST /development` accepts JSON:
+`GET /state` includes the mode, profile, sandbox state (`sandbox`, and `sandboxed` profiles) and each local plugin's source archive and watch, and `POST /development` accepts JSON:
 
 | Operation | Parameters | Mode |
 | --- | --- | --- |
 | `state` | — | Both |
 | `choose` | optional `archive` (typed path to start from); returns `chosen` | Development |
-| `enter` | `profile` | Normal |
+| `enter` | `profile`, optional `sandbox` (true or false; saved with the profile, absent keeps it) | Normal |
+| `sandbox` | `sandbox` (true or false), optional `profile` (default: the running one, which relaunches to apply it) | Both |
 | `exit` | — | Development |
 | `load` | `archive`, `repo`, `approved: true`, optional `watch: true` | Development |
 | `watch` | `id`, `watching` (true or false) | Development |
 | `reset` | `id` (reinstalls from the recorded archive; returns `installed`) | Development |
 | `diagnostics` | — | Development |
 
-Use an isolated `TOOLBELT_CONFIG_DIR`, a distinct debug port and scratch archives. `enter` and
-`exit` relaunch the app and end the current debug server.
+Use an isolated `TOOLBELT_CONFIG_DIR`, a distinct debug port, scratch archives and a sandboxed
+profile (`{"operation":"enter","profile":"test","sandbox":true}`). `enter`, `exit` and `sandbox`
+on the running profile relaunch the app and end the current debug server.
 
 ## Safety
 
 Development profiles separate managed data, not authority: plugins still run as the user.
-Use scratch files, fake feeds and disposable processes, and never exercise mutating process,
-software-update or shell-install actions against real jobs, apps or dotfiles.
+Prefer sandboxed profiles, and use scratch files, fake feeds and disposable processes; never
+exercise mutating process, software-update or shell-install actions against real jobs, apps or
+dotfiles.

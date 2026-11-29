@@ -63,6 +63,7 @@ identity and profile. `TOOLBELT_CONFIG_DIR` selects an explicit app profile. Ren
 are namespaced by profile as well as surface. Plugin development mode
 (`TOOLBELT_DEVELOPMENT_PROFILE`) keeps its plugin state under `development/<name>/` with the
 layout below and shares only `settings.json`; see [plugin-development.md](plugin-development.md).
+A development profile's `profile.json` records whether it is sandboxed.
 
 | Relative path | Purpose |
 | --- | --- |
@@ -103,7 +104,9 @@ sibling repositories and shared `node_modules` are not runtime dependencies. The
 
 The host starts a detached process with package-local cwd, selected environment values and
 explicit profile/package/data/lifecycle variables, plus `TOOLBELT_AGENT_COMMAND` (the `toolbelt`
-command for this ToolBelt's agent socket, for plugins that start an agent). It sends `hello`; the plugin replies with
+command for this ToolBelt's agent socket, for plugins that start an agent) and, in sandbox mode,
+`TOOLBELT_SANDBOX=1` (`src/bun/sandbox.ts`; migrations and probes get it too, and it is never inherited
+from ToolBelt's own environment: see [plugins.md](plugins.md#sandbox-mode)). It sends `hello`; the plugin replies with
 its protocol/SDK/capabilities and explicit `ready`. No tree is published before readiness.
 Surfaces are `screen:<id>`, optional `quick` and, for floating plugins, `floating` (a window over
 the main screen, `src/ui/Floating.tsx`), each rendered per instance: every person's

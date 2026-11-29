@@ -645,6 +645,32 @@ test("remove with data deletion reinitializes unchanged schema on reinstall", as
     rmSync(root, { recursive: true, force: true });
   }
 });
+test("migrations get TOOLBELT_SANDBOX only from a sandboxed manager", async () => {
+  const saved = process.env.TOOLBELT_SANDBOX;
+  process.env.TOOLBELT_SANDBOX = "1";
+  const a = await migrationArchive(
+    "1.0.0",
+    1,
+    'const r=JSON.parse(await Bun.stdin.text());await Bun.write(r.targetDir+"/sandbox",process.env.TOOLBELT_SANDBOX??"none");console.log(JSON.stringify({type:"migration-complete"}));',
+  );
+  try {
+    for (const sandbox of [false, true]) {
+      const root = mkdtempSync(join(tmpdir(), "tb-packages-"));
+      try {
+        const hooks: RuntimeHooks = { prepare: async () => {}, stop: async () => {}, probe: async () => {}, activate: async () => {}, remove: () => {} };
+        const manager = new PackageManager(root, hooks, "0.1.0", undefined, { TOOLBELT_SANDBOX: "1" }, false, sandbox);
+        await manager.install(await manager.stage(a.bytes, a.hash, "test/fixture"), true);
+        expect(readFileSync(join(root, "data/fixture/sandbox"), "utf8")).toBe(sandbox ? "1" : "none");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  } finally {
+    rmSync(a.source, { recursive: true, force: true });
+    if (saved === undefined) delete process.env.TOOLBELT_SANDBOX;
+    else process.env.TOOLBELT_SANDBOX = saved;
+  }
+});
 for (const point of [
   "snapshot-synced",
   "candidate-synced",

@@ -1,5 +1,6 @@
 import type { GitHubFailure } from "../shared/github";
 import { terminateOwned } from "./owned-process";
+import { sandboxEnv } from "./sandbox";
 import { syncTree, syncPath, syncParents } from "./durability";
 import {
   existsSync,
@@ -426,6 +427,8 @@ export class PackageManager {
     private environment?: Record<string, string | undefined>,
     /** Development profiles accept local archives, including rebuilt bytes of an installed version. */
     readonly development = false,
+    /** Migrations run with `TOOLBELT_SANDBOX=1`, as the plugin processes do (src/bun/sandbox.ts). */
+    readonly sandbox = false,
   ) {}
   /** Same-version byte changes are refused except for local archives in a development profile. */
   private replacesVersion(
@@ -770,6 +773,7 @@ export class PackageManager {
         env: {
           ...runtimeEnv(candidate, targetDir, this.environment),
           TOOLBELT_CONFIG_DIR: this.root,
+          ...sandboxEnv(this.sandbox),
         },
         stdin: "pipe",
         stdout: "pipe",

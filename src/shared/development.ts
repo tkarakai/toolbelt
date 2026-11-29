@@ -11,6 +11,10 @@ export type DevelopmentState = {
   profile: string | null;
   /** Existing development profiles, by name. */
   profiles: string[];
+  /** This process's plugins run with `TOOLBELT_SANDBOX=1` (docs/plugins.md, "Sandbox mode"). */
+  sandbox: boolean;
+  /** Development profiles saved as sandboxed, by name. */
+  sandboxed: string[];
   /** Local plugins still installed in this profile, the archive each came from and its watch. */
   sources: { id: string; archive: string; repo: string; watching: boolean }[];
   /** A mode switch is preparing plugins; the app relaunches when it succeeds. */
@@ -26,11 +30,14 @@ export type DevelopmentRequest = {
     | "load"
     | "watch"
     | "reset"
+    | "sandbox"
     | "diagnostics";
   profile?: string;
   archive?: string;
   repo?: string;
   approved?: boolean;
+  /** `enter`: save the profile as sandboxed (true) or not (false); absent keeps its setting. `sandbox`: the new setting. */
+  sandbox?: boolean;
   /** `load`: also watch the archive. `watch`: turn the plugin's watch on or off. */
   watch?: boolean;
   watching?: boolean;
@@ -52,6 +59,8 @@ export const UNAVAILABLE_DEVELOPMENT: DevelopmentState = {
   active: false,
   profile: null,
   profiles: [],
+  sandbox: false,
+  sandboxed: [],
   sources: [],
   switching: false,
 };

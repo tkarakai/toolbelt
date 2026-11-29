@@ -1,6 +1,7 @@
 // The plugin SDK with an in-memory host.
 import { expect, test } from "bun:test";
 import { definePlugin } from "../src/sdk";
+import { fakeHost } from "../src/sdk/testing";
 import type { HostMessage, Node, PluginMessage } from "../src/shared/protocol";
 import { validateTree } from "../src/shared/validation";
 
@@ -82,6 +83,37 @@ test('host capabilities are negotiated independently of SDK version', async () =
  definePlugin({render:{},start:ctx=>{capabilities=[...ctx.capabilities]}},{write:h.write,input:h.input});await tick();
  h.send({type:'hello',protocol:3,capabilities:['ui.core'],plugin:{id:'test'},host:{name:'old host',version:'0.1.0'}});await tick();
  expect(capabilities).toEqual(['ui.core']);
+});
+
+test("ctx.sandbox reads TOOLBELT_SANDBOX, and the fake host can set it", async () => {
+	const saved = process.env.TOOLBELT_SANDBOX;
+	try {
+		const h = harness();
+		delete process.env.TOOLBELT_SANDBOX;
+		expect(definePlugin({ render: {} }, { write: h.write, input: h.input }).sandbox).toBe(false);
+		process.env.TOOLBELT_SANDBOX = "0";
+		expect(definePlugin({ render: {} }, { write: h.write, input: h.input }).sandbox).toBe(false);
+		process.env.TOOLBELT_SANDBOX = "1";
+		expect(definePlugin({ render: {} }, { write: h.write, input: h.input }).sandbox).toBe(true);
+		// The fake host's option wins over the test process's environment, either way.
+		let seen: boolean | undefined;
+		const off = fakeHost({ render: {}, start: (ctx) => void (seen = ctx.sandbox) }, { sandbox: false });
+		await off.hello();
+		expect(seen).toBe(false);
+		off.close();
+		delete process.env.TOOLBELT_SANDBOX;
+		const on = fakeHost({ render: {}, start: (ctx) => void (seen = ctx.sandbox) }, { sandbox: true });
+		await on.hello();
+		expect(seen).toBe(true);
+		expect(on.context.sandbox).toBe(true);
+		on.close();
+		const plain = fakeHost({ render: {} });
+		expect(plain.context.sandbox).toBe(false);
+		plain.close();
+	} finally {
+		if (saved === undefined) delete process.env.TOOLBELT_SANDBOX;
+		else process.env.TOOLBELT_SANDBOX = saved;
+	}
 });
 
 test("SDK preserves column-bound group summaries through the fake host", async () => {

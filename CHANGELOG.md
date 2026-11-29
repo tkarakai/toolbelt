@@ -2,6 +2,7 @@
 
 ## Unreleased
 - The `toolbelt` command keeps one session across pipes, `$(…)` and the new shell an AI agent starts for each command, so an agent's open dialog, its draft and changes you allowed "for this session" carry over between its commands. Setting `TOOLBELT_SESSION` to a label makes every command run with it one session, from any shell.
+- Sandbox mode, for testing plugins without touching real software or services: plugins in a sandboxed plugin development profile, the browser preview (unless `PREVIEW_SANDBOX=0`) or a scratch ToolBelt started with `TOOLBELT_SANDBOX=1` get `TOOLBELT_SANDBOX=1` and are expected to use fakes. Settings → Plugins → Plugin development has a Sandbox switch, on for new profiles and saved with each profile; the sidebar footer, popover header and window title say "sandbox" next to the profile. ToolBelt never runs your own profile's plugins sandboxed.
 
 ## 0.11.0 — 2026-11-29
 - Approval dialogs have View details: before allowing an agent's change you can open everything the details drawer shows for each item it acts on (and a dialog's full content before its Save), as it was when the agent asked, read only and without the plugin's buttons. With several items, step through them with previous and next. While you look, the agent waits longer for your answer, up to 5 minutes from when it asked, and the countdown shows it. If an item you're asked to delete changes before you allow it, nothing is deleted and the agent is told it changed since you looked.

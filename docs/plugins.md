@@ -603,6 +603,44 @@ current data; otherwise matching snapshot restoration warns about data lost sinc
 snapshot. Directory rollback cannot undo external services, dotfiles or software updates.
 Never describe it as a general security sandbox or external rollback mechanism.
 
+## Sandbox mode
+
+ToolBelt sets `TOOLBELT_SANDBOX=1` in a plugin's processes (the plugin itself, its probe and its
+migrations) when it is testing the plugin rather than using it. The environment variable is the
+contract, so any SDK version can adopt it; SDKs newer than 0.8.0 also offer `context.sandbox`, and
+`fakeHost(plugin, { sandbox: true })` sets it in tests.
+
+ToolBelt runs plugins sandboxed when:
+
+- the running plugin development profile is saved as sandboxed (Settings → Plugins → Plugin
+  development, or the debug channel's `sandbox` operation; see
+  [plugin-development.md](plugin-development.md#sandbox-mode)),
+- the browser preview runs (`bun run preview`), unless started with `PREVIEW_SANDBOX=0`,
+- ToolBelt itself is started with `TOOLBELT_SANDBOX=1` on a profile that isn't its own: a
+  development profile or a scratch `TOOLBELT_CONFIG_DIR`, as `bun run dev`, evaluation runs and
+  tests use.
+
+On the app's own profile (`~/Library/Application Support/Toolbelt`, or ToolBelt Dev's) ToolBelt
+ignores `TOOLBELT_SANDBOX` and logs `sandbox: TOOLBELT_SANDBOX=1 ignored on ToolBelt's own profile`,
+so the plugins people use never pretend over their real data. Plugins never inherit the variable
+from ToolBelt's environment: the host sets it from its own decision, fixed for the process, and
+changing it relaunches. A sandboxed profile shows "sandbox" next to its name in the sidebar footer,
+the popover header and the window title; the agent interface's status says so too.
+
+When `TOOLBELT_SANDBOX` is `1`:
+
+- Never run real commands that change the system (package managers, software updates, installers,
+  shell or dotfile edits), and don't reach the network, real accounts or services, or read private
+  data (mail, messages, documents, keychains beyond the plugin's own secrets).
+- Use fakes: fake providers with realistic items and versions, fixtures shipped in the package, and
+  scratch data under `dataDir()`. Run only processes the plugin starts itself, never observed or
+  adopted ones.
+- Keep the plugin's real behavior otherwise (screens, actions, approvals, data, migrations), so
+  what is tested is what ships.
+- Say so somewhere honest, such as "Sandbox: fake software" in the page summary or a card.
+
+Hosts without sandbox mode never set the variable, and `context.sandbox` is false there.
+
 ## Build and validate an archive
 
 A package has no enclosing directory:
