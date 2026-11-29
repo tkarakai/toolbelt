@@ -145,6 +145,45 @@ definePlugin({
   log says so. The SDK's `fakeHost` reports both the same way, so a missing declaration shows up
   in tests and development mode the first time the screen renders.
 
+### Designing actions for agents
+
+Agents take the same paths through a plugin as the person, but every step that isn't `view`
+asks the person to approve it. Declarations decide how often they're asked, so design them for
+**one approval per logical change**:
+
+- **One id, one meaning.** Give an action a different id wherever it does something different.
+  An item that opens a dialog and the dialog's button (or a composer) that makes the change are
+  two ids: the opener is `view` and the change is `write`. Don't let the effect depend on the
+  payload. For example, `add-update` that writes with `text` but opens a dialog without it would
+  ask the person just to open the dialog, and again at its Save.
+- **Openers, focus moves and drafts are `view`.** These include opening a dialog, a menu or a
+  sheet; moving focus into a drawer (`focus`); filling a dialog's form; switching tabs; copying;
+  and showing another screen. The approval belongs to the step that changes data: the dialog's
+  main action, the composer's send, or the row action that writes.
+- **Never under-declare.** An action declared `view` runs for agents without asking. If any path
+  through it changes data, reaches outside the plugin (opens an app or URL, runs a command,
+  sends something) or deletes, declare that effect. When one id would need two effects, split
+  it.
+- **Write handlers refuse what they can't write.** An action declared `write` that gets a payload
+  it can't act on (no text, a row that's gone) returns `false` (not handled) instead of opening UI.
+- **A form's effect is how it saves.** Dialog drafts are `view`, and their Save is the `write`.
+  Fields that save as they change (a row pane, settings) are a `write` form, one approval per
+  edit unless the person grants more, so put multi-field edits in a dialog when an agent would
+  otherwise be asked once per field.
+- **Ask for confirmation sparingly.** `confirm` and `destructive` always ask, even under a grant,
+  so reserve them for what's hard to undo. A change with Undo (a toast button) can stay `write`.
+- **Keep the person-only steps person-only.** Review steps, terminal and shell actions, and
+  anything that hands the person's own judgment to the agent get `agent: false`.
+- **Say what it does.** Use `describe` when the label alone doesn't tell an agent the effect or
+  the parameters (`"Adds an update; its text is \`text\`"`). Agents see labels, ids, effects
+  and `describe` in `read_screen` and `list_screens`.
+
+Test the declarations with `fakeHost`. Assert each id's declared effect, check that every
+dialog an action opens renders with only `view` steps until its main action, and check that each
+`write` handler returns not handled for a payload it can't write. The host's agent scenarios
+(`test/agent-scenarios/`) and plugin development mode with `PREVIEW_AGENTS=1` show the
+approvals an agent's flow actually raises; count them for the plugin's main tasks.
+
 ### Events and results
 
 `onEvent(surface, name, payload, ctx, event)` gets `event` as `{ id, instance, origin, agent?,
