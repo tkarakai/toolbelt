@@ -619,7 +619,7 @@ upgrade.
 | 8 | Floating plugins in host and SDK (a window over the main screen; phone sheet), `TOOLBELT_AGENT_COMMAND` and `toolbelt mcp --client` | Step 4, host side | — | 7 |
 | 9 | Agent plugin 0.1: in-app chat as an ACP client, read-and-show only (reads screens, `show_screen` under a view grant) | Step 4 | — | 8, its SDK release |
 | 10 | Wave B1, specified in [agent-actions.md](agent-actions.md): B1.0 dual-era MCP server (2026-07-28 and legacy), B1.1 action resolver, B1.2 protocol 3, B1.3 agents act (`run_action`, `fill_form`, approvals, write grants), B1.4 plugin upgrades. Typed `params` and plugin management are not in it | Phase B1 (step 1, action side) | R1–R5, R9–R12 | 9 |
-| 11 | History wave, to be specified after B1: snapshots of plugin data after changes, with restore and a preview (host, every plugin); per-record history, a history UI element and revert (SDK, plugin by plugin, OnTrack first); views of the change journal | — | — | 10 |
+| 11 | History wave, specified in [history.md](history.md): snapshots of plugin data after changes in a store of deduplicated pieces, with restore (host, every plugin); per-record history with revert, a host-filled history element and `read_history` (SDK, plugin by plugin, OnTrack first); the History screen and the journal's monthly files | — | — | 10 |
 | 12 | Revisit the approval rules: changes that history can undo ask less | — | R3, R4 | 11 |
 | 12a | Approval previews and per-field agent access, specified in [approval-previews.md](approval-previews.md): plugins describe what a change will do (light Markdown) and mark what it touches in View details; the host marks form fills; single form fields can be closed to agents | — | R3, R4 | 10 |
 | 13 | Autonomous sessions under standing grants, built on MCP 2026-07-28: pending approvals as Tasks-extension tasks, changes through `subscriptions/listen`, triggers through the Events extension, with plain-result fallbacks for clients without them | Phase B2 | R13 | 10 |
@@ -722,6 +722,12 @@ Wave B1's tools reuse all of these
 ([agent-actions.md](agent-actions.md#what-it-builds-on)). Part 4's API sketch is the original
 proposal: the tools that exist are in docs/agent-interface.md, and B1 adds `run_action` and
 `fill_form`.
+
+Wave B1 (roadmap 10) shipped on 2026-11-28 and approval previews (roadmap 12a) on 2026-11-29:
+ToolBelt 0.10.0 and 0.11.0, SDK 0.7.0 and 0.8.0, with OnTrack, Upkeep and SDK Explorer acting
+for agents and Processes and Agent kept from them. Sandbox mode for testing plugins on fakes
+followed in main, unreleased. The History wave (roadmap 11) is specified in
+[history.md](history.md).
 
 Built differently from the plan:
 
