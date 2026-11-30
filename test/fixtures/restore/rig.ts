@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { History } from "../../../src/bun/history";
-import { HistoryService, journalRestore } from "../../../src/bun/history-service";
+import { HistoryService, recordRestore } from "../../../src/bun/history-service";
 import { ChangeJournal } from "../../../src/bun/journal";
 import { PackageManager, type RuntimeHooks } from "../../../src/bun/packages";
 
@@ -71,7 +71,7 @@ export function rig(root = mkdtempSync(join(tmpdir(), "toolbelt-restore-")), opt
 		remove: () => void calls.push("remove"),
 		snapshot: (p) => history.beforeUpgrade(p.id, { version: p.version, schema: p.dataSchema ?? p.manifest.data.schema }),
 		deleteHistory: (id) => history.delete(id),
-		restored: (record) => journalRestore(journal, record),
+		restored: (record) => recordRestore(history, journal, record),
 	};
 	const manager = new PackageManager(root, hooks, opts.hostVersion ?? "0.1.0", opts.fault);
 	let cap = opts.cap ?? 1024 ** 3;

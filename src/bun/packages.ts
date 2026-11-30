@@ -137,7 +137,15 @@ export type RuntimeHooks = {
 /** Who restored a plugin's data (the change journal's actor). */
 export type RestoreActor = { kind: "person"; via: "window" | "popover" | "remote"; device?: string };
 /** A restore that stood, for the change journal (`toolbelt:restore`); `tx` is the entry's event id. */
-export type RestoreRecord = { id: string; tx: string; snapshot: string; actor: RestoreActor; at: number };
+export type RestoreRecord = {
+  id: string;
+  tx: string;
+  snapshot: string;
+  actor: RestoreActor;
+  at: number;
+  /** Startup recovery reports a restore that stood before an interruption (it may be journaled already). */
+  recovered?: true;
+};
 /** What a restore restores, from the history (src/bun/history.ts, `History.restoreSource`). */
 export type RestoreSource = {
   /** The snapshot's id. */
@@ -155,6 +163,8 @@ export type RestoreSource = {
   before(installed: Installed): Promise<void>;
   /** Rebuilds the snapshot into `staged` (which doesn't exist yet), with excluded folders from `current`. */
   rebuild(staged: string, current: string): Promise<void>;
+  /** The restore didn't stand (after `before`): forget it. */
+  abandoned?(): void;
 };
 export type RestoreOutcome = { tx: string; snapshot: string; migrated: boolean };
 /**
@@ -949,6 +959,9 @@ export class PackageManager {
           await this.hooks.stop(id);
           this.undoData(t);
           this.restoreSchema(id, installed);
+          try {
+            source.abandoned?.();
+          } catch {}
           rmSync(journal.backup, { recursive: true, force: true });
           rmSync(txDir, { recursive: true, force: true });
           if (installed.enabled) await this.hooks.activate(installed).catch(() => {});
@@ -1342,7 +1355,7 @@ export class PackageManager {
         }
       } else if (j.kind === "restore")
         // A restore that stood: journaled, unless that happened before the interruption.
-        this.hooks.restored?.({ id: j.id, tx, snapshot: j.snapshot, actor: j.actor, at: j.at });
+        this.hooks.restored?.({ id: j.id, tx, snapshot: j.snapshot, actor: j.actor, at: j.at, recovered: true });
       rmSync(txDir, { recursive: true, force: true });
       syncPath(root);
     }

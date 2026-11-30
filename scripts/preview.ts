@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { PluginHost, configDir } from "../src/bun/host";
 import { ChangeJournal } from "../src/bun/journal";
 import { History, MAINTENANCE_MS, historyRoute } from "../src/bun/history";
-import { HistoryService, journalRestore } from "../src/bun/history-service";
+import { HistoryService, recordRestore } from "../src/bun/history-service";
 import { EventRoutes } from "../src/bun/event-routes";
 import { PackageManager } from "../src/bun/packages";
 import { PluginManagerService } from "../src/bun/plugin-manager-service";
@@ -117,7 +117,7 @@ const packages = new PackageManager(
     deleteSecrets: (p) => host.deleteSecrets({ id: p.id, name: p.manifest.name, repo: p.repo }),
     snapshot: (p) => history.beforeUpgrade(p.id, { version: p.version, schema: p.dataSchema ?? p.manifest.data.schema }),
     deleteHistory: (id) => history.delete(id),
-    restored: (record) => journalRestore(journal, record),
+    restored: (record) => recordRestore(history, journal, record),
   },
   pkg.version,
   undefined,

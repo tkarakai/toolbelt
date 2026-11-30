@@ -58,11 +58,14 @@ export type Snapshot = {
 	bytes: number;
 };
 
+/** A restore: the snapshot restored and the one taken just before it (so it can be undone). */
+export type RestoreRecordMark = { at: number; restored: string; before: string | null };
 /**
- * `restore.json`: the latest restore. Its `before` snapshot (taken just before it, so it can be
- * undone) is never pruned until another restore replaces this mark.
+ * `restore.json`. `latest`: the latest restore that stood; its `before` snapshot is never pruned
+ * until another restore stands. `pending`: a restore in progress (or one interrupted before it
+ * stood); its `before` is kept too, until the next restore replaces it.
  */
-export type RestoreMark = { format: 1; at: number; restored: string; before: string | null };
+export type RestoreMark = { format: 1; latest?: RestoreRecordMark; pending?: RestoreRecordMark };
 
 /** What a snapshot of one file costs and finds (for status and measurements). */
 export type CutStats = { files: number; read: number; reused: number; pieces: number; written: number; writtenBytes: number };
@@ -228,18 +231,19 @@ export class PieceStore {
 		return join(this.dir, "restore.json");
 	}
 
-	/** The latest restore (`restore.json`), or null: none, or a file that can't be read. */
+	/** `restore.json`, or null: none, or a file that can't be read. */
 	restoreMark(): RestoreMark | null {
 		try {
 			const m = JSON.parse(readFileSync(this.markFile, "utf8")) as RestoreMark;
 			const id = (v: unknown) => typeof v === "string" && snapshotFile.test(`${v}.json`);
-			return m?.format === 1 && Number.isFinite(m.at) && id(m.restored) && (m.before === null || id(m.before)) ? m : null;
+			const valid = (r: RestoreRecordMark | undefined) => r === undefined || (!!r && Number.isFinite(r.at) && id(r.restored) && (r.before === null || id(r.before)));
+			return m?.format === 1 && valid(m.latest) && valid(m.pending) ? m : null;
 		} catch {
 			return null;
 		}
 	}
 
-	/** Records the latest restore, durably (it protects its `before` snapshot across restarts). */
+	/** Writes `restore.json` durably (it protects snapshots across restarts). */
 	markRestore(mark: Omit<RestoreMark, "format">) {
 		this.ensure();
 		writeDurably(this.markFile, Buffer.from(JSON.stringify({ format: 1, ...mark })));

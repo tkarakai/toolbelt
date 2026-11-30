@@ -30,7 +30,7 @@ import type { DevelopmentRequest } from "../shared/development";
 import { PluginHost, configDir, type PersonActor } from "./host";
 import { ChangeJournal } from "./journal";
 import { History, MAINTENANCE_MS, historyRoute } from "./history";
-import { HistoryService, journalRestore } from "./history-service";
+import { HistoryService, recordRestore } from "./history-service";
 import { EventRoutes } from "./event-routes";
 import { PATHS } from "electrobun/main";
 import { PackageManager, type Installed } from "./packages";
@@ -188,7 +188,7 @@ const packages = new PackageManager(
     deleteSecrets: (p) => host.deleteSecrets({ id: p.id, name: p.manifest.name, repo: p.repo }),
     snapshot: (p) => history.beforeUpgrade(p.id, { version: p.version, schema: p.dataSchema ?? p.manifest.data.schema }),
     deleteHistory: (id) => history.delete(id),
-    restored: (record) => journalRestore(journal, record),
+    restored: (record) => recordRestore(history, journal, record),
   },
   pkg.version,
   undefined,

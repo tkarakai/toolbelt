@@ -535,9 +535,9 @@ checking every piece, for restore.
 once a day (`History.pruneAll`):
 
 1. keeps every snapshot from the last 24 hours, the newest of each hour (local time) for 7 days and
-   the newest of each day for 30 days (`retained`), and always the newest snapshot, the snapshot
-   taken before the latest restore (`restore.json`'s `before`) and any snapshot a restore is using
-   (`History.protectedSnapshots`);
+   the newest of each day for 30 days (`retained`), and always the newest snapshot, the snapshots
+   taken before the latest restore and before a pending one (`restore.json`'s `latest.before` and
+   `pending.before`) and any snapshot a restore is using (`History.protectedSnapshots`);
 2. while the plugin's pieces and lists are over its cap (`settings.json` `history.capBytes`, 1 GiB
    by default), deletes its oldest snapshots, never the newest;
 3. deletes the lists first (synced), then every piece no remaining list uses, temporary files and
@@ -567,8 +567,8 @@ pruned meanwhile:
    the screen shows its reason.
 3. Stop it and take the `restore` snapshot of the current data (in the queue already, so it's taken
    directly; it waits for the cut and fails the restore if it fails, so a restore can always be
-   undone). `restore.json` (`{format, at, restored, before}`, written durably) records it: pruning
-   keeps `before` across restarts until the next restore replaces the mark.
+   undone). `restore.json` (`{format, latest?, pending?}`, each `{at, restored, before}`, written
+   durably) records it as `pending`, keeping the latest restore that stood as it was.
 4. Copy the data to the recovery backup, then `PieceStore.rebuild` the snapshot into transaction
    staging (checking every piece) and copy in the current excluded folders (the snapshot's and the
    current declaration's) as they are.
@@ -577,16 +577,19 @@ pruned meanwhile:
 6. Start the plugin on the staged data in `probe` mode, then swap with the upgrade's `promote`
    (synced staged tree, `promoting` phase, renames with synced parents) and start it in `active`
    mode if it's enabled. If the restored data's schema differs from the registry's `dataSchema`,
-   update it. Journal `committed`, then call the `restored` hook, which writes the
-   `toolbelt:restore` change journal entry ("Change journal"), and delete the backup and the
-   transaction.
+   update it. Journal `committed`, then call the `restored` hook (`recordRestore`): the pending mark
+   becomes `latest`, and the `toolbelt:restore` change journal entry is written ("Change journal").
+   Delete the backup and the transaction.
 
 A failure before `committed` stops the plugin, puts the data from before back, the registry's
-`dataSchema` too, and starts it again. Startup recovery (`PackageManager.recover`) treats an
+`dataSchema` too, drops the pending mark (the latest restore's `before` keeps its protection) and
+starts the plugin again. Startup recovery (`PackageManager.recover`) treats an
 interrupted restore as an upgrade's data: `prepared` changed nothing, `promoting` renames
 `previous` back (or copies the backup), and only the data schema is put back, never the whole
-registry record; a `committed` restore stands, and recovery calls `restored` again, which journals
-it unless an entry for its transaction id is there already. Crash tests kill a restore at each
+registry record, and the pending mark stays (still protected) until the next restore; a
+`committed` restore stands, and recovery calls `restored` again (`recovered`), which makes the mark
+`latest` if it's still pending and journals the restore unless an entry with its transaction id is
+in the journal already (searching every file). Crash tests kill a restore at each
 boundary (`snapshot-synced`, `candidate-synced`, `previous-renamed`, `candidate-promoted`,
 `journal-committed`, `restore-journaled`). Restores never touch Keychain secrets, settings, saved
 views, the journal or the history itself.

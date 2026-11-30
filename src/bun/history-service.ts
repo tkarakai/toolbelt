@@ -27,12 +27,14 @@ import {
 export const HISTORY_SURFACE = "toolbelt:history";
 
 /**
- * Journals a restore that stood (`toolbelt:restore`, effect `write`, naming the snapshot), unless an
- * entry for its transaction is there already: startup recovery calls this again for a committed
- * restore whose transaction remained.
+ * A restore stood (the package manager's `restored` hook): its pending mark becomes the history's
+ * latest restore, and it's journaled (`toolbelt:restore`, effect `write`, naming the snapshot).
+ * Startup recovery calls this again for a committed restore whose transaction remained: then the
+ * journal is searched for an entry with its transaction id first.
  */
-export function journalRestore(journal: ChangeJournal, r: RestoreRecord) {
-	if (journal.find(r.tx, r.at - 5 * 60_000)) return;
+export function recordRestore(history: History, journal: ChangeJournal, r: RestoreRecord) {
+	history.restored(r.id, r.snapshot);
+	if (r.recovered && journal.find(r.tx)) return;
 	journal.host({ at: r.at, event: r.tx, actor: r.actor, plugin: r.id, surface: HISTORY_SURFACE, name: "toolbelt:restore", effect: "write", outcome: "ok", snapshot: r.snapshot });
 }
 

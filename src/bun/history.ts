@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { HistoryDeclaration } from "../shared/protocol";
 import type { EventSettled } from "./host";
-import { cloneData, differs, prune, PieceStore, type CutStats, type PruneResult, type RestoreMark, type Snapshot, type SnapshotReason } from "./history-store";
+import { cloneData, differs, prune, PieceStore, type CutStats, type PruneResult, type RestoreRecordMark, type Snapshot, type SnapshotReason } from "./history-store";
 import type { RestoreActor, RestoreSource } from "./packages";
 
 /** A change snapshot waits for this long without further changes (ms)… */
@@ -44,8 +44,8 @@ export type PluginHistoryStatus = {
 	failures: number;
 	/** Snapshot lists that couldn't be read (ignored). */
 	problems: number;
-	/** The latest restore; its `before` snapshot is kept until the next restore. */
-	restore?: RestoreMark;
+	/** The latest restore that stood; its `before` snapshot is kept until the next one. */
+	restore?: RestoreRecordMark;
 };
 
 export type HistoryStatus = { root: string; plugins: Record<string, PluginHistoryStatus> };
@@ -229,8 +229,8 @@ export class History {
 	/** What pruning never deletes: the snapshot before the latest restore, and those a restore is using. */
 	protectedSnapshots(plugin: string): Set<string> {
 		const keep = new Set(this.using.get(plugin) ?? []);
-		const before = this.store(plugin).restoreMark()?.before;
-		if (before) keep.add(before);
+		const mark = this.store(plugin).restoreMark();
+		for (const before of [mark?.latest?.before, mark?.pending?.before]) if (before) keep.add(before);
 		return keep;
 	}
 
@@ -291,12 +291,12 @@ export class History {
 	 * What restoring one of the plugin's snapshots needs (`PackageManager.restoreData` runs it):
 	 * the whole restore runs in the plugin's queue, so no snapshot or prune overlaps it, and the
 	 * snapshot it restores is never pruned meanwhile. Before the swap it snapshots the current
-	 * data (`restore`) and records it in `restore.json`, which keeps that snapshot until the next
-	 * restore, across restarts. Throws for a snapshot that isn't kept (or whose list can't be read).
+	 * data (`restore`) and records it in `restore.json` as pending; `restored` makes it the latest
+	 * once the restore stands. Both are kept across restarts until the next restore replaces them.
+	 * Throws for a snapshot that isn't kept (or whose list can't be read).
 	 */
 	restoreSource(plugin: string, id: string, actor?: RestoreActor): RestoreSource {
-		const store = this.store(plugin);
-		const snapshot = store.get(id);
+		const snapshot = this.store(plugin).get(id);
 		if (!snapshot) throw new Error(`${plugin} has no snapshot ${id}`);
 		return {
 			snapshot: id,
@@ -305,7 +305,8 @@ export class History {
 			...(actor ? { actor } : {}),
 			exclusive: (work) =>
 				this.run(plugin, async () => {
-					if (!store.get(id)) throw new Error(`${plugin}'s snapshot ${id} is no longer kept`);
+					// The store as it is now (Delete history may have run before the queue got here).
+					if (!existsSync(join(this.root, plugin)) || !this.store(plugin).get(id)) throw new Error(`${plugin}'s snapshot ${id} is no longer kept`);
 					let using = this.using.get(plugin);
 					if (!using) this.using.set(plugin, (using = new Set()));
 					using.add(id);
@@ -319,10 +320,18 @@ export class History {
 			before: async (installed) => {
 				// The installed version and schema: a disabled plugin isn't known to the host this session.
 				const taken = await this.take(plugin, "restore", false, { version: installed.version, schema: installed.dataSchema ?? installed.manifest.data.schema });
-				store.markRestore({ at: this.now(), restored: id, before: taken?.snapshot.id ?? null });
+				const store = this.store(plugin);
+				const latest = store.restoreMark()?.latest;
+				store.markRestore({ ...(latest ? { latest } : {}), pending: { at: this.now(), restored: id, before: taken?.snapshot.id ?? null } });
+			},
+			abandoned: () => {
+				// A restore that didn't stand: its pending mark goes; the latest one keeps protecting.
+				const store = this.store(plugin);
+				const mark = store.restoreMark();
+				if (mark?.pending?.restored === id) store.markRestore(mark.latest ? { latest: mark.latest } : {});
 			},
 			rebuild: async (staged, current) => {
-				store.rebuild(id, staged);
+				this.store(plugin).rebuild(id, staged);
 				// Excluded folders aren't in the snapshot: the current ones stay as they are.
 				for (const folder of new Set([...snapshot.exclude, ...this.exclusions(plugin)])) {
 					rmSync(join(staged, folder), { recursive: true, force: true });
@@ -333,6 +342,22 @@ export class History {
 				}
 			},
 		};
+	}
+
+	/**
+	 * A restore of the plugin to `snapshot` stood (also called by startup recovery for one that
+	 * stood before an interruption): its pending mark becomes the latest restore. Idempotent.
+	 */
+	restored(plugin: string, snapshot: string) {
+		try {
+			if (!existsSync(join(this.root, plugin))) return;
+			const store = this.store(plugin);
+			const mark = store.restoreMark();
+			if (mark?.pending?.restored !== snapshot) return;
+			store.markRestore({ latest: mark.pending });
+		} catch (error) {
+			this.log(`can't record the restore of ${plugin}: ${error instanceof Error ? error.message : String(error)}`);
+		}
 	}
 
 	/** The plugin's snapshots, oldest first. */
@@ -355,7 +380,7 @@ export class History {
 			const s = this.states.get(plugin);
 			const list = this.list(plugin);
 			const newest = list.at(-1);
-			const mark = list.length ? this.store(plugin).restoreMark() : null;
+			const mark = list.length ? this.store(plugin).restoreMark()?.latest : undefined;
 			plugins[plugin] = {
 				snapshots: list.length,
 				...(newest ? { newest: { id: newest.id, at: newest.at, reason: newest.reason } } : {}),

@@ -81,7 +81,7 @@ describe("restoring a snapshot", () => {
 		// A restore snapshot of the data as it was, recorded as the one before the latest restore.
 		const before = r.history.list(PLUGIN).find((s) => s.reason === "restore")!;
 		expect(before).toBeDefined();
-		expect(r.history.store(PLUGIN).restoreMark()).toMatchObject({ restored: first.id, before: before.id });
+		expect(r.history.store(PLUGIN).restoreMark()).toEqual({ format: 1, latest: { at: expect.any(Number), restored: first.id, before: before.id } });
 		// No transaction or recovery backup is left behind.
 		expect(readdirSync(join(r.root, "plugins/transactions"))).toEqual([]);
 		expect(existsSync(join(r.root, "backups", PLUGIN)) ? readdirSync(join(r.root, "backups", PLUGIN)) : []).toEqual([]);
@@ -139,6 +139,35 @@ describe("restoring a snapshot", () => {
 		expect(new ChangeJournal(join(r.root, "journal"), { log: () => {} }).status()).toMatchObject({ entries: 2, breakCount: 0 });
 	});
 
+	test("a restore that fails leaves the latest restore's undo point protected", async () => {
+		const r = await installed({ cap: 1 });
+		const first = await snapshot(r);
+		change(r);
+		await r.service.restore(PLUGIN, first.id);
+		const latest = r.history.store(PLUGIN).restoreMark()!.latest!;
+		writeFileSync(join(r.data, "state.txt"), "third");
+		const third = await snapshot(r);
+		writeFileSync(join(r.data, "state.txt"), "fourth");
+		r.fail.probe = "can't read the data";
+		await expect(r.service.restore(PLUGIN, third.id)).rejects.toThrow("can't read the data");
+		// The failed restore's pending mark is gone; the one that stood still protects its snapshot.
+		expect(r.history.store(PLUGIN).restoreMark()).toEqual({ format: 1, latest });
+		await r.history.prune(PLUGIN);
+		expect(r.history.list(PLUGIN).map((s) => s.id)).toContain(latest.before!);
+		expect(r.service.overview().plugins[0]!.restore).toEqual(latest);
+	});
+
+	test("a restore queued behind Delete history is refused and doesn't bring the history back", async () => {
+		const r = await installed();
+		const first = await snapshot(r);
+		const source = r.history.restoreSource(PLUGIN, first.id);
+		const deleting = r.history.delete(PLUGIN);
+		await expect(r.manager.restoreData(PLUGIN, source)).rejects.toThrow("no longer kept");
+		await deleting;
+		expect(existsSync(join(r.root, "history", PLUGIN))).toBe(false);
+		expect(r.calls).toEqual([]);
+	});
+
 	test("a disabled plugin is restored, with its pre-restore snapshot, and stays stopped", async () => {
 		const r = await installed();
 		const first = await snapshot(r);
@@ -151,7 +180,7 @@ describe("restoring a snapshot", () => {
 		expect(r.calls).toEqual(["prepare:restore", "stop", "probe:first"]);
 		const before = r.history.list(PLUGIN).find((s) => s.reason === "restore");
 		expect(before).toMatchObject({ version: "1.0.0", schema: 1, exclude: ["cache"] });
-		expect(r.history.store(PLUGIN).restoreMark()?.before).toBe(before!.id);
+		expect(r.history.store(PLUGIN).restoreMark()?.latest?.before).toBe(before!.id);
 	});
 
 	test("refuses while command-line helpers hold the plugin's package", async () => {
@@ -230,7 +259,7 @@ describe("pruning around restores", () => {
 		const first = await snapshot(r);
 		change(r);
 		await r.service.restore(PLUGIN, first.id);
-		const before = r.history.store(PLUGIN).restoreMark()!.before!;
+		const before = r.history.store(PLUGIN).restoreMark()!.latest!.before!;
 		// `first` stays until the next prune (the restored plugin's start snapshot, in the app).
 		expect(r.history.list(PLUGIN).map((s) => s.reason)).toEqual(["change", "restore"]);
 		// A restart, then more snapshots and prunes over the cap, and in 40 days: still kept.
@@ -279,6 +308,11 @@ describe("crash recovery", () => {
 			const restores = next.journal.read(10).filter((e) => e.name === "toolbelt:restore");
 			expect(restores).toHaveLength(stands ? 1 : 0);
 			if (stands) expect(restores[0]).toMatchObject({ snapshot: first.id, actor: YOU });
+			// The restore that stood is the latest one; one that didn't stays pending (still protected).
+			const mark = next.history.store(PLUGIN).restoreMark()!;
+			if (stands) expect(mark.latest).toMatchObject({ restored: first.id });
+			else expect(mark).toMatchObject({ pending: { restored: first.id } });
+			expect(mark.latest?.before ?? mark.pending?.before).toBeTruthy();
 			expect(next.journal.status().breakCount).toBe(0);
 			expect(next.manager.registry().plugins[PLUGIN]?.version).toBe("1.0.0");
 		});

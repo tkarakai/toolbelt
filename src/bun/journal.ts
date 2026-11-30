@@ -495,7 +495,7 @@ export class ChangeJournal {
 	 * The plugin's entries after `seq`, oldest first (what restoring a snapshot taken at `seq`
 	 * would lose), writing a held field entry of the plugin's first. At most `limit`.
 	 */
-	since(plugin: string, seq: number, limit = 10_000): JournalEntry[] {
+	since(plugin: string, seq: number, limit = Number.MAX_SAFE_INTEGER): JournalEntry[] {
 		this.commit(plugin);
 		const out: JournalEntry[] = [];
 		const state = { done: false };
@@ -510,9 +510,9 @@ export class ChangeJournal {
 		return out.reverse();
 	}
 
-	/** The entry for an event, looking back no further than entries from `since` (ms). */
-	find(event: string, since: number): JournalEntry | undefined {
-		return this.read(1, { match: (e) => e.event === event, stop: (e) => e.at < since })[0];
+	/** The newest entry for an event, searching every file. */
+	find(event: string): JournalEntry | undefined {
+		return this.read(1, { match: (e) => e.event === event })[0];
 	}
 
 	close() {
