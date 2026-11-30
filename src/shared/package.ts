@@ -51,6 +51,7 @@ export const CAPABILITIES = [
   "secrets",
   "ui.voice",
   "ui.conversation-more",
+  "ui.floating-meter",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,

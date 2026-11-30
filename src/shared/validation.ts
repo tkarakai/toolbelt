@@ -523,6 +523,7 @@ const node: Schema = (v, p) => {
       subtitle: optional(text),
       actions,
       busy: optional(bool),
+      meter: optional(object({ value: number, label: text, detail: optional(text), tone: optional(enumeration("default", "warning", "danger")), busy: optional(bool) })),
       suggestions: optional(array(object({ id: text, label: text, icon: optional(text), group: optional(text), meta: optional(text), metaAt: optional(number) }))),
       children,
     }),

@@ -8,7 +8,7 @@
 // menu-bar popover doesn't list floating plugins: they belong with the screens they float over.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, ChevronsUpDown, GripVertical, Loader2, Mic, Minus, Sparkles, X } from "lucide-react";
-import type { Node, Suggestion } from "../shared/protocol";
+import type { Meter, Node, Suggestion } from "../shared/protocol";
 import type { PluginInfo } from "../shared/rpc";
 import { payloadFor } from "../shared/actions";
 import { Icon } from "@/lib/icon";
@@ -516,6 +516,7 @@ function TitleBar({ info, node, emit, focused, onDrag, onMinimize, onSwitch, mob
 			)}
 			{node.subtitle && <span className="truncate text-xs text-muted-foreground">{node.subtitle}</span>}
 			<div className="ml-auto flex shrink-0 items-center gap-1">
+				{node.meter && <MeterRing meter={node.meter} />}
 				{node.actions?.map((a) => (
 					<ShortcutTooltip key={a.id} label={a.label}>
 						<Button variant="ghost" size="icon-sm" aria-label={a.label} aria-pressed={a.checked} disabled={a.disabled} onClick={() => emit(a.id, payloadFor({ kind: "action", action: a.id }))} className={cn("text-muted-foreground", a.checked && "bg-accent text-foreground")}>
@@ -530,6 +531,38 @@ function TitleBar({ info, node, emit, focused, onDrag, onMinimize, onSwitch, mob
 				</ShortcutTooltip>
 			</div>
 		</div>
+	);
+}
+
+const METER_TONE = {
+	default: "text-muted-foreground",
+	warning: "text-amber-600 dark:text-amber-400",
+	danger: "text-red-600 dark:text-red-400",
+} as const;
+
+/**
+ * A floating window's ring: filled clockwise to `value`, colored by `tone`; while `busy` a short
+ * highlight circles it (a gentle pulse with reduced motion). Its label is the tooltip and its
+ * accessible name; it takes focus so the tooltip is reachable from the keyboard and by a tap.
+ */
+export function MeterRing({ meter }: { meter: Meter }) {
+	const r = 7;
+	const c = 2 * Math.PI * r;
+	const value = Math.min(1, Math.max(0, Number.isFinite(meter.value) ? meter.value : 0));
+	return (
+		<ShortcutTooltip label={meter.label} detail={meter.detail}>
+			<span tabIndex={0} role="img" aria-label={meter.detail ? `${meter.label}. ${meter.detail}` : meter.label} data-meter-tone={meter.tone ?? "default"} data-busy={meter.busy || undefined} className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50", METER_TONE[meter.tone ?? "default"])}>
+				<svg viewBox="0 0 18 18" className={cn("size-[18px] -rotate-90", meter.busy && "motion-reduce:animate-pulse")} aria-hidden>
+					<circle cx="9" cy="9" r={r} fill="none" stroke="currentColor" strokeOpacity={0.2} strokeWidth={2.25} />
+					<circle cx="9" cy="9" r={r} fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeDasharray={`${value * c} ${c}`} className={cn("transition-[stroke-dasharray,opacity] duration-500 ease-out", value === 0 && "opacity-0", meter.busy && "opacity-40 motion-reduce:opacity-100")} />
+					{meter.busy && (
+						<g className="origin-center animate-spin motion-reduce:hidden [animation-duration:1.4s]">
+							<circle cx="9" cy="9" r={r} fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeDasharray={`${c * 0.22} ${c}`} className="opacity-90" />
+						</g>
+					)}
+				</svg>
+			</span>
+		</ShortcutTooltip>
 	);
 }
 
@@ -600,6 +633,7 @@ function AskBar({ info, node, emit, focused, onDrag, onMinimize, mobile }: { inf
 	const keys = keysOf(info);
 	const tools = (
 		<>
+			{node.meter && <MeterRing meter={node.meter} />}
 			{node.actions?.map((a) => (
 				<ShortcutTooltip key={a.id} label={a.label}>
 					<Button variant="ghost" size="icon-sm" aria-label={a.label} disabled={a.disabled} onClick={() => emit(a.id, payloadFor({ kind: "action", action: a.id }))} className="text-muted-foreground">

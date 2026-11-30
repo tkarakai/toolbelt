@@ -688,6 +688,14 @@ export type Message = {
  */
 export type Suggestion = { id: string; label: string; icon?: string; group?: string; meta?: string; metaAt?: number };
 
+/**
+ * A floating window's ring ("context 38% full"): `value` from 0 to 1 fills it clockwise, `tone`
+ * colors it (amber for `warning`, red for `danger`), and `busy` moves a highlight around it
+ * while something is in progress. `label` (and `detail`, a quieter second line) is its tooltip
+ * and its accessible name. It does nothing when pressed.
+ */
+export type Meter = { value: number; label: string; detail?: string; tone?: "default" | "warning" | "danger"; busy?: boolean };
+
 export type Node =
 	| { type: "stack"; direction?: "row" | "column"; gap?: number; children: Node[] }
 	/**
@@ -698,7 +706,8 @@ export type Node =
 	 * empty, and other children show above the input. `mode: "panel"` draws the title bar and the
 	 * children below it. Switching mode animates; the size the person gives the panel is kept.
 	 * `busy` spins the sidebar item while the window is minimized, and when it ends while minimized
-	 * the item shows a dot until the window opens.
+	 * the item shows a dot until the window opens. `meter` (capability `ui.floating-meter`; older
+	 * hosts refuse it) draws a small ring before the actions, in both modes.
 	 */
 	| {
 			type: "floating";
@@ -706,6 +715,7 @@ export type Node =
 			subtitle?: string;
 			actions?: Action[];
 			busy?: boolean;
+			meter?: Meter;
 			suggestions?: Suggestion[];
 			children: Node[];
 	  }

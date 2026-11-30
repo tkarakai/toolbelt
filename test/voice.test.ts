@@ -79,6 +79,14 @@ describe("validation", () => {
     expect(undeclared(tree, { actions: {} })).toContain('action "earlier"');
   });
 
+  test("a floating window's meter: a ring with a value, a label, a tone and busy; nothing to offer", () => {
+    const tree = { type: "floating", mode: "panel", meter: { value: 0.42, label: "Context 42% full", detail: "Summarized past 50%", tone: "warning", busy: true }, children: [] } as never;
+    expect(() => validateTree(tree)).not.toThrow();
+    expect(() => validateTree({ type: "floating", mode: "bar", meter: { value: 0.1, label: "x", tone: "loud" }, children: [] })).toThrow();
+    expect(() => validateTree({ type: "floating", mode: "bar", meter: { label: "no value" }, children: [] })).toThrow();
+    expect(offerings(tree).actions).toEqual([]);
+  });
+
   test("voiceComposer finds a composer that takes voice, anywhere in a tree", () => {
     const tree: Node = { type: "floating", mode: "panel", children: [{ type: "stack", children: [{ type: "composer", id: "ask", action: { id: "send", label: "Ask" }, voice: {} }] }] };
     expect(voiceComposer(tree, "ask")?.id).toBe("ask");

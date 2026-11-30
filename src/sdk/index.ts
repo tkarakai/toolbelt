@@ -74,6 +74,7 @@ export type {
   LogLine,
   Message,
   Suggestion,
+  Meter,
   DetailItem,
   TimelineEntry,
   Manifest,

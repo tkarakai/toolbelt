@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Floating plugins can show a small ring in their title bar (`meter`, capability `ui.floating-meter`): filled to a value, amber or red as it nears a limit, with a moving highlight while busy and a tooltip saying what it measures. The Agent plugin uses it for how full the chat's context is.
 - An agent that asks to show you a screen now tells its app it's waiting for you, as it already did for changes, so a chat (or a voice) can say so.
 - You can talk to plugins that take voice, such as asking the Agent a question out loud: tap the microphone beside its box, or press ⌘⇧ and its shortcut letter (⌘⇧K). While you talk, the box becomes a strip that shows what the plugin is doing (listening, still listening through a pause, thinking, speaking), what it heard, and End; Esc ends the conversation too. Its answers play through your speaker, and it can stop talking when you talk over it. It works on your phone through remote access as well; one screen holds the microphone at a time, and the others show where you're listening. macOS asks for the microphone the first time. Mute pauses the microphone without ending the conversation, and in a minimized window the window's buttons stay beside the strip.
 - Long chats can show their earlier messages on request: a "Show earlier messages" button above the first message loads more, and the chat keeps its place.

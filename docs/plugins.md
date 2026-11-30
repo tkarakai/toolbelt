@@ -438,7 +438,11 @@ render: {
   leaves out older messages gives the conversation `more` (capability `ui.conversation-more`;
   older hosts refuse it, so test for it), an action drawn as a button above the
   first message ("Show 40 earlier messages"); when the earlier messages arrive the list keeps its
-  place. Forms in a
+  place. A floating window's `meter` (capability `ui.floating-meter`; older hosts
+  refuse it) draws a small ring before the actions, in the title bar and the ask bar: `value`
+  (0–1) fills it clockwise, `tone` (`warning` amber, `danger` red) colors it, `busy` moves a
+  highlight around it (a pulse with reduced motion), and `label` with an optional `detail` is
+  its tooltip and accessible name. It isn't a button. Forms in a
   floating window put each label above its control, without a card around them.
 - Switching modes animates. The window keeps the place it first opened in: a bar grows upward
   from its bottom edge into a panel. Opening grows the window out of its sidebar item's icon, and
@@ -571,7 +575,7 @@ explicit targets such as `darwin-arm64` or `darwin-x64`; ship every required bin
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards` ([collapsible cards](#collapsible-cards)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)) and `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)). Require what cannot be omitted. For optional features, test
+`ui.collapsible-cards` ([collapsible cards](#collapsible-cards)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)) `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)) and `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
 `handoffActions` lists plugin action IDs needing host foreground ordering before focusing
