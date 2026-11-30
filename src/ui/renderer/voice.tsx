@@ -141,12 +141,12 @@ export function VoiceStrip({ node, here, emit, mobile, onType, compact }: { node
 							variant="ghost"
 							size="icon-sm"
 							aria-label={here.muted ? "Unmute" : "Mute"}
-							aria-pressed={here.muted}
 							onMouseDown={(e) => e.preventDefault()}
 							onClick={() => muteVoice(!here.muted)}
 							className={cn("text-muted-foreground", here.muted && "bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300", mobile && "size-9")}
 						>
-							{here.muted ? <MicOff /> : <Mic />}
+							{/* What pressing it does: a crossed-out microphone mutes, a plain one unmutes. */}
+							{here.muted ? <Mic /> : <MicOff />}
 						</Button>
 					</ShortcutTooltip>
 				)}
