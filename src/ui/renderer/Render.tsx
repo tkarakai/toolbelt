@@ -3780,7 +3780,7 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 		const titleClass = "text-[11px] font-medium tracking-wide text-muted-foreground uppercase";
 		return (
 			<section className={cn(!collapsible && "space-y-2")} data-pane-id={node.id}>
-				{(node.title || node.actions?.length) && (
+				{!!(node.title || node.actions?.length) && (
 					<div className="flex min-h-6 items-center gap-2">
 						{collapsible ? (
 							// The heading holds the button (a button holds phrasing content only).

@@ -543,6 +543,8 @@ function PanelBody({ node, emit }: { node: FloatingNode; emit: (name: string, pa
 	const composer = last?.type === "composer" ? last : null;
 	const body = composer ? node.children.slice(0, -1) : node.children;
 	const filled = body.some(fills);
+	// Something after the conversation (a warning card) stays clear of the floating composer.
+	const trailing = filled && !!composer && body.length > 0 && !fills(body[body.length - 1]!);
 	const panel = useRef<HTMLDivElement>(null);
 	const tray = useRef<HTMLDivElement>(null);
 	// Set on the element as it resizes (not React state): the conversation's end follows it.
@@ -559,7 +561,7 @@ function PanelBody({ node, emit }: { node: FloatingNode; emit: (name: string, pa
 	}, [!!composer]);
 	return (
 		<div ref={panel} className="relative flex min-h-0 flex-1 flex-col">
-			<div data-floating-body className={cn("flex min-h-0 flex-1 flex-col", filled ? "gap-2 px-2.5 pt-2.5" : "gap-5 overflow-y-auto overscroll-contain px-4 pt-4", !filled && (composer ? "pb-[calc(var(--floating-composer-height,0px)+0.5rem)]" : "pb-[calc(var(--floating-safe-bottom,0px)+1.25rem)]"), filled && !composer && "pb-[calc(var(--floating-safe-bottom,0px)+0.625rem)]")}>
+			<div data-floating-body className={cn("flex min-h-0 flex-1 flex-col", filled ? "gap-2 px-2.5 pt-2.5" : "gap-5 overflow-y-auto overscroll-contain px-4 pt-4", !filled && (composer ? "pb-[calc(var(--floating-composer-height,0px)+0.5rem)]" : "pb-[calc(var(--floating-safe-bottom,0px)+1.25rem)]"), filled && !composer && "pb-[calc(var(--floating-safe-bottom,0px)+0.625rem)]", trailing && "pb-[calc(var(--floating-composer-height,0px)+0.5rem)]")}>
 				{body.map((c, i) => (
 					<div key={i} className={cn("min-w-0", fills(c) ? "flex min-h-0 flex-1 flex-col" : "shrink-0")}>
 						<Render node={c} emit={emit} />
