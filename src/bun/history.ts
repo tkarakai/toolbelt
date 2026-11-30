@@ -3,12 +3,13 @@
 // upgrades. Each snapshot clones the data folder into staging while that plugin's events wait,
 // then cuts and stores pieces (src/bun/history-store.ts) in the background. A snapshot that fails
 // never holds up or fails an event: it is logged once and reported in `status()`.
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { HistoryDeclaration } from "../shared/protocol";
 import type { EventSettled } from "./host";
-import { cloneData, differs, prune, PieceStore, type CutStats, type PruneResult, type Snapshot, type SnapshotReason } from "./history-store";
+import { cloneData, differs, prune, PieceStore, type CutStats, type PruneResult, type RestoreMark, type Snapshot, type SnapshotReason } from "./history-store";
+import type { RestoreActor, RestoreSource } from "./packages";
 
 /** A change snapshot waits for this long without further changes (ms)… */
 export const QUIET_MS = 10_000;
@@ -43,6 +44,8 @@ export type PluginHistoryStatus = {
 	failures: number;
 	/** Snapshot lists that couldn't be read (ignored). */
 	problems: number;
+	/** The latest restore; its `before` snapshot is kept until the next restore. */
+	restore?: RestoreMark;
 };
 
 export type HistoryStatus = { root: string; plugins: Record<string, PluginHistoryStatus> };
@@ -61,6 +64,8 @@ export class History {
 	private states = new Map<string, PluginState>();
 	/** Per plugin: the end of its queued work (snapshots and prunes run one at a time). */
 	private queues = new Map<string, Promise<unknown>>();
+	/** Per plugin: snapshots a restore in progress is using (never pruned meanwhile). */
+	private using = new Map<string, Set<string>>();
 	private stopped = false;
 
 	constructor(
@@ -221,10 +226,18 @@ export class History {
 		s.error = message;
 	}
 
+	/** What pruning never deletes: the snapshot before the latest restore, and those a restore is using. */
+	protectedSnapshots(plugin: string): Set<string> {
+		const keep = new Set(this.using.get(plugin) ?? []);
+		const before = this.store(plugin).restoreMark()?.before;
+		if (before) keep.add(before);
+		return keep;
+	}
+
 	/** Prunes one plugin's store now (call inside its queue). */
 	private prunePlugin(plugin: string): PruneResult | null {
 		try {
-			const r = prune(this.store(plugin), { now: this.now(), cap: this.opts.cap?.() ?? DEFAULT_CAP });
+			const r = prune(this.store(plugin), { now: this.now(), cap: this.opts.cap?.() ?? DEFAULT_CAP, protect: this.protectedSnapshots(plugin) });
 			this.state(plugin).bytes = r.size;
 			return r;
 		} catch (error) {
@@ -263,6 +276,65 @@ export class History {
 		}).catch((error) => this.log(`can't delete the history of ${plugin}: ${error instanceof Error ? error.message : String(error)}`));
 	}
 
+	/** The folders the plugin leaves out: as it declared them, else as its newest snapshot did. */
+	exclusions(plugin: string): string[] {
+		const info = this.source?.info(plugin);
+		return info?.history?.exclude ?? (info?.history ? [] : (this.store(plugin).newest()?.exclude ?? []));
+	}
+
+	/** Whether the plugin declared `history: { snapshots: false }` (as far as this session knows). */
+	optedOut(plugin: string): boolean {
+		return this.source?.info(plugin)?.history?.snapshots === false;
+	}
+
+	/**
+	 * What restoring one of the plugin's snapshots needs (`PackageManager.restoreData` runs it):
+	 * the whole restore runs in the plugin's queue, so no snapshot or prune overlaps it, and the
+	 * snapshot it restores is never pruned meanwhile. Before the swap it snapshots the current
+	 * data (`restore`) and records it in `restore.json`, which keeps that snapshot until the next
+	 * restore, across restarts. Throws for a snapshot that isn't kept (or whose list can't be read).
+	 */
+	restoreSource(plugin: string, id: string, actor?: RestoreActor): RestoreSource {
+		const store = this.store(plugin);
+		const snapshot = store.get(id);
+		if (!snapshot) throw new Error(`${plugin} has no snapshot ${id}`);
+		return {
+			snapshot: id,
+			schema: snapshot.schema,
+			version: snapshot.version,
+			...(actor ? { actor } : {}),
+			exclusive: (work) =>
+				this.run(plugin, async () => {
+					if (!store.get(id)) throw new Error(`${plugin}'s snapshot ${id} is no longer kept`);
+					let using = this.using.get(plugin);
+					if (!using) this.using.set(plugin, (using = new Set()));
+					using.add(id);
+					try {
+						return await work();
+					} finally {
+						using.delete(id);
+						if (!using.size) this.using.delete(plugin);
+					}
+				}),
+			before: async (installed) => {
+				// The installed version and schema: a disabled plugin isn't known to the host this session.
+				const taken = await this.take(plugin, "restore", false, { version: installed.version, schema: installed.dataSchema ?? installed.manifest.data.schema });
+				store.markRestore({ at: this.now(), restored: id, before: taken?.snapshot.id ?? null });
+			},
+			rebuild: async (staged, current) => {
+				store.rebuild(id, staged);
+				// Excluded folders aren't in the snapshot: the current ones stay as they are.
+				for (const folder of new Set([...snapshot.exclude, ...this.exclusions(plugin)])) {
+					rmSync(join(staged, folder), { recursive: true, force: true });
+					const from = join(current, folder);
+					if (!existsSync(from)) continue;
+					mkdirSync(dirname(join(staged, folder)), { recursive: true, mode: 0o700 });
+					cpSync(from, join(staged, folder), { recursive: true, preserveTimestamps: true, verbatimSymlinks: true });
+				}
+			},
+		};
+	}
+
 	/** The plugin's snapshots, oldest first. */
 	list(plugin: string): Snapshot[] {
 		return existsSync(join(this.root, plugin)) ? this.store(plugin).snapshots() : [];
@@ -283,6 +355,7 @@ export class History {
 			const s = this.states.get(plugin);
 			const list = this.list(plugin);
 			const newest = list.at(-1);
+			const mark = list.length ? this.store(plugin).restoreMark() : null;
 			plugins[plugin] = {
 				snapshots: list.length,
 				...(newest ? { newest: { id: newest.id, at: newest.at, reason: newest.reason } } : {}),
@@ -291,6 +364,7 @@ export class History {
 				...(s?.error ? { error: s.error } : {}),
 				failures: s?.failures ?? 0,
 				problems: this.stores.get(plugin)?.problems.length ?? 0,
+				...(mark ? { restore: mark } : {}),
 			};
 		}
 		return { root: this.root, plugins };

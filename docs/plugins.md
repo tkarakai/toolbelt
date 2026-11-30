@@ -587,8 +587,14 @@ ToolBelt keeps snapshots of every plugin's data folder, with no plugin code: aft
 through its screens, when it starts with files that changed since the last snapshot, and before
 an upgrade ([architecture.md](architecture.md#history)). They are kept for 30 days (all of the
 last 24 hours, then hourly for a week, then daily), up to a size cap per plugin (1 GB by default),
-outside the data folder, and deleted with the plugin's data. Restoring a snapshot comes in a later
-release; it will replace the whole data folder, except excluded folders.
+outside the data folder, and deleted with the plugin's data. The person can restore your plugin's
+data to a snapshot from ToolBelt's History screen: ToolBelt asks your plugin to prepare (reason
+`restore`), stops it, snapshots the current data, puts the snapshot's files back (except excluded
+folders, which stay as they are), runs your migration if the snapshot's data schema is older, starts
+it in `probe` mode, then swaps the data and starts it in `active` mode, as an upgrade does. A
+snapshot from a newer data schema than the installed version declares isn't offered, nor an older
+one it neither `supports` nor migrates. Restores don't touch secrets or anything outside the data
+folder, so data that mirrors something outside it can disagree with it afterwards.
 
 Snapshots store pieces, not copies: each file is cut into pieces by its content (SQLite files at
 their pages), and a piece shared with an earlier snapshot is stored once, so a 20 MB file with one
@@ -607,7 +613,7 @@ definePlugin({
 
 - `exclude`: folders in the data folder, relative and `/`-separated, at most 64 of at most 256
   characters, without empty, `.` or `..` parts (`HISTORY_LIMITS`). A folder and everything in it is
-  left out; changes in it don't count as changes, and a restore will leave it as it is. Each
+  left out; changes in it don't count as changes, and a restore leaves it as it is. Each
   snapshot records the exclusions it used.
 - `snapshots: false`: for a plugin whose data can't usefully be restored, such as a mirror of
   something outside it.
@@ -642,8 +648,9 @@ before exposing trees. Initialization must distinguish `context.mode`:
 - `active`: final runtime activation; start approved background work here.
 
 Accept `prepare(reason, context)` only when it is safe to freeze writes and stop. Reasons
-include `upgrade`, `restart`, `remove`, `host-upgrade` (app update) and `mode-switch`
-(relaunching into or out of plugin development mode); treat unknown reasons like a stop. Return
+include `upgrade`, `restore` (the person restores your data from a snapshot), `restart`, `remove`,
+`host-upgrade` (app update) and `mode-switch` (relaunching into or out of plugin development mode);
+treat unknown reasons like a stop. Return
 `{ready:false, reason:"..."}` while an operation cannot safely stop. A software update must
 not be interrupted just because a plugin package update is available. After accepting,
 quiesce application writes. `stop` closes owned resources/helpers; it must never kill observed

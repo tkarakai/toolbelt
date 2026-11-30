@@ -128,6 +128,73 @@ export type RuntimeHooks = {
   snapshot?(installed: Installed): Promise<void>;
   /** Deletes the plugin's snapshots with its data, after any snapshot work in progress. */
   deleteHistory?(id: string): Promise<void>;
+  /**
+   * A restore stood: journal it (`toolbelt:restore`). Called again by startup recovery for a
+   * committed restore whose transaction remained, so it must not journal the same `tx` twice.
+   */
+  restored?(record: RestoreRecord): void;
+};
+/** Who restored a plugin's data (the change journal's actor). */
+export type RestoreActor = { kind: "person"; via: "window" | "popover" | "remote"; device?: string };
+/** A restore that stood, for the change journal (`toolbelt:restore`); `tx` is the entry's event id. */
+export type RestoreRecord = { id: string; tx: string; snapshot: string; actor: RestoreActor; at: number };
+/** What a restore restores, from the history (src/bun/history.ts, `History.restoreSource`). */
+export type RestoreSource = {
+  /** The snapshot's id. */
+  snapshot: string;
+  /** The snapshot's data schema (null: unknown, taken as the current one) and plugin version. */
+  schema: number | null;
+  version?: string;
+  actor?: RestoreActor;
+  /** Runs the whole restore with no snapshot or prune of the plugin's history overlapping it. */
+  exclusive<T>(work: () => Promise<T>): Promise<T>;
+  /**
+   * Snapshots the current data (reason `restore`; the plugin is stopped) as `installed` wrote it.
+   * Throws to refuse the restore.
+   */
+  before(installed: Installed): Promise<void>;
+  /** Rebuilds the snapshot into `staged` (which doesn't exist yet), with excluded folders from `current`. */
+  rebuild(staged: string, current: string): Promise<void>;
+};
+export type RestoreOutcome = { tx: string; snapshot: string; migrated: boolean };
+/**
+ * How a snapshot with data `schema` can be restored by the installed version: as it is, through
+ * the plugin's migration (an older schema it doesn't read), or not: a newer schema, or an older
+ * one without a migration.
+ */
+export function restoreMigration(installed: Pick<Installed, "manifest" | "dataSchema">, schema: number | null): "none" | "migrate" | "newer" | "impossible" {
+  const m = installed.manifest;
+  if (schema === null || schema === (installed.dataSchema ?? m.data.schema)) return "none";
+  if ((m.data.supports ?? [m.data.schema]).includes(schema)) return "none";
+  if (schema > m.data.schema) return "newer";
+  return m.migration ? "migrate" : "impossible";
+}
+/** The journal of a managed-data transaction, `plugins/transactions/<tx>/journal.json`. */
+type TransactionJournal = {
+  id: string;
+  /** Absent for upgrades (and journals from before restores). */
+  kind?: "restore";
+  old: Installed | undefined;
+  next: Installed;
+  data: string;
+  backup: string;
+  staged: string;
+  previous: string;
+  hadData: boolean;
+  phase: "prepared" | "promoting" | "committed";
+  /** Restores: the snapshot restored and who restored it. */
+  snapshot?: string;
+  actor?: RestoreActor;
+  at?: number;
+};
+type DataTransaction = {
+  tx: string;
+  dir: string;
+  journal: TransactionJournal;
+  /** The current data was renamed to `previous`. */
+  movedOriginal: boolean;
+  /** The staged data was renamed into place. */
+  promoted: boolean;
 };
 const hash = (bytes: Uint8Array) =>
   new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
@@ -592,13 +659,7 @@ export class PackageManager {
         )
       )
         throw new Error("Plugin CLI command collision");
-      const tx = randomUUID(),
-        txDir = join(this.root, "plugins/transactions", tx),
-        data = join(this.root, "data", id),
-        backup = join(this.root, "backups", id, tx),
-        staged = join(txDir, "data");
-      mkdirSync(txDir, { recursive: true });
-      mkdirSync(dirname(backup), { recursive: true });
+      const data = join(this.root, "data", id);
       const hasData = existsSync(data) && old?.dataInitialized !== false;
       const next: Installed = {
         id,
@@ -628,22 +689,9 @@ export class PackageManager {
         installedAt: Date.now(),
         ...(candidate.local ? { local: true as const } : {}),
       };
-      const previous = join(txDir, "previous");
-      let promoted = false;
-      let movedOriginal = false;
-      const journal = {
-        id,
-        old,
-        next,
-        data,
-        backup,
-        staged,
-        previous,
-        hadData: hasData,
-        phase: "prepared",
-      };
-      atomicJSON(join(txDir, "journal.json"), journal);
-      syncParents(txDir, this.root);
+      const t = this.begin(id, { old, next, hadData: hasData });
+      const { tx, dir: txDir, journal } = t;
+      const { backup, staged } = journal;
       let prepared = false;
       let committed = false;
       try {
@@ -671,27 +719,7 @@ export class PackageManager {
           );
         this.report(id, "starting");
         await this.hooks.probe(candidate, staged);
-        syncTree(staged);
-        syncParents(txDir, this.root);
-        this.fault?.("candidate-synced");
-        journal.phase = "promoting";
-        atomicJSON(join(txDir, "journal.json"), journal);
-        mkdirSync(dirname(data), { recursive: true });
-        if (existsSync(data)) {
-          renameSync(data, previous);
-          movedOriginal = true;
-          syncPath(dirname(data));
-          syncPath(txDir);
-          this.fault?.("previous-renamed");
-        }
-        renameSync(staged, data);
-        promoted = true;
-        syncPath(txDir);
-        syncPath(dirname(data));
-        this.fault?.("candidate-promoted");
-        await this.hooks.activate(next);
-        syncTree(data);
-        syncParents(dirname(data), this.root);
+        await this.promote(t, () => this.hooks.activate(next));
         if (old && hasData) {
           const { history, ...previousInstalled } = old;
           next.history = [
@@ -703,8 +731,7 @@ export class PackageManager {
         fresh.plugins[id] = next;
         this.save(fresh);
         this.fault?.("registry-committed");
-        journal.phase = "committed";
-        atomicJSON(join(txDir, "journal.json"), journal);
+        this.commitTransaction(t);
         committed = true;
         this.fault?.("journal-committed");
         rmSync(txDir, { recursive: true, force: true });
@@ -735,11 +762,7 @@ export class PackageManager {
           throw error;
         }
         await this.hooks.stop(id);
-        if (promoted) rmSync(data, { recursive: true, force: true });
-        if (movedOriginal && existsSync(previous)) renameSync(previous, data);
-        if (existsSync(data)) syncTree(data);
-        syncParents(dirname(data), this.root);
-        syncPath(txDir);
+        this.undoData(t);
         const fresh = this.registry();
         if (old) {
           fresh.plugins[id] = old;
@@ -754,6 +777,195 @@ export class PackageManager {
         throw error;
       }
     });
+  }
+  /**
+   * Starts a managed-data transaction: `plugins/transactions/<tx>/` with its journal in phase
+   * `prepared`, synced. Upgrades and restores share it, and startup recovery reads it.
+   */
+  private begin(
+    id: string,
+    fields: Pick<TransactionJournal, "old" | "next" | "hadData"> &
+      Partial<Pick<TransactionJournal, "kind" | "snapshot" | "actor" | "at">>,
+  ): DataTransaction {
+    const tx = randomUUID(),
+      dir = join(this.root, "plugins/transactions", tx),
+      backup = join(this.root, "backups", id, tx);
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(dirname(backup), { recursive: true });
+    const journal: TransactionJournal = {
+      id,
+      ...(fields.kind ? { kind: fields.kind } : {}),
+      old: fields.old,
+      next: fields.next,
+      data: join(this.root, "data", id),
+      backup,
+      staged: join(dir, "data"),
+      previous: join(dir, "previous"),
+      hadData: fields.hadData,
+      phase: "prepared",
+      ...(fields.snapshot ? { snapshot: fields.snapshot } : {}),
+      ...(fields.actor ? { actor: fields.actor } : {}),
+      ...(fields.at !== undefined ? { at: fields.at } : {}),
+    };
+    atomicJSON(join(dir, "journal.json"), journal);
+    syncParents(dir, this.root);
+    return { tx, dir, journal, movedOriginal: false, promoted: false };
+  }
+  /**
+   * Swaps the staged data in, durably: syncs the staged tree, journals `promoting`, renames the
+   * current data to `previous` and the staged data to `data` with synced parents, runs `activate`
+   * and syncs the final data. A crash before `commitTransaction` rolls back at the next start.
+   */
+  private async promote(t: DataTransaction, activate: () => Promise<void>) {
+    const { data, staged, previous } = t.journal;
+    syncTree(staged);
+    syncParents(t.dir, this.root);
+    this.fault?.("candidate-synced");
+    t.journal.phase = "promoting";
+    atomicJSON(join(t.dir, "journal.json"), t.journal);
+    mkdirSync(dirname(data), { recursive: true });
+    if (existsSync(data)) {
+      renameSync(data, previous);
+      t.movedOriginal = true;
+      syncPath(dirname(data));
+      syncPath(t.dir);
+      this.fault?.("previous-renamed");
+    }
+    renameSync(staged, data);
+    t.promoted = true;
+    syncPath(t.dir);
+    syncPath(dirname(data));
+    this.fault?.("candidate-promoted");
+    await activate();
+    syncTree(data);
+    syncParents(dirname(data), this.root);
+  }
+  /** Journals `committed`: from here on the transaction stands, even if cleanup is interrupted. */
+  private commitTransaction(t: DataTransaction) {
+    t.journal.phase = "committed";
+    atomicJSON(join(t.dir, "journal.json"), t.journal);
+  }
+  /** Puts the data from before the transaction back (the plugin is stopped). */
+  private undoData(t: DataTransaction) {
+    const { data, previous } = t.journal;
+    if (t.promoted) rmSync(data, { recursive: true, force: true });
+    if (t.movedOriginal && existsSync(previous)) renameSync(previous, data);
+    if (existsSync(data)) syncTree(data);
+    syncParents(dirname(data), this.root);
+    syncPath(t.dir);
+  }
+  /**
+   * Replaces a plugin's data with a snapshot's (docs/architecture.md, "History"), as an upgrade
+   * replaces it: prepare (reason `restore`; a refusal leaves the plugin running), stop, the
+   * pre-restore snapshot, a recovery backup, the snapshot rebuilt in transaction staging, the
+   * plugin's migration when the snapshot's schema is older, a `probe` start, the durable swap and
+   * an `active` start. A failure keeps the current data. The whole restore runs in `exclusive`
+   * (the history's queue for the plugin), inside this plugin's package operations.
+   */
+  async restoreData(id: string, source: RestoreSource): Promise<RestoreOutcome> {
+    return this.serialize(id, () =>
+      source.exclusive(async () => {
+        const installed = this.registry().plugins[id];
+        if (!installed || installed.removed) throw new Error("The plugin isn't installed");
+        if (this.liveLeaseRoots(id).size)
+          throw new Error(
+            "Close this plugin's running command-line helpers before restoring its data",
+          );
+        verifyPackageBytes(this.root, installed, this.hostVersion);
+        const m = installed.manifest;
+        const current = installed.dataSchema ?? m.data.schema;
+        const from = source.schema ?? current;
+        const migration = restoreMigration(installed, source.schema);
+        // The schema the restored data has: the migration's target, else the snapshot's.
+        const schema = migration === "migrate" ? m.data.schema : from;
+        if (migration === "newer")
+          throw new Error(`The snapshot's data (schema ${from}) is newer than this version of the plugin uses (${current})`);
+        if (migration === "impossible")
+          throw new Error(`This version of the plugin can't read the snapshot's data (schema ${from}) and has no migration`);
+        const data = join(this.root, "data", id);
+        const hadData = existsSync(data);
+        const actor: RestoreActor = source.actor ?? { kind: "person", via: "window" };
+        const at = Date.now();
+        const t = this.begin(id, { kind: "restore", old: installed, next: installed, hadData, snapshot: source.snapshot, actor, at });
+        const { tx, dir: txDir, journal } = t;
+        const candidate: Candidate = { ...installed };
+        let prepared = false;
+        let committed = false;
+        try {
+          await this.hooks.prepare(id, "restore");
+          prepared = true;
+          this.report(id, "stopping");
+          await this.hooks.stop(id);
+          // The current data, as a snapshot: the restore can itself be undone.
+          await source.before(installed);
+          if (hadData) {
+            cpSync(data, journal.backup, { recursive: true });
+            syncTree(journal.backup);
+            syncParents(dirname(journal.backup), this.root);
+          }
+          this.report(id, "restoring");
+          await source.rebuild(journal.staged, data);
+          this.fault?.("snapshot-synced");
+          if (migration === "migrate") {
+            this.report(id, "migrating");
+            // The migration reads the snapshot's files from a copy and rewrites the staged ones.
+            const original = join(txDir, "source");
+            cpSync(journal.staged, original, { recursive: true });
+            await this.migrate(candidate, { ...installed, version: source.version ?? installed.version, dataSchema: from }, journal.staged, original, tx);
+            rmSync(original, { recursive: true, force: true });
+          }
+          this.report(id, "starting");
+          await this.hooks.probe(candidate, journal.staged);
+          await this.promote(t, async () => {
+            if (installed.enabled) await this.hooks.activate(installed);
+          });
+          if (schema !== current) {
+            const fresh = this.registry();
+            if (fresh.plugins[id]) fresh.plugins[id] = { ...fresh.plugins[id]!, dataSchema: schema };
+            this.save(fresh);
+            this.fault?.("registry-committed");
+          }
+          this.commitTransaction(t);
+          committed = true;
+          this.fault?.("journal-committed");
+          this.hooks.restored?.({ id, tx, snapshot: source.snapshot, actor, at });
+          this.fault?.("restore-journaled");
+          // The recovery backup isn't needed once the restore stands: the history has the data.
+          rmSync(journal.backup, { recursive: true, force: true });
+          rmSync(txDir, { recursive: true, force: true });
+          syncPath(dirname(txDir));
+          this.report(id, installed.enabled ? "ready" : "disabled");
+          return { tx, snapshot: source.snapshot, migrated: migration === "migrate" };
+        } catch (error) {
+          if (committed) {
+            this.report(id, "ready", `Deferred transaction cleanup: ${String(error)}`);
+            return { tx, snapshot: source.snapshot, migrated: migration === "migrate" };
+          }
+          if (!prepared) {
+            rmSync(txDir, { recursive: true, force: true });
+            throw error;
+          }
+          this.report(id, "failed", String(error));
+          await this.hooks.stop(id);
+          this.undoData(t);
+          this.restoreSchema(id, installed);
+          rmSync(journal.backup, { recursive: true, force: true });
+          rmSync(txDir, { recursive: true, force: true });
+          if (installed.enabled) await this.hooks.activate(installed).catch(() => {});
+          this.report(id, installed.enabled ? "ready" : "disabled", `Restore failed: ${String(error)}`);
+          throw error;
+        }
+      }),
+    );
+  }
+  /** After a restore that didn't stand: the registry's data schema as it was (nothing else changes). */
+  private restoreSchema(id: string, old: Installed) {
+    const fresh = this.registry(),
+      record = fresh.plugins[id];
+    if (!record || record.dataSchema === old.dataSchema) return;
+    const { dataSchema: _, ...rest } = record;
+    fresh.plugins[id] = old.dataSchema === undefined ? rest : { ...rest, dataSchema: old.dataSchema };
+    this.save(fresh);
   }
   private async migrate(
     candidate: Candidate,
@@ -1068,7 +1280,16 @@ export class PackageManager {
           j.previous !== join(txDir, "previous") ||
           !["prepared", "promoting", "committed"].includes(j.phase) ||
           j.next?.id !== j.id ||
-          (j.old && j.old.id !== j.id)
+          (j.old && j.old.id !== j.id) ||
+          (j.kind !== undefined && j.kind !== "restore") ||
+          (j.kind === "restore" &&
+            (!j.old ||
+              j.old.hash !== j.next.hash ||
+              typeof j.snapshot !== "string" ||
+              !/^\d{8}T\d{9}Z-\d+$/.test(j.snapshot) ||
+              !Number.isFinite(j.at) ||
+              j.actor?.kind !== "person" ||
+              !["window", "popover", "remote"].includes(j.actor?.via)))
         )
           throw new Error("Journal structure/path mismatch");
         validateRegistry(
@@ -1111,11 +1332,17 @@ export class PackageManager {
           syncParents(dirname(j.data), this.root);
           syncPath(txDir);
         }
-        const registry = this.registry();
-        if (j.old) registry.plugins[j.id] = j.old;
-        else delete registry.plugins[j.id];
-        this.save(registry);
-      }
+        // A restore changed no registry record but, maybe, its data schema.
+        if (j.kind === "restore") this.restoreSchema(j.id, j.old);
+        else {
+          const registry = this.registry();
+          if (j.old) registry.plugins[j.id] = j.old;
+          else delete registry.plugins[j.id];
+          this.save(registry);
+        }
+      } else if (j.kind === "restore")
+        // A restore that stood: journaled, unless that happened before the interruption.
+        this.hooks.restored?.({ id: j.id, tx, snapshot: j.snapshot, actor: j.actor, at: j.at });
       rmSync(txDir, { recursive: true, force: true });
       syncPath(root);
     }

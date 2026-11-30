@@ -58,6 +58,12 @@ export type Snapshot = {
 	bytes: number;
 };
 
+/**
+ * `restore.json`: the latest restore. Its `before` snapshot (taken just before it, so it can be
+ * undone) is never pruned until another restore replaces this mark.
+ */
+export type RestoreMark = { format: 1; at: number; restored: string; before: string | null };
+
 /** What a snapshot of one file costs and finds (for status and measurements). */
 export type CutStats = { files: number; read: number; reused: number; pieces: number; written: number; writtenBytes: number };
 
@@ -217,6 +223,27 @@ export class PieceStore {
 	}
 	get stagingDir() {
 		return join(this.dir, "staging");
+	}
+	get markFile() {
+		return join(this.dir, "restore.json");
+	}
+
+	/** The latest restore (`restore.json`), or null: none, or a file that can't be read. */
+	restoreMark(): RestoreMark | null {
+		try {
+			const m = JSON.parse(readFileSync(this.markFile, "utf8")) as RestoreMark;
+			const id = (v: unknown) => typeof v === "string" && snapshotFile.test(`${v}.json`);
+			return m?.format === 1 && Number.isFinite(m.at) && id(m.restored) && (m.before === null || id(m.before)) ? m : null;
+		} catch {
+			return null;
+		}
+	}
+
+	/** Records the latest restore, durably (it protects its `before` snapshot across restarts). */
+	markRestore(mark: Omit<RestoreMark, "format">) {
+		this.ensure();
+		writeDurably(this.markFile, Buffer.from(JSON.stringify({ format: 1, ...mark })));
+		syncPath(this.dir);
 	}
 
 	private ensure() {
@@ -450,7 +477,7 @@ export class PieceStore {
 
 	/** Temporary files from interrupted writes, and staging folders. */
 	removeTemporary() {
-		for (const dir of [this.snapshotsDir, ...this.pieceDirs()])
+		for (const dir of [this.dir, this.snapshotsDir, ...this.pieceDirs()])
 			try {
 				for (const name of readdirSync(dir)) if (name.startsWith(".tmp-")) unlinkSync(join(dir, name));
 			} catch {}

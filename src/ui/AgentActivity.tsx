@@ -12,10 +12,10 @@ import { ENTERING, enterStyle } from "./renderer/row-motion";
 import { ACTIVE_QUERY, FilterMenu } from "./renderer/Render";
 import { TimeRangeFilter, rangeBounds, type TimeRange } from "./components/time-range-filter";
 import { agentAudit } from "./lib/store";
+import { relative, useNow } from "./lib/time";
 import { OPERATION_LABELS, type AgentMode, type AgentPlugin, type AuditEntry, type AuditFilter, type AuditRecord } from "../shared/agents";
 
 const PAGE = 50;
-const HOUR = 3_600_000;
 const OUTCOMES: Record<AuditEntry["outcome"], string> = { ok: "Allowed", denied: "Refused", error: "Failed" };
 /** How an agent's change was allowed, in words. */
 const APPROVALS: Record<NonNullable<AuditEntry["approval"]>, string> = {
@@ -45,30 +45,6 @@ const change = (e: AuditEntry) =>
 const MODES: Record<AgentMode, string> = { interactive: "Interactive", autonomous: "Autonomous" };
 type Filters = { query: string; plugins: string[]; outcomes: AuditEntry["outcome"][]; modes: AgentMode[]; range: TimeRange };
 const NO_FILTERS: Filters = { query: "", plugins: [], outcomes: [], modes: [], range: null };
-
-/** "2m ago", "3h ago", "Yesterday 14:05", "12 Nov 09:30". */
-function relative(at: number, now: number) {
-	const s = Math.max(0, Math.round((now - at) / 1000));
-	if (s < 45) return "Just now";
-	if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;
-	if (s < 6 * 3600) return `${Math.floor(s / 3600)}h ago`;
-	const d = new Date(at);
-	const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-	const today = new Date(now);
-	const yesterday = new Date(now - 24 * HOUR);
-	if (d.toDateString() === today.toDateString()) return `Today ${time}`;
-	if (d.toDateString() === yesterday.toDateString()) return `Yesterday ${time}`;
-	return `${d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}) })} ${time}`;
-}
-
-function useNow(ms: number) {
-	const [now, setNow] = useState(Date.now());
-	useEffect(() => {
-		const t = setInterval(() => setNow(Date.now()), ms);
-		return () => clearInterval(t);
-	}, [ms]);
-	return now;
-}
 
 function useDebounced<T>(value: T, ms: number) {
 	const [v, setV] = useState(value);
