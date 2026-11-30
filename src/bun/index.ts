@@ -29,6 +29,7 @@ import { resolveSandbox } from "./sandbox";
 import type { DevelopmentRequest } from "../shared/development";
 import { PluginHost, configDir, type PersonActor } from "./host";
 import { ChangeJournal } from "./journal";
+import { History, MAINTENANCE_MS, historyRoute } from "./history";
 import { EventRoutes } from "./event-routes";
 import { PATHS } from "electrobun/main";
 import { PackageManager, type Installed } from "./packages";
@@ -144,7 +145,13 @@ const developmentLog = new DiagnosticLog();
 // The person's view of each screen, shared by every person's screen and saved by the host.
 const personViews = new ViewStore(join(profileRoot, "views.json"));
 // Every change made through a plugin's screens (docs/architecture.md, "Change journal"); checked now.
-const journal = new ChangeJournal(join(profileRoot, "journal/changes.jsonl"));
+const journal = new ChangeJournal(join(profileRoot, "journal"));
+// Snapshots of each plugin's data after changes (docs/architecture.md, "History").
+const history = new History(join(profileRoot, "history"), {
+  data: join(profileRoot, "data"),
+  seq: (plugin) => journal.commit(plugin),
+  cap: () => settings.history.capBytes,
+});
 // Set once the agent interface exists (below); plugins started before that don't get it.
 let agentCommand: string[] | null = null;
 // Plugin secrets live in the login Keychain; other profiles (ToolBelt Dev, TOOLBELT_CONFIG_DIR,
@@ -161,6 +168,7 @@ const host = new PluginHost({
   data: join(profileRoot, "data"),
   views: personViews,
   journal,
+  history,
   ...(developmentProfile
     ? {
         diagnostic: (plugin: string, kind: string, detail: unknown) =>
@@ -177,6 +185,8 @@ const packages = new PackageManager(
     activate: (p) => host.activate(p),
     remove: (id) => host.remove(id),
     deleteSecrets: (p) => host.deleteSecrets({ id: p.id, name: p.manifest.name, repo: p.repo }),
+    snapshot: (p) => history.beforeUpgrade(p.id, { version: p.version, schema: p.dataSchema ?? p.manifest.data.schema }),
+    deleteHistory: (id) => history.delete(id),
   },
   pkg.version,
   undefined,
@@ -948,6 +958,8 @@ if (
       // Reading only: nothing edits or deletes journal entries.
       if (url.pathname === "/journal")
         return Response.json({ ...journal.status(), newest: journal.read(Number(q.get("limit") ?? 50) || 50) });
+      const historyResponse = await historyRoute(history, req, url);
+      if (historyResponse) return historyResponse;
       switch (url.pathname) {
         case "/popover":
           showPopover();
@@ -993,6 +1005,7 @@ if (
         development: development.state(),
         remote: remoteAccess.state(),
         journal: (({ breaks: _, ...summary }) => summary)(journal.status()),
+        history: history.status(),
         profile: profileRoot,
         pid: process.pid,
         execPath: process.execPath,
@@ -1009,6 +1022,12 @@ if (
 
 Utils.setDockIconVisible(false);
 host.start();
+// Pruning at start (also clears what an interrupted snapshot left) and daily, with the journal's old files.
+void history.pruneAll();
+setInterval(() => {
+  journal.prune();
+  void history.pruneAll();
+}, MAINTENANCE_MS).unref?.();
 // Development profiles start empty: no seed and no scheduled plugin update checks.
 if (!developmentProfile)
   void seedDemo().catch((error) => console.error("SDK demo seed:", error));

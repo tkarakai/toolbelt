@@ -1,6 +1,7 @@
 # SDK changelog
 
 ## Unreleased
+- `history` in `definePlugin`: `{ exclude?: string[]; snapshots?: false }`, sent with the other declarations. ToolBelt snapshots each plugin's data folder after changes; `exclude` lists folders in it never to snapshot (caches, anything rebuilt; relative, `/`-separated, at most 64), and `snapshots: false` turns snapshots off. Additive to protocol 3: hosts without snapshots ignore it, and the host refuses a malformed one like other declarations. `fakeHost().history` returns what the plugin declared. New exports: `HistoryDeclaration`, `HISTORY_LIMITS`. Plugins should finish writing a change before `onEvent` returns; see docs/plugins.md, "History" and "Data that snapshots well".
 - Sandbox mode: `ctx.sandbox` is true when ToolBelt sets `TOOLBELT_SANDBOX=1` in the plugin's processes (sandboxed development profiles, the browser preview, scratch test runs). Then use fakes and scratch data under `dataDir()` instead of real commands, services and private data, and say "Sandbox" somewhere visible. The variable is the contract, so plugins on older SDKs can read it directly. `fakeHost(plugin, { sandbox })` sets it in tests. See docs/plugins.md, "Sandbox mode".
 
 ## 0.8.0 — 2026-11-29

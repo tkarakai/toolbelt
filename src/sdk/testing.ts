@@ -114,6 +114,10 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 		get declarations() {
 			return declarations;
 		},
+		/** How the host would snapshot the plugin's data (`history` in its declarations; undefined: the defaults). */
+		get history() {
+			return declarations.history;
+		},
 		/** Says hello with these capabilities (all of this SDK's by default) and waits until the plugin is ready. */
 		async hello(capabilities: string[] = [...CAPABILITIES]) {
 			send({ type: "hello", protocol: PROTOCOL_VERSION, capabilities, plugin: { id: "test" }, host: { name: "fake host", version: "0.0.0" } });

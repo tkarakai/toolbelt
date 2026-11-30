@@ -87,7 +87,8 @@ or restarts an app. The browser preview also has its existing simulated update f
 | Sandbox mode | Development, host, packages and SDK tests (environment per mode and profile, never on the app's own profile, `ctx.sandbox`, the preview default); the "sandbox" label in the sidebar footer, popover and window title |
 | Remote access | Tailscale, remote-server, remote-access and remote-client tests; preview Tailscale scenarios and phone emulation; isolated native server and owner-check probe |
 | Plugin secrets | `test/secrets.test.ts` (memory backend, host write path, SDK); `TOOLBELT_TEST_KEYCHAIN=1 bun test test/secrets.test.ts` also round-trips the real login Keychain under a throwaway service it deletes. Preview keeps secrets in memory (`PREVIEW_KEYCHAIN=1` uses the preview profile's own Keychain services) |
-| Change journal | `test/journal.test.ts`: entries per actor from a real fixture process, what isn't journaled, coalescing, outcomes, no values, the chain's checks, an unwritable journal and plugin removal |
+| Change journal | `test/journal.test.ts`: entries per actor from a real fixture process, what isn't journaled, coalescing, outcomes, no values, the chain's checks, an unwritable journal, plugin removal, monthly files (headers, the chain across files, the old `changes.jsonl` as the first file, retention, a clock going back) |
+| History (snapshots) | `test/history.test.ts`: cutting stability and sizes, SQLite page cutting, dedup across snapshots, byte-for-byte rebuilds, exclusions, retention tiers and the cap, crash leftovers and failed snapshots, clones during write-then-rename, and with the notes fixture: change, start and upgrade snapshots, coalescing, holds, an unwritable history and the debug routes. Exercise real snapshots through the preview's `/history` routes on its own profile |
 | Agent interface | Agents unit tests, agent scenarios over MCP and the CLI, MCP conformance; optional MCP Inspector smoke check (`TOOLBELT_MCP_INSPECTOR=1`). Serializer or tool changes: add or update a scenario ([docs/agent-interface.md](agent-interface.md#testing)). Acting or approval changes: the acting scenarios (`setup.acting`, the `errands` fixture), `test/agent-act.test.ts`, conformance on both eras, and the approval dialog and Settings → Agents → Making changes in the preview at desktop and phone widths, light and dark (a disposable copy whose preview loads `test/fixtures/agents-act`, driven with `toolbelt act`/`fill` on its socket) |
 | App updater/packaging | Updater unit tests, clean app builds, mounted DMG identity/version/signature and disposable updater rehearsal |
 
@@ -143,9 +144,27 @@ The change journal ([architecture.md](architecture.md#change-journal)) is checke
 are logged on stderr as `change journal: N problems in …` with each line number and kind, and
 write failures as `change journal: can't write …`. `/state` carries a `journal` summary (entries,
 last `seq`, break count, `writable`, `error`, `dropped`). `GET /journal?limit=N` returns the full
-status with every break the check found (the first 100) and `newest`: the newest N entries
-(default 50, at most 1,000), newest first. It only reads; nothing edits or deletes entries. In the browser preview, read the
-preview profile's `journal/changes.jsonl` directly.
+status with every break the check found (the first 100, each naming its file) and `newest`: the
+newest N entries across files (default 50, at most 1,000), newest first. It only reads; nothing
+edits or deletes entries. The browser preview serves the same `/journal`.
+
+Snapshots ([architecture.md](architecture.md#history)) log failures on stderr as `history: can't
+snapshot <plugin>: …` (once per distinct error) and pruning failures as `history: can't prune …`.
+`/state` carries `history.plugins`. The debug channel and the browser preview (on its own profile)
+serve:
+
+- `GET /history`: the status of every plugin's history;
+- `GET /history/snapshots?plugin=<id>`: its snapshots, oldest first (id, time, reason, journal
+  `seq`, version, schema, exclusions, file count, bytes);
+- `GET /history/size?plugin=<id>`: its bytes on disk, measured now, and its snapshot count;
+- `POST /history/snapshot?plugin=<id>`: takes a snapshot now and returns it with what it cost
+  (`cloneMs`, `cutMs`, files read and reused, pieces written and their bytes).
+
+```sh
+curl -X POST 'http://127.0.0.1:5174/history/snapshot?plugin=sdk-demo'
+```
+
+Never delete pieces or lists by hand; pruning keeps every piece a list uses.
 
 Protocol stdout must remain JSON-lines; diagnostics use stderr. Inspect manager activity,
 errors and development-mode diagnostics before restarting. Never edit active package files: integrity

@@ -241,6 +241,11 @@ large becomes an error too, and the host refuses an oversized result the same wa
 without `onEvent` answers every event as not handled. View events the SDK applies are answered
 by the SDK (a refused view change is not handled, with why in `error`).
 
+**Finish writing before the result.** Make a change durable in your data folder (written, and
+renamed into place if you save by write-then-rename) before `onEvent` returns: the SDK sends the
+result when it does, and ToolBelt snapshots the data folder after changes on the assumption that a
+reported result is on disk ("History" below). Don't defer the write to a timer or a debounce.
+
 The host waits 10 s (`LIMITS.resultMs`) for a result. A plugin that starts longer work returns
 early, with ids in `data`, and reports progress through its screens. Without a result in time
 the event settles as "no answer in 10 s (the plugin may still act)". Messages are handled one at
@@ -385,7 +390,7 @@ definePlugin({
 
 Protocol 3 messages: the host sends `open`/`close` with `instance` (and `open` with the view to
 start from), `view` to set an instance's view and `event` with `id`, `instance`, `origin` and,
-for an agent, `agent`. The plugin sends `hello` with `declarations` (`{ views, actions, forms }`),
+for an agent, `agent`. The plugin sends `hello` with `declarations` (`{ views, actions, forms, history? }`),
 `declarations` when they change, `render` with `instance`, `view` when an instance's view changes
 or a change was refused (`refused`), `result` once per event, and `toast`, `clipboard` and
 `navigate` with the `event` they were sent for. The host refuses to install or start plugins
@@ -548,11 +553,12 @@ that conflict with exported schemas and runtime tests.
 ## Data, assets and payloads
 
 `dataDir()` is the writable managed directory. Its contents are the plugin's own: any files, in
-any format (JSON, SQLite, binary). ToolBelt never reads or interprets them. It treats the folder
-as opaque bytes: before an upgrade or migration it copies the whole folder to a recovery
-snapshot, a failed one puts the whole copy back, and removing a plugin with its data deletes the
-folder. Nothing the host shows or records (screens, agent reads, the change journal) comes from
-this folder; it all comes from what the plugin renders and the events sent to it.
+any format (JSON, SQLite, binary). ToolBelt never interprets them. It treats the folder as opaque
+bytes: before an upgrade or migration it copies the whole folder to a recovery snapshot, a failed
+one puts the whole copy back, it keeps snapshots of the folder after changes ("History" below), and
+removing a plugin with its data deletes the folder and its snapshots. Nothing the host shows or
+records (screens, agent reads, the change journal) comes from this folder; it all comes from what
+the plugin renders and the events sent to it.
 
 Package files are immutable: read them with
 `packageRoot()` or `payload("relative-file")`, not source-relative paths or sibling checkouts.
@@ -574,6 +580,55 @@ own explicit install/cleanup confirmations. A stable launcher resolves the activ
 `plugins/leases/<id>/` for payload use. Mirror the current Processes implementation and host
 lease validation; do not hard-code a disposable immutable version path in installed launchers.
 CLI command collisions are rejected. Active helper leases block version/data changes.
+
+## History
+
+ToolBelt keeps snapshots of every plugin's data folder, with no plugin code: after changes made
+through its screens, when it starts with files that changed since the last snapshot, and before
+an upgrade ([architecture.md](architecture.md#history)). They are kept for 30 days (all of the
+last 24 hours, then hourly for a week, then daily), up to a size cap per plugin (1 GB by default),
+outside the data folder, and deleted with the plugin's data. Restoring a snapshot comes in a later
+release; it will replace the whole data folder, except excluded folders.
+
+Snapshots store pieces, not copies: each file is cut into pieces by its content (SQLite files at
+their pages), and a piece shared with an earlier snapshot is stored once, so a 20 MB file with one
+changed task costs about one piece per snapshot.
+
+Declare what to leave out with `history`, sent with the other declarations in `hello` and
+`declarations`:
+
+```ts
+definePlugin({
+  history: { exclude: ["cache", "media/thumbs"] }, // folders in dataDir(), never snapshotted
+  // or: history: { snapshots: false }              // no snapshots (and no restore)
+  render: { /* … */ },
+});
+```
+
+- `exclude`: folders in the data folder, relative and `/`-separated, at most 64 of at most 256
+  characters, without empty, `.` or `..` parts (`HISTORY_LIMITS`). A folder and everything in it is
+  left out; changes in it don't count as changes, and a restore will leave it as it is. Each
+  snapshot records the exclusions it used.
+- `snapshots: false`: for a plugin whose data can't usefully be restored, such as a mirror of
+  something outside it.
+- It's additive to protocol 3: hosts without snapshots ignore it. The host refuses a hello whose
+  `history` is malformed, as it does other declarations, and `fakeHost().history` shows what the
+  plugin declared.
+
+### Data that snapshots well
+
+These are guidance, not enforcement; a plugin that ignores them costs more disk.
+
+1. Write data in a stable order (keys, rows), and don't compress or encrypt your own data files:
+   either scrambles the bytes, so nothing matches between snapshots. ToolBelt compresses pieces.
+2. Keep large attachments in files of their own.
+3. Exclude caches and anything that can be rebuilt.
+4. Finish writing before reporting an event's result ("Events and results").
+5. A plugin whose data can't usefully be restored can declare `snapshots: false`.
+
+Save whole files by write-then-rename (or use SQLite, whose database and WAL file are snapshotted
+together): a snapshot clones each file whole, so it sees the old file or the new one, never half a
+write. Changes your plugin makes on its own (timers, sync) are in the next snapshot.
 
 ## Lifecycle and migrations
 
