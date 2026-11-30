@@ -15,7 +15,9 @@ import {
   type Node,
   type PluginMessage,
   type ActionDeclaration,
+  type Declarations,
   type FormDeclaration,
+  type HistoryDeclaration,
   type PreviewMark,
   type ToastAction,
   type ViewDeclaration,
@@ -39,6 +41,7 @@ import {
 import type { PluginInfo, PluginState } from "../shared/plugin-state";
 import type { AgentMode } from "../shared/agents";
 import type { ChangeJournal } from "./journal";
+import type { History } from "./history";
 import { checkEvent, isRefused, undeclared } from "../shared/actions";
 import {
   annotateSecrets,
@@ -175,6 +178,8 @@ type Listener = {
   settled?(event: EventSettled): void;
   /** The plugin refused a view change; the instance keeps `view`. */
   viewRefused?(plugin: string, surface: string, instance: string, reason: string, view: ViewState): void;
+  /** The plugin became ready in active mode (not a probe). */
+  started?(plugin: string): void;
 };
 
 /** How long after the host sent an event the plugin may still navigate the view that sent it. */
@@ -278,6 +283,11 @@ export class PluginProcess {
   declaredActions: Record<string, ActionDeclaration> = {};
   /** Form id → its declaration; trees may use only these. */
   declaredForms: Record<string, FormDeclaration> = {};
+  /** How its data is snapshotted (`history` in its declarations), kept after it stops. */
+  declaredHistory?: HistoryDeclaration;
+  /** While above zero, events wait (`holdEvents`); `heldSends` sends them in order afterwards. */
+  private holds = 0;
+  private heldSends: (() => void)[] = [];
   /** Events sent to this process: waiting for their result, or settled within the grace window. */
   private events = new Map<string, { surface: string; name: string; actor: Actor; sentAt: number; change?: EventChange; timer?: ReturnType<typeof setTimeout>; settled: boolean; navigated: boolean }>();
   /** Approval previews waiting for the plugin's answer. */
@@ -681,6 +691,7 @@ export class PluginProcess {
       this.readyResolve = undefined;
       for (const message of this.startupMessages) this.handle(message);
       this.startupMessages = [];
+      if ((this.opts.mode ?? "active") === "active") this.listener.started?.(this.manifest.id);
       for (const [key, n] of this.viewers)
         if (n > 0) {
           const { surface, instance } = splitKey(key);
@@ -851,10 +862,25 @@ export class PluginProcess {
   }
 
   /** Takes the plugin's declarations, keeping views only for surfaces the manifest has. */
-  private declare(d: { views: Record<string, ViewDeclaration>; actions: Record<string, ActionDeclaration>; forms: Record<string, FormDeclaration> }) {
+  private declare(d: Declarations) {
     this.declaredViews = Object.fromEntries(Object.entries(d.views).filter(([surface]) => this.declared(surface)));
     this.declaredActions = d.actions;
     this.declaredForms = d.forms;
+    this.declaredHistory = d.history;
+  }
+
+  /**
+   * Runs `work` while this plugin's events wait: events sent meanwhile are recorded (their result
+   * wait starts) and reach the plugin, in order, when it ends. The history clones the data folder
+   * this way, so no event is handled mid-clone.
+   */
+  async holdEvents<T>(work: () => Promise<T>): Promise<T> {
+    this.holds++;
+    try {
+      return await work();
+    } finally {
+      if (--this.holds === 0) for (const send of this.heldSends.splice(0)) send();
+    }
   }
 
   /** The event a plugin message is tagged with, while the host still knows it. */
@@ -869,7 +895,7 @@ export class PluginProcess {
     const record = { surface, name, actor, sentAt, ...(change ? { change: { ...change, at: sentAt } } : {}), settled: false, navigated: false, timer: undefined as ReturnType<typeof setTimeout> | undefined };
     record.timer = setTimeout(() => this.settle(id, { outcome: "no-answer", error: NO_ANSWER }), LIMITS.resultMs);
     this.events.set(id, record);
-    this.send({
+    const message: HostMessage = {
       type: "event",
       id,
       surface,
@@ -878,7 +904,10 @@ export class PluginProcess {
       payload,
       origin: actor.kind,
       ...(actor.kind === "agent" ? { agent: actor.client } : {}),
-    });
+    };
+    // A held event goes once the hold ends, unless it settled meanwhile (the process restarted).
+    if (this.holds > 0) this.heldSends.push(() => record.settled || this.send(message));
+    else this.send(message);
     // Forget settled events past the grace window, and the oldest beyond a bound.
     const now = Date.now();
     for (const [key, e] of this.events)
@@ -1230,8 +1259,31 @@ export class PluginHost {
       secrets?: SecretStore;
       /** Records every settled event that may have changed data (src/bun/journal.ts). */
       journal?: ChangeJournal;
+      /** Snapshots plugin data after changes, at start and before upgrades (src/bun/history.ts). */
+      history?: History;
     },
-  ) {}
+  ) {
+    opts.history?.attach({ hold: (plugin, work) => this.holdEvents(plugin, work), info: (plugin) => this.historyInfo(plugin) });
+  }
+
+  /** Runs `work` while the plugin's events wait (`PluginProcess.holdEvents`). */
+  holdEvents<T>(plugin: string, work: () => Promise<T>): Promise<T> {
+    const p = this.plugins.get(plugin);
+    return p ? p.holdEvents(work) : work();
+  }
+
+  /** What the history records about a plugin: its version, data schema and `history` declaration. */
+  historyInfo(plugin: string): { version: string; schema: number | null; history?: HistoryDeclaration } | null {
+    const p = this.plugins.get(plugin);
+    if (!p) return null;
+    let schema: number | null = (p.manifest as PackageManifest).data?.schema ?? null;
+    if (this.opts.registryRoot)
+      try {
+        const record = readRegistry(this.opts.registryRoot).plugins[plugin];
+        schema = record?.dataSchema ?? record?.manifest.data.schema ?? schema;
+      } catch {}
+    return { version: p.manifest.version, schema, ...(p.declaredHistory ? { history: p.declaredHistory } : {}) };
+  }
 
   /** Deletes a plugin's secrets (removing it with its data). Failures are logged, not thrown. */
   async deleteSecrets(plugin: { id: string; name: string; repo?: string }) {
@@ -1282,6 +1334,7 @@ export class PluginHost {
   }
 
   stop() {
+    this.opts.history?.stop();
     for (const p of this.plugins.values()) p.stop();
     // Stopping settles what plugins never answered; write and sync it before ToolBelt quits.
     this.opts.journal?.flush();
@@ -1530,6 +1583,8 @@ export class PluginHost {
         settled: (event) => {
           // The journal never throws: a journal that can't be written doesn't hold up an event.
           this.opts.journal?.record(event);
+          // Nor does the history: it only schedules a snapshot.
+          this.opts.history?.changed(event);
           this.listeners.forEach((l) => {
             try {
               l.settled?.(event);
@@ -1542,6 +1597,7 @@ export class PluginHost {
               l.viewRefused?.(plugin, surface, instance, reason, view);
             } catch {}
           }),
+        started: (plugin) => this.opts.history?.started(plugin),
       },
     );
   }

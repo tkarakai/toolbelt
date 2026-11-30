@@ -1,11 +1,11 @@
 // The change journal (src/bun/journal.ts): what the host records for each change made through a
 // plugin's screens, against a real plugin process (the ledger fixture), and the hash chain's checks.
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginHost, type Actor, type EventSettled } from "../src/bun/host";
-import { ChangeJournal, GENESIS, canonical, entryHash, verifyJournal, type JournalEntry } from "../src/bun/journal";
+import { ChangeJournal, GENESIS, LEGACY_FILE, canonical, entryHash, journalFiles, monthFile, monthOf, verifyJournal, verifyJournalFiles, type JournalEntry } from "../src/bun/journal";
 import { PackageManager } from "../src/bun/packages";
 
 const fixture = join(import.meta.dir, "fixtures/journal/ledger");
@@ -29,13 +29,17 @@ async function until<T>(check: () => T | undefined | false | null, ms = 5000): P
 	throw new Error("timed out");
 }
 
+/** A file's entries (a monthly file's header isn't one). */
 const lines = (file: string): JournalEntry[] =>
 	existsSync(file)
 		? readFileSync(file, "utf8")
 				.split("\n")
 				.filter(Boolean)
 				.map((l) => JSON.parse(l))
+				.filter((e) => e.header === undefined)
 		: [];
+/** This month's file in a journal folder. */
+const thisMonth = (dir: string) => join(dir, monthFile(monthOf(Date.now())));
 
 describe("the host journals changes made through plugin screens (the ledger fixture)", () => {
 	let host: PluginHost | undefined;
@@ -44,10 +48,11 @@ describe("the host journals changes made through plugin screens (the ledger fixt
 		host = undefined;
 	});
 
-	async function start(file?: string) {
+	async function start(dir?: string) {
 		const profile = temp("toolbelt-journal-");
-		const journalFile = file ?? join(profile, "journal/changes.jsonl");
-		const journal = new ChangeJournal(journalFile, { log: () => {} });
+		const journalDir = dir ?? join(profile, "journal");
+		const journalFile = thisMonth(journalDir);
+		const journal = new ChangeJournal(journalDir, { log: () => {} });
 		const settled: EventSettled[] = [];
 		host = new PluginHost({ dirs: [fixture], bun: process.execPath, host: { name: "test", version: "0" }, data: join(profile, "data"), journal });
 		host.subscribe({ plugins: () => {}, tree: () => {}, toast: () => {}, settled: (e) => settled.push(e) });
@@ -173,7 +178,7 @@ describe("the host journals changes made through plugin screens (the ledger fixt
 		const profile = temp("toolbelt-journal-ro-");
 		// Its folder is a file: nothing can be created under it.
 		writeFileSync(join(profile, "journal"), "");
-		const { journal, send } = await start(join(profile, "journal/changes.jsonl"));
+		const { journal, send } = await start(join(profile, "journal"));
 		const done = await send("done", { rowId: "r1" });
 		expect(done).toMatchObject({ outcome: "ok", data: { token: "PLUGIN-DATA-PRIVATE" } });
 		expect((await send("purge", { rowId: "r2" })).outcome).toBe("ok");
@@ -211,8 +216,8 @@ test("the package manager removing a plugin and its data leaves the journal alon
 	const hash = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 	const manager = new PackageManager(root, { prepare: async () => {}, stop: async () => {}, probe: async () => {}, activate: async () => {}, remove: () => {} }, "0.1.0");
 	await manager.install(await manager.stage(bytes, hash, "test/fixture"), true);
-	const file = join(root, "journal/changes.jsonl");
-	const journal = new ChangeJournal(file, { log: () => {} });
+	const journal = new ChangeJournal(join(root, "journal"), { log: () => {} });
+	const file = thisMonth(join(root, "journal"));
 	journal.record(settledEvent({ plugin: "fixture" }));
 	journal.flush();
 	const before = readFileSync(file, "utf8");
@@ -241,8 +246,8 @@ function settledEvent(o: { plugin?: string; name?: string; field?: string; rows?
 
 describe("coalescing field entries", () => {
 	const journalWith = () => {
-		const file = join(temp("toolbelt-journal-unit-"), "journal/changes.jsonl");
-		return { file, journal: new ChangeJournal(file, { log: () => {} }) };
+		const dir = join(temp("toolbelt-journal-unit-"), "journal");
+		return { file: thisMonth(dir), journal: new ChangeJournal(dir, { log: () => {} }) };
 	};
 
 	test("the first event's id and time, the latest error; a different outcome starts a new entry", () => {
@@ -274,8 +279,9 @@ describe("coalescing field entries", () => {
 	});
 
 	test("a held entry is written once its window closes", async () => {
-		const file = join(temp("toolbelt-journal-unit-"), "journal/changes.jsonl");
-		const journal = new ChangeJournal(file, { log: () => {}, coalesceMs: 50, syncMs: 10 });
+		const dir = join(temp("toolbelt-journal-unit-"), "journal");
+		const file = thisMonth(dir);
+		const journal = new ChangeJournal(dir, { log: () => {}, coalesceMs: 50, syncMs: 10 });
 		journal.record(settledEvent({ field: "f.x" }));
 		expect(lines(file)).toEqual([]);
 		await until(() => lines(file).length === 1, 2000);
@@ -291,14 +297,20 @@ describe("coalescing field entries", () => {
 
 describe("the hash chain", () => {
 	/** A journal of `n` entries, written by ChangeJournal. */
+	/** A journal of `n` entries in this month's file, written by ChangeJournal. */
 	function written(n: number) {
-		const file = join(temp("toolbelt-journal-chain-"), "journal/changes.jsonl");
-		const journal = new ChangeJournal(file, { log: () => {} });
+		const dir = join(temp("toolbelt-journal-chain-"), "journal");
+		const journal = new ChangeJournal(dir, { log: () => {} });
 		for (let i = 0; i < n; i++) journal.record(settledEvent({ name: `a${i}`, rows: [`r${i}`] }));
 		journal.close();
-		return file;
+		return thisMonth(dir);
 	}
-	const rewrite = (file: string, change: (lines: string[]) => string[]) => writeFileSync(file, change(readFileSync(file, "utf8").split("\n").filter(Boolean)).join("\n") + "\n");
+	/** Rewrites a monthly file's entry lines (its header, line 1, stays). */
+	const rewrite = (file: string, change: (lines: string[]) => string[]) => {
+		const [header, ...rest] = readFileSync(file, "utf8").split("\n").filter(Boolean);
+		writeFileSync(file, [header, ...change(rest)].join("\n") + "\n");
+	};
+	const dirOf = (file: string) => join(file, "..");
 
 	test("canonical form and hashes are deterministic", () => {
 		expect(canonical({ b: 1, a: ["x", { d: "y", c: undefined, b: true }] })).toBe('{"a":["x",{"b":true,"d":"y"}],"b":1}');
@@ -307,16 +319,16 @@ describe("the hash chain", () => {
 		const { hash, ...rest } = one;
 		expect(hash).toBe(new Bun.CryptoHasher("sha256").update(GENESIS + canonical(rest)).digest("hex"));
 		expect(two.hash).toBe(entryHash(one.hash, two));
-		expect(verifyJournal(file)).toEqual({ entries: 2, last: { seq: 2, hash: two.hash }, breaks: [], breakCount: 0, endsTorn: false });
+		expect(verifyJournal(file)).toMatchObject({ entries: 2, last: { seq: 2, hash: two.hash }, breaks: [], breakCount: 0, endsTorn: false, header: { seq: 0, hash: GENESIS } });
 	});
 
 	test("an edited entry is reported, and the chain goes on after it", () => {
 		const file = written(4);
 		rewrite(file, (l) => l.map((line, i) => (i === 1 ? line.replace('"r1"', '"r9"') : line)));
 		const logs: string[] = [];
-		const journal = new ChangeJournal(file, { log: (l) => logs.push(l) });
-		expect(journal.status()).toMatchObject({ entries: 4, seq: 4, breakCount: 1, breaks: [{ line: 2, kind: "changed" }] });
-		expect(logs[0]).toContain("line 2: changed");
+		const journal = new ChangeJournal(dirOf(file), { log: (l) => logs.push(l) });
+		expect(journal.status()).toMatchObject({ entries: 4, seq: 4, breakCount: 1, breaks: [{ file: monthFile(monthOf(Date.now())), line: 3, kind: "changed" }] });
+		expect(logs[0]).toContain("line 3: changed");
 		// The file isn't touched, and new entries keep chaining.
 		journal.record(settledEvent());
 		journal.flush();
@@ -333,27 +345,27 @@ describe("the hash chain", () => {
 				return JSON.stringify({ ...e, hash: entryHash(JSON.parse(l[0]).hash, e) });
 			}),
 		);
-		expect(verifyJournal(file).breaks).toEqual([{ line: 3, kind: "changed", detail: "entry 3 doesn't match the chain: it or the entry before it was changed" }]);
+		expect(verifyJournal(file).breaks).toEqual([{ line: 4, kind: "changed", detail: "entry 3 doesn't match the chain: it or the entry before it was changed" }]);
 	});
 
 	test("removed and moved lines are reported", () => {
 		const removed = written(5);
 		rewrite(removed, (l) => l.filter((_, i) => i !== 1 && i !== 2));
-		expect(verifyJournal(removed).breaks).toEqual([{ line: 2, kind: "missing", detail: "entries 2–3 missing before entry 4" }]);
+		expect(verifyJournal(removed).breaks).toEqual([{ line: 3, kind: "missing", detail: "entries 2–3 missing before entry 4" }]);
 		const moved = written(4);
 		rewrite(moved, (l) => [l[0], l[2], l[1], l[3]]);
 		expect(verifyJournal(moved).breaks.map((b) => [b.line, b.kind])).toEqual([
-			[2, "missing"],
-			[3, "out-of-order"],
+			[3, "missing"],
+			[4, "out-of-order"],
 		]);
 		const inserted = written(2);
 		rewrite(inserted, (l) => [l[0], "not json", l[1]]);
-		expect(verifyJournal(inserted).breaks.map((b) => [b.line, b.kind])).toEqual([[2, "torn"]]);
+		expect(verifyJournal(inserted).breaks.map((b) => [b.line, b.kind])).toEqual([[3, "torn"]]);
 		const garbage = written(2);
 		rewrite(garbage, (l) => [l[0], "not json", l[1].replace('"a1"', '"zz"')]);
 		expect(verifyJournal(garbage).breaks.map((b) => [b.line, b.kind])).toEqual([
-			[2, "unreadable"],
-			[3, "changed"],
+			[3, "unreadable"],
+			[4, "changed"],
 		]);
 	});
 
@@ -362,21 +374,155 @@ describe("the hash chain", () => {
 		const torn = lines(file)[2];
 		// ToolBelt stopped halfway through writing a fourth entry.
 		appendFileSync(file, JSON.stringify({ ...torn, seq: 4 }).slice(0, 40));
-		const journal = new ChangeJournal(file, { log: () => {} });
-		expect(journal.status()).toMatchObject({ entries: 3, seq: 3, breaks: [{ line: 4, kind: "torn", detail: "the last line is incomplete (ToolBelt may have stopped while writing it)" }] });
+		const journal = new ChangeJournal(dirOf(file), { log: () => {} });
+		expect(journal.status()).toMatchObject({ entries: 3, seq: 3, breaks: [{ line: 5, kind: "torn", detail: "the last line is incomplete (ToolBelt may have stopped while writing it)" }] });
 		journal.record(settledEvent({ name: "after" }));
 		journal.flush();
 		const text = readFileSync(file, "utf8").split("\n");
-		expect(text[3]).toBe(JSON.stringify({ ...torn, seq: 4 }).slice(0, 40)); // never repaired
-		expect(JSON.parse(text[4])).toMatchObject({ seq: 4, name: "after" });
+		expect(text[4]).toBe(JSON.stringify({ ...torn, seq: 4 }).slice(0, 40)); // never repaired
+		expect(JSON.parse(text[5])).toMatchObject({ seq: 4, name: "after" });
 		// The next start sees a write that didn't finish, followed by an unbroken chain.
-		expect(verifyJournal(file)).toMatchObject({ entries: 4, breakCount: 1, breaks: [{ line: 4, kind: "torn", detail: "a write that didn't finish; the chain continues past it" }], endsTorn: false });
-		expect(new ChangeJournal(file, { log: () => {} }).read(10).map((e) => e.seq)).toEqual([4, 3, 2, 1]);
+		expect(verifyJournal(file)).toMatchObject({ entries: 4, breakCount: 1, breaks: [{ line: 5, kind: "torn", detail: "a write that didn't finish; the chain continues past it" }], endsTorn: false });
+		expect(new ChangeJournal(dirOf(file), { log: () => {} }).read(10).map((e) => e.seq)).toEqual([4, 3, 2, 1]);
 	});
 
 	test("a missing journal is an empty one", () => {
-		const file = join(temp("toolbelt-journal-none-"), "journal/changes.jsonl");
-		expect(new ChangeJournal(file).status()).toMatchObject({ entries: 0, seq: 0, breakCount: 0, writable: true, dropped: 0 });
-		expect(new ChangeJournal(file).read()).toEqual([]);
+		const dir = join(temp("toolbelt-journal-none-"), "journal");
+		expect(new ChangeJournal(dir).status()).toMatchObject({ entries: 0, seq: 0, breakCount: 0, writable: true, dropped: 0, files: [] });
+		expect(new ChangeJournal(dir).read()).toEqual([]);
+	});
+});
+
+describe("monthly files", () => {
+	const DAY = 86_400_000;
+	/** A journal whose clock the test moves. */
+	function clocked(dir: string, at: { now: number }) {
+		return new ChangeJournal(dir, { log: () => {}, now: () => at.now });
+	}
+	const raw = (file: string) => readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+
+	test("each month gets its own file, whose header continues the chain from the month before", () => {
+		const dir = join(temp("toolbelt-journal-months-"), "journal");
+		const at = { now: Date.UTC(2026, 9, 30, 12) }; // 30 October
+		const journal = clocked(dir, at);
+		journal.record(settledEvent({ name: "oct-1" }));
+		journal.record(settledEvent({ name: "oct-2" }));
+		at.now = Date.UTC(2026, 10, 2, 12); // November
+		journal.record(settledEvent({ name: "nov-1" }));
+		journal.close();
+		expect(journalFiles(dir)).toEqual(["changes-2026-10.jsonl", "changes-2026-11.jsonl"]);
+		const [octHeader, , oct2] = raw(join(dir, "changes-2026-10.jsonl"));
+		expect(octHeader).toEqual({ header: 1, previous: { seq: 0, hash: GENESIS } });
+		const [novHeader, nov1] = raw(join(dir, "changes-2026-11.jsonl"));
+		expect(novHeader).toEqual({ header: 1, previous: { file: "changes-2026-10.jsonl", seq: 2, hash: oct2.hash } });
+		expect(nov1).toMatchObject({ seq: 3, name: "nov-1" });
+		expect(nov1.hash).toBe(entryHash(oct2.hash, nov1));
+		expect(verifyJournalFiles(dir)).toMatchObject({ entries: 3, breakCount: 0, last: { seq: 3, hash: nov1.hash } });
+		// A restart goes on from the newest file, reading entries across files.
+		const again = clocked(dir, at);
+		expect(again.status()).toMatchObject({ entries: 3, seq: 3, breakCount: 0, files: ["changes-2026-10.jsonl", "changes-2026-11.jsonl"] });
+		expect(again.read(10).map((e) => e.name)).toEqual(["nov-1", "oct-2", "oct-1"]);
+	});
+
+	test("the old changes.jsonl becomes the first file unchanged, and the next file continues its chain", () => {
+		const dir = join(temp("toolbelt-journal-legacy-"), "journal");
+		// The journal before monthly files: entries in changes.jsonl, from the genesis hash.
+		mkdirSync(dir, { recursive: true });
+		let previous = GENESIS;
+		const old: JournalEntry[] = [];
+		for (let seq = 1; seq <= 3; seq++) {
+			const { change: _, id, ...e } = settledEvent({ name: `old-${seq}` });
+			const unhashed = { seq, at: Date.now(), event: id, actor: e.actor, plugin: e.plugin, surface: e.surface, name: `old-${seq}`, effect: "write" as const, outcome: "ok" as const };
+			const entry = { ...unhashed, hash: entryHash(previous, unhashed) };
+			previous = entry.hash;
+			old.push(entry);
+		}
+		const legacy = join(dir, LEGACY_FILE);
+		writeFileSync(legacy, old.map((e) => JSON.stringify(e)).join("\n") + "\n");
+		const before = readFileSync(legacy, "utf8");
+		const journal = new ChangeJournal(dir, { log: () => {} });
+		expect(journal.status()).toMatchObject({ entries: 3, seq: 3, breakCount: 0, files: [LEGACY_FILE] });
+		expect(journal.commit("p")).toBe(3);
+		journal.record(settledEvent({ name: "new" }));
+		journal.close();
+		expect(readFileSync(legacy, "utf8")).toBe(before);
+		const [header, entry] = raw(thisMonth(dir));
+		expect(header).toEqual({ header: 1, previous: { file: LEGACY_FILE, seq: 3, hash: old[2].hash } });
+		expect(entry).toMatchObject({ seq: 4, name: "new", hash: entryHash(old[2].hash, entry) });
+		expect(verifyJournalFiles(dir)).toMatchObject({ files: [LEGACY_FILE, monthFile(monthOf(Date.now()))], entries: 4, breakCount: 0 });
+	});
+
+	test("a header that doesn't continue the file before it, or a missing header, is reported", () => {
+		const dir = join(temp("toolbelt-journal-headers-"), "journal");
+		const at = { now: Date.UTC(2026, 8, 15) };
+		const journal = clocked(dir, at);
+		journal.record(settledEvent({ name: "sep" }));
+		at.now = Date.UTC(2026, 9, 15);
+		journal.record(settledEvent({ name: "oct" }));
+		at.now = Date.UTC(2026, 10, 15);
+		journal.record(settledEvent({ name: "nov" }));
+		journal.close();
+		const oct = join(dir, "changes-2026-10.jsonl");
+		const nov = join(dir, "changes-2026-11.jsonl");
+		const octLines = readFileSync(oct, "utf8").split("\n").filter(Boolean);
+		// October's header edited to claim it follows entry 5.
+		const header = JSON.parse(octLines[0]);
+		writeFileSync(oct, [JSON.stringify({ ...header, previous: { ...header.previous, seq: 5 } }), ...octLines.slice(1)].join("\n") + "\n");
+		expect(verifyJournalFiles(dir).breaks).toEqual([
+			{ file: "changes-2026-10.jsonl", line: 1, kind: "missing", detail: "entries 2–5 missing before this file" },
+			{ file: "changes-2026-10.jsonl", line: 2, kind: "out-of-order", detail: "entry 2 follows entry 5" },
+			{ file: "changes-2026-11.jsonl", line: 1, kind: "changed", detail: "the header doesn't continue the file before it (entry 2, not 5)" },
+		]);
+		// November's header removed.
+		writeFileSync(oct, octLines.join("\n") + "\n");
+		writeFileSync(nov, readFileSync(nov, "utf8").split("\n").filter(Boolean).slice(1).join("\n") + "\n");
+		expect(verifyJournalFiles(dir).breaks).toEqual([{ file: "changes-2026-11.jsonl", line: 1, kind: "missing", detail: "the file's header is missing" }]);
+	});
+
+	test("files older than 12 months are deleted at start and on prune, and the rest stays verifiable", () => {
+		const dir = join(temp("toolbelt-journal-retention-"), "journal");
+		const at = { now: Date.UTC(2025, 8, 10) }; // September 2025
+		const journal = clocked(dir, at);
+		for (const [y, m] of [[2025, 8], [2025, 9], [2025, 10], [2026, 9]]) {
+			at.now = Date.UTC(y, m, 10);
+			journal.record(settledEvent({ name: `${y}-${m + 1}` }));
+		}
+		journal.close();
+		expect(journalFiles(dir)).toEqual(["changes-2025-09.jsonl", "changes-2025-10.jsonl", "changes-2025-11.jsonl", "changes-2026-10.jsonl"]);
+		// 20 October 2026: September 2025 ended more than 12 months ago, October 2025 didn't (until 1 November).
+		at.now = Date.UTC(2026, 9, 20);
+		const restarted = clocked(dir, at);
+		expect(journalFiles(dir)).toEqual(["changes-2025-10.jsonl", "changes-2025-11.jsonl", "changes-2026-10.jsonl"]);
+		expect(restarted.status()).toMatchObject({ breakCount: 0, entries: 3, seq: 4 });
+		at.now = Date.UTC(2026, 10, 1) + DAY;
+		expect(restarted.prune()).toEqual(["changes-2025-10.jsonl"]);
+		expect(verifyJournalFiles(dir)).toMatchObject({ breakCount: 0, entries: 2, last: { seq: 4 } });
+		// The file being written is never deleted, however old.
+		at.now = Date.UTC(2028, 0, 1);
+		restarted.prune();
+		expect(journalFiles(dir)).toEqual(["changes-2026-10.jsonl"]);
+	});
+
+	test("a clock that goes back never writes to an earlier month than the newest file", () => {
+		const dir = join(temp("toolbelt-journal-clock-"), "journal");
+		const at = { now: Date.UTC(2026, 11, 1, 0, 30) };
+		const journal = clocked(dir, at);
+		journal.record(settledEvent({ name: "dec" }));
+		at.now = Date.UTC(2026, 10, 30, 23, 0);
+		journal.record(settledEvent({ name: "back in nov" }));
+		journal.close();
+		expect(journalFiles(dir)).toEqual(["changes-2026-12.jsonl"]);
+		expect(verifyJournalFiles(dir)).toMatchObject({ breakCount: 0, entries: 2 });
+	});
+
+	test("commit writes the plugin's held field entry and gives its newest seq", () => {
+		const dir = join(temp("toolbelt-journal-commit-"), "journal");
+		const journal = new ChangeJournal(dir, { log: () => {} });
+		journal.record(settledEvent({ plugin: "a", name: "x" }));
+		journal.record(settledEvent({ plugin: "b", field: "f.x" }));
+		expect(journal.commit("a")).toBe(1);
+		expect(journal.status().entries).toBe(1); // b's field entry is still held
+		expect(journal.commit("b")).toBe(2);
+		expect(journal.commit("nobody")).toBe(0);
 	});
 });

@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { PluginHost, configDir } from "../src/bun/host";
 import { ChangeJournal } from "../src/bun/journal";
+import { History, MAINTENANCE_MS, historyRoute } from "../src/bun/history";
 import { EventRoutes } from "../src/bun/event-routes";
 import { PackageManager } from "../src/bun/packages";
 import { PluginManagerService } from "../src/bun/plugin-manager-service";
@@ -76,7 +77,12 @@ const sandbox = previewSandbox({
 });
 const developmentLog = new DiagnosticLog();
 const personViews = new ViewStore(join(root, "views.json"));
-const journal = new ChangeJournal(join(root, "journal/changes.jsonl"));
+const journal = new ChangeJournal(join(root, "journal"));
+const history = new History(join(root, "history"), {
+  data: join(root, "data"),
+  seq: (plugin) => journal.commit(plugin),
+  cap: () => settings.history.capBytes,
+});
 // Set once the agent interface exists (below); plugins started before that don't get it.
 let agentCommand: string[] | null = null;
 // Plugin secrets stay in memory unless PREVIEW_KEYCHAIN=1, which uses the login Keychain under
@@ -96,6 +102,7 @@ const host = new PluginHost({
   data: join(root, "data"),
   views: personViews,
   journal,
+  history,
   diagnostic: (plugin, kind, detail) => developmentLog.record(kind, { plugin, detail }),
 });
 const packages = new PackageManager(
@@ -107,6 +114,8 @@ const packages = new PackageManager(
     activate: (p) => host.activate(p),
     remove: (id) => host.remove(id),
     deleteSecrets: (p) => host.deleteSecrets({ id: p.id, name: p.manifest.name, repo: p.repo }),
+    snapshot: (p) => history.beforeUpgrade(p.id, { version: p.version, schema: p.dataSchema ?? p.manifest.data.schema }),
+    deleteHistory: (id) => history.delete(id),
   },
   pkg.version,
   undefined,
@@ -458,7 +467,9 @@ const server = startRemoteServer({
     localControlRequest(req) && (peer === "127.0.0.1" || peer === "::1" || peer === "::ffff:127.0.0.1")
       ? { ok: true, ip: null }
       : { ok: false, status: 403, reason: "Forbidden origin" },
-  route: (_req, url) => {
+  route: (req, url) => {
+    if (url.pathname === "/history" || url.pathname.startsWith("/history/")) return historyRoute(history, req, url);
+    if (url.pathname === "/journal") return Response.json({ ...journal.status(), newest: journal.read(Number(url.searchParams.get("limit") ?? 50) || 50) });
     if (url.pathname === "/update") return updateRoute(url);
     if (url.pathname === "/remote") return remoteRoute(url);
     // The app bundle copies the home-screen icons; the preview serves them from assets/.
@@ -479,6 +490,11 @@ const server = startRemoteServer({
 });
 broadcast = server.broadcast;
 void agents.start();
+void history.pruneAll();
+setInterval(() => {
+  journal.prune();
+  void history.pruneAll();
+}, MAINTENANCE_MS).unref?.();
 console.log(
   `Toolbelt preview: http://localhost:${port}  (popover: http://localhost:${port}/#popover)`,
 );

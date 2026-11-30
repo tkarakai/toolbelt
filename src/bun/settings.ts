@@ -16,6 +16,13 @@ export type Settings = {
 	remote: RemoteSettings;
 	/** The agent interface (docs/agent-interface.md). */
 	agents: AgentSettings;
+	/** Plugin data snapshots (docs/architecture.md, "History"). */
+	history: HistorySettings;
+};
+
+export type HistorySettings = {
+	/** The most each plugin's snapshots may take on disk (bytes); the oldest go first. */
+	capBytes: number;
 };
 
 export const DEFAULTS: Settings = {
@@ -24,7 +31,14 @@ export const DEFAULTS: Settings = {
 	mode: "system",
 	remote: { enabled: false, port: REMOTE_DEFAULT_PORT, badgePlugins: [] },
 	agents: AGENT_DEFAULTS,
+	history: { capBytes: 1024 ** 3 },
 };
+
+/** Saved history settings; a cap that isn't a whole number of bytes, at least 1 MiB, takes the default. */
+export function historySettings(saved: unknown, defaults: HistorySettings): HistorySettings {
+	const s = saved && typeof saved === "object" ? (saved as Record<string, unknown>) : {};
+	return { capBytes: Number.isSafeInteger(s.capBytes) && (s.capBytes as number) >= 1024 ** 2 ? (s.capBytes as number) : defaults.capBytes };
+}
 
 /** ToolBelt's settings folder (TOOLBELT_CONFIG_DIR, or the variant's Application Support). */
 export const settingsDir = () => process.env.TOOLBELT_CONFIG_DIR ?? join(homedir(), "Library/Application Support/Toolbelt");
@@ -45,7 +59,7 @@ export function remoteSettings(saved: unknown, defaults: RemoteSettings): Remote
 export function loadSettings(defaults: Settings = DEFAULTS): Settings {
 	try {
 		const saved = JSON.parse(readFileSync(file(), "utf8"));
-		return { ...defaults, ...saved, remote: remoteSettings(saved.remote, defaults.remote), agents: agentSettings(saved.agents) };
+		return { ...defaults, ...saved, remote: remoteSettings(saved.remote, defaults.remote), agents: agentSettings(saved.agents), history: historySettings(saved.history, defaults.history) };
 	} catch {
 		return { ...defaults };
 	}

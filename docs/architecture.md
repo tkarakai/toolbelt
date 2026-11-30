@@ -20,6 +20,7 @@ JSON-lines and do not inject browser JavaScript, HTML or React components.
 | Protocol, manifest/capabilities and runtime validation | `src/shared/protocol.ts`, `package.ts`, `validation.ts`, `rpc.ts` |
 | Action resolver: event payloads and the check of every person's event | `src/shared/actions.ts`, `PluginProcess.personEvent` in `src/bun/host.ts` |
 | Change journal: every change made through a plugin's screens | `src/bun/journal.ts`, `PluginProcess.changeOf` in `src/bun/host.ts` |
+| History: snapshots of plugin data in a store of pieces | `src/bun/history.ts` (when), `src/bun/history-store.ts` (the store), `PluginProcess.holdEvents` in `src/bun/host.ts` |
 | Public author SDK and fake-host tools | `src/sdk/`, packaged by `scripts/build-sdk.ts` |
 | Main window, popover, manager and renderer | `src/ui/App.tsx`, `Popover.tsx`, `PluginManager.tsx`, `renderer/` |
 | Plugin development mode | `src/bun/development.ts`, `src/shared/development.ts`, `src/ui/Development.tsx` |
@@ -70,7 +71,8 @@ A development profile's `profile.json` records whether it is sandboxed.
 | `settings.json` | Host appearance, shortcut, remote access and agent access preferences |
 | `agent.sock` | The agent interface's Unix socket while it is on (config folder, not the development profile) |
 | `agent-audit.jsonl` | Every agent operation, append-only ([agent-interface.md](agent-interface.md)) |
-| `journal/changes.jsonl` | Every change made through a plugin's screens, append-only and hash-chained (see "Change journal") |
+| `journal/changes-<YYYY-MM>.jsonl` | Every change made through a plugin's screens, one file per month, append-only and hash-chained across files; `journal/changes.jsonl`, from before monthly files, is the first file (see "Change journal") |
+| `history/<id>/` | Snapshots of the plugin's data folder: `pieces/`, `snapshots/` and, while one is taken, `staging/` (mode 0700; see "History") |
 | `views.json` | The person's view (search, filters, sort, controls) of each plugin surface, saved by the host ([plugins.md](plugins.md#views)) |
 | `plugins/registry.json` | Source bindings, active selections, channel, enabled/removal/data state, history and update schedule |
 | `plugins/packages/<id>/<version>-<hash>/` | Verified package files; plugins treat them as immutable |
@@ -367,8 +369,8 @@ and a button's event must match one by id and payload.
 
 ## Change journal
 
-`journal/changes.jsonl` in the plugin profile (beside `agent-audit.jsonl`; the development profile
-in development mode) records every change made through a plugin's screens, whoever made it. The
+`journal/` in the plugin profile (beside `agent-audit.jsonl`; the development profile in development
+mode) records every change made through a plugin's screens, whoever made it. The
 agent audit records what agents read and asked for; the journal records what changed data. Both
 name the event id (the audit entry's `events`), so an agent's change can be matched to its audit
 entry.
@@ -417,31 +419,137 @@ followed by the entry's canonical form without `hash`: JSON with no whitespace, 
 by UTF-16 code unit at every level, array order kept, absent fields left out (`canonical`,
 `entryHash`). Any reader can recompute it.
 
+**Files.** Entries go to `journal/changes-<YYYY-MM>.jsonl`, one file per month (UTC), never to
+an earlier month than the newest file's, should the clock go back. Each monthly file's first line
+is a header, `{"header":1,"previous":{"file","seq","hash"}}`: where the chain stood at the end of
+the file before it (`seq` 0 and the genesis hash for a journal that starts with it), written with
+the file's first entry. The chain goes on through it: the month's first entry hashes from the
+header's `hash`. `journal/changes.jsonl`, the single file from before monthly files, is the
+first file as it is (no header) and is never written again; the next file's header continues
+its chain. `ChangeJournal.prune` deletes monthly files whose month ended 12 months
+(`RETAIN_MONTHS`) or more ago, and `changes.jsonl` once it was last written that long ago, never
+the newest file: at start and once a day (`MAINTENANCE_MS`, with the history's pruning). The next
+file's header keeps the rest verifiable. `commit(plugin)` gives the plugin's newest `seq`
+(writing a field entry of the plugin's that it still holds first), which snapshots record.
+
 **Writing.** The journal only appends (`a+`, mode 0600), and fsyncs within a second
-(`SYNC_MS`) of each write while entries arrive. `PluginHost.stop` writes a held entry and syncs
+(`SYNC_MS`) of each write while entries arrive. When the month turns it syncs and closes the
+previous file; a new file's name is synced into `journal/` with its first entry. `PluginHost.stop` writes a held entry and syncs
 (quitting ToolBelt and stopping the preview call it). A failed write or sync (a full disk, lost
 permissions) never holds up or fails the event: the entry is dropped and counted, the failure is
 logged once on stderr (`change journal: can't write …`) and `status()` reports `writable: false`,
 the error and `dropped`. The next entry opens the file afresh and tries again, starting with a
-newline if the failed write left a partial line. Removing a plugin or deleting its data keeps its
-entries: the file is outside every plugin's folder. Nothing rotates or prunes it yet; retention is
-decided with the History wave.
+newline if the failed write left a partial line (a file a failed write left behind gets no second
+header). Removing a plugin or deleting its data keeps its entries: the files are outside every
+plugin's folder. Only whole files a year old are deleted (above).
 
-**Check at start.** `new ChangeJournal` reads the whole file (`verifyJournal`) and checks that each
-entry's `seq` follows the one before and its hash covers the previous hash. It reports, never
+**Check at start.** `new ChangeJournal` reads every file in order (`verifyJournalFiles`), each from
+its header (or, for a file without one, from the end of the file before it), and checks that each
+entry's `seq` follows the one before and its hash covers the previous hash. A header that doesn't
+match the end of the file before it is `missing` (a higher `seq`: entries between them are gone)
+or `changed`, at line 1; a monthly file whose first line is an entry is `missing` its header. The
+oldest remaining file is checked from its own header, so deleting old files breaks nothing. It reports, never
 repairs: `changed` (an entry doesn't hash to its chain: it, or the entry before it, was edited),
 `missing` (a seq gap: lines removed), `out-of-order` (a seq that goes back: a moved or copied line,
 skipped), `unreadable` (a line that isn't an entry) and `torn` (a write that didn't finish). After
 a break the check goes on from that entry's stored seq and hash, so one edit reports once. Breaks
-are logged on stderr at start and kept in `status()` (the first 100, plus a count). A last line
+are logged on stderr at start and kept in `status()` (the first 100, plus a count), each naming its
+file. A last line
 without its newline (ToolBelt stopped mid-write) is left as it is: the next write ends it with a
 newline and the chain continues from the last complete entry, so the next start reports it as a
 `torn` line the chain continues past. The chain reveals edits by the person's own account; it can't
 prevent them, and removing the newest entries can't be told from never having written them.
 
-**Reading.** In B1 only the debug API (`/journal`, see [maintenance.md](maintenance.md#debugging))
-and tests read it. No operation, for agents, the person, the debug API, the CLI, renderer RPC or
+**Reading.** Only the debug API (`/journal`, see [maintenance.md](maintenance.md#debugging)), which
+reads the newest entries across files, and tests read it. No operation, for agents, the person, the debug API, the CLI, renderer RPC or
 remote clients, edits or deletes entries. The person's views of it come with the History wave.
+
+## History
+
+`History` (`src/bun/history.ts`) snapshots each plugin's data folder into `history/<id>/` (mode
+0700, beside `data/<id>/`), a store of pieces (`PieceStore`, `src/bun/history-store.ts`). The host
+manages it; plugins only declare what to leave out. Restoring and per-record history come later
+([plans/history.md](../plans/history.md)).
+
+**When.** `PluginHost` hands every settled event to the history after the journal. A journaled
+change (any outcome but `not-handled`) schedules a `change` snapshot once the plugin has been
+quiet for 10 s (`QUIET_MS`), and at most 60 s (`MAX_WAIT_MS`) after the first change it covers.
+When a plugin becomes ready in active mode (`Listener.started`; not a probe), the history compares
+its data folder's files (paths, sizes, modification times) with its newest snapshot and takes a
+`start` snapshot if they differ: changes the plugin made on its own, and changes made while
+ToolBelt wasn't running. Changes a plugin makes on its own between events are in the next
+snapshot. Before an upgrade, the package manager's `snapshot` hook takes an `upgrade` snapshot of
+the stopped plugin's data (after it stops, before the data is copied to transaction staging) and
+waits only for the clone. `restore` is reserved for restores. Quitting drops a pending change
+snapshot; the next start's comparison takes it. A plugin that declares `history: { snapshots:
+false }` gets none.
+
+**Two steps.** Each snapshot runs in the plugin's queue (one snapshot or prune at a time per
+plugin):
+
+1. `cloneData` copies the data folder into `history/<id>/staging/<uuid>/` without the plugin's
+   `history.exclude` folders, inside `PluginHost.holdEvents`: events for that plugin are recorded
+   (their 10 s result wait starts) but reach the plugin only when the clone ends, in order (an
+   event that settles meanwhile, because the process restarted, is not sent). Bun's `copyFile`
+   clones on APFS (nearly instant) and copies elsewhere. Each file is cloned whole, so a file saved
+   by write-then-rename is the old or the new one, never torn; a SQLite database and its WAL are
+   cloned together. Each file's size, mode and modification time are taken before its clone;
+   a file that changed during its clone is marked unstable and read in full. Files that vanish
+   meanwhile are left out; sockets and other special files are skipped. Symbolic links are kept as
+   links. The plugin's newest journal `seq` is taken in the same hold.
+2. `PieceStore.write` cuts the staged files and stores their pieces while events flow, reading a
+   megabyte at a time and yielding to the event loop between reads. Then the staging folder goes
+   and the plugin's store is pruned.
+
+A snapshot that fails never holds up or fails an event: it's logged once per distinct error
+(`history: can't snapshot …`), counted, and `status()` reports it until one succeeds. A plugin's
+events are held only for the clone.
+
+**Pieces.** Files are cut where their content says (`pieces-1`: FastCDC-style content-defined
+chunking with a fixed gear table, normalized: 16 KB at least, 256 KB at most, about 64 KB on
+average), so an insertion changes only the pieces around it. Files that start with SQLite's header
+and a valid page size are cut into fixed 64 KB pieces (`sqlite-pages-1`, a multiple of every page
+size), since SQLite changes pages in place. Files under 16 KB are one piece. Each piece is stored
+once at `pieces/<first 2 hex>/<sha256 of its uncompressed bytes>` (mode 0600): one codec byte
+(0 stored, 1 zstd, 2 deflate; stored when compression doesn't help) and the bytes, written to a
+`.tmp-` name, fsynced and renamed; the folders that gained pieces are synced before the list is
+written. Reading a piece checks its hash. The cut method is recorded per file, so better ones can
+come later; `pieces-1`'s gear table never changes.
+
+**Lists.** `snapshots/<UTC time>-<n>.json` (`Snapshot`) is written last, atomically (temporary
+name, fsync, rename, folder sync), once every piece it names exists. It records `at`, `reason`
+(`change`, `start`, `restore`, `upgrade`), `seq` (the plugin's newest journal entry when it was
+taken, 0 for none), the plugin's `version` and data `schema`, the `exclude`d folders, folders with
+their permissions, symbolic links, and each file's `path`, `size`, `mode`, `mtime`, `method` and
+`pieces`. A file with more than 128 pieces (`INLINE_PIECES`) keeps `list` instead: the pieces of its
+newline-separated list of piece hashes, cut like any content, so a big file's list mostly dedups
+too. A file with the same size and modification time as in the newest snapshot (and stable during
+its clone) reuses that entry without being read. `PieceStore.rebuild(id, folder)` writes a
+snapshot's folders, files (bytes, permissions, modification times) and links into a new folder,
+checking every piece, for restore.
+
+**Pruning** (`prune`), for one plugin after each of its snapshots and for every plugin at start and
+once a day (`History.pruneAll`):
+
+1. keeps every snapshot from the last 24 hours, the newest of each hour (local time) for 7 days and
+   the newest of each day for 30 days (`retained`), and always the newest snapshot (restore will
+   add protected ones);
+2. while the plugin's pieces and lists are over its cap (`settings.json` `history.capBytes`, 1 GiB
+   by default), deletes its oldest snapshots, never the newest;
+3. deletes the lists first (synced), then every piece no remaining list uses, temporary files and
+   staging folders.
+
+An interrupted run or snapshot leaves only unused pieces, temporary files or staging, which the
+next run deletes; startup's run clears them. Lists that can't be read are reported
+(`PieceStore.problems`) and ignored, so their pieces are collected.
+
+Removing a plugin with its data deletes `history/<id>/` too (the package manager's
+`deleteHistory` hook, after the plugin's queued snapshot work, and again on startup recovery of an
+interrupted deletion): snapshots hold the data's content.
+
+**Diagnostics.** `/state` carries `history` (per plugin: snapshots, the newest, bytes as of the last
+prune, a pending change snapshot, the latest error, failures and unreadable lists). The debug API's
+history routes are in [maintenance.md](maintenance.md#debugging).
 
 ## Secrets
 
@@ -573,7 +681,9 @@ upgrade sequence is:
 
 1. Stage and verify the candidate while the old plugin remains active.
 2. Ask the old plugin to prepare; refusal leaves its process and ongoing work untouched.
-3. Stop owned processes, snapshot managed data and copy it to transaction staging.
+3. Stop owned processes, take the history's `upgrade` snapshot (see "History"; it waits only for
+   the clone and never fails the upgrade), snapshot managed data and copy it to transaction
+   staging.
 4. Run the plugin's declared migration if needed; initialize fresh data independently of
    retained publisher/removal records.
 5. Start the candidate against staged data in `probe` mode and await readiness. Plugin

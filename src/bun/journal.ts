@@ -1,10 +1,13 @@
-// journal/changes.jsonl (docs/architecture.md, "Change journal"): one entry per change made through a
-// plugin's screens, whoever made it. Append-only and hash-chained so an edited, removed or torn
-// line shows at the next start; ToolBelt never rewrites or repairs it. Entries name what changed
-// (plugin, surface, action or form field, row ids, outcome) and never what was typed, shown or
-// returned: no text, field values, row titles or result data.
-import { closeSync, fstatSync, fsyncSync, mkdirSync, openSync, readSync, writeSync } from "node:fs";
-import { dirname } from "node:path";
+// journal/ (docs/architecture.md, "Change journal"): one entry per change made through a plugin's
+// screens, whoever made it, in monthly files (`changes-<YYYY-MM>.jsonl`, after the original
+// `changes.jsonl`). Append-only and hash-chained, across files too, so an edited, removed or torn
+// line shows at the next start; ToolBelt never rewrites or repairs it, and only deletes whole files
+// once they are a year old. Entries name what changed (plugin, surface, action or form field, row
+// ids, outcome) and never what was typed, shown or returned: no text, field values, row titles or
+// result data.
+import { closeSync, existsSync, fstatSync, fsyncSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync, writeSync } from "node:fs";
+import { join } from "node:path";
+import { syncPath } from "./durability";
 import type { Actor, EventSettled } from "./host";
 
 export type JournalEntry = {
@@ -30,22 +33,31 @@ export type JournalEntry = {
 	hash: string;
 };
 
-/** Something wrong with the file, found at start. Lines count from 1. */
+/** Something wrong with a file, found at start. Lines count from 1 (a monthly file's header is line 1). */
 export type JournalBreak = {
+	/** The file's name in `journal/` (absent when checking a single file). */
+	file?: string;
 	line: number;
 	/**
 	 * `changed`: an entry doesn't hash to its chain (it, or the entry before it, was edited);
 	 * `missing`: entries are missing before it (lines removed); `out-of-order`: its seq doesn't
 	 * follow (lines moved or copied); `unreadable`: not an entry; `torn`: a write that didn't
-	 * finish (the last line has no end, or an unreadable line the chain continues past).
+	 * finish (the last line has no end, or an unreadable line the chain continues past). A monthly
+	 * file's header that doesn't continue the file before it is `missing` (entries between them are
+	 * gone) or `changed`; a monthly file without its header is `missing` at line 1.
 	 */
 	kind: "changed" | "missing" | "out-of-order" | "unreadable" | "torn";
 	detail: string;
 };
 
 export type JournalStatus = {
+	/** `journal/`. */
+	dir: string;
+	/** The file entries are written to now (the newest). */
 	file: string;
-	/** Readable entries in the file (a held field entry isn't written yet). */
+	/** Its files' names, oldest first. */
+	files: string[];
+	/** Readable entries in its files (a held field entry isn't written yet). */
 	entries: number;
 	/** The last entry's seq (0 when there's none). */
 	seq: number;
@@ -70,6 +82,36 @@ export const SYNC_MS = 1_000;
 /** Breaks kept for diagnostics; more are only counted. */
 const MAX_BREAKS = 100;
 const CHUNK = 256 * 1024;
+/** Months a file is kept after its month ends. */
+export const RETAIN_MONTHS = 12;
+/** The file the journal had before monthly files: the first file, kept as it is. */
+export const LEGACY_FILE = "changes.jsonl";
+const MONTHLY = /^changes-(\d{4})-(\d{2})\.jsonl$/;
+/** The month (UTC) a time falls in, `YYYY-MM`. */
+export const monthOf = (at: number) => new Date(at).toISOString().slice(0, 7);
+export const monthFile = (month: string) => `changes-${month}.jsonl`;
+
+/**
+ * The first line of every monthly file: where the chain stood at the end of the file before it
+ * (`seq` 0 and `GENESIS` for a journal that starts with it). `file` names that file.
+ */
+export type JournalHeader = { header: 1; previous: { file?: string; seq: number; hash: string } };
+
+const isHeader = (v: unknown): v is JournalHeader => {
+	const h = v as JournalHeader;
+	return !!h && typeof h === "object" && h.header === 1 && !!h.previous && Number.isSafeInteger(h.previous.seq) && h.previous.seq >= 0 && typeof h.previous.hash === "string";
+};
+
+/** The journal's files in `dir`, oldest first: `changes.jsonl` if it's there, then the months in order. */
+export function journalFiles(dir: string): string[] {
+	let names: string[] = [];
+	try {
+		names = readdirSync(dir);
+	} catch {
+		return [];
+	}
+	return [...(names.includes(LEGACY_FILE) ? [LEGACY_FILE] : []), ...names.filter((n) => MONTHLY.test(n)).sort()];
+}
 
 /**
  * The canonical form an entry's hash covers: JSON without whitespace, object keys sorted by UTF-16
@@ -126,22 +168,42 @@ function* lines(fd: number): Generator<string, string> {
  * write, as is a last line without its newline.
  * Deleting the newest entries can't be told from never having written them.
  */
-export function verifyJournal(file: string): { entries: number; last: { seq: number; hash: string } | null; breaks: JournalBreak[]; breakCount: number; endsTorn: boolean } {
+export type JournalCheck = {
+	entries: number;
+	/** Where the chain ends: the last entry, or the header of a file without entries. */
+	last: { seq: number; hash: string } | null;
+	breaks: JournalBreak[];
+	breakCount: number;
+	endsTorn: boolean;
+	/** A monthly file's header. */
+	header?: JournalHeader["previous"];
+	/** The newest seq of each plugin in the file. */
+	plugins: Map<string, number>;
+};
+
+/**
+ * `start`: where the chain stands before the file (the previous file's end; nothing for the
+ * first file). A header on the first line replaces it, and is reported when it doesn't match it.
+ * `monthly`: the file should start with a header.
+ */
+export function verifyJournal(file: string, opts: { start?: { seq: number; hash: string }; monthly?: boolean } = {}): JournalCheck {
 	const breaks: JournalBreak[] = [];
 	let breakCount = 0;
 	const report = (b: JournalBreak) => {
 		breakCount++;
 		if (breaks.length < MAX_BREAKS) breaks.push(b);
 	};
+	const plugins = new Map<string, number>();
 	let fd: number;
 	try {
 		fd = openSync(file, "r");
 	} catch {
-		return { entries: 0, last: null, breaks, breakCount, endsTorn: false };
+		return { entries: 0, last: opts.start?.seq ? opts.start : null, breaks, breakCount, endsTorn: false, plugins };
 	}
 	let entries = 0;
-	let previous = GENESIS;
-	let seq = 0;
+	let previous = opts.start?.hash ?? GENESIS;
+	let seq = opts.start?.seq ?? 0;
+	let header: JournalHeader["previous"] | undefined;
 	let unreadable: number | null = null;
 	let endsTorn = false;
 	try {
@@ -161,6 +223,19 @@ export function verifyJournal(file: string): { entries: number; last: { seq: num
 			try {
 				entry = JSON.parse(next.value);
 			} catch {}
+			if (line === 1 && isHeader(entry)) {
+				header = entry.previous;
+				if (opts.start && (header.seq !== opts.start.seq || header.hash !== opts.start.hash))
+					report(
+						header.seq > opts.start.seq
+							? { line, kind: "missing", detail: `entr${header.seq - opts.start.seq === 1 ? "y" : "ies"} ${opts.start.seq + 1}${header.seq - opts.start.seq > 1 ? `–${header.seq}` : ""} missing before this file` }
+							: { line, kind: "changed", detail: `the header doesn't continue the file before it (entry ${header.seq}, not ${opts.start.seq})` },
+					);
+				previous = header.hash;
+				seq = header.seq;
+				continue;
+			}
+			if (line === 1 && opts.monthly && isEntry(entry)) report({ line, kind: "missing", detail: "the file's header is missing" });
 			if (!isEntry(entry)) {
 				if (unreadable !== null) report({ line: unreadable, kind: "unreadable", detail: "the line isn't a journal entry" });
 				unreadable = line;
@@ -180,11 +255,30 @@ export function verifyJournal(file: string): { entries: number; last: { seq: num
 			else if (!chained) report({ line, kind: "changed", detail: `entry ${entry.seq} doesn't match the chain: it or the entry before it was changed` });
 			previous = entry.hash;
 			seq = entry.seq;
+			if (typeof entry.plugin === "string") plugins.set(entry.plugin, entry.seq);
 		}
 	} finally {
 		closeSync(fd);
 	}
-	return { entries, last: seq ? { seq, hash: previous } : null, breaks, breakCount, endsTorn };
+	return { entries, last: seq ? { seq, hash: previous } : null, breaks, breakCount, endsTorn, ...(header ? { header } : {}), plugins };
+}
+
+/** Checks every file of a journal in order, each from its header (or from the end of the file before it). */
+export function verifyJournalFiles(dir: string, files = journalFiles(dir)) {
+	const breaks: JournalBreak[] = [];
+	let breakCount = 0;
+	let entries = 0;
+	let last: { seq: number; hash: string } | null = null;
+	const plugins = new Map<string, number>();
+	for (const name of files) {
+		const check = verifyJournal(join(dir, name), { ...(last ? { start: last } : {}), monthly: name !== LEGACY_FILE });
+		entries += check.entries;
+		breakCount += check.breakCount;
+		for (const b of check.breaks) if (breaks.length < MAX_BREAKS) breaks.push({ file: name, ...b });
+		for (const [p, seq] of check.plugins) plugins.set(p, seq);
+		if (check.last) last = check.last;
+	}
+	return { files, entries, last, breaks, breakCount, plugins };
 }
 
 /** A field entry waiting for more events on the same field. */
@@ -197,6 +291,11 @@ type Held = { key: string; entry: Omit<JournalEntry, "seq" | "hash">; timer: Ret
  */
 export class ChangeJournal {
 	private fd: number | null = null;
+	/** The file being written (a name in `dir`), or null before the first. */
+	private current: string | null = null;
+	private files: string[] = [];
+	/** Each plugin's newest seq. */
+	private plugins = new Map<string, number>();
 	private seq = 0;
 	private previous = GENESIS;
 	private entries = 0;
@@ -210,23 +309,94 @@ export class ChangeJournal {
 	private syncTimer?: ReturnType<typeof setTimeout>;
 	private held?: Held;
 
+	/**
+	 * `dir`: `journal/` in the profile. Deletes files older than `RETAIN_MONTHS`, then checks the
+	 * rest. `now` is for tests.
+	 */
 	constructor(
-		readonly file: string,
-		private readonly opts: { log?: (line: string) => void; coalesceMs?: number; syncMs?: number } = {},
+		readonly dir: string,
+		private readonly opts: { log?: (line: string) => void; coalesceMs?: number; syncMs?: number; now?: () => number } = {},
 	) {
-		const check = verifyJournal(file);
+		this.prune();
+		const check = verifyJournalFiles(dir);
+		this.files = check.files;
+		this.current = check.files.at(-1) ?? null;
+		this.plugins = check.plugins;
 		this.entries = check.entries;
 		this.breaks = check.breaks;
 		this.breakCount = check.breakCount;
 		// The chain goes on from where the check ended (the last complete entry, past any torn line).
 		if (check.last) (this.seq = check.last.seq), (this.previous = check.last.hash);
 		if (check.breakCount)
-			this.log(`${check.breakCount} problem${check.breakCount === 1 ? "" : "s"} in ${file}: ${check.breaks.slice(0, 5).map((b) => `line ${b.line}: ${b.kind}, ${b.detail}`).join("; ")}${check.breakCount > 5 ? "; …" : ""}`);
+			this.log(`${check.breakCount} problem${check.breakCount === 1 ? "" : "s"} in ${dir}: ${check.breaks.slice(0, 5).map((b) => `${b.file} line ${b.line}: ${b.kind}, ${b.detail}`).join("; ")}${check.breakCount > 5 ? "; …" : ""}`);
+	}
+
+	/** The file the next entry goes to. */
+	get file() {
+		return join(this.dir, this.target());
+	}
+
+	/** This month's file, or the newest file's if that is a later month (the clock went back). */
+	private target() {
+		const newest = this.current && MONTHLY.exec(this.current) ? this.current.slice(8, 15) : "";
+		const month = monthOf(this.now());
+		return monthFile(month > newest ? month : newest);
+	}
+
+	private now() {
+		return (this.opts.now ?? Date.now)();
+	}
+
+	/** The plugin's newest entry's seq (0: none), writing a held field entry of the plugin's first. */
+	commit(plugin: string): number {
+		if (this.held?.entry.plugin === plugin) this.release();
+		return this.plugins.get(plugin) ?? 0;
+	}
+
+	/**
+	 * Deletes monthly files whose month ended `RETAIN_MONTHS` or more ago, and `changes.jsonl` once
+	 * it was last written that long ago; never the file being written. The next file's header
+	 * keeps the rest verifiable. Returns the names deleted. At start and once a day.
+	 */
+	prune(): string[] {
+		const cutoff = new Date(this.now());
+		cutoff.setUTCMonth(cutoff.getUTCMonth() - RETAIN_MONTHS);
+		const deleted: string[] = [];
+		for (const name of journalFiles(this.dir)) {
+			if (name === this.current) continue;
+			const m = MONTHLY.exec(name);
+			let ended: number;
+			if (m) ended = Date.UTC(Number(m[1]), Number(m[2]), 1);
+			else
+				try {
+					ended = statSync(join(this.dir, name)).mtimeMs;
+				} catch {
+					continue;
+				}
+			if (ended > cutoff.getTime()) continue;
+			// Never the newest file: the chain goes on from it.
+			if (name === journalFiles(this.dir).at(-1)) continue;
+			try {
+				rmSync(join(this.dir, name), { force: true });
+				deleted.push(name);
+			} catch (error) {
+				this.log(`can't delete ${name}: ${error instanceof Error ? error.message : String(error)}`);
+			}
+		}
+		if (deleted.length) {
+			try {
+				syncPath(this.dir);
+			} catch {}
+			this.files = this.files.filter((f) => !deleted.includes(f));
+		}
+		return deleted;
 	}
 
 	status(): JournalStatus {
 		return {
+			dir: this.dir,
 			file: this.file,
+			files: [...this.files],
 			entries: this.entries,
 			seq: this.seq,
 			breaks: this.breaks,
@@ -287,48 +457,15 @@ export class ChangeJournal {
 		this.sync();
 	}
 
-	/** The newest entries, newest first (readable lines only; at most `limit`, up to 1,000). */
+	/** The newest entries, newest first (readable lines only; at most `limit`, up to 1,000), from every file. */
 	read(limit = 50): JournalEntry[] {
 		const want = Math.max(1, Math.min(1000, Math.floor(limit)));
 		const out: JournalEntry[] = [];
-		let fd: number;
-		try {
-			fd = openSync(this.file, "r");
-		} catch {
-			return out;
+		for (const name of journalFiles(this.dir).reverse()) {
+			if (out.length >= want) break;
+			readBackwards(join(this.dir, name), want, out);
 		}
-		try {
-			let pos = fstatSync(fd).size;
-			let tail = Buffer.alloc(0);
-			let first = true;
-			while (pos > 0 && out.length < want) {
-				const start = Math.max(0, pos - CHUNK);
-				const chunk = Buffer.alloc(pos - start);
-				readSync(fd, chunk, 0, chunk.length, start);
-				const buf = Buffer.concat([chunk, tail]);
-				const cut = start === 0 ? -1 : buf.indexOf(10);
-				if (start > 0 && cut < 0) {
-					tail = buf;
-					pos = start;
-					continue;
-				}
-				const parts = buf.subarray(cut + 1).toString("utf8").split("\n");
-				// A torn last line (no newline) isn't an entry.
-				if (first) parts.pop();
-				first = false;
-				for (let i = parts.length - 1; i >= 0 && out.length < want; i--) {
-					try {
-						const entry = JSON.parse(parts[i]);
-						if (isEntry(entry)) out.push(entry);
-					} catch {}
-				}
-				tail = buf.subarray(0, cut + 1);
-				pos = start;
-			}
-			return out;
-		} finally {
-			closeSync(fd);
-		}
+		return out;
 	}
 
 	close() {
@@ -349,16 +486,19 @@ export class ChangeJournal {
 	private write(fields: Omit<JournalEntry, "seq" | "hash">) {
 		const unhashed = { seq: this.seq + 1, ...fields };
 		const entry: JournalEntry = { ...unhashed, hash: entryHash(this.previous, unhashed) };
+		let header: JournalHeader | undefined;
 		try {
-			const fd = this.open();
-			let line = JSON.stringify(entry) + "\n";
-			if (this.checkEnd) {
+			const opened = this.open();
+			const fd = opened.fd;
+			header = opened.header;
+			let line = (header ? JSON.stringify(header) + "\n" : "") + JSON.stringify(entry) + "\n";
+			if (this.checkEnd && !header) {
 				// End a torn line first, so this entry starts a line of its own; the torn one stays.
 				const size = fstatSync(fd).size;
 				const last = Buffer.alloc(1);
 				if (size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 10) line = "\n" + line;
-				this.checkEnd = false;
 			}
+			this.checkEnd = false;
 			const bytes = Buffer.from(line);
 			let done = 0;
 			while (done < bytes.length) done += writeSync(fd, bytes, done, bytes.length - done);
@@ -367,22 +507,54 @@ export class ChangeJournal {
 			this.failed(error);
 			return;
 		}
+		if (header)
+			try {
+				syncPath(this.dir); // the new file's name
+			} catch (error) {
+				this.log(`can't sync ${this.dir}: ${error instanceof Error ? error.message : String(error)}`);
+			}
 		this.seq = entry.seq;
 		this.previous = entry.hash;
+		this.plugins.set(entry.plugin, entry.seq);
 		this.entries++;
 		if (!this.writable) this.log(`writing ${this.file} again`);
 		this.writable = true;
 		this.scheduleSync();
 	}
 
-	private open() {
-		if (this.fd !== null) return this.fd;
-		mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
+	/**
+	 * The descriptor of this month's file (never an earlier month's than the newest file, if the
+	 * clock goes back), opened for appending. A new file gets its header with its first entry.
+	 */
+	private open(): { fd: number; header?: JournalHeader } {
+		const target = this.target();
+		if (this.fd !== null && this.current === target) return { fd: this.fd };
+		if (this.fd !== null) {
+			// The month turned: sync and close the previous file.
+			const old = this.fd;
+			this.fd = null;
+			clearTimeout(this.syncTimer);
+			this.syncTimer = undefined;
+			try {
+				fsyncSync(old);
+			} finally {
+				closeSync(old);
+			}
+		}
+		mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+		const path = join(this.dir, target);
+		// A file that exists already (a failed write left part of one) gets no second header.
+		const fresh = !existsSync(path) || statSync(path).size === 0;
 		// Read access too, to see whether the file ends mid-line.
-		this.fd = openSync(this.file, "a+", 0o600);
-		return this.fd;
+		this.fd = openSync(path, "a+", 0o600);
+		const previousFile = this.files.filter((f) => f !== target).at(-1) ?? null;
+		if (this.current !== target) {
+			this.current = target;
+			if (!this.files.includes(target)) this.files.push(target);
+		}
+		if (!fresh) return { fd: this.fd };
+		return { fd: this.fd, header: { header: 1, previous: { ...(previousFile ? { file: previousFile } : {}), seq: this.seq, hash: this.previous } } };
 	}
-
 	private scheduleSync() {
 		if (this.syncTimer) return;
 		this.syncTimer = setTimeout(() => this.sync(), this.opts.syncMs ?? SYNC_MS);
@@ -416,5 +588,46 @@ export class ChangeJournal {
 
 	private log(line: string) {
 		(this.opts.log ?? ((l: string) => console.error(l)))(`change journal: ${line}`);
+	}
+}
+
+/** Adds a file's entries, newest first, to `out` until it holds `want` (a torn last line isn't one). */
+function readBackwards(file: string, want: number, out: JournalEntry[]) {
+	let fd: number;
+	try {
+		fd = openSync(file, "r");
+	} catch {
+		return;
+	}
+	try {
+		let pos = fstatSync(fd).size;
+		let tail = Buffer.alloc(0);
+		let first = true;
+		while (pos > 0 && out.length < want) {
+			const start = Math.max(0, pos - CHUNK);
+			const chunk = Buffer.alloc(pos - start);
+			readSync(fd, chunk, 0, chunk.length, start);
+			const buf = Buffer.concat([chunk, tail]);
+			const cut = start === 0 ? -1 : buf.indexOf(10);
+			if (start > 0 && cut < 0) {
+				tail = buf;
+				pos = start;
+				continue;
+			}
+			const parts = buf.subarray(cut + 1).toString("utf8").split("\n");
+			// A torn last line (no newline) isn't an entry.
+			if (first) parts.pop();
+			first = false;
+			for (let i = parts.length - 1; i >= 0 && out.length < want; i--) {
+				try {
+					const entry = JSON.parse(parts[i]);
+					if (isEntry(entry)) out.push(entry);
+				} catch {}
+			}
+			tail = buf.subarray(0, cut + 1);
+			pos = start;
+		}
+	} finally {
+		closeSync(fd);
 	}
 }

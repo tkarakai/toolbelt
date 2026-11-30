@@ -121,6 +121,13 @@ export type RuntimeHooks = {
    * removal goes on without them.
    */
   deleteSecrets?(installed: Installed): Promise<void>;
+  /**
+   * Snapshots the plugin's data before an upgrade (`installed` is the version being replaced; the
+   * plugin is stopped). Resolves once the data is cloned; never rejects (src/bun/history.ts).
+   */
+  snapshot?(installed: Installed): Promise<void>;
+  /** Deletes the plugin's snapshots with its data, after any snapshot work in progress. */
+  deleteHistory?(id: string): Promise<void>;
 };
 const hash = (bytes: Uint8Array) =>
   new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
@@ -644,6 +651,8 @@ export class PackageManager {
         prepared = true;
         this.report(id, "stopping");
         await this.hooks.stop(id);
+        // History continues across the upgrade: a snapshot of the data as the old version left it.
+        if (hasData && old) await this.hooks.snapshot?.(old).catch(() => {});
         if (hasData) {
           cpSync(data, backup, { recursive: true });
           cpSync(restoreSnapshot ?? data, staged, { recursive: true });
@@ -899,6 +908,7 @@ export class PackageManager {
         });
         const parent = join(this.root, "data");
         if (existsSync(parent)) syncParents(parent, this.root);
+        await this.deleteHistory(id);
         await this.deleteSecrets(p);
         const completed = this.registry();
         completed.plugins[id]!.deleteDataPending = false;
@@ -906,6 +916,15 @@ export class PackageManager {
       }
       this.collectPackages(id);
     });
+  }
+  /** A plugin's snapshots (`history/<id>/`) go with its data; failing to delete them never stops the removal. */
+  private async deleteHistory(id: string) {
+    try {
+      await this.hooks.deleteHistory?.(id);
+      rmSync(join(this.root, "history", id), { recursive: true, force: true });
+    } catch (error) {
+      console.error(`[${id}] history: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
   /** A plugin's secrets go with its data; failing to delete them never stops the removal. */
   private async deleteSecrets(p: Installed) {
@@ -1015,6 +1034,7 @@ export class PackageManager {
         const data = join(this.root, "data", p.id);
         rmSync(data, { recursive: true, force: true });
         if (existsSync(dirname(data))) syncParents(dirname(data), this.root);
+        await this.deleteHistory(p.id);
         await this.deleteSecrets(p);
         p.dataInitialized = false;
         p.deleteDataPending = false;
