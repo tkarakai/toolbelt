@@ -478,7 +478,7 @@ function Page({ node, emit }: { node: Extract<Node, { type: "page" }>; emit: Emi
 	const highlight = useMemo(() => (words.length ? new RegExp(`(${words.map(escape).sort((a, b) => b.length - a.length).join("|")})`, "ig") : null), [words.join("\n")]);
 	const { run, dialog: confirm } = useConfirm(emit);
 	runRef.current = (a) => run(a);
-	const hasToolbar = node.search || node.controls?.length || node.actions?.length || node.summary;
+	const hasToolbar = !!(node.search || node.controls?.length || node.actions?.length || node.summary);
 	// A narrow toolbar shows its actions as icon buttons.
 	const toolbar = useRef<HTMLDivElement>(null);
 	const [compact, setCompact] = useState(false);
@@ -3822,7 +3822,7 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 			</section>
 		);
 	}
-	const hasHeader = node.title || node.description || node.actions?.length;
+	const hasHeader = !!(node.title || node.description || node.actions?.length);
 	const heading = (
 		<>
 			{node.title && <CardTitle className="text-sm">{node.title}</CardTitle>}

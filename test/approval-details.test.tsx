@@ -204,6 +204,7 @@ describe("the renderer's read-only mode", () => {
 		if (g[name] === undefined) (g[name] = value), added.push(name);
 	};
 	let ReadOnlyDetails: typeof import("../src/ui/renderer/Render").ReadOnlyDetails;
+	let Render: typeof import("../src/ui/renderer/Render").Render;
 	beforeAll(async () => {
 		const el = () => ({ appendChild() {}, setAttribute() {}, style: {}, dataset: {}, styleSheet: null, childNodes: [] });
 		stub("location", new URL("http://localhost/"));
@@ -216,7 +217,7 @@ describe("the renderer's read-only mode", () => {
 		// The renderer's store imports Electrobun's view API, which comes from the Hutch devkit, not
 		// node_modules (CI's test job has no devkit). The browser path never uses it.
 		mock.module("electrobun/view", () => ({ Electroview: class { static defineRPC = () => ({}) } }));
-		({ ReadOnlyDetails } = await import("../src/ui/renderer/Render"));
+		({ ReadOnlyDetails, Render } = await import("../src/ui/renderer/Render"));
 	});
 	afterAll(() => {
 		for (const name of added) delete g[name];
@@ -231,6 +232,13 @@ describe("the renderer's read-only mode", () => {
 		{ type: "segmented", id: "mode", value: "a", options: [{ value: "a", label: "A" }, { value: "b", label: "B" }] },
 	];
 	const html = (details: ApprovalDetails) => renderToStaticMarkup(<ReadOnlyDetails details={details} surface="approval:test" />);
+
+	test("a card without a title or buttons draws no header (no stray 0 from an empty button list)", () => {
+		const out = renderToStaticMarkup(<Render node={{ type: "card", id: "problem", tone: "warning", actions: [], children: [{ type: "text", text: "Agents can't reach ToolBelt yet." }] }} emit={() => {}} />);
+		expect(out).toContain("reach ToolBelt");
+		expect(out).not.toMatch(/>0</);
+		expect(out).not.toContain('data-slot="card-header"');
+	});
 
 	test("withoutActions takes out every action, drag, open, edit and composer", () => {
 		const t = withoutActions({ type: "table", id: "t", columns: [], reorder: true, enter: "done", bulkActions: [{ id: "x", label: "X" }], actions: [{ id: "y", label: "Y", menu: [{ id: "z", label: "Z" }] }], rows: [{ id: "r", cells: {}, actions: ["y"], details: [{ label: "L", value: "V", actions: [{ id: "peek", label: "Peek" }] }] }] });
