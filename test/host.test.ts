@@ -131,6 +131,7 @@ describe("PluginHost", () => {
     try {
       for (const sandbox of [undefined, false, true]) {
         const toasts: string[] = [];
+        let rendered = false;
         host = new PluginHost({
           dirs: [join(fixtures, "floater")],
           bun: process.execPath,
@@ -139,10 +140,11 @@ describe("PluginHost", () => {
           env: { TOOLBELT_SANDBOX: "1" },
           ...(sandbox === undefined ? {} : { sandbox }),
         });
-        host.subscribe({ plugins: () => {}, tree: () => {}, toast: (_p, t) => toasts.push(t), navigate: () => {} });
+        host.subscribe({ plugins: () => {}, tree: (plugin) => (rendered ||= plugin === "floater"), toast: (_p, t) => toasts.push(t), navigate: () => {} });
         host.start();
         host.open("floater", "floating");
-        await until(() => host!.list().find((p) => p.manifest.id === "floater")?.state === "running");
+        // The action must be on screen first: an event sent before the tree arrives is refused.
+        await until(() => rendered);
         host.event("floater", "floating", "sandbox");
         await until(() => toasts.length);
         expect(toasts).toEqual([sandbox ? "sandbox 1 true" : "sandbox none false"]);
