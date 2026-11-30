@@ -283,6 +283,9 @@ function offered(tree: Node): Offered {
 							offer(ctx, { name: f.open.id, kind: "tag", action: f.open, place: `field ${quote(f.label || f.id)} of form ${quote(node.id)}`, base: { form: node.id, field: f.id, key: t.key, value: t.value }, text: false });
 				}
 				return;
+			case "conversation":
+				if (node.more) offer(ctx, { name: node.more.id, kind: "section", action: node.more, place: `earlier messages of conversation ${quote(node.id)}`, base: {}, text: false });
+				return;
 			case "timeline":
 				usesActions([...(node.edit ? [node.edit] : []), ...(node.actions ?? [])], inDrawer(ctx, `timeline ${quote(node.id)}`));
 				for (const e of node.entries)

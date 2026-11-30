@@ -9,7 +9,7 @@ import { VoiceRoutes } from "../src/bun/voice-routes";
 import { LIMITS } from "../src/shared/package";
 import { offerings, undeclared } from "../src/shared/actions";
 import type { Node, PluginMessage } from "../src/shared/protocol";
-import { validateMessage, validateVoicePcm } from "../src/shared/validation";
+import { validateMessage, validateTree, validateVoicePcm } from "../src/shared/validation";
 import type { VoiceToView } from "../src/shared/rpc";
 import { definePlugin } from "../src/sdk";
 import { fakeHost } from "../src/sdk/testing";
@@ -69,6 +69,14 @@ describe("validation", () => {
     expect(offerings(tree).actions.map((a) => a.name)).toEqual(["send", "heard"]);
     expect(undeclared(tree, { actions: { send: {} } })).toContain('action "heard"');
     expect(undeclared(tree, { actions: { send: {}, heard: {} } })).toBeNull();
+  });
+
+  test("a conversation's earlier messages: an action offered and checked like any other", () => {
+    const tree = { type: "conversation", id: "chat", messages: [], more: { id: "earlier", label: "Show 40 earlier messages" } } as never;
+    expect(() => validateTree(tree)).not.toThrow();
+    expect(() => validateTree({ type: "conversation", id: "chat", messages: [], more: { label: "no id" } })).toThrow();
+    expect(offerings(tree).actions.map((a) => a.name)).toEqual(["earlier"]);
+    expect(undeclared(tree, { actions: {} })).toContain('action "earlier"');
   });
 
   test("voiceComposer finds a composer that takes voice, anywhere in a tree", () => {
@@ -179,6 +187,7 @@ describe("voice routes between views", () => {
     const owner = {
       voiceAudio: (s: string, pcm: string) => calls.push(`audio ${s} ${pcm}`),
       voicePlayed: (s: string, clip: string, outcome: string, startedAt?: number, endedAt?: number) => calls.push(`played ${s} ${clip} ${outcome} ${startedAt} ${endedAt}`),
+      voiceMute: (s: string, on: boolean) => calls.push(`mute ${s} ${on}`),
       voiceStop: (s: string, reason: string) => calls.push(`stop ${s} ${reason}`),
     };
     let next = 0;
@@ -204,6 +213,16 @@ describe("voice routes between views", () => {
     // The plugin's audio goes to the holder alone.
     r.routes.fromPlugin({ type: "voice-audio", session: "v1", clip: "c", pcm: "AAAA", rate: 24000 });
     expect(r.sent).toEqual([{ view: "phone", message: { op: "audio", session: "v1", clip: "c", pcm: "AAAA", rate: 24000 } }]);
+  });
+
+  test("the holder mutes and unmutes; anything else is ignored", () => {
+    const r = setup();
+    r.routes.start(phone, { kind: "person", via: "remote" }, { plugin: "agent", surface: "floating", composer: "ask" });
+    r.routes.message(phone, "voiceMute", { session: "v1", on: true });
+    r.routes.message(mac, "voiceMute", { session: "v1", on: false });
+    r.routes.message(phone, "voiceMute", { session: "v1", on: "yes" });
+    r.routes.message(phone, "voiceMute", { session: "v1", on: false });
+    expect(r.calls).toEqual(["mute v1 true", "mute v1 false"]);
   });
 
   test("playback times move onto this Mac's clock", () => {
@@ -253,6 +272,7 @@ describe("the SDK", () => {
         if (pcm[0] === 9) ctx.voice.play(s, "big", new Int16Array(40000).fill(3), { rate: 24000, last: true });
       },
       played: (p: { clip: string; outcome: string }) => void log.push(`played ${p.clip} ${p.outcome}`),
+      mute: (s: string, on: boolean) => void log.push(`mute ${s} ${on}`),
       stop: (s: string, reason: string) => void log.push(`stop ${s} ${reason}`),
     },
   });
@@ -264,8 +284,9 @@ describe("the SDK", () => {
     const session = await host.voiceStart("floating", "ask", { via: "remote", device: "iPhone" });
     host.voiceAudio(session, Int16Array.from([5, 6, 7]));
     host.voicePlayed(session, "c1", "stopped");
+    await host.voiceMute(session, true);
     await host.voiceStop(session, "lost");
-    expect(log).toEqual([`start ${session} ask remote`, `audio ${session} 3 5`, "played c1 stopped", `stop ${session} lost`]);
+    expect(log).toEqual([`start ${session} ask remote`, `audio ${session} 3 5`, "played c1 stopped", `mute ${session} true`, `stop ${session} lost`]);
     expect(host.invalid).toEqual([]);
     host.close();
   });

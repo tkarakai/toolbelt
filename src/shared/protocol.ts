@@ -878,8 +878,12 @@ export type Node =
 	 * logical lines, not ones already wrapped. Fills the space it gets; ⌘+ / ⌘- zoom its text.
 	 */
 	| { type: "terminal"; id: string; lines: string[]; follow?: boolean; empty?: string }
-	/** A chat between a person and an agent: messages as bubbles, tool calls as compact rows. */
-	| { type: "conversation"; id: string; messages: Message[]; empty?: string }
+	/**
+	 * A chat between a person and an agent: messages as bubbles, tool calls as compact rows.
+	 * `more`: earlier messages the plugin left out; the host draws it as a button above the first
+	 * message, and the list keeps its place when they arrive.
+	 */
+	| { type: "conversation"; id: string; messages: Message[]; empty?: string; more?: Action }
 	/**
 	 * Dated Markdown notes in the order given, with a rail down the side (capability
 	 * `ui.timeline`). ↑/↓ move between entries and an action's `key` runs it on the focused
@@ -992,6 +996,11 @@ export type HostMessage =
 	 * `voice-flush` or the session ending). Times are the host's clock (ms since the epoch).
 	 */
 	| { type: "voice-played"; session: string; clip: string; outcome: "played" | "stopped"; startedAt?: number; endedAt: number }
+	/**
+	 * The person muted the microphone (`on`) or unmuted it. No audio arrives while muted, and the
+	 * session stays on: a plugin that ends quiet conversations shouldn't count the muted time.
+	 */
+	| { type: "voice-mute"; session: string; on: boolean }
 	/** The session ended on the host's side; the microphone is closed. */
 	| { type: "voice-stop"; session: string; reason: VoiceStopReason };
 

@@ -3,12 +3,12 @@
 // says what the conversation is doing (`voice.state`, `hint`, `words`, `note`); the strip shows it
 // on every screen, and the screen holding the microphone adds its level and End.
 import { useContext, useMemo } from "react";
-import { Keyboard, Mic } from "lucide-react";
+import { Keyboard, Mic, MicOff } from "lucide-react";
 import type { Node, VoiceState } from "../../shared/protocol";
 import { payloadFor } from "../../shared/actions";
 import { cn } from "@/lib/utils";
 import { SurfaceContext } from "@/lib/uistate";
-import { startVoice, stopVoice, useVoice, useVoiceLevel, type VoiceHere } from "@/lib/voice";
+import { muteVoice, startVoice, stopVoice, useVoice, useVoiceLevel, type VoiceHere } from "@/lib/voice";
 import { Button } from "@/components/ui/button";
 import { ShortcutTooltip } from "@/components/shortcut-tooltip";
 
@@ -101,9 +101,9 @@ function Level({ live, state }: { live: boolean; state?: VoiceState }) {
 export function VoiceStrip({ node, here, emit, mobile, onType, compact }: { node: ComposerNode; here: VoiceHere; emit: Emit; mobile?: boolean; onType?: () => void; compact?: boolean }) {
 	const v = node.voice!;
 	const state = here.mine ? (here.starting ? undefined : (v.state ?? "listening")) : v.state;
-	const [defaultLabel, defaultHint] = state ? LABELS[state] : here.starting ? ["Starting…", ""] : ["", ""];
-	const label = here.mine ? defaultLabel : `Talking on ${here.elsewhere}`;
-	const hint = here.mine ? (v.hint ?? (state === "listening" && !mobile ? "Talk any time · esc ends" : defaultHint)) : state ? defaultLabel : "";
+	const [defaultLabel, defaultHint] = here.muted ? ["Muted", "Unmute to talk"] : state ? LABELS[state] : here.starting ? ["Starting…", ""] : ["", ""];
+	const label = here.mine ? defaultLabel : `Listening on ${here.elsewhere}`;
+	const hint = here.mine ? (here.muted ? defaultHint : (v.hint ?? (state === "listening" && !mobile ? "Talk any time · esc ends" : defaultHint))) : state ? defaultLabel : "";
 	return (
 		<div className="flex flex-col gap-1.5" data-voice-strip>
 			{v.words && <p className="px-1 text-sm text-muted-foreground" aria-live="polite">{v.words}</p>}
@@ -123,7 +123,7 @@ export function VoiceStrip({ node, here, emit, mobile, onType, compact }: { node
 					compact && "rounded-xl py-1",
 				)}
 			>
-				<Level live={here.mine && !here.starting} state={state} />
+				<Level live={here.mine && !here.starting && !here.muted} state={here.muted ? "waiting" : state} />
 				<span className="flex min-w-0 flex-1 flex-col leading-tight">
 					<span className="truncate text-[13px] font-semibold" aria-live="polite">{label}</span>
 					{hint && <span className="truncate text-xs text-muted-foreground">{hint}</span>}
@@ -132,6 +132,21 @@ export function VoiceStrip({ node, here, emit, mobile, onType, compact }: { node
 					<ShortcutTooltip label="Type instead">
 						<Button variant="ghost" size="icon-sm" aria-label="Type instead" onMouseDown={(e) => e.preventDefault()} onClick={onType} className="text-muted-foreground">
 							<Keyboard />
+						</Button>
+					</ShortcutTooltip>
+				)}
+				{here.mine && !here.starting && (
+					<ShortcutTooltip label={here.muted ? "Unmute" : "Mute"}>
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label={here.muted ? "Unmute" : "Mute"}
+							aria-pressed={here.muted}
+							onMouseDown={(e) => e.preventDefault()}
+							onClick={() => muteVoice(!here.muted)}
+							className={cn("text-muted-foreground", here.muted && "bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300", mobile && "size-9")}
+						>
+							{here.muted ? <MicOff /> : <Mic />}
 						</Button>
 					</ShortcutTooltip>
 				)}
@@ -151,14 +166,14 @@ export function VoiceStrip({ node, here, emit, mobile, onType, compact }: { node
 	);
 }
 
-/** While typing during a conversation: the way back to the voice strip. */
+/** While typing during a conversation: the way back to the voice strip (the microphone still listens). */
 export function BackToTalking({ onClick }: { onClick: () => void }) {
 	return (
-		<ShortcutTooltip label="Back to talking">
+		<ShortcutTooltip label="Back to the voice strip">
 			<Button variant="ghost" size="xs" onMouseDown={(e) => e.preventDefault()} onClick={onClick} className="shrink-0 gap-1.5 rounded-full bg-violet-500/12 text-violet-600 hover:bg-violet-500/20 dark:text-violet-300">
 				<span className="size-1.5 rounded-full bg-violet-500 motion-safe:animate-pulse" />
 				<Mic />
-				Talking
+				Listening
 			</Button>
 		</ShortcutTooltip>
 	);

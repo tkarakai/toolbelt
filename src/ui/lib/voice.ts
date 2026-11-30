@@ -10,7 +10,7 @@ import { onVoice, rpc } from "./store";
 
 /** Where a plugin's microphone is: held by this view, or another (named), per composer. */
 type Held = { surface: string; composer: string; session: string; device: string | null };
-type Mine = { plugin: string; surface: string; composer: string; session: string | null; phase: "starting" | "on" };
+type Mine = { plugin: string; surface: string; composer: string; session: string | null; phase: "starting" | "on"; muted?: boolean };
 type State = { mine: Mine | null; held: Record<string, Held> };
 let state: State = { mine: null, held: {} };
 const listeners = new Set<() => void>();
@@ -20,9 +20,9 @@ const set = (next: Partial<State>) => {
 };
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
 
-/** What a composer's voice is doing on this view: talking here, starting, or held elsewhere. */
-export type VoiceHere = { mine: boolean; starting: boolean; elsewhere: string | null };
-const none: VoiceHere = { mine: false, starting: false, elsewhere: null };
+/** What a composer's voice is doing on this view: talking here (muted or not), starting, or held elsewhere. */
+export type VoiceHere = { mine: boolean; starting: boolean; muted: boolean; elsewhere: string | null };
+const none: VoiceHere = { mine: false, starting: false, muted: false, elsewhere: null };
 const cache = new Map<string, VoiceHere>();
 export function useVoice(plugin: string, surface: string, composer: string): VoiceHere {
 	return useSyncExternalStore(subscribe, () => {
@@ -31,9 +31,10 @@ export function useVoice(plugin: string, surface: string, composer: string): Voi
 		const h = state.held[plugin];
 		const elsewhere = !mine && h && h.surface === surface && h.composer === composer ? (h.device ?? "another screen") : null;
 		if (!mine && !elsewhere) return none;
-		const k = `${plugin}\n${surface}\n${composer}\n${mine}\n${m?.phase}\n${elsewhere}`;
+		const muted = mine && !!m!.muted;
+		const k = `${plugin}\n${surface}\n${composer}\n${mine}\n${m?.phase}\n${muted}\n${elsewhere}`;
 		let v = cache.get(k);
-		if (!v) cache.set(k, (v = { mine, starting: mine && m!.phase === "starting", elsewhere }));
+		if (!v) cache.set(k, (v = { mine, starting: mine && m!.phase === "starting", muted, elsewhere }));
 		return v;
 	});
 }
@@ -68,7 +69,7 @@ function audio(): AudioContext {
 const WORKLET = `class Capture16k extends AudioWorkletProcessor{constructor(){super();this.ratio=sampleRate/16000;const taps=31,fc=7200/sampleRate;this.fir=new Float32Array(taps);let sum=0;for(let i=0;i<taps;i++){const n=i-(taps-1)/2;const s=n===0?2*fc:Math.sin(2*Math.PI*fc*n)/(Math.PI*n);this.fir[i]=s*(0.54-0.46*Math.cos((2*Math.PI*i)/(taps-1)));sum+=this.fir[i]}for(let i=0;i<taps;i++)this.fir[i]/=sum;this.hist=new Float32Array(taps);this.hi=0;this.filtered=[];this.pos=0;this.out=new Float32Array(320);this.oi=0}process(inputs){const ch=inputs[0]&&inputs[0][0];if(!ch)return true;const taps=this.fir.length;for(let i=0;i<ch.length;i++){this.hist[this.hi]=ch[i];this.hi=(this.hi+1)%taps;let a=0;for(let k=0;k<taps;k++)a+=this.fir[k]*this.hist[(this.hi+k)%taps];this.filtered.push(a)}while(this.pos+1<this.filtered.length){const i=Math.floor(this.pos),f=this.pos-i;this.out[this.oi++]=this.filtered[i]*(1-f)+this.filtered[i+1]*f;this.pos+=this.ratio;if(this.oi===this.out.length){let e=0;for(let j=0;j<this.out.length;j++)e+=this.out[j]*this.out[j];this.port.postMessage({frame:this.out.slice(0),rms:Math.sqrt(e/this.out.length)});this.oi=0}}const d=Math.floor(this.pos);if(d>0){this.filtered.splice(0,d);this.pos-=d}return true}}registerProcessor("capture-16k",Capture16k);`;
 let workletUrl: string | null = null;
 
-type Mic = { close(): void };
+type Mic = { close(): void; mute(on: boolean): void };
 async function openMic(onFrame: (frame: Float32Array, rms: number) => void, onEnded: () => void): Promise<Mic> {
 	const c = audio();
 	await c.resume();
@@ -90,6 +91,10 @@ async function openMic(onFrame: (frame: Float32Array, rms: number) => void, onEn
 	const track = stream.getAudioTracks()[0];
 	track?.addEventListener("ended", onEnded);
 	return {
+		// A disabled track delivers silence and lets the system's microphone indicator go out.
+		mute(on) {
+			if (track) track.enabled = !on;
+		},
 		close() {
 			track?.removeEventListener("ended", onEnded);
 			try {
@@ -238,6 +243,7 @@ function sendChunk(pcm: Int16Array) {
 	rpc.send.voiceAudio({ session: s, pcm: toBase64(pcm) });
 }
 function onFrame(frame: Float32Array, rms: number) {
+	if (state.mine?.muted) return;
 	micLevel = Math.min(1, rms * 8);
 	for (let i = 0; i < frame.length; i++) {
 		chunk[filled++] = Math.max(-32768, Math.min(32767, Math.round(frame[i]! * 32767)));
@@ -324,6 +330,17 @@ export async function startVoice(plugin: string, surface: string, composer: stri
 		?.request("screen")
 		.then((w) => (state.mine?.session === session ? (wake = w) : void w.release()))
 		.catch(() => {});
+}
+
+/** Mute or unmute this view's microphone; the conversation stays on. */
+export function muteVoice(on: boolean) {
+	const m = state.mine;
+	if (!m?.session || !!m.muted === on) return;
+	mic?.mute(on);
+	filled = 0; // a partial chunk from before muting isn't sent after it
+	micLevel = 0;
+	set({ mine: { ...m, muted: on } });
+	rpc.send.voiceMute({ session: m.session, on });
 }
 
 /** End this view's session: the person ended it (End, Esc), or the microphone went away. */

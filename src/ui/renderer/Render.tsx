@@ -391,7 +391,7 @@ export function Render({ node, emit }: { node: Node; emit: Emit }): ReactNode {
 				</Suspense>
 			);
 		case "conversation":
-			return <ConversationView node={node} />;
+			return <ConversationView node={node} emit={emit} />;
 		case "timeline":
 			return <Timeline node={node} emit={emit} />;
 		case "composer":

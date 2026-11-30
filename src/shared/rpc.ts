@@ -79,6 +79,8 @@ export type ToolbeltRPC = {
 			voiceAudio: { session: string; pcm: string };
 			/** A clip finished or was cut short. Times are this view's clock; `at` is when it sent this. */
 			voicePlayed: { session: string; clip: string; outcome: "played" | "stopped"; startedAt?: number; endedAt: number; at: number };
+			/** The person muted this view's microphone, or unmuted it. */
+			voiceMute: { session: string; on: boolean };
 			/** The person ended the session (End, Esc), or this view lost the microphone. */
 			voiceStop: { session: string; reason: import("./protocol").VoiceStopReason };
 		};

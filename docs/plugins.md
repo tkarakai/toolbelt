@@ -434,7 +434,11 @@ render: {
   scroll like a page (settings, lists, cards). A last `composer` child floats over the bottom
   either way, as a raised tray with a send button, and the content scrolls under it. A
   conversation's messages show their `at` as a compact time ("14:03", "Mon 14:03", "Nov 20,
-  14:03"; the full date on hover), on the first message of each run from one side. Forms in a
+  14:03"; the full date on hover), on the first message of each run from one side. A plugin that
+  leaves out older messages gives the conversation `more` (capability `ui.conversation-more`;
+  older hosts refuse it, so test for it), an action drawn as a button above the
+  first message ("Show 40 earlier messages"); when the earlier messages arrive the list keeps its
+  place. Forms in a
   floating window put each label above its control, without a card around them.
 - Switching modes animates. The window keeps the place it first opened in: a bar grows upward
   from its bottom edge into a panel. Opening grows the window out of its sidebar item's icon, and
@@ -483,8 +487,8 @@ it answers in.
   shortcut letter (⌘⇧K for ⌘K) opens the window and starts talking from anywhere but Settings. The
   first time, macOS (or the phone's browser) asks for the microphone. ToolBelt plays a short rising
   tone and the plugin gets `voice.start` with the session, the composer and the device.
-- **The voice strip** replaces the box while a conversation is on: the level, what it's doing, and
-  End. `voice.state` says what: `listening`, `holding` (waiting through a pause: "Still
+- **The voice strip** replaces the box while a conversation is on: the level, what it's doing, Mute
+  and End. In the minimized bar, the window's buttons stay beside it. `voice.state` says what: `listening`, `holding` (waiting through a pause: "Still
   listening…"), `thinking`, `speaking` or `waiting` (for the person, such as an approval); `hint`
   replaces the strip's second line, `words` shows above it what was heard so far, and `note` a short
   line with an optional action (declared, like every action). The plugin renders these as it goes;
@@ -499,15 +503,18 @@ it answers in.
 - **Being talked over.** `ctx.voice.duck(session, true)` plays quieter (about −14 dB) while the plugin
   decides whether the person is interrupting; `duck(session, false)` restores it, and
   `ctx.voice.flush(session)` stops playing and drops what's queued.
+- **Muting.** Mute pauses the microphone without ending the conversation: no audio is sent, the
+  strip says "Muted", and the plugin gets `voice.mute(session, true)`, then `false` on Unmute. A
+  plugin that ends a quiet conversation by itself shouldn't count the muted time.
 - **Ending.** End, or Esc while talking (a second Esc minimizes as usual), ends the session:
   `voice.stop` with reason `person`. A closed window, a dropped connection or a phone that locks
   gives `lost`. `ctx.voice.end(session)` ends it from the plugin (say, after a quiet spell): ToolBelt
   closes the microphone and plays a falling tone. A plugin that stops or crashes loses its session.
 - **One device at a time.** A plugin's microphone is held by the screen that tapped it; the others
-  show "Talking on <device>" without End, and their microphone button is refused while it's held.
+  show "Listening on <device>" without End, and their microphone button is refused while it's held.
   Minimizing the window keeps the conversation; its sidebar item shows a microphone.
 - **Typing.** The strip's keyboard button shows the box again without ending the conversation;
-  "Talking" brings the strip back.
+  "Listening" brings the strip back.
 - `voice.only` draws the strip only, without a text box (recording a voice sample in settings): a
   tray with the placeholder and the microphone until the person taps it.
 
@@ -517,7 +524,7 @@ up the audio. Keep `voice.audio` quick. The plugin's `voice-*` messages have the
 outside the 120 messages per second; `ctx.voice.play` splits large buffers for you. Voice messages
 from a plugin that doesn't declare `ui.voice` stop it. Older hosts ignore `voice` and show the
 plain composer. Test with `fakeHost`: `voiceStart(surface, composer, options?)` returns the session,
-`voiceAudio(session, pcm)`, `voicePlayed(session, clip, outcome?)`, `voiceStop(session, reason?)`, and
+`voiceAudio(session, pcm)`, `voicePlayed(session, clip, outcome?)`, `voiceMute(session, on)`, `voiceStop(session, reason?)`, and
 `voice(session)` lists what the plugin sent (decoded audio, ducking, flushes, its end).
 
 ## Manifest
@@ -564,7 +571,7 @@ explicit targets such as `darwin-arm64` or `darwin-x64`; ship every required bin
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards` ([collapsible cards](#collapsible-cards)), `secrets` ([secrets](#secrets)) and `ui.voice` ([voice](#voice)). Require what cannot be omitted. For optional features, test
+`ui.collapsible-cards` ([collapsible cards](#collapsible-cards)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)) and `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
 `handoffActions` lists plugin action IDs needing host foreground ordering before focusing

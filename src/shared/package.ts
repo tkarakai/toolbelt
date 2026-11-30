@@ -50,6 +50,7 @@ export const CAPABILITIES = [
   "ui.collapsible-cards",
   "secrets",
   "ui.voice",
+  "ui.conversation-more",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,

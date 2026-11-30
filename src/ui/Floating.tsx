@@ -280,7 +280,7 @@ function FloatingItem({ info, row, active }: { info: PluginInfo; row: string; ac
 	const keys = keysOf(info);
 	const talking = useVoiceOn(id);
 	let right: ReactNode = null;
-	if (talking) right = <span className="flex size-5 items-center justify-center rounded-full bg-violet-500/15 text-violet-600 motion-safe:animate-pulse dark:text-violet-300" aria-label="Talking"><Mic className="size-3" /></span>;
+	if (talking) right = <span className="flex size-5 items-center justify-center rounded-full bg-violet-500/15 text-violet-600 motion-safe:animate-pulse dark:text-violet-300" aria-label="Listening"><Mic className="size-3" /></span>;
 	else if (busy && !open) right = <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label="Working" />;
 	else if (f.unread[id]) right = <span className="size-2 rounded-full bg-violet-500" aria-label="New reply" />;
 	else if (info.badge !== null && info.badge !== undefined) right = <span className="tabular-nums">{info.badge}</span>;
@@ -293,7 +293,7 @@ function FloatingItem({ info, row, active }: { info: PluginInfo; row: string; ac
 					aria-pressed={open}
 					aria-keyshortcuts={shortcutOf(info) ? `Meta+${shortcutOf(info)!.toUpperCase()}` : undefined}
 					onClick={() => f.toggle(id)}
-					className={cn(row, "relative", front && active, "before:absolute before:top-1/2 before:left-0.5 before:h-3.5 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-muted-foreground before:opacity-0 before:transition-[opacity,height] before:duration-200", open && "before:opacity-60", front && "before:h-[18px] before:bg-foreground before:opacity-100")}
+					className={cn(row, "relative", front && active, "before:absolute before:top-1/2 before:left-0.5 before:size-[5px] before:-translate-y-1/2 before:rounded-full before:bg-muted-foreground before:opacity-0 before:transition-opacity before:duration-200", open && "before:opacity-60", front && "before:bg-foreground before:opacity-100")}
 				>
 					<Icon name={info.manifest.icon} />
 					<span className="truncate">{info.manifest.name}</span>
@@ -596,6 +596,24 @@ function AskBar({ info, node, emit, focused, onDrag, onMinimize, mobile }: { inf
 	const talking = !!voice && ((voice.mine && !typing) || !!voice.elsewhere);
 	const showSuggestions = (focused || mobile) && !draft && !talking && suggestions.length > 0;
 	const keys = keysOf(info);
+	const tools = (
+		<>
+			{node.actions?.map((a) => (
+				<ShortcutTooltip key={a.id} label={a.label}>
+					<Button variant="ghost" size="icon-sm" aria-label={a.label} disabled={a.disabled} onClick={() => emit(a.id, payloadFor({ kind: "action", action: a.id }))} className="text-muted-foreground">
+						<Icon name={a.icon ?? "circle"} />
+					</Button>
+				</ShortcutTooltip>
+			))}
+			{!mobile && (
+				<ShortcutTooltip label="Minimize to the sidebar" keys="esc">
+					<Button variant="ghost" size="icon-sm" aria-label="Minimize" onClick={onMinimize} className="text-muted-foreground">
+						<Minus />
+					</Button>
+				</ShortcutTooltip>
+			)}
+		</>
+	);
 	const send = (text: string) => {
 		if (!composer || !text.trim() || composer.action.disabled) return;
 		emit(composer.action.id, payloadFor({ kind: "action", action: composer.action.id, composer: composer.id, text: text.trim() }));
@@ -643,8 +661,12 @@ function AskBar({ info, node, emit, focused, onDrag, onMinimize, mobile }: { inf
 				</div>
 			)}
 			{talking && composer && voice ? (
-				<div onPointerDown={onDrag} className={cn("shrink-0", mobile ? "p-2.5" : "cursor-grab p-1.5 active:cursor-grabbing")}>
-					<VoiceStrip node={composer} here={voice} emit={emit} mobile={mobile} onType={() => setTyping(true)} />
+				// The window's buttons stay beside the strip.
+				<div onPointerDown={onDrag} className={cn("flex shrink-0 items-end gap-1", mobile ? "p-2.5" : "cursor-grab p-1.5 active:cursor-grabbing")}>
+					<div className="min-w-0 flex-1">
+						<VoiceStrip node={composer} here={voice} emit={emit} mobile={mobile} onType={() => setTyping(true)} />
+					</div>
+					<div className="flex shrink-0 items-center py-1.5">{tools}</div>
 				</div>
 			) : (
 			<div onPointerDown={onDrag} className={cn("flex shrink-0 items-center gap-2", mobile ? "h-14 pr-2.5 pl-4" : "h-13 cursor-grab pr-2 pl-1.5 active:cursor-grabbing")}>
@@ -688,20 +710,7 @@ function AskBar({ info, node, emit, focused, onDrag, onMinimize, mobile }: { inf
 						<ArrowUp />
 					</Button>
 				)}
-				{node.actions?.map((a) => (
-					<ShortcutTooltip key={a.id} label={a.label}>
-						<Button variant="ghost" size="icon-sm" aria-label={a.label} disabled={a.disabled} onClick={() => emit(a.id, payloadFor({ kind: "action", action: a.id }))} className="text-muted-foreground">
-							<Icon name={a.icon ?? "circle"} />
-						</Button>
-					</ShortcutTooltip>
-				))}
-				{!mobile && (
-					<ShortcutTooltip label="Minimize to the sidebar" keys="esc">
-						<Button variant="ghost" size="icon-sm" aria-label="Minimize" onClick={onMinimize} className="text-muted-foreground">
-							<Minus />
-						</Button>
-					</ShortcutTooltip>
-				)}
+				{tools}
 			</div>
 			)}
 		</>

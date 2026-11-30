@@ -6,6 +6,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { FloatingSurface } from "./floating-context";
 import { Bot, ChevronRight, User, Wrench } from "lucide-react";
 import type { Message, Node } from "../../shared/protocol";
+import { payloadFor } from "../../shared/actions";
 import { cn } from "@/lib/utils";
 import { useZoomLevel, useZoomTarget, ZoomIndicator } from "@/lib/zoom";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -30,9 +31,11 @@ function blocks(messages: Message[]): Block[] {
 	return out;
 }
 
-export function ConversationView({ node }: { node: ConversationNode }) {
+export function ConversationView({ node, emit }: { node: ConversationNode; emit?: (name: string, payload?: unknown) => void }) {
 	const box = useRef<HTMLDivElement>(null);
 	const pinned = useRef(true);
+	// Asking for earlier messages: the distance from the bottom, kept when they arrive above.
+	const fromBottom = useRef<number | null>(null);
 	const [zoom, applyZoom, zoomShownAt] = useZoomLevel("toolbelt.conversationZoom");
 	useZoomTarget(applyZoom);
 	// In a floating window the window is the frame: no border of its own, tighter spacing.
@@ -46,8 +49,13 @@ export function ConversationView({ node }: { node: ConversationNode }) {
 	};
 	useLayoutEffect(() => {
 		const el = box.current;
-		if (el && pinned.current) follow(el);
+		if (!el) return;
+		if (fromBottom.current !== null) {
+			el.scrollTop = el.scrollHeight - fromBottom.current;
+			fromBottom.current = null;
+		} else if (pinned.current) follow(el);
 	}, [node.messages, zoom]);
+	const more = node.more;
 	// Still following when the box or its content changes size (the window is resized, the
 	// floating composer grows over the bottom, a tool call opens at the end).
 	useEffect(() => {
@@ -72,6 +80,20 @@ export function ConversationView({ node }: { node: ConversationNode }) {
 				className={cn("min-h-0 flex-1 overflow-auto", compact ? "px-1 pt-1 pb-[calc(var(--floating-composer-height,0px)+0.75rem)] [scroll-padding-bottom:var(--floating-composer-height,0px)]" : "px-4 py-4")}
 			>
 				<div className={cn("mx-auto flex max-w-3xl flex-col", compact ? "gap-3" : "gap-4")} style={{ zoom }}>
+					{more && emit && (
+						<button
+							type="button"
+							disabled={more.disabled}
+							onClick={() => {
+								const el = box.current;
+								if (el) fromBottom.current = el.scrollHeight - el.scrollTop;
+								emit(more.id, payloadFor({ kind: "action", action: more.id }));
+							}}
+							className="self-center rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-60"
+						>
+							{more.label}
+						</button>
+					)}
 					{!node.messages.length && <p className="py-12 text-center text-sm text-muted-foreground">{node.empty ?? "No messages yet."}</p>}
 					{blocks(node.messages).map((b) => (b.kind === "tools" ? <ToolCalls key={`t${b.items[0].i}`} items={b.items.map((x) => x.m)} compact={compact} /> : compact ? <CompactBubble key={`m${b.i}`} m={b.m} stamped={showsStamp(node.messages, b.i)} /> : <Bubble key={`m${b.i}`} m={b.m} />))}
 				</div>

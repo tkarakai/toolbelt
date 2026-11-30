@@ -39,7 +39,7 @@ export class VoiceRoutes<V> {
     return { session: started.session, rate: VOICE_RATE };
   }
 
-  /** A view's `voiceAudio`, `voicePlayed` or `voiceStop` message; others' sessions are ignored. */
+  /** A view's `voiceAudio`, `voicePlayed`, `voiceMute` or `voiceStop` message; others' sessions are ignored. */
   message(view: V, name: string, payload: unknown) {
     const p = payload as Record<string, unknown> | null;
     if (!p || typeof p !== "object" || typeof p.session !== "string") return;
@@ -57,6 +57,8 @@ export class VoiceRoutes<V> {
       // Onto this Mac's clock: a phone's clock can be off by seconds.
       const skew = Date.now() - at;
       owner?.voicePlayed(session, clip, outcome, typeof startedAt === "number" && Number.isFinite(startedAt) ? Math.round(startedAt + skew) : undefined, Math.round(endedAt + skew));
+    } else if (name === "voiceMute") {
+      if (typeof p.on === "boolean") owner?.voiceMute(session, p.on);
     } else if (name === "voiceStop") {
       owner?.voiceStop(session, p.reason === "lost" ? "lost" : "person");
       this.release(session);

@@ -334,7 +334,8 @@ export type PluginDefinition = {
   /**
    * Voice conversations on composers with `voice` (capability `ui.voice`). `start`: the person
    * tapped the microphone; `audio`: its mono PCM16 at the session's `rate`, about every 60 ms;
-   * `played`: a clip the plugin sent finished or was cut short; `stop`: the session ended on the
+   * `played`: a clip the plugin sent finished or was cut short; `mute`: the person muted the
+   * microphone (no audio meanwhile) or unmuted it; `stop`: the session ended on the
    * host's side (the person ended it, or their device went away). Voice messages are handled in
    * order among themselves, apart from events, so a slow event doesn't hold up the audio (and
    * the other way round): keep `audio` quick and do heavy work off it.
@@ -343,6 +344,7 @@ export type PluginDefinition = {
     start?: (start: VoiceStart, ctx: Context) => void | Promise<void>;
     audio?: (session: string, pcm: Int16Array, ctx: Context) => void | Promise<void>;
     played?: (played: VoicePlayed, ctx: Context) => void | Promise<void>;
+    mute?: (session: string, on: boolean, ctx: Context) => void | Promise<void>;
     stop?: (session: string, reason: VoiceStopReason, ctx: Context) => void | Promise<void>;
   };
   /** Called once after the host said hello. */
@@ -729,6 +731,9 @@ export function definePlugin(
         await def.voice?.played?.(played, ctx);
         break;
       }
+      case "voice-mute":
+        await def.voice?.mute?.(msg.session, msg.on, ctx);
+        break;
       case "voice-stop":
         await def.voice?.stop?.(msg.session, msg.reason, ctx);
         break;

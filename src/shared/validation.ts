@@ -665,6 +665,7 @@ const node: Schema = (v, p) => {
         }),
       ),
       empty: optional(text),
+      more: optional(action),
     }),
     timeline: (v, p) => {
       object({

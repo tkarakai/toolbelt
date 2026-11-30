@@ -1096,6 +1096,12 @@ export class PluginProcess {
     this.send({ type: "voice-played", session, clip, outcome, ...(startedAt !== undefined ? { startedAt } : {}), endedAt });
   }
 
+  /** The person muted the session's microphone, or unmuted it. */
+  voiceMute(session: string, on: boolean) {
+    if (this.voiceSession?.session !== session) return;
+    this.send({ type: "voice-mute", session, on });
+  }
+
   /** The session ends on the host's side: the person ended it, or its device went away. */
   voiceStop(session: string, reason: VoiceStopReason) {
     if (this.voiceSession?.session !== session) return;

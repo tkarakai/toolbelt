@@ -215,6 +215,11 @@ export function fakeHost(def: PluginDefinition) {
 		voicePlayed(session: string, clip: string, outcome: "played" | "stopped" = "played", times: { startedAt?: number; endedAt?: number } = {}) {
 			send({ type: "voice-played", session, clip, outcome, ...(times.startedAt !== undefined ? { startedAt: times.startedAt } : {}), endedAt: times.endedAt ?? Date.now() });
 		},
+		/** Mutes or unmutes a session's microphone, as the person's Mute button does. */
+		async voiceMute(session: string, on: boolean) {
+			send({ type: "voice-mute", session, on });
+			await host.idle();
+		},
 		/** Ends a session on the host's side (the person tapped End, or their device went away). */
 		async voiceStop(session: string, reason: "person" | "lost" = "person") {
 			send({ type: "voice-stop", session, reason });

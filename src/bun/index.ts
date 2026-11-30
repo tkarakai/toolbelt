@@ -421,6 +421,7 @@ function makeRPC() {
         quit: () => Utils.quit(),
         voiceAudio: (payload) => voice.message(rpc, "voiceAudio", payload),
         voicePlayed: (payload) => voice.message(rpc, "voicePlayed", payload),
+        voiceMute: (payload) => voice.message(rpc, "voiceMute", payload),
         voiceStop: (payload) => voice.message(rpc, "voiceStop", payload),
       },
     },
@@ -518,7 +519,7 @@ const remoteAccess = new RemoteAccess({
       if (name === "selectionChanged")
         views.forEach((view) => view.send.selectionChanged(payload as never));
       else if (name === "quit") Utils.quit();
-      else if (name === "voiceAudio" || name === "voicePlayed" || name === "voiceStop") {
+      else if (name === "voiceAudio" || name === "voicePlayed" || name === "voiceMute" || name === "voiceStop") {
         const entry = remoteClients.get(client.id);
         if (entry) voice.message(entry.view, name, payload);
       }
