@@ -186,6 +186,30 @@ export type RevertRecord = {
 	surface: string;
 };
 
+/** Who made a record, as a filled `history` node names them: the person (on the Mac, or a paired device by name) or an agent (by client). */
+export type HistoryNodeActor = { kind: "person"; via: "window" | "popover" | "remote"; device?: string } | { kind: "agent"; client: string };
+
+/**
+ * A record in a filled `history` node (host-filled; a plugin never sends these): its id and journal
+ * entry (`seq`), when and by whom, the field and display text (`••••••` when `sensitive`).
+ * `revertible`: this screen may revert it (the Mac's screens only).
+ */
+export type HistoryNodeRecord = {
+	id: number;
+	seq: number;
+	at: number;
+	by: HistoryNodeActor;
+	kind: "change" | "add" | "remove";
+	field?: string;
+	from?: string;
+	to?: string;
+	sensitive?: true;
+	revertible?: true;
+};
+
+/** A `history` node as the host fills it: the row's newest records, and whether older ones follow. */
+export type FilledHistory = Extract<Node, { type: "history" }> & { records: HistoryNodeRecord[]; more: boolean };
+
 /** The most folders a `history` declaration may exclude, and the longest path. */
 export const HISTORY_LIMITS = { exclude: 64, path: 256 } as const;
 
@@ -972,6 +996,16 @@ export type Node =
 	 * with `single`, one line sent with ↵. `key` focuses it from the rest of the surface.
 	 */
 	| { type: "composer"; id: string; action: Action; placeholder?: string; single?: boolean; key?: string }
+	/**
+	 * Capability `ui.history`: a row's per-record history (docs/plugins.md, "The history element"),
+	 * meant for a row's details (`pane`). The host fills it before the tree goes anywhere: a
+	 * read-only timeline of the row's records, newest first, 20 at a time, each with when, who, the
+	 * field and `from → to` (sensitive values masked); on the Mac, revertible records get a Revert
+	 * button (a host action, not a plugin event). `row`: the row's id, as records name it; `empty`:
+	 * what it says when the row has no records. Older hosts don't offer `ui.history`: check
+	 * `ctx.capabilities.has("ui.history")` and leave the node out there.
+	 */
+	| { type: "history"; id?: string; row: string; title?: string; empty?: string }
 	/** One choice of a few, as a segmented control; changes arrive as `field` events. */
 	| { type: "segmented"; id: string; value: string; label?: string; options: { value: string; label: string; icon?: string; tooltip?: string }[] }
 	/**

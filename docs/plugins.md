@@ -533,7 +533,8 @@ explicit targets such as `darwin-arm64` or `darwin-x64`; ship every required bin
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards` ([collapsible cards](#collapsible-cards)) and `secrets` ([secrets](#secrets)). Require what cannot be omitted. For optional features, test
+`ui.collapsible-cards` ([collapsible cards](#collapsible-cards)), `secrets` ([secrets](#secrets)) and `ui.history`
+([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
 `handoffActions` lists plugin action IDs needing host foreground ordering before focusing
@@ -711,7 +712,8 @@ definePlugin({
   which the person sees as such.
 - A change with several records (a bulk snooze of five tasks) is reverted as a whole: ToolBelt
   sends each record in turn and reports the ones that didn't go back.
-- Only the person on the Mac reverts in this version; agents and paired devices can't.
+- Only the person on the Mac reverts in this version, from a row's history (below) or the History
+  screen; agents and paired devices can't. Agents read history (`read_history`).
 - **Protocol.** The host sends `{ type: "revert", id, record, origin: "person" }` and the SDK
   answers with a `result` for that `id`: handled with `records`, not handled with the refusal in
   `error`, or handled with `error` when it failed. Toasts and records sent while `onRevert` runs
@@ -722,6 +724,45 @@ definePlugin({
   them (one that doesn't fit lands in `invalid`); `fakeHost(plugin).revert({ row, name, revert,
   … })` sends a revert and resolves the same way; `revertible(action)` says whether the action is
   declared `revert: true`.
+
+### The history element
+
+With `ui.history`, place a `history` node in a row's details (its `pane`) and ToolBelt shows that
+row's records there:
+
+```ts
+render: {
+  "screen:main": (ctx) => page({
+    rows: tasks.map((t) => ({
+      id: t.id,
+      cells: { title: t.title },
+      pane: [
+        taskForm(t),
+        // ToolBelt fills it; leave it out where the host doesn't offer ui.history.
+        ...(ctx.capabilities.has("ui.history") ? [{ type: "card", title: "History", children: [{ type: "history", row: t.id }] }] : []),
+      ],
+    })),
+  }),
+},
+```
+
+`{ type: "history", row, id?, title?, empty? }`: `row` is the row's id as your records name it;
+`empty` is what it says when the row has none (default "No changes recorded yet."). ToolBelt fills
+the node before the tree goes anywhere (the window, the popover, paired devices and agents): a
+read-only timeline of the row's records, newest first, 20 at a time with **Show more**. Each shows
+when, who (You, a paired device's name, or the agent), the field and `from → to`, with sensitive
+values masked. On the Mac, each revertible record has **Revert**, a ToolBelt action that never
+reaches your `onEvent`: it asks the person, then reverts the record as in "Records and revert" and
+shows the outcome, or your refusal's message. Paired devices show the timeline without Revert. The
+timeline updates when records change (a field edit appears once its 10 s journal window closes). The
+node renders anywhere, but belongs in a row's details. ToolBelt replaces whatever else the node
+carries with the records, so a plugin can't show records of its own through it. Agents read the
+records in `read_screen` (with details) and through `read_history`.
+
+The capability is additive to protocol 3: hosts without it don't offer `ui.history` and reject a
+render with the node (an unknown node type), so leave it out unless `ctx.capabilities.has("ui.history")`;
+`fakeHost(plugin).hello(capabilities)` without it tests that. Records and revert work without
+the node; the person then reverts from the History screen.
 
 ### Data that snapshots well
 

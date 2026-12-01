@@ -30,6 +30,8 @@ export type ToolbeltRPC = {
 			agents: { params: import("./agents").AgentsRequest; response: import("./agents").AgentsState | import("./agents").AuditPage | import("./agents").ApprovalDetails | null };
 			/** The History screen and Settings' history controls (docs/architecture.md, "History"); the Mac's window only. Changes arrive as `historyChanged`. */
 			history: { params: import("./history").HistoryRequest; response: import("./history").HistoryResponse };
+			/** Older records of a row a `history` node shows on that surface ("Show more"), newest first; every person's screen. */
+			rowHistory: { params: Surface & { row: string; before?: number }; response: { records: import("./protocol").HistoryNodeRecord[]; more: boolean } };
 			/** The UI build the server is serving (remote connections), null inside the app. */
 			buildId: { params: {}; response: string | null };
 			setAppearance: { params: { theme?: string; mode?: string }; response: true };

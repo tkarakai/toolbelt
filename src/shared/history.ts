@@ -11,7 +11,21 @@ export type { HistoryRecord };
  * `field` (a form field's label) and `titles` (row id → title) are what the plugin's screens call
  * them now, or called them earlier while ToolBelt ran, when they're known.
  */
-export type HistoryEntry = Omit<JournalEntry, "hash" | "event"> & { label?: string; field?: string; titles?: Record<string, string> };
+export type HistoryEntry = Omit<JournalEntry, "hash" | "event"> & {
+	label?: string;
+	field?: string;
+	titles?: Record<string, string>;
+	/** An agent's change: its event id, which its agent audit entry names too (`AuditFilter.event`). */
+	event?: string;
+	/** How many records it has, and how many of them can be reverted (absent: none). */
+	records?: number;
+	revertible?: number;
+	/** A `toolbelt:revert`: the change it reverted, named as the screens name it. */
+	reverted?: RevertedEntry;
+};
+
+/** The change a `toolbelt:revert` entry reverted (and, for a revert of a revert, the one before). */
+export type RevertedEntry = { seq: number; at?: number; name: string; label?: string; field?: string; reverted?: RevertedEntry };
 
 /** Whose changes: everyone, the person on the Mac, paired devices, any agent, or one agent (by client name). */
 export type HistoryActorFilter = "anyone" | "you" | "devices" | "agents" | `agent:${string}`;

@@ -213,6 +213,17 @@ export class CliAdapter implements ChannelAdapter {
 			case "list_plugins":
 				known([]);
 				return ["plugins", ...json];
+			case "read_history":
+				known(["plugin", "row", "since", "by", "limit"]);
+				return [
+					"history",
+					String(args.plugin),
+					...(args.row !== undefined ? ["--row", String(args.row)] : []),
+					...(args.since !== undefined ? ["--since", String(args.since)] : []),
+					...(args.by !== undefined ? ["--by", String(args.by)] : []),
+					...(args.limit !== undefined ? ["--limit", String(args.limit)] : []),
+					...json,
+				];
 			case "list_screens":
 				known(["plugin"]);
 				return ["screens", ...(args.plugin ? [String(args.plugin)] : []), ...json];

@@ -264,6 +264,23 @@ export class RecordStore {
 		);
 	}
 
+	/** Per journal entry among `seqs`: how many records it has, and how many can be reverted. */
+	summaries(seqs: readonly number[]): Map<number, { records: number; revertible: number }> {
+		const out = new Map<number, { records: number; revertible: number }>();
+		if (!seqs.length) return out;
+		return this.guard("read", out, (db) => {
+			// One query per 500 seqs, well under SQLite's variable limit.
+			for (let i = 0; i < seqs.length; i += 500) {
+				const chunk = seqs.slice(i, i + 500);
+				const rows = db
+					.query<{ seq: number; n: number; r: number }, number[]>(`SELECT seq, count(*) AS n, sum(revertible) AS r FROM records WHERE seq IN (${chunk.map(() => "?").join(",")}) GROUP BY seq`)
+					.all(...chunk);
+				for (const row of rows) out.set(row.seq, { records: row.n, revertible: row.r ?? 0 });
+			}
+			return out;
+		});
+	}
+
 	/** How many records there are. */
 	count(): number {
 		return this.guard("read", 0, (db) => db.query<{ n: number }, []>("SELECT count(*) AS n FROM records").get()!.n);

@@ -29,6 +29,8 @@ toolbelt read <plugin> <screen> --table <id> --offset 100    # next page of a lo
 toolbelt read <plugin> <screen> --table <id> --parent <row id>   # a row's child rows
 toolbelt search <words…> [--plugin <id>]   # lines mentioning all words, across screens
 toolbelt plugins                     # installed plugins and available plugin updates
+toolbelt history <plugin> --by me --since 1d   # what changed: who, what, before → after
+toolbelt history <plugin> --row <row id>       # one row's changes, newest first
 toolbelt act <plugin> <screen> <action> --row <row id>   # run an action (id or label)
 toolbelt act <plugin> <screen> <action> --row a --row b  # a bulk action on several rows
 toolbelt fill <plugin> <screen> <form> --set Title="Buy milk" --set Store=Bakery
@@ -89,6 +91,16 @@ request was refused or failed (unknown plugin, screen, table or option, plugin n
 - `search` lists screens it couldn't read: matches there are unknown, not absent.
 - Values marked `••••••` are secrets ToolBelt keeps from agents (fields the plugin marks
   sensitive, and anything that looks like a token or password, such as in command lines).
+
+## History
+
+- `history <plugin>` lists what changed through the plugin's screens, newest first: when, who
+  (the person, a paired device, an agent, `(you)` for yours), what (the action or field), the rows
+  it touched, how it went, and each row's and field's value before and after (`••••••` for
+  sensitive ones). `--by me --since 1d` answers "what did you change yesterday?"; `--row` narrows
+  to one row; a row's drawer shows its newest changes under History in `read --details`.
+- You can't revert or restore. When the person wants a change undone, tell them which one: they
+  revert it in ToolBelt (Revert in the row's History, or the History screen).
 
 ## Limits
 

@@ -1275,7 +1275,7 @@ describe("agent socket", () => {
 		c.send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
 		const tools = (await c.reply(2)).result.tools;
 		// A fixed list in a fixed order.
-		expect(tools.map((t: { name: string }) => t.name)).toEqual(["toolbelt_status", "list_screens", "read_screen", "search_screens", "show_screen", "list_plugins", "run_action", "fill_form"]);
+		expect(tools.map((t: { name: string }) => t.name)).toEqual(["toolbelt_status", "list_screens", "read_screen", "search_screens", "show_screen", "list_plugins", "read_history", "run_action", "fill_form"]);
 		expect(tools.filter((t: { annotations: { readOnlyHint: boolean } }) => !t.annotations.readOnlyHint).map((t: { name: string }) => t.name)).toEqual(["show_screen", "run_action", "fill_form"]);
 		c.send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "read_screen", arguments: { plugin: "tasks" } } });
 		const read = (await c.reply(3)).result;

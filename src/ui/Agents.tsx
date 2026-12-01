@@ -15,6 +15,7 @@ import { agentAudit, agentsRequest, useAgents } from "./lib/store";
 import { usePersisted } from "./lib/uistate";
 import { connectCommands, type CommandTab } from "./lib/agent-commands";
 import { AgentActivity } from "./AgentActivity";
+import { useActivityLink } from "./lib/activity-link";
 import { OPERATION_LABELS, type AgentAccess, type AgentPlugin, type AgentsState } from "../shared/agents";
 
 const ACCESS_LABEL: Record<AgentAccess, string> = { none: "No access", read: "Read only", act: "Read and act" };
@@ -37,7 +38,12 @@ async function run(request: Parameters<typeof agentsRequest>[0]) {
 export function AgentsSettings() {
 	const state = useAgents();
 	const [remembered, remember] = usePersisted<string>("toolbelt.agents-tab", "access");
-	const tab = TABS.some((t) => t.id === remembered) ? remembered : "access"; // also an older "general" or "plugins"
+	// The History screen's link to an agent change opens Activity on it.
+	const link = useActivityLink();
+	useEffect(() => {
+		if (link && remembered !== "activity") remember("activity");
+	}, [link, remembered, remember]);
+	const tab = link ? "activity" : TABS.some((t) => t.id === remembered) ? remembered : "access"; // also an older "general" or "plugins"
 	if (!state) return <p className="px-1 text-sm text-muted-foreground">Reading agent settings…</p>;
 	return (
 		<Tabs value={tab} onValueChange={remember} className="gap-6">

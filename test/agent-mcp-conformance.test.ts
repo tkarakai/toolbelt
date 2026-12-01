@@ -63,6 +63,13 @@ describe("MCP conformance", () => {
 		expect(read({ plugin: "desk", view: "person" })).toBe(true);
 		expect(read({ plugin: "desk", view: "mine" })).toBe(false);
 		expect(read({ plugin: "desk", view: { colour: "red" } })).toBe(false);
+		const history = ajv.compile(tools.find((t: { name: string }) => t.name === "read_history").inputSchema);
+		expect(history({ plugin: "desk", row: "t1", since: "24h", by: "me", limit: 5, format: "json" })).toBe(true);
+		expect(history({ plugin: "desk", by: "someone" })).toBe(false);
+		expect(history({ plugin: "desk", limit: 0 })).toBe(false);
+		expect(history({ row: "t1" })).toBe(false);
+		// Agents read history; reverting and restoring stay the person's: no tool does either.
+		expect(tools.map((t: { name: string }) => t.name).filter((n: string) => /revert|restore/.test(n))).toEqual([]);
 	});
 
 	test("JSON-RPC errors: unknown method, unknown tool, invalid request; notifications get no reply", async () => {
@@ -104,6 +111,7 @@ describe("MCP conformance", () => {
 			["read_screen", { plugin: "kit", screen: "updates", max_rows: 2, details: false }],
 			["search_screens", { query: "job" }],
 			["list_plugins", {}],
+			["read_history", { plugin: "desk" }],
 		];
 		for (const [name, args] of calls) {
 			const text = (await request("tools/call", { name, arguments: args })).result;

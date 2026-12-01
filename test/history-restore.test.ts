@@ -440,8 +440,11 @@ describe("the restore preview", () => {
 		expect(r.service.entries().entries.at(-1)).toMatchObject({ label: "Add update", titles: { r1: "Write report", r2: "Plan launch" } });
 		shown = { actions: new Map(), fields: new Map(), rows: new Map([["r1", "Write the report"]]) };
 		expect(r.service.entries().entries.at(-1)!.titles!.r1).toBe("Write the report");
-		// ToolBelt's own entries are named by the screen.
+		// ToolBelt's own entries are named by the screen; only their rows take the plugin's titles.
 		r.journal.host({ at: Date.now(), event: "tx", actor: YOU, plugin: PLUGIN, surface: HISTORY_SURFACE, name: "toolbelt:restore", effect: "write", outcome: "ok", rows: ["r1"] });
-		expect(r.service.entries({ limit: 1 }).entries[0]).not.toHaveProperty("titles");
+		const own = r.service.entries({ limit: 1 }).entries[0]!;
+		expect(own).not.toHaveProperty("label");
+		expect(own).not.toHaveProperty("field");
+		expect(own.titles).toEqual({ r1: "Write the report" });
 	});
 });

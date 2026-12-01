@@ -1,6 +1,6 @@
 // Plugin trees as agents read them (docs/agent-interface.md): compact text, or the tree as JSON, both
 // with sensitive values masked and long tables paged. Pure: no host state.
-import type { Action, ActionDeclaration, Cell, Dot, Field, FormDeclaration, GroupLabel, Node, Row, Section, Tag } from "../../shared/protocol";
+import type { Action, ActionDeclaration, Cell, Dot, Field, FilledHistory, FormDeclaration, GroupLabel, HistoryNodeActor, Node, Row, Section, Tag } from "../../shared/protocol";
 import { labelled } from "./names";
 
 export const MASK = "••••••";
@@ -147,6 +147,21 @@ export function redact<T>(value: T): T {
 		);
 	}
 	return out as T;
+}
+
+/** Who made a record, for an agent: the person (on a paired device, by name) or an agent. */
+export function recordWho(by: HistoryNodeActor | { kind: "person"; via: string; device?: string } | { kind: "agent"; client: string }): string {
+	if (by.kind === "agent") return `${by.client} (agent)`;
+	if (by.via === "remote") return `the person on ${by.device ?? "a paired device"}`;
+	return by.via === "popover" ? "the person (menu bar)" : "the person";
+}
+
+/** What a record changed: "Title: \"a\" → \"b\"", "added Label: \"x\"", "removed". */
+export function changeText(r: { kind: string; field?: string; from?: string; to?: string }): string {
+	const q = (t: string | undefined) => (t === undefined || t === "" ? "(empty)" : JSON.stringify(clip(t, 300)));
+	if (r.kind === "add") return `added${r.field ? ` ${r.field}` : ""}${r.to ? `: ${q(r.to)}` : ""}`;
+	if (r.kind === "remove") return `removed${r.field ? ` ${r.field}` : ""}${r.from ? `: ${q(r.from)}` : ""}`;
+	return `${r.field ? `${r.field}: ` : ""}${q(r.from)} → ${q(r.to)}`;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -643,6 +658,17 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 				out.lines.push(`- ${when(e.at, now)}${e.author ? ` · ${oneLine(e.author)}` : ""}${e.title ? ` · ${oneLine(e.title)}` : ""}: ${oneLine(clip(e.text, 600))}`);
 			if (node.entries.length > opts.maxRows) out.lines.push(`(showing ${opts.maxRows} of ${node.entries.length})`);
 			return;
+		case "history": {
+			// A row's records, as the host filled them (sensitive values masked).
+			const h = node as FilledHistory;
+			const records = Array.isArray(h.records) ? h.records : [];
+			if (opts.drawer && !records.length) return;
+			if (!underHeading(out)) out.lines.push("", records.length ? `## ${h.title ?? "History"}: ${records.length}${h.more ? "+" : ""} change${records.length === 1 && !h.more ? "" : "s"}, newest first` : `## ${h.title ?? "History"}`);
+			if (!records.length) out.lines.push(`(empty: ${h.empty ?? "no changes recorded"})`);
+			for (const r of records.slice(0, opts.maxRows)) out.lines.push(`- ${when(r.at, now)} · ${recordWho(r.by)}: ${oneLine(changeText(r))}`);
+			if (records.length > opts.maxRows || h.more) out.lines.push(`(older changes: read_history with row "${h.row}")`);
+			return;
+		}
 		case "composer":
 			return;
 		case "segmented":

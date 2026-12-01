@@ -11,6 +11,7 @@ import { OptionsField } from "./OptionsField";
 import { DateTimeField } from "./DateTimeField";
 import { DurationField } from "./DurationField";
 import { Timeline } from "./Timeline";
+import { HistoryTimeline } from "./HistoryTimeline";
 import { Composer, InlineMarkdown, MarkdownBox, PaneRow, leaveToCollection } from "./compose";
 import { Frozen, MarkNote, Marked, Marks, ReadOnly, markAt, useMark, withoutActions } from "./read-only";
 import type { ApprovalDetails } from "../../shared/agents";
@@ -23,7 +24,7 @@ import type { ApprovalDetails } from "../../shared/agents";
 // back to the list, toolbar actions' own keys. Dialogs: the first field has focus; ↵ / ⌘↵ save.
 import { createContext, Fragment, lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Copy, Maximize2, Minimize2, MoreHorizontal, PanelRight, PanelRightClose, PanelRightOpen, RotateCcw, Search, X } from "lucide-react";
-import type { EnvironmentEntry, Action, Cell, Column, DetailItem, Dialog as DialogNode, Dot as DotNode, Field, Filter, GroupLabel, Mark, Node, Row, Section, Tag, TagValue, OptionItem, Target, Tone } from "../../shared/protocol";
+import type { EnvironmentEntry, FilledHistory, Action, Cell, Column, DetailItem, Dialog as DialogNode, Dot as DotNode, Field, Filter, GroupLabel, Mark, Node, Row, Section, Tag, TagValue, OptionItem, Target, Tone } from "../../shared/protocol";
 import { dotClass, dotSpec, pillClass, shadeStyle, styleClass, textClass } from "./colors";
 import { duration, refreshEvery, relative } from "../../shared/time";
 import { selectionKey } from "../../shared/navigation";
@@ -394,6 +395,8 @@ export function Render({ node, emit }: { node: Node; emit: Emit }): ReactNode {
 			return <ConversationView node={node} />;
 		case "timeline":
 			return <Timeline node={node} emit={emit} />;
+		case "history":
+			return <HistoryTimeline node={node as FilledHistory} />;
 		case "composer":
 			return readOnly ? null : <Composer node={node} emit={emit} />;
 		case "segmented":

@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import type { HistoryDeclaration } from "../shared/protocol";
 import type { EventSettled } from "./host";
 import type { JournalEntry } from "./journal";
-import { RECORDS_CAP, RecordStore, recordsOf, type NewRecord } from "./history-records";
+import { RECORDS_CAP, RECORDS_FILE, RecordStore, recordsOf, type HistoryRecord, type NewRecord } from "./history-records";
 import { cloneData, differs, prune, PieceStore, type CutStats, type PruneResult, type RestoreRecordMark, type Snapshot, type SnapshotReason } from "./history-store";
 import type { RestoreActor, RestoreSource } from "./packages";
 
@@ -33,6 +33,8 @@ export type HistorySource = {
 	hold<T>(plugin: string, work: () => Promise<T>): Promise<T>;
 	/** Null when the plugin isn't known. */
 	info(plugin: string): PluginHistoryInfo | null;
+	/** The plugin's records changed (kept, pruned, deleted): screens with `history` nodes refill. */
+	recordsChanged?(plugin: string): void;
 };
 
 export type PluginHistoryStatus = {
@@ -123,7 +125,24 @@ export class History {
 	/** Keeps records under a journal entry's seq (a revert's too). Returns their ids. */
 	keepRecords(entry: Pick<JournalEntry, "plugin" | "seq" | "at" | "actor">, records: NewRecord[]): number[] {
 		if (!records.length) return [];
-		return this.records(entry.plugin).insert(entry.seq, entry.at, entry.actor, records);
+		const ids = this.records(entry.plugin).insert(entry.seq, entry.at, entry.actor, records);
+		if (ids.length) this.recordsChanged(entry.plugin);
+		return ids;
+	}
+
+	/** Tells the plugin host the plugin's records changed (never throws). */
+	private recordsChanged(plugin: string) {
+		try {
+			this.source?.recordsChanged?.(plugin);
+		} catch (error) {
+			this.log(`can't redraw ${plugin}'s history: ${error instanceof Error ? error.message : String(error)}`);
+		}
+	}
+
+	/** A row's records, newest first (`history` nodes): none, without opening anything, when the plugin has no records yet. */
+	rowRecords(plugin: string, row: string, limit: number, before?: number): { records: HistoryRecord[]; more: boolean } {
+		if (!this.recordStores.has(plugin) && !existsSync(join(this.root, plugin, RECORDS_FILE))) return { records: [], more: false };
+		return this.records(plugin).byRow(row, { limit, ...(before !== undefined ? { before } : {}) });
 	}
 
 	private state(plugin: string): PluginState {
@@ -273,7 +292,7 @@ export class History {
 	/** Prunes one plugin's store and its records now (call inside its queue). */
 	private prunePlugin(plugin: string): PruneResult | null {
 		// Records first: they don't depend on the snapshots, and never fail the run (RecordStore catches).
-		this.records(plugin).prune(this.now(), this.opts.recordsCap?.() ?? RECORDS_CAP);
+		if (this.records(plugin).prune(this.now(), this.opts.recordsCap?.() ?? RECORDS_CAP)) this.recordsChanged(plugin);
 		try {
 			const r = prune(this.store(plugin), { now: this.now(), cap: this.opts.cap?.() ?? DEFAULT_CAP, protect: this.protectedSnapshots(plugin) });
 			this.state(plugin).bytes = r.size;
@@ -313,6 +332,7 @@ export class History {
 			rmSync(join(this.root, plugin), { recursive: true, force: true });
 			this.stores.delete(plugin);
 			this.states.delete(plugin);
+			this.recordsChanged(plugin);
 		}).catch((error) => this.log(`can't delete the history of ${plugin}: ${error instanceof Error ? error.message : String(error)}`));
 	}
 

@@ -30,6 +30,8 @@ import {
 	type RestorePreview,
 	type RestoreResult,
 	type RevertResult,
+	type RevertedEntry,
+	type HistoryRecord,
 } from "../shared/history";
 
 /** The surface a ToolBelt change is journaled under. */
@@ -118,11 +120,12 @@ export class HistoryService {
 
 	/** An entry with its action's or field's label and its rows' titles, where the screens name them. */
 	private named(e: HistoryEntry, names: Map<string, ScreenNames>): HistoryEntry {
-		if (e.name.startsWith("toolbelt:")) return e;
 		let n = names.get(e.plugin);
 		if (!n) names.set(e.plugin, (n = this.namesOf(e.plugin)));
-		const label = n.actions.get(e.name);
-		const field = label ? undefined : n.fields.get(e.name);
+		// ToolBelt's own changes (a revert's rows) get row titles, never a plugin's action names.
+		const own = e.name.startsWith("toolbelt:");
+		const label = own ? undefined : n.actions.get(e.name);
+		const field = label || own ? undefined : n.fields.get(e.name);
 		const titles = Object.fromEntries((e.rows ?? []).flatMap((id) => (n.rows.has(id) ? [[id, n.rows.get(id)!]] : [])));
 		return { ...e, ...(label ? { label } : {}), ...(field ? { field } : {}), ...(Object.keys(titles).length ? { titles } : {}) };
 	}
@@ -177,8 +180,74 @@ export class HistoryService {
 			before: q.before,
 			match: (e) => (!plugins || plugins.has(e.plugin)) && matchesActors(e.actor, q.actors),
 		});
+		return { entries: this.described(found.slice(0, limit)), more: found.length > limit };
+	}
+
+	/**
+	 * Journal entries as the History screen and agents get them: named as the screens name things,
+	 * an agent's with its event id (its audit entry names it too), with how many records each has
+	 * and how many can be reverted, and a revert's with the change it reverted.
+	 */
+	private described(found: JournalEntry[]): HistoryEntry[] {
 		const names = new Map<string, ScreenNames>();
-		return { entries: found.slice(0, limit).map((e) => this.named(entryOf(e), names)), more: found.length > limit };
+		const counts = new Map<string, Map<number, { records: number; revertible: number }>>();
+		for (const plugin of new Set(found.map((e) => e.plugin)))
+			if (existsSync(join(this.o.history.root, plugin, "records.sqlite")))
+				counts.set(plugin, this.o.history.records(plugin).summaries(found.filter((e) => e.plugin === plugin).map((e) => e.seq)));
+		const reverted = this.revertedOf(found, names);
+		return found.map((e) => {
+			const c = counts.get(e.plugin)?.get(e.seq);
+			return {
+				...this.named(entryOf(e), names),
+				...(e.actor.kind === "agent" ? { event: e.event } : {}),
+				...(c?.records ? { records: c.records } : {}),
+				...(c?.revertible ? { revertible: c.revertible } : {}),
+				...(e.revert ? { reverted: reverted.get(e.revert.seq) ?? { seq: e.revert.seq, name: "" } } : {}),
+			};
+		});
+	}
+
+	/** The changes `toolbelt:revert` entries reverted (two levels: a revert of a revert names both), by seq. */
+	private revertedOf(found: JournalEntry[], names: Map<string, ScreenNames>, depth = 0): Map<number, RevertedEntry> {
+		const out = new Map<number, RevertedEntry>();
+		const wanted = new Set(found.flatMap((e) => (e.revert ? [e.revert.seq] : [])));
+		if (!wanted.size || depth > 1) return out;
+		const lowest = Math.min(...wanted);
+		const originals = this.o.journal.read(wanted.size, { match: (e) => wanted.has(e.seq), stop: (e) => e.seq < lowest });
+		const deeper = this.revertedOf(originals, names, depth + 1);
+		for (const o of originals) {
+			const n = this.named(entryOf(o), names);
+			out.set(o.seq, {
+				seq: o.seq,
+				at: o.at,
+				name: o.name,
+				...(n.label ? { label: n.label } : {}),
+				...(n.field ? { field: n.field } : {}),
+				...(o.revert && deeper.has(o.revert.seq) ? { reverted: deeper.get(o.revert.seq)! } : {}),
+			});
+		}
+		return out;
+	}
+
+	/**
+	 * The plugin's journal entries for agents (`read_history`), newest first: only `row`'s (entries
+	 * that name it), from `since` on, made by whom `by` keeps; each with its records, masked as
+	 * reads always are (never revert payloads).
+	 */
+	agentEntries(plugin: string, q: { row?: string; since?: number; by?: (actor: JournalEntry["actor"]) => boolean; limit?: number } = {}): { entries: (HistoryEntry & { changes: HistoryRecord[] })[]; more: boolean } {
+		const limit = Math.max(1, Math.min(100, Math.floor(q.limit ?? 20)));
+		// A field edit the journal still holds (coalescing) is written first, so the read has it.
+		this.o.journal.commit(plugin);
+		const found = this.o.journal.read(limit + 1, {
+			match: (e) => e.plugin === plugin && (q.row === undefined || (e.rows ?? []).includes(q.row)) && (q.by?.(e.actor) ?? true),
+			...(q.since !== undefined ? { stop: (e: JournalEntry) => e.at < q.since! - 60_000 } : {}),
+		}).filter((e) => q.since === undefined || e.at >= q.since);
+		const page = found.slice(0, limit);
+		const store = existsSync(join(this.o.history.root, plugin, "records.sqlite")) ? this.o.history.records(plugin) : null;
+		return {
+			entries: this.described(page).map((e) => ({ ...e, changes: store ? store.bySeq(e.seq) : [] })),
+			more: found.length > limit,
+		};
 	}
 
 	/**

@@ -49,6 +49,7 @@ export const CAPABILITIES = [
   "ui.floating",
   "ui.collapsible-cards",
   "secrets",
+  "ui.history",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,

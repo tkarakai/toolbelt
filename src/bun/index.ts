@@ -31,6 +31,7 @@ import { PluginHost, configDir, type PersonActor } from "./host";
 import { ChangeJournal } from "./journal";
 import { History, MAINTENANCE_MS, historyRoute } from "./history";
 import { HistoryService, recordRestore } from "./history-service";
+import { forDevice } from "./history-node";
 import { EventRoutes } from "./event-routes";
 import { PATHS } from "electrobun/main";
 import { PackageManager, type Installed } from "./packages";
@@ -221,6 +222,8 @@ const historyService = new HistoryService({
 // ── agent interface (docs/agent-interface.md) ─────────────────────────────────────
 const agents = createAgentInterface({
   host,
+  // read_history reads the journal and per-record history.
+  history: historyService,
   settings: () => settings.agents,
   save: (next) => {
     settings = { ...settings, agents: next };
@@ -294,6 +297,10 @@ const remoteDevices = new WeakMap<View, string>();
 /** The view that sent each recent plugin event: its navigation goes back there. */
 const eventViews = new EventRoutes<View>();
 /** Who an event from this view comes from, for the host's records. */
+/** A tree as a view gets it: paired devices' without Revert in `history` nodes (src/bun/history-node.ts). */
+function treeFor<T>(view: View, tree: T): T {
+  return remoteViews.has(view) ? forDevice(tree) : tree;
+}
 function actorOf(view: View): PersonActor {
   if (remoteViews.has(view)) {
     const device = remoteDevices.get(view);
@@ -345,9 +352,9 @@ function requestHandlers(view: () => View): RequestHandlers {
         open: ({ plugin, surface }) => {
           const surfaces = opened.get(view());
           const key = `${plugin}\n${surface}`;
-          if (!surfaces || surfaces.has(key)) return host.tree(plugin, surface);
+          if (!surfaces || surfaces.has(key)) return treeFor(view(), host.tree(plugin, surface));
           surfaces.add(key);
-          return host.open(plugin, surface);
+          return treeFor(view(), host.open(plugin, surface));
         },
         close: ({ plugin, surface }) => {
           if (opened.get(view())?.delete(`${plugin}\n${surface}`)) host.close(plugin, surface);
@@ -400,6 +407,8 @@ function requestHandlers(view: () => View): RequestHandlers {
           if (remoteViews.has(view())) throw new Error("History is available on the Mac");
           return historyService.handle(request, actorOf(view()));
         },
+        // Every person's screen pages a row's history; paired devices get it without Revert.
+        rowHistory: ({ plugin, surface, row, before }) => host.rowHistory(plugin, surface, row, typeof before === "number" ? before : undefined, remoteViews.has(view())),
         buildId: () => (remoteViews.has(view()) ? buildIdOf(remoteRoot) : null),
         setAppearance: ({ theme, mode }) => {
           settings = {
@@ -481,7 +490,7 @@ host.subscribe({
   plugins: (list) => views.forEach((v) => v.send.plugins(list)),
   // People's screens show the person's instance; agent instances are the agent interface's.
   tree: (plugin, surface, tree, instance) => {
-    if (instance === PERSON) views.forEach((v) => v.send.tree({ plugin, surface, tree }));
+    if (instance === PERSON) views.forEach((v) => v.send.tree({ plugin, surface, tree: treeFor(v, tree) }));
   },
   // An agent's event: its toasts reach the person only for changes (as from the agent), its
   // clipboard text and navigation never (the agent gets them in its result).

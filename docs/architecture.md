@@ -465,7 +465,7 @@ prevent them, and removing the newest entries can't be told from never having wr
 **Reading.** The History screen (the `history` request, newest first, filtered by plugin and by
 who, paged by `seq`; see "History"), the restore preview (`since`: a plugin's entries after a seq),
 the debug API (`/journal`, see [maintenance.md](maintenance.md#debugging)), which reads the newest
-entries across files, and tests read it. No operation, for agents, the person, the debug API, the
+entries across files, agents' `read_history` (with each entry's records) and tests read it. No operation, for agents, the person, the debug API, the
 CLI, renderer RPC or remote clients, edits or deletes entries.
 
 ## History
@@ -474,8 +474,8 @@ CLI, renderer RPC or remote clients, edits or deletes entries.
 0700, beside `data/<id>/`), a store of pieces (`PieceStore`, `src/bun/history-store.ts`). The host
 manages it; plugins only declare what to leave out. The person restores a plugin's data from a
 snapshot on the History screen (below). Per-record history (below) keeps what each change did,
-row by row, in `history/<id>/records.sqlite`, and reverts one change. Its views (the `history`
-node, records on the History screen, agents' reads) come later ([plans/history.md](../plans/history.md)).
+row by row, in `history/<id>/records.sqlite`, and reverts one change. People see it in a row's
+`history` node and on the History screen; agents read it with `read_history` (below).
 
 **When.** `PluginHost` hands every settled event to the history after the journal. A journaled
 change (any outcome but `not-handled`) schedules a `change` snapshot once the plugin has been
@@ -605,14 +605,24 @@ agent). The journal holds ids only, so `HistoryService.entries` adds what the pl
 screens, as last rendered, call the action (`label`), the form field (`field`) and the rows
 (`titles`): `PluginHost.screenNames` reads them with `screenNames` (`src/shared/actions.ts`), and the
 service remembers them while ToolBelt runs (up to 5,000 per kind and plugin), so a row deleted or
-filtered out keeps the title it had. Unnamed ids read as words (`src/ui/lib/history-names.ts`).
+filtered out keeps the title it had. Unnamed ids read as words (`src/ui/lib/history-names.ts`). Each
+entry also gets how many records it has and how many can be reverted (`records`, `revertible`: one
+`RecordStore.summaries` query per plugin and page), an agent's its `event` id, and a
+`toolbelt:revert` the change it reverted (`reverted`: its seq, time, name, label and field, two
+levels deep), so it reads "Reverted “Snooze”" and points to that change (**Show that change**
+opens, scrolls to and flashes it when it's listed). An entry opens to its records (`records`
+request by `seq`: row, field, `from → to`) and, for an agent's change, to the agent's audit
+entries that sent its event (`AuditFilter.event`, within 6 minutes of it), with **Open in Agents ›
+Activity**, which opens that tab filtered to them (`src/ui/lib/activity-link.ts`). An entry with
+revertible records has **Revert…**: it confirms, reverts the whole entry (`revert` request), and
+says which records weren't put back and why.
 **Restore…** picks a time with the date-time field and offers the newest restore point at
 or before it, with the others in that minute selectable; its preview (`HistoryService.preview`)
 counts the plugin's journal entries after the snapshot's `seq` that went through (outcome `ok` or
 `no-answer`; a failed or unhandled event reported no change)
 by you, paired devices and each agent, and lists the `external` ones as not undone. Settings →
-Plugins → History has the size cap (`history.capBytes`), each plugin's size and **Delete
-history…** (`History.delete`: the whole `history/<id>/`, never the journal). A `historyChanged`
+Plugins → History has the size cap (`history.capBytes`), each plugin's snapshot and record sizes
+(`recordBytes`) and **Delete history…** (`History.delete`: the whole `history/<id>/`, never the journal). A `historyChanged`
 message tells open screens to reload after a restore, a deletion or a cap change.
 
 **Per-record history** (`src/bun/history-records.ts`) is the journal with values: each record
@@ -660,6 +670,29 @@ kept like the plugin's data, deleted with it.
 - **Reads.** `HistoryService.records(plugin, { row | seq, before, limit })`: a row's records or a
   journal entry's, newest first, paged by record id (the `records` history request, and
   `GET /history/records`). Reads never return revert payloads, and sensitive values read masked.
+  `History.rowRecords` reads a row's page without creating a database. `History.keepRecords`,
+  pruning that deletes records and `History.delete` tell the plugin host (`HistorySource.recordsChanged`).
+
+**The `history` node** (capability `ui.history`; `src/bun/history-node.ts`) is a plugin's
+`{ type: "history", row, id?, title?, empty? }`, meant for a row's details. `PluginProcess` fills
+it when a render arrives, after `annotateSecrets` and before it keeps or sends the tree
+(`fillHistory`): the node is rebuilt from the plugin's keys with `records` (the row's newest 20,
+`HISTORY_PAGE`, as `HistoryNodeRecord`: id, seq, at, `by` without the agent's session, kind,
+field, from, to, `sensitive`, `revertible`) and `more`, so a plugin can't supply records. Rows' pages
+are cached per process until `recordsChanged`, which clears the cache and refills every kept tree
+with history nodes and sends it again (filled trees are marked in a `WeakSet`, `hasHistory`), so
+timelines update without a render. Every destination gets the filled tree: the window and the
+popover as is; paired devices through `forDevice` (`index.ts` `treeFor`, the preview per
+connection), a copy made once per tree without `revertible`; agents through `snapshot`, read by
+`serialize.ts` (masked, newest first, pointing to `read_history` for older ones). The renderer
+(`renderer/HistoryTimeline.tsx`) draws a rail of records with who (`byWho`: You, the device's name,
+the agent's client), when and `recordText`; **Show more** asks `rowHistory` (every person's
+screen; `PluginHost.rowHistory` serves only rows the person's tree of that surface shows a history
+node for, without `revertible` for devices) and merges pages by id. **Revert** on a revertible
+record (never in read-only mode) confirms, sends the `history` request's `revert` for that record
+and shows the outcome in place (the popover has no toasts): the plugin's refusal, or the host's
+("…'s Title changed again since"). The history service refuses agents and paired devices whatever
+the caller.
 
 **Revert** (`HistoryService.revert(plugin, seq, actor, record?)`, the `revert` history request and
 `POST /history/revert`) puts back a journal entry's records (all of them, as a whole, or one), newest
@@ -686,6 +719,12 @@ that isn't revertible, or whose entry reached outside (`external`), is refused w
   under its own `seq`, and the plugin gets a change snapshot (`History.schedule`). A revert is a
   change like any other: it can be reverted. Nothing is erased. The result says which records were
   reverted and why the others weren't (`RevertResult`).
+
+**Agents** read history with `read_history` ([agent-interface.md](agent-interface.md#reading-history)):
+`HistoryService.agentEntries` writes a held field entry of the plugin first (`commit`), reads the
+plugin's journal entries newest first (by row, since, and actor), described as for the History
+screen, each with its records. Agents can't revert or restore. The CLI's `toolbelt history` is the
+same call.
 
 **Diagnostics.** `/state` carries `history` (per plugin: snapshots, the newest, bytes as of the last
 prune, a pending change snapshot, the latest error, failures, unreadable lists, the latest
@@ -724,7 +763,12 @@ host and from their own origin. Each connection becomes a view in `index.ts` wit
 request handlers, minus the popover geometry and plugin development mode; unknown methods fail
 closed and a plugin's navigation returns to the view that sent the event. The server keeps only
 the newest render tree per surface while a socket is backed up. The browser preview uses the
-same server module (`remote-server.ts`) with loopback checks and its own handler table. In a
+same server module (`remote-server.ts`) with loopback checks and its own handler table. Its own
+browser tabs stand in for the Mac's window: their events, reverts and restores are `via: "window"`.
+A connection that paired as a device (`PREVIEW_REQUIRE_PAIRING=1`) or came through a tailnet
+address is a paired device (`via: "remote"`, refused the History screen, `history` nodes without
+Revert). The server decides from the pairing it verified, never from what a client sends
+(`src/bun/preview-actor.ts`). In a
 browser, `lib/connection.ts` reconnects with backoff, follows the server's heartbeat and closes
 surfaces while the page is hidden; remote and touch devices get the main window only and hide
 key hints until a physical keyboard is used. Narrow windows get a phone layout (bottom tab bar,
@@ -751,7 +795,8 @@ plugin's `navigate` carries), after the person grants it on those screens for a 
 when the declared effect calls for it (host-drawn, showing the host's resolution, with each
 target's details drawer kept for View details), resolves again after an Allow and sends through
 `PluginHost.agentEvent`. Write grants, limits, routing and audit
-are in agent-interface.md.
+are in agent-interface.md. `read_history` reads a plugin's change journal with its per-record
+history (see "History"); agents never revert or restore.
 
 ## Keyboard
 

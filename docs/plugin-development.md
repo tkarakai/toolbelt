@@ -152,7 +152,8 @@ When the debug channel is enabled (`TOOLBELT_DEBUG_PORT`, see [maintenance.md](m
 | `reset` | `id` (reinstalls from the recorded archive; returns `installed`) | Development |
 | `diagnostics` | — | Development |
 
-Use an isolated `TOOLBELT_CONFIG_DIR`, a distinct debug port, scratch archives and a sandboxed
+The browser preview on a development profile takes the same `POST /development` on its own port
+(it can't relaunch, so `enter`, `exit` and `sandbox` only report). Use an isolated `TOOLBELT_CONFIG_DIR`, a distinct debug port, scratch archives and a sandboxed
 profile (`{"operation":"enter","profile":"test","sandbox":true}`). `enter`, `exit` and `sandbox`
 on the running profile relaunch the app and end the current debug server.
 

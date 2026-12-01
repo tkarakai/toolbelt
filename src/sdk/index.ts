@@ -98,6 +98,9 @@ export type {
   HistoryDeclaration,
   RecordChange,
   RevertRecord,
+  HistoryNodeActor,
+  HistoryNodeRecord,
+  FilledHistory,
   Origin,
 } from "../shared/protocol";
 export { HISTORY_LIMITS, HUES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS } from "../shared/protocol";
