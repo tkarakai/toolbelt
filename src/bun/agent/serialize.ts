@@ -1,5 +1,6 @@
 // Plugin trees as agents read them (docs/agent-interface.md): compact text, or the tree as JSON, both
 // with sensitive values masked and long tables paged. Pure: no host state.
+import { describeRecurrence } from "../../shared/recurrence";
 import type { Action, ActionDeclaration, Cell, Dot, Field, FilledHistory, FormDeclaration, GroupLabel, HistoryNodeActor, Node, Row, Section, Tag } from "../../shared/protocol";
 import { labelled } from "./names";
 
@@ -69,6 +70,8 @@ export function fieldKind(f: Field): string {
 			return f.time === false ? "date YYYY-MM-DD" : "date YYYY-MM-DD or YYYY-MM-DDTHH:MM";
 		case "duration":
 			return `minutes${f.none ? ` or null (${f.none})` : ""}`;
+		case "recurrence":
+			return `a repeat rule: text such as "every 2 weeks on mon", "monthly on the 2nd tue" or "dec 10 yearly", or a rule object { freq, interval, byDay?, byMonthDay?, byMonth?, bySetPos?, until?, count? }${f.none ? `, or null (${f.none})` : ""}`;
 		case "tags":
 			return `tags: ${f.keys.map((k) => `${labelled(k.label, k.key)}${k.flag ? "" : k.values?.length ? ` (${k.values.join(", ")}${k.freeform ? ", or any" : ""})` : ""}`).join(", ")}`;
 		case "options":
@@ -233,6 +236,8 @@ export function fieldText(f: Field, now: number): string {
 			return f.value.map((o) => o.text).join(", ") || "none";
 		case "duration":
 			return f.value === null ? (f.none ?? "none") : `${f.value} min`;
+		case "recurrence":
+			return f.value === null ? (f.none ?? f.placeholder ?? "none") : describeRecurrence(f.value);
 		case "environment":
 			return (
 				f.value
@@ -252,6 +257,7 @@ function emptyField(f: Field): boolean {
 		case "environment":
 			return !f.value.length;
 		case "duration":
+		case "recurrence":
 			return f.value === null;
 		case "switch":
 			return false;

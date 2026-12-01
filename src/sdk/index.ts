@@ -124,6 +124,21 @@ export class InvalidInput extends Error {
 export { applyView, cleanView, resolveView, viewProblem, type View } from "../shared/views";
 export { leastUsedHue } from "../shared/hues";
 export { duration, relative } from "../shared/time";
+export {
+  describeRecurrence,
+  isLocalDate,
+  isRecurrence,
+  nextOccurrence,
+  occurrences,
+  parseRecurrence,
+  RECURRENCE_FREQS,
+  RECURRENCE_LIMITS,
+  recurrenceProblem,
+  WEEKDAYS,
+  type Recurrence,
+  type RecurrenceFreq,
+  type Weekday,
+} from "../shared/recurrence";
 
 /** This plugin's own folder for data (settings, state, logs). Toolbelt creates it. */
 export function dataDir(): string {

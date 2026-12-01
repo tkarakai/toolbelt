@@ -1421,6 +1421,31 @@ selection color, showing they're the same thing.
   and validation refuses a value, preset or `null` that doesn't fit. The `field` event's value
   is the minutes, or `null`, sent on leaving the field, ↵ or a pick. Older hosts refuse the
   field: require the capability.
+- `ui.recurrence-field`: forms accept a `recurrence` field, a repeat rule:
+  `{ type: "recurrence", id, label, value, anchor?, presets?, none?, placeholder?, description? }`.
+  `value` is a `Recurrence`, a structured subset of the iCalendar repeat rule (RFC 5545 RRULE) on
+  local dates: `{ freq: "daily" | "weekly" | "monthly" | "yearly", interval, byDay?, byMonthDay?,
+  byMonth?, bySetPos?, until?, count? }`. `byDay` entries are `{ day: "mo" … "su", nth? }` (`nth` 1
+  to 5 or -1 to -5, monthly and yearly only: the 2nd Tuesday, the last Friday); `byMonthDay` days
+  are 1 to 31 or -1 (the last day) to -31; `byMonth` months 1 to 12; `bySetPos` picks among each
+  period's dates (`byDay` Mon–Fri with `bySetPos: [-1]` is the last business day); `until` is an
+  inclusive local date and `count` the number of occurrences, one or the other. The button reads
+  the rule in words ("Every 2 weeks on Monday and Thursday", "Monthly on the 2nd Tuesday",
+  "Yearly on December 10"). Its popover takes a typed rule ("every 2nd tue", "every other fri",
+  "last business day of the month", "dec 10 yearly", "weekly until dec 31 2027"), `presets` as
+  quick picks (`{ label?, value }`, described when unlabeled), and controls that build one: how
+  often, every how many, which weekdays, which days of the month or the year, and when it ends. It
+  previews the next dates counted from `anchor` (a local date, maybe with a time; today when
+  absent). With `none` ("Doesn't repeat"), `value` can be `null`, and ⌫ on the button clears it.
+  The popover edits a draft: the `field` event's value is the rule (or `null`), sent once when it
+  closes with a change (Done, ↵ on a typed rule, a preset, or clicking away); Esc discards it. Validation refuses an invalid rule, naming the part. Older hosts refuse
+  the field: require the capability. The SDK exports the rule's helpers, so a plugin schedules
+  exactly as the field previews: `occurrences(rule, anchor, { after?, limit? })` (dates in order,
+  each keeping the anchor's time), `nextOccurrence(rule, anchor, after)`, `describeRecurrence`,
+  `parseRecurrence` (typed text, or null), `recurrenceProblem` and `isRecurrence`. Periods count
+  from the anchor's (weeks from Monday); a period's dates default to the anchor's weekday, day or
+  date; a day a month doesn't have (the 31st, Feb 29) falls on its last day; the anchor itself is
+  an occurrence only when it matches. Agents fill the field with typed text or a rule object.
 - `ui.filter-sections`: a filter option's `section` groups the menu the way the plugin
   structures its values. Consecutive options with the same `section` form a group, groups are
   divided by a separator, and a named section shows its name above its options (options without

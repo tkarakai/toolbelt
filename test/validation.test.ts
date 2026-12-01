@@ -419,6 +419,19 @@ test("a duration field holds whole minutes within its bounds, or null when it na
   expect(() => validateTree(form({ presets: [{ value: null }] }))).toThrow();
   expect(() => validateTree(form({ max: 60, presets: [{ value: 120 }] }))).toThrow();
 });
+test("a recurrence field holds a valid repeat rule, or null when it names none", () => {
+  const rule = { freq: "weekly", interval: 2, byDay: [{ day: "mo" }, { day: "th" }] };
+  const form = (extra: Record<string, unknown>) => ({ type: "form", id: "f", fields: [{ type: "recurrence", id: "repeat", label: "Repeats", value: rule, ...extra }] });
+  expect(() => validateTree(form({}))).not.toThrow();
+  expect(() => validateTree(form({ anchor: "2026-12-10", presets: [{ value: { freq: "monthly", interval: 1 } }, { label: "Yearly", value: { freq: "yearly", interval: 1 } }] }))).not.toThrow();
+  expect(() => validateTree(form({ anchor: "2026-12-10T09:30", value: null, none: "Doesn't repeat", placeholder: "Never" }))).not.toThrow();
+  expect(() => validateTree(form({ value: null }))).toThrow();
+  expect(() => validateTree(form({ value: { freq: "weekly", interval: 0 } }))).toThrow("interval");
+  expect(() => validateTree(form({ value: { freq: "weekly", interval: 1, byDay: [{ day: "mo", nth: 2 }] } }))).toThrow("nth");
+  expect(() => validateTree(form({ value: "every week" }))).toThrow();
+  expect(() => validateTree(form({ anchor: "2026-02-30" }))).toThrow();
+  expect(() => validateTree(form({ presets: [{ value: null }] }))).toThrow();
+});
 test("filter options can name their section", () => {
   const page = (section: unknown) => ({ type: "page", filters: [{ id: "status", label: "Workflow", options: [{ value: "inbox", label: "Inbox" }, { value: "working", label: "Working on", count: 0, ...(section !== undefined && { section }) }], selected: [] }], children: [] });
   expect(() => validateTree(page("Progressing"))).not.toThrow();

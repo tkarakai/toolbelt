@@ -1,3 +1,4 @@
+import { isLocalDate, recurrenceProblem } from "./recurrence";
 import { LIMITS, SECRET_NAME } from "./package";
 import { HISTORY_LIMITS, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, type Declarations, type Node, type PluginMessage, type RecordChange } from "./protocol";
 
@@ -318,6 +319,11 @@ const minutes: Schema = (v, p) => {
   if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > MAX_MINUTES) fail(p);
 };
 const nullableMinutes: Schema = (v, p) => (v === null ? undefined : minutes(v, p));
+/** A repeat rule (`Recurrence`); the failure names the part that's wrong. */
+const recurrence: Schema = (v, p) => {
+  const problem = recurrenceProblem(v);
+  if (problem) fail(`${p} (${problem})`);
+};
 /** "" (no date), a real local date, or a date and time. */
 const localDateTime: Schema = (v, p) => {
   text(v, p);
@@ -466,6 +472,20 @@ const field: Schema = (v, p) => {
       const fits = (m: number | null) => (m === null ? f.none !== undefined : m >= lo && m <= hi);
       if (!fits(f.value)) fail(`${p}.value`);
       (f.presets ?? []).forEach((x, i) => !fits(x.value) && fail(`${p}.presets[${i}].value`));
+      break;
+    }
+    case "recurrence": {
+      object({
+        ...base,
+        type: literal("recurrence"),
+        value: (x, at) => (x === null ? undefined : recurrence(x, at)),
+        anchor: optional((x, at) => (isLocalDate(x, true) ? undefined : fail(at))),
+        presets: optional(array(object({ label: optional(text), value: recurrence }))),
+        none: optional(text),
+        placeholder: optional(text),
+      })(v, p);
+      // `null` means "none", so it needs `none` to name it.
+      if ((v as any).value === null && (v as any).none === undefined) fail(`${p}.value`);
       break;
     }
     default:

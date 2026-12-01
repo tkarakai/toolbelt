@@ -25,6 +25,7 @@
 //
 // Each plugin gets a folder of its own for data: the `TOOLBELT_DATA_DIR` environment variable
 // (`~/Library/Application Support/Toolbelt/data/<id>/`).
+import type { Recurrence } from "./recurrence";
 
 export const PROTOCOL_VERSION = 3;
 
@@ -724,6 +725,16 @@ export type Field = (
 	 * Older hosts refuse the field, so require the capability before sending it.
 	 */
 	| { type: "duration"; id: string; label: string; value: number | null; min?: number; max?: number; presets?: { label?: string; value: number | null }[]; none?: string; description?: string }
+	/**
+	 * A repeat rule (capability `ui.recurrence-field`): a `Recurrence` (see `src/shared/recurrence.ts`),
+	 * or `null` for none, read in words ("Every 2 weeks on Monday and Thursday"). Its editor takes
+	 * typed rules ("every 2nd tue", "dec 10 yearly") or builds one with controls, and previews
+	 * the next dates counted from `anchor` (a local date, maybe with a time; today when absent).
+	 * `presets` are quick picks. With `none` ("Doesn't repeat"), the value can be `null`.
+	 * Sent as the rule (or `null`) once, when the editor closes with a change.
+	 * Older hosts refuse the field, so require the capability before sending it.
+	 */
+	| { type: "recurrence"; id: string; label: string; value: Recurrence | null; anchor?: string; presets?: { label?: string; value: Recurrence }[]; none?: string; placeholder?: string; description?: string }
 ) & {
 	/**
 	 * Focus this field when it appears in an open dialog (also when the plugin swaps one form for
@@ -1260,12 +1271,13 @@ export type EventPayloads = {
 	 * A form field changed, or a page control (`segmented`, `choice`: `form` and `field` are the
 	 * control's id, `value` the option picked). `value` has the field type's shape: text for
 	 * `text`, `textarea`, `datetime`, `select` and `combobox`; a boolean for `switch`; a hue for
-	 * `color`; minutes or null for `duration`; `TagValue[]` for `tags`; `OptionItem[]` (without
-	 * `count`) for `options`; `EnvironmentEntry[]` for `environment`. `rowId`: the row whose `pane`
+	 * `color`; minutes or null for `duration`; a `Recurrence` or null for `recurrence`; `TagValue[]`
+	 * for `tags`; `OptionItem[]` (without `count`) for `options`; `EnvironmentEntry[]` for
+	 * `environment`. `rowId`: the row whose `pane`
 	 * holds the form. `secret`: a secret `text` field's name; its `value` is then whether the secret
 	 * is stored now (true: saved, false: removed).
 	 */
-	field: { form: string; field: string; value: string | boolean | number | null | EnvironmentEntry[] | TagValue[] | OptionItem[]; rowId?: string; secret?: string };
+	field: { form: string; field: string; value: string | boolean | number | null | EnvironmentEntry[] | TagValue[] | OptionItem[] | Recurrence; rowId?: string; secret?: string };
 	/** A filter's checked options changed. */
 	filter: { filter: string; values: string[] };
 	/**

@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+- Add `ui.recurrence-field`: a `recurrence` form field holding a repeat rule (`Recurrence`: `freq`, `interval`, `byDay` with optional `nth`, `byMonthDay`, `byMonth`, `bySetPos`, `until` or `count`), or `null` with `none`. Its editor reads typed rules and builds them with controls, and previews the next dates from the field's `anchor`; the `field` event sends the rule once the editor closes with a change. Hosts without the capability refuse the field: check `ctx.capabilities.has("ui.recurrence-field")`.
+- Export the repeat-rule helpers the field uses: `occurrences`, `nextOccurrence`, `describeRecurrence`, `parseRecurrence`, `recurrenceProblem`, `isRecurrence`, `isLocalDate`, `WEEKDAYS`, `RECURRENCE_FREQS`, `RECURRENCE_LIMITS` and the `Recurrence`, `RecurrenceFreq` and `Weekday` types.
 
 ## 0.11.0 — 2026-12-01
 - `HOST_VERSION` is 0.15.0, the ToolBelt release that ships `ui.tag-create`: plugin release tooling probes packages as it by default.
