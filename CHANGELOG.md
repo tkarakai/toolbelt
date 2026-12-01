@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The bundled SDK Explorer is 0.8.0: its Actions tab shows per-record history. Item actions record what they changed, each item's drawer ends with its history, a change can be reverted (one is always refused, and one is refused when the item moved on since), a share code shows masked, and its cache folder is left out of snapshots. New profiles get it; existing ones update it from its releases.
 - The History screen names the items a dialog's change touched ("Save · “Fix the login bug”"), from what the plugin recorded, instead of showing the action alone.
 - An open History screen no longer lists a change twice when it updates, and a change reverted since says so without reopening the screen.
 
