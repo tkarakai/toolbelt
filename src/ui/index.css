@@ -67,9 +67,9 @@
 }
 
 :root {
-    --selected: #27272a;
+    --selected: #cdd8f6;
     --group: #1d4ed8;
-    --selected-foreground: #fafafa;
+    --selected-foreground: #0a0a0a;
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);
     --card: oklch(1 0 0);
@@ -105,9 +105,9 @@
 }
 
 .dark {
-    --selected: #e4e4e7;
+    --selected: #303e4f;
     --group: #93c5fd;
-    --selected-foreground: #09090b;
+    --selected-foreground: #fafafa;
     --background: oklch(0.145 0 0);
     --foreground: oklch(0.985 0 0);
     --card: oklch(0.205 0 0);
