@@ -391,7 +391,7 @@ export function Render({ node, emit }: { node: Node; emit: Emit }): ReactNode {
 				</Suspense>
 			);
 		case "conversation":
-			return <ConversationView node={node} />;
+			return <ConversationView node={node} emit={emit} />;
 		case "timeline":
 			return <Timeline node={node} emit={emit} />;
 		case "composer":
@@ -478,7 +478,7 @@ function Page({ node, emit }: { node: Extract<Node, { type: "page" }>; emit: Emi
 	const highlight = useMemo(() => (words.length ? new RegExp(`(${words.map(escape).sort((a, b) => b.length - a.length).join("|")})`, "ig") : null), [words.join("\n")]);
 	const { run, dialog: confirm } = useConfirm(emit);
 	runRef.current = (a) => run(a);
-	const hasToolbar = node.search || node.controls?.length || node.actions?.length || node.summary;
+	const hasToolbar = !!(node.search || node.controls?.length || node.actions?.length || node.summary);
 	// A narrow toolbar shows its actions as icon buttons.
 	const toolbar = useRef<HTMLDivElement>(null);
 	const [compact, setCompact] = useState(false);
@@ -944,6 +944,8 @@ const FIRST_FIELD = "input:not([type=hidden]):not(:disabled), textarea:not(:disa
 const FILLS = new Set(["terminal", "conversation"]);
 
 function DialogBody({ d, emit, close, className, style, header, children }: { d: DialogNode; emit: Emit; close: () => void; className?: string; style?: React.CSSProperties; header?: ReactNode; children?: ReactNode }) {
+	// A plugin's floating window shows no "esc" hints.
+	const floating = useContext(FloatingSurface);
 	const fills = d.children.some((c) => FILLS.has(c.type));
 	// The main action runs on ⌘↵ from anywhere; plain ↵ gets into the focused control (opens a
 	// picker, flips a toggle, presses a button). See `useDefaultAction`. Esc is Cancel / Close.
@@ -981,7 +983,7 @@ function DialogBody({ d, emit, close, className, style, header, children }: { d:
 			<DialogFooter className="mx-0 mb-0 flex-wrap gap-y-2 px-6 py-4">
 				<Button variant="outline" aria-keyshortcuts="Escape" onClick={close}>
 					{d.actions?.some((a) => a.primary) ? "Cancel" : "Close"}
-					<KeyHint keys="esc" />
+					{!floating && <KeyHint keys="esc" />}
 				</Button>
 				<ActionButtons size="default" actions={d.actions ?? []} enter={main} enterKeys={defaultAction} onRun={(a) => emit(a.id, payloadFor({ kind: "action", action: a.id, dialog: d.id }))} />
 			</DialogFooter>
@@ -1147,6 +1149,7 @@ type Confirm = { action: Action; at: ActionAt } | null;
 const actionPayload = (action: Action, at: ActionAt) => payloadFor({ kind: "action", action: action.id, ...at });
 
 export function useConfirm(emit: Emit) {
+	const floating = useContext(FloatingSurface);
 	const [pending, setPending] = useState<Confirm>(null);
 	const run = useCallback(
 		(action: Action, at: ActionAt = {}) => {
@@ -1178,7 +1181,7 @@ export function useConfirm(emit: Emit) {
 				<DialogFooter>
 					<Button variant="outline" aria-keyshortcuts="Escape" onClick={() => (setAsking(null), setText(""))}>
 						Cancel
-						<KeyHint keys="esc" />
+						{!floating && <KeyHint keys="esc" />}
 					</Button>
 					<Button disabled={!text.trim()} aria-keyshortcuts="Meta+Enter" onClick={() => sendAsked(text)}>
 						{asking?.action.label}
@@ -1207,7 +1210,7 @@ export function useConfirm(emit: Emit) {
 				<DialogFooter>
 					<Button variant="outline" aria-keyshortcuts="Escape" onClick={() => setPending(null)}>
 						Cancel
-						<KeyHint keys="esc" />
+						{!floating && <KeyHint keys="esc" />}
 					</Button>
 					<Button
 						ref={confirmButton}
@@ -3780,7 +3783,7 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 		const titleClass = "text-[11px] font-medium tracking-wide text-muted-foreground uppercase";
 		return (
 			<section className={cn(!collapsible && "space-y-2")} data-pane-id={node.id}>
-				{(node.title || node.actions?.length) && (
+				{!!(node.title || node.actions?.length) && (
 					<div className="flex min-h-6 items-center gap-2">
 						{collapsible ? (
 							// The heading holds the button (a button holds phrasing content only).
@@ -3822,7 +3825,7 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 			</section>
 		);
 	}
-	const hasHeader = node.title || node.description || node.actions?.length;
+	const hasHeader = !!(node.title || node.description || node.actions?.length);
 	const heading = (
 		<>
 			{node.title && <CardTitle className="text-sm">{node.title}</CardTitle>}

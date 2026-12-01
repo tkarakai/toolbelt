@@ -1,6 +1,6 @@
 // The renderer's pure parts — layout decisions and text helpers — kept free of React and the
 // web view, so the tests can import them.
-import type { Action, Column, DetailItem, Filter, Message, Node, Row, Section, TimelineEntry } from "../../shared/protocol";
+import type { Action, Column, DetailItem, Filter, Message, Node, Row, Section, TimelineEntry, ToolStatus } from "../../shared/protocol";
 import { flatSections, rowSection, sectionAncestors, sectionDepth, sectionGroup } from "../../shared/sections";
 import { payloadFor, withAlternatives } from "../../shared/actions";
 export { rowSection };
@@ -721,6 +721,116 @@ export function showsStamp(messages: Message[], i: number): boolean {
 		return p.role !== m.role || p.at === undefined || m.at - p.at > STAMP_GAP;
 	}
 	return true;
+}
+
+// ── a conversation's turns ──────────────────────────────────────────────
+
+/** A tool call's state: the plugin's `status`, else read from its one-line summary. */
+export function toolStatus(m: Message): ToolStatus {
+	if (m.tool?.status) return m.tool.status;
+	if (/\bfailed\b/i.test(m.text)) return "failed";
+	if (/approval|waiting/i.test(m.text)) return "waiting";
+	return /…$|\.\.\.$/.test(m.text.trim()) ? "running" : "done";
+}
+
+/** One row of a question's work: a run of calls to one tool, a thought, or what the agent said between them. */
+export type Step =
+	| { kind: "tools"; name: string; calls: Message[]; status: ToolStatus; key: string }
+	| { kind: "thought"; m: Message; ms?: number; key: string }
+	| { kind: "text"; m: Message; key: string }
+	| { kind: "note"; m: Message; key: string };
+
+/**
+ * A question and what followed: its work (`steps`, everything up to the last tool call or thought)
+ * and its `answer` (what the agent said after that). `ms`: from the question to the answer's
+ * start, when both have times. A conversation's first turn may have no question (`more`).
+ */
+export type Turn = { kind: "turn"; key: string; question?: Message; index: number; steps: Step[]; answer: Message[]; start?: number; end?: number; working: boolean };
+export type ConversationItem = Turn | { kind: "note"; key: string; m: Message; index: number };
+
+const isStep = (m: Message) => m.role === "tool" || m.role === "thought";
+
+/** Whether the last question is still being worked on, when the plugin doesn't say: its last message is a step that hasn't settled. */
+export function guessWorking(messages: Message[]): boolean {
+	const last = messages.at(-1);
+	if (!last) return false;
+	if (last.role === "thought") return true;
+	return last.role === "tool" && (toolStatus(last) === "running" || toolStatus(last) === "waiting");
+}
+
+type Draft = { question?: Message; index: number; seq: { m: Message; i: number }[] };
+
+export function turnsOf(messages: Message[], working: boolean): ConversationItem[] {
+	const drafts: (Draft | Extract<ConversationItem, { kind: "note" }>)[] = [];
+	let cur: Draft | null = null;
+	messages.forEach((m, i) => {
+		if (m.role === "user") drafts.push((cur = { question: m, index: i, seq: [] }));
+		else if (!cur && m.role === "system") drafts.push({ kind: "note", key: `n${i}`, m, index: i });
+		else {
+			if (!cur) drafts.push((cur = { index: i, seq: [] }));
+			cur.seq.push({ m, i });
+		}
+	});
+	const last = cur;
+	return drafts.map((t): ConversationItem => ("kind" in t ? t : turnOf(t, working && t === last)));
+}
+
+function turnOf(t: Draft, working: boolean): Turn {
+	let split = -1;
+	t.seq.forEach((x, j) => isStep(x.m) && (split = j));
+	const run = t.seq.slice(0, split + 1);
+	const steps: Step[] = [];
+	run.forEach(({ m, i }, j) => {
+		const prev = steps.at(-1);
+		if (m.role === "tool") {
+			const name = m.tool?.name ?? "tool";
+			if (prev?.kind === "tools" && prev.name === name) prev.calls.push(m);
+			else steps.push({ kind: "tools", name, calls: [m], status: "done", key: `s${i}` });
+		} else if (m.role === "thought") {
+			// A thought lasts until whatever came next.
+			const next = t.seq[j + 1]?.m.at;
+			steps.push({ kind: "thought", m, ...(m.at !== undefined && next !== undefined ? { ms: next - m.at } : {}), key: `s${i}` });
+		} else if (m.role === "assistant") steps.push({ kind: "text", m, key: `s${i}` });
+		else steps.push({ kind: "note", m, key: `s${i}` });
+	});
+	for (const s of steps) {
+		if (s.kind !== "tools") continue;
+		const all = s.calls.map(toolStatus);
+		s.status = all.includes("waiting") ? "waiting" : all.includes("running") ? "running" : all.includes("failed") ? "failed" : "done";
+	}
+	const answer = t.seq.slice(split + 1).map((x) => x.m);
+	const start = t.question?.at ?? t.seq.find((x) => x.m.at !== undefined)?.m.at;
+	const end = answer.find((m) => m.role === "assistant")?.at;
+	return { kind: "turn", key: `t${t.index}`, ...(t.question ? { question: t.question } : {}), index: t.index, steps, answer, ...(start !== undefined ? { start } : {}), ...(end !== undefined ? { end } : {}), working };
+}
+
+/** "4s", "1m 28s", "2h 5m". */
+export function workDuration(ms: number): string {
+	const s = Math.max(1, Math.round(ms / 1000));
+	if (s < 60) return `${s}s`;
+	const m = Math.floor(s / 60);
+	if (m < 60) return `${m}m${s % 60 ? ` ${s % 60}s` : ""}`;
+	return `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`;
+}
+
+/** ToolBelt's own tools in plain words: done once, done n times, and while it runs. */
+const TOOL_WORDS: Record<string, [one: string, many: (n: number) => string, running: string]> = {
+	read_screen: ["Read a screen", (n) => `Read ${n} screens`, "Reading a screen"],
+	search_screens: ["Searched your screens", (n) => `Searched your screens ${n} times`, "Searching your screens"],
+	show_screen: ["Showed you a screen", (n) => `Showed you ${n} screens`, "Showing you a screen"],
+	run_action: ["Ran an action", (n) => `Ran ${n} actions`, "Running an action"],
+	fill_form: ["Filled in a form", (n) => `Filled in ${n} forms`, "Filling in a form"],
+	list_plugins: ["Listed your plugins", (n) => `Listed your plugins ${n} times`, "Listing your plugins"],
+	list_screens: ["Listed screens", (n) => `Listed screens ${n} times`, "Listing screens"],
+	toolbelt_status: ["Checked ToolBelt", (n) => `Checked ToolBelt ${n} times`, "Checking ToolBelt"],
+};
+
+/** A run of calls to one tool, in words: "Read 3 screens", "Reading a screen…", "Used fetch twice". */
+export function toolLabel(name: string, n: number, status: ToolStatus): string {
+	const words = TOOL_WORDS[name];
+	if (status === "running" && n === 1) return `${words ? words[2] : `Using ${name}`}…`;
+	if (words) return n === 1 ? words[0] : words[1](n);
+	return n === 1 ? `Used ${name}` : `Used ${name} ${n} times`;
 }
 
 // ── checked rows (bulk actions) ─────────────────────────────────────────

@@ -14,6 +14,7 @@ import { retryDiskImage } from "./disk-image";
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MICROPHONE_USAGE } from "./info-plist";
 
 export const BUNDLE_ID = "io.github.tkarakai.toolbelt";
 
@@ -44,6 +45,7 @@ export async function makeDmg(root = join(import.meta.dir, "..")): Promise<strin
         const sourceCommit = process.env.TOOLBELT_SOURCE_COMMIT || Bun.spawnSync(["git", "rev-parse", "--short=7", "HEAD"]).stdout.toString().trim();
   if (sourceCommit) await Bun.$`/usr/bin/plutil -replace CFBundleVersion -string ${sourceCommit} ${plist}`;
   await Bun.$`/usr/bin/plutil -replace NSHumanReadableCopyright -string "Copyright NetSense LLC." ${plist}`;
+  await Bun.$`/usr/bin/plutil -replace NSMicrophoneUsageDescription -string ${MICROPHONE_USAGE} ${plist}`;
   for (const key of ["CFBundleName", "CFBundleDisplayName"]) {
             await $`/usr/bin/plutil -replace ${key} -string ToolBelt ${plist}`;
         }

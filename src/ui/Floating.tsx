@@ -7,13 +7,15 @@
 // remembered per profile. On a phone, one floating plugin at a time shows as a bottom sheet. The
 // menu-bar popover doesn't list floating plugins: they belong with the screens they float over.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, ChevronsUpDown, GripVertical, Loader2, Minus, Sparkles, X } from "lucide-react";
-import type { Node, Suggestion } from "../shared/protocol";
+import { ArrowUp, ChevronsUpDown, GripVertical, Loader2, Mic, Minus, Sparkles, X } from "lucide-react";
+import type { Meter, Node, Suggestion } from "../shared/protocol";
 import type { PluginInfo } from "../shared/rpc";
 import { payloadFor } from "../shared/actions";
 import { Icon } from "@/lib/icon";
 import { cn } from "@/lib/utils";
-import { sendEvent, useNavigate, useSurface } from "@/lib/store";
+import { sendEvent, treeOf, useNavigate, useSurface } from "@/lib/store";
+import { startVoice, stopVoice, talkingTo, useVoiceOn } from "@/lib/voice";
+import { BackToTalking, MicButton, VoiceStrip, useComposerVoice, voiceComposerOf } from "@/renderer/voice";
 import { SurfaceContext, usePersisted, useUIState } from "@/lib/uistate";
 import { overlayOpen } from "@/lib/keyboard";
 import { useSheetDrag } from "@/lib/touch";
@@ -44,6 +46,8 @@ const SURFACE = "floating";
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const shortcutOf = (p: PluginInfo) => p.manifest.floating?.shortcut;
 const keysOf = (p: PluginInfo) => (shortcutOf(p) ? `⌘${shortcutOf(p)!.toUpperCase()}` : undefined);
+/** ⌘⇧ and the window's letter starts talking (`ui.voice`). */
+const voiceKeysOf = (p: PluginInfo) => (shortcutOf(p) ? `⌘⇧${shortcutOf(p)!.toUpperCase()}` : undefined);
 
 type Floating = {
 	plugins: PluginInfo[];
@@ -172,19 +176,26 @@ export function FloatingProvider({ plugins, children }: { plugins: PluginInfo[];
 	}, [isMobile, sheet]);
 
 	// ⌘ + a floating plugin's letter, from anywhere in the window but Settings (which keeps its own).
+	// With ⇧, it opens the window and starts talking to its composer (`ui.voice`), or ends talking.
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (!e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.defaultPrevented || location.hash.startsWith("#/toolbelt")) return;
+			if (!e.metaKey || e.altKey || e.ctrlKey || e.defaultPrevented || location.hash.startsWith("#/toolbelt")) return;
 			const p = floating.find((x) => shortcutOf(x) === e.key.toLowerCase());
 			if (!p) return;
 			if (overlayOpen() && !document.activeElement?.closest("[data-floating-window]")) return;
+			const id = p.manifest.id;
+			const composer = e.shiftKey ? voiceComposerOf(treeOf(id, SURFACE)) : null;
+			if (e.shiftKey && !composer) return;
 			e.preventDefault();
 			e.stopPropagation();
-			toggle(p.manifest.id);
+			if (!composer) return toggle(id);
+			if (talkingTo(id)) return stopVoice();
+			open(id);
+			void startVoice(id, SURFACE, composer.id);
 		};
 		window.addEventListener("keydown", onKey, true);
 		return () => window.removeEventListener("keydown", onKey, true);
-	}, [floating, toggle]);
+	}, [floating, toggle, open]);
 
 	// Clicking outside the floating windows gives the keyboard back to the screen below.
 	useEffect(() => {
@@ -267,8 +278,10 @@ function FloatingItem({ info, row, active }: { info: PluginInfo; row: string; ac
 	const open = isMobile ? f.sheet.open && f.sheet.id === id : f.frame(id).open;
 	const front = open && !isMobile && f.order[f.order.length - 1] === id && f.focus === id;
 	const keys = keysOf(info);
+	const talking = useVoiceOn(id);
 	let right: ReactNode = null;
-	if (busy && !open) right = <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label="Working" />;
+	if (talking) right = <span className="flex size-5 items-center justify-center rounded-full bg-violet-500/15 text-violet-600 motion-safe:animate-pulse dark:text-violet-300" aria-label="Listening"><Mic className="size-3" /></span>;
+	else if (busy && !open) right = <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label="Working" />;
 	else if (f.unread[id]) right = <span className="size-2 rounded-full bg-violet-500" aria-label="New reply" />;
 	else if (info.badge !== null && info.badge !== undefined) right = <span className="tabular-nums">{info.badge}</span>;
 	else if (keys && !isMobile) right = <Kbd className="opacity-0 transition-opacity group-hover/menu-item:opacity-100">{keys}</Kbd>;
@@ -280,7 +293,7 @@ function FloatingItem({ info, row, active }: { info: PluginInfo; row: string; ac
 					aria-pressed={open}
 					aria-keyshortcuts={shortcutOf(info) ? `Meta+${shortcutOf(info)!.toUpperCase()}` : undefined}
 					onClick={() => f.toggle(id)}
-					className={cn(row, "relative", front && active, "before:absolute before:top-1/2 before:left-0.5 before:h-3.5 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-muted-foreground before:opacity-0 before:transition-[opacity,height] before:duration-200", open && "before:opacity-60", front && "before:h-[18px] before:bg-foreground before:opacity-100")}
+					className={cn(row, "relative", front && active, "before:absolute before:top-1/2 before:left-0.5 before:size-[5px] before:-translate-y-1/2 before:rounded-full before:bg-muted-foreground before:opacity-0 before:transition-opacity before:duration-200", open && "before:opacity-60", front && "before:bg-foreground before:opacity-100")}
 				>
 					<Icon name={info.manifest.icon} />
 					<span className="truncate">{info.manifest.name}</span>
@@ -426,6 +439,8 @@ function FloatingWindow({ info }: { info: PluginInfo }) {
 				if (t.closest("[role=menu], [role=listbox]")) return;
 				e.preventDefault();
 				e.stopPropagation();
+				// While talking, Esc ends the conversation; the next one minimizes.
+				if (talkingTo(id)) return stopVoice();
 				f.minimize(id);
 			}}
 			style={{ left: frame.x, bottom: frame.bottom, width: frame.w, height: mode === "bar" ? undefined : frame.h, zIndex: z }}
@@ -501,6 +516,7 @@ function TitleBar({ info, node, emit, focused, onDrag, onMinimize, onSwitch, mob
 			)}
 			{node.subtitle && <span className="truncate text-xs text-muted-foreground">{node.subtitle}</span>}
 			<div className="ml-auto flex shrink-0 items-center gap-1">
+				{node.meter && <MeterRing meter={node.meter} />}
 				{node.actions?.map((a) => (
 					<ShortcutTooltip key={a.id} label={a.label}>
 						<Button variant="ghost" size="icon-sm" aria-label={a.label} aria-pressed={a.checked} disabled={a.disabled} onClick={() => emit(a.id, payloadFor({ kind: "action", action: a.id }))} className={cn("text-muted-foreground", a.checked && "bg-accent text-foreground")}>
@@ -508,13 +524,45 @@ function TitleBar({ info, node, emit, focused, onDrag, onMinimize, onSwitch, mob
 						</Button>
 					</ShortcutTooltip>
 				))}
-				<ShortcutTooltip label={mobile ? "Close" : "Minimize to the sidebar"} keys="esc">
+				<ShortcutTooltip label={mobile ? "Close" : "Minimize to the sidebar"}>
 					<Button variant="ghost" size="icon-sm" aria-label={mobile ? "Close" : "Minimize"} onClick={onMinimize} className="text-muted-foreground">
 						{mobile ? <X /> : <Minus />}
 					</Button>
 				</ShortcutTooltip>
 			</div>
 		</div>
+	);
+}
+
+const METER_TONE = {
+	default: "text-muted-foreground",
+	warning: "text-amber-600 dark:text-amber-400",
+	danger: "text-red-600 dark:text-red-400",
+} as const;
+
+/**
+ * A floating window's ring: filled clockwise to `value`, colored by `tone`; while `busy` a short
+ * highlight circles it (a gentle pulse with reduced motion). Its label is the tooltip and its
+ * accessible name; it takes focus so the tooltip is reachable from the keyboard and by a tap.
+ */
+export function MeterRing({ meter }: { meter: Meter }) {
+	const r = 7;
+	const c = 2 * Math.PI * r;
+	const value = Math.min(1, Math.max(0, Number.isFinite(meter.value) ? meter.value : 0));
+	return (
+		<ShortcutTooltip label={meter.label} detail={meter.detail}>
+			<span tabIndex={0} role="img" aria-label={meter.detail ? `${meter.label}. ${meter.detail}` : meter.label} data-meter-tone={meter.tone ?? "default"} data-busy={meter.busy || undefined} className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50", METER_TONE[meter.tone ?? "default"])}>
+				<svg viewBox="0 0 18 18" className={cn("size-[18px] -rotate-90", meter.busy && "motion-reduce:animate-pulse")} aria-hidden>
+					<circle cx="9" cy="9" r={r} fill="none" stroke="currentColor" strokeOpacity={0.2} strokeWidth={2.25} />
+					<circle cx="9" cy="9" r={r} fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeDasharray={`${value * c} ${c}`} className={cn("transition-[stroke-dasharray,opacity] duration-500 ease-out", value === 0 && "opacity-0", meter.busy && "opacity-40 motion-reduce:opacity-100")} />
+					{meter.busy && (
+						<g className="origin-center animate-spin motion-reduce:hidden [animation-duration:1.4s]">
+							<circle cx="9" cy="9" r={r} fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeDasharray={`${c * 0.22} ${c}`} className="opacity-90" />
+						</g>
+					)}
+				</svg>
+			</span>
+		</ShortcutTooltip>
 	);
 }
 
@@ -528,6 +576,8 @@ function PanelBody({ node, emit }: { node: FloatingNode; emit: (name: string, pa
 	const composer = last?.type === "composer" ? last : null;
 	const body = composer ? node.children.slice(0, -1) : node.children;
 	const filled = body.some(fills);
+	// Something after the conversation (a warning card) stays clear of the floating composer.
+	const trailing = filled && !!composer && body.length > 0 && !fills(body[body.length - 1]!);
 	const panel = useRef<HTMLDivElement>(null);
 	const tray = useRef<HTMLDivElement>(null);
 	// Set on the element as it resizes (not React state): the conversation's end follows it.
@@ -544,7 +594,7 @@ function PanelBody({ node, emit }: { node: FloatingNode; emit: (name: string, pa
 	}, [!!composer]);
 	return (
 		<div ref={panel} className="relative flex min-h-0 flex-1 flex-col">
-			<div data-floating-body className={cn("flex min-h-0 flex-1 flex-col", filled ? "gap-2 px-2.5 pt-2.5" : "gap-5 overflow-y-auto overscroll-contain px-4 pt-4", !filled && (composer ? "pb-[calc(var(--floating-composer-height,0px)+0.5rem)]" : "pb-[calc(var(--floating-safe-bottom,0px)+1.25rem)]"), filled && !composer && "pb-[calc(var(--floating-safe-bottom,0px)+0.625rem)]")}>
+			<div data-floating-body className={cn("flex min-h-0 flex-1 flex-col", filled ? "gap-2 px-2.5 pt-2.5" : "gap-5 overflow-y-auto overscroll-contain px-4 pt-4", !filled && (composer ? "pb-[calc(var(--floating-composer-height,0px)+0.5rem)]" : "pb-[calc(var(--floating-safe-bottom,0px)+1.25rem)]"), filled && !composer && "pb-[calc(var(--floating-safe-bottom,0px)+0.625rem)]", trailing && "pb-[calc(var(--floating-composer-height,0px)+0.5rem)]")}>
 				{body.map((c, i) => (
 					<div key={i} className={cn("min-w-0", fills(c) ? "flex min-h-0 flex-1 flex-col" : "shrink-0")}>
 						<Render node={c} emit={emit} />
@@ -573,8 +623,33 @@ function AskBar({ info, node, emit, focused, onDrag, onMinimize, mobile }: { inf
 	const [draft, setDraft] = useUIState(`composer:${composer?.id ?? ""}:`, "");
 	const [pick, setPick] = useState(0);
 	const suggestions: Suggestion[] = node.suggestions ?? [];
-	const showSuggestions = (focused || mobile) && !draft && suggestions.length > 0;
+	const voice = useComposerVoice(composer);
+	const [typing, setTyping] = useState(false);
+	useEffect(() => {
+		if (!voice?.mine) setTyping(false);
+	}, [voice?.mine]);
+	const talking = !!voice && ((voice.mine && !typing) || !!voice.elsewhere);
+	const showSuggestions = (focused || mobile) && !draft && !talking && suggestions.length > 0;
 	const keys = keysOf(info);
+	const tools = (
+		<>
+			{node.meter && <MeterRing meter={node.meter} />}
+			{node.actions?.map((a) => (
+				<ShortcutTooltip key={a.id} label={a.label}>
+					<Button variant="ghost" size="icon-sm" aria-label={a.label} disabled={a.disabled} onClick={() => emit(a.id, payloadFor({ kind: "action", action: a.id }))} className="text-muted-foreground">
+						<Icon name={a.icon ?? "circle"} />
+					</Button>
+				</ShortcutTooltip>
+			))}
+			{!mobile && (
+				<ShortcutTooltip label="Minimize to the sidebar">
+					<Button variant="ghost" size="icon-sm" aria-label="Minimize" onClick={onMinimize} className="text-muted-foreground">
+						<Minus />
+					</Button>
+				</ShortcutTooltip>
+			)}
+		</>
+	);
 	const send = (text: string) => {
 		if (!composer || !text.trim() || composer.action.disabled) return;
 		emit(composer.action.id, payloadFor({ kind: "action", action: composer.action.id, composer: composer.id, text: text.trim() }));
@@ -621,6 +696,15 @@ function AskBar({ info, node, emit, focused, onDrag, onMinimize, mobile }: { inf
 					))}
 				</div>
 			)}
+			{talking && composer && voice ? (
+				// The window's buttons stay beside the strip.
+				<div onPointerDown={onDrag} className={cn("flex shrink-0 items-end gap-1", mobile ? "p-2.5" : "cursor-grab p-1.5 active:cursor-grabbing")}>
+					<div className="min-w-0 flex-1">
+						<VoiceStrip node={composer} here={voice} emit={emit} mobile={mobile} onType={() => setTyping(true)} />
+					</div>
+					<div className="flex shrink-0 items-center py-1.5">{tools}</div>
+				</div>
+			) : (
 			<div onPointerDown={onDrag} className={cn("flex shrink-0 items-center gap-2", mobile ? "h-14 pr-2.5 pl-4" : "h-13 cursor-grab pr-2 pl-1.5 active:cursor-grabbing")}>
 				{!mobile && <GripVertical className="size-3.5 text-muted-foreground/50" aria-hidden="true" />}
 				<Icon name={composer?.action.icon ?? info.manifest.icon} className="size-4 shrink-0 text-violet-600 dark:text-violet-300" />
@@ -654,28 +738,18 @@ function AskBar({ info, node, emit, focused, onDrag, onMinimize, mobile }: { inf
 				) : (
 					<span className="flex-1 truncate text-sm text-muted-foreground">{info.manifest.name}</span>
 				)}
-				{!mobile && <Kbd className="shrink-0">{focused ? "esc" : (keys ?? "esc")}</Kbd>}
+				{/* The shortcut that brings the window up, while it isn't in front. */}
+				{!mobile && !focused && keys && <Kbd className="shrink-0">{keys}</Kbd>}
+				{composer?.voice && (voice?.mine ? <BackToTalking onClick={() => setTyping(false)} /> : <MicButton node={composer} keys={mobile ? undefined : voiceKeysOf(info)} />)}
 				{/* A phone gets the panel composer's send button. */}
 				{mobile && composer && (
 					<Button size="icon-sm" aria-label={composer.action.label} disabled={!draft.trim() || composer.action.disabled} onMouseDown={(e) => e.preventDefault()} onClick={() => send(draft)} className="shrink-0 rounded-full">
 						<ArrowUp />
 					</Button>
 				)}
-				{node.actions?.map((a) => (
-					<ShortcutTooltip key={a.id} label={a.label}>
-						<Button variant="ghost" size="icon-sm" aria-label={a.label} disabled={a.disabled} onClick={() => emit(a.id, payloadFor({ kind: "action", action: a.id }))} className="text-muted-foreground">
-							<Icon name={a.icon ?? "circle"} />
-						</Button>
-					</ShortcutTooltip>
-				))}
-				{!mobile && (
-					<ShortcutTooltip label="Minimize to the sidebar" keys="esc">
-						<Button variant="ghost" size="icon-sm" aria-label="Minimize" onClick={onMinimize} className="text-muted-foreground">
-							<Minus />
-						</Button>
-					</ShortcutTooltip>
-				)}
+				{tools}
 			</div>
+			)}
 		</>
 	);
 }
@@ -775,6 +849,7 @@ function FloatingSheet() {
 						e.preventDefault();
 						e.stopPropagation();
 						if (menu) return setMenu(false);
+						if (talkingTo(info.manifest.id)) return stopVoice();
 						minimize();
 					}}
 					style={{ bottom: kb?.inset ?? 0, "--sheet-h": heights[full ? 1 : 0], "--sheet-max": heights[1], "--floating-safe-bottom": kb ? "0px" : "env(safe-area-inset-bottom)" } as React.CSSProperties}

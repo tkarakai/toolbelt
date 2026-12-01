@@ -8,6 +8,7 @@ import {
   renameSync,
 } from "node:fs";
 import { join } from "node:path";
+import { MICROPHONE_USAGE } from "./info-plist";
 /** Materialize the real update bundle, avoiding Electrobun's self-extracting progress launcher. */
 export async function extractSignedApp(
   bundle: string,
@@ -48,6 +49,7 @@ export async function extractSignedApp(
   const sourceCommit = process.env.TOOLBELT_SOURCE_COMMIT || Bun.spawnSync(["git", "rev-parse", "--short=7", "HEAD"]).stdout.toString().trim();
   if (sourceCommit) await Bun.$`/usr/bin/plutil -replace CFBundleVersion -string ${sourceCommit} ${plist}`;
   await Bun.$`/usr/bin/plutil -replace NSHumanReadableCopyright -string "Copyright NetSense LLC." ${plist}`;
+  await Bun.$`/usr/bin/plutil -replace NSMicrophoneUsageDescription -string ${MICROPHONE_USAGE} ${plist}`;
   for (const key of ["CFBundleName", "CFBundleDisplayName"]) {
     await $`/usr/bin/plutil -replace ${key} -string ${displayName} ${plist}`;
   }
