@@ -268,7 +268,10 @@ describe("reverting an action", () => {
 		const ping = t.newest();
 		expect(await t.service.revert("tasks", ping.seq)).toMatchObject({ ok: false, failed: [{ error: expect.stringContaining("reached outside the plugin") }] });
 		const unsnooze = t.journal.read(10).find((e) => e.name === "unsnooze")!;
-		await expect(t.service.revert("tasks", unsnooze.seq)).rejects.toThrow(`Change ${unsnooze.seq} has no records to revert.`);
+		expect(await t.service.revert("tasks", unsnooze.seq)).toMatchObject({ ok: false, failed: [{ error: expect.stringContaining("can't be reverted: the plugin didn't say how to put it back") }] });
+		await t.send("archive", { rowId: "13" });
+		const archive = t.newest();
+		await expect(t.service.revert("tasks", archive.seq)).rejects.toThrow(`Change ${archive.seq} has no records to revert.`);
 		await expect(t.service.revert("tasks", 999)).rejects.toThrow("tasks has no change 999.");
 	});
 

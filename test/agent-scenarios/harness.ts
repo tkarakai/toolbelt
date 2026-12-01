@@ -1,6 +1,9 @@
 // Runs agent scenarios (format.ts) against a real ToolBelt agent interface: the plugin host with
 // the fixture plugins in test/fixtures/agents, the agent core and socket server, and a channel
 // adapter (adapters.ts) per run. Each run gets its own isolated world.
+import { History } from "../../src/bun/history";
+import { HistoryService } from "../../src/bun/history-service";
+import type { PackageManager } from "../../src/bun/packages";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,6 +71,9 @@ export async function createWorld(setup: Scenario["setup"] = {}, options: WorldO
 	const views = new ViewStore(join(dir, "views.json"), 0);
 	// Every change made through a plugin's screens, by people and agents alike.
 	const journal = new ChangeJournal(join(dir, "journal/changes.jsonl"), { syncMs: 10 });
+	// Per-record history for read_history: each journal entry's records (no snapshots: the host isn't attached).
+	const history = new History(join(dir, "history"), { data: join(dir, "data"), seq: (p) => journal.commit(p) });
+	journal.written = (entry, events) => history.keep(entry, events);
 	const host = new PluginHost({ dirs: options.dirs ?? (setup.acting ? [FIXTURES, ACT_FIXTURES] : [FIXTURES]), bun: process.execPath, host: { name: "ToolBelt", version: options.hostVersion ?? "0.3.24" }, data: join(dir, "data"), views, journal });
 	// The person's screens, as show_screen sees them: the Mac's window and paired devices.
 	const devices = { window: setup.devices?.window ?? true, paired: setup.devices?.paired ?? [] };
@@ -79,8 +85,10 @@ export async function createWorld(setup: Scenario["setup"] = {}, options: WorldO
 	host.start();
 	await until(() => host.list().every((p) => p.state === "running"), 10_000, "fixture plugins to start");
 	let settings: AgentSettings = { enabled: setup.agents ?? true, access: { ...(setup.access ?? {}) }, grants: [], writeGrants: [] };
+	const historyService = new HistoryService({ history, journal, packages: { registry: () => ({ plugins: {} }) } as unknown as PackageManager, cap: () => 1024 ** 3, setCap: () => {}, names: (p) => host.screenNames(p) });
 	const agents = createAgentInterface({
 		host,
+		history: historyService,
 		settings: () => settings,
 		save: (next) => (settings = next),
 		app: () => ({ name: "ToolBelt", version: "0.3.24", channel: "stable", developmentProfile: null }),

@@ -22,7 +22,15 @@ bun run views
 `bun run preview` builds the seed/UI and serves the real host/manager at localhost:5174;
 `PORT` selects another port. It uses an independent preview profile and runs plugins in sandbox
 mode ([plugins.md](plugins.md#sandbox-mode)); `PREVIEW_SANDBOX=0` turns that off. `/#popover` chooses
-the popover surface on page load, so reload after changing the hash.
+the popover surface on page load, so reload after changing the hash. The preview's own tabs act as
+the Mac's window (they show as "You" and may revert and restore); connections that pair under
+`PREVIEW_REQUIRE_PAIRING=1` act as paired devices (`src/bun/preview-actor.ts`). Besides the debug
+routes below it serves `POST /development` (a `DevelopmentRequest` as JSON, as the app's debug
+channel takes it: [plugin-development.md](plugin-development.md#automation)) and `POST
+/event?plugin=<id>&surface=<surface>&name=<event>[&device=<name>]` with the payload as a JSON body:
+a person's event as the window, or as a paired device by that name, checked against the person's
+screen like a click (it opens the screen for the event when no tab has it), answered with its
+outcome once it settles.
 `bun run preview` and `bun run views` first run `scripts/devkit.ts`, which prepares the
 git-ignored Electrobun devkit (`.hutch/devkit`, imported by `vite.config.ts`) with `bun run
 devkit` when a fresh checkout or worktree lacks it; `dev`, `build` and `typecheck` prepare it
@@ -92,6 +100,7 @@ or restarts an app. The browser preview also has its existing simulated update f
 | Change journal | `test/journal.test.ts`: entries per actor from a real fixture process, what isn't journaled, coalescing, outcomes, no values, the chain's checks, an unwritable journal, plugin removal, monthly files (headers, the chain across files, the old `changes.jsonl` as the first file, retention, a clock going back) |
 | History (snapshots) | `test/history.test.ts`: cutting stability and sizes, SQLite page cutting, dedup across snapshots, byte-for-byte rebuilds, exclusions, retention tiers and the cap, crash leftovers and failed snapshots, clones during write-then-rename, and with the notes fixture: change, start and upgrade snapshots, coalescing, holds, an unwritable history and the debug routes. Exercise real snapshots through the preview's `/history` routes on its own profile |
 | History (records, revert) | `test/history-records.test.ts` (the `records/tasks` fixture, and `journal/ledger` as a plugin without records): records validation and caps, secret records refused, records of unjournaled events ignored, host field records (select labels, coalescing, sensitive masking, page forms), the right `seq`, field reverts (success, a stale value, the field or row gone, a revert reverted), action reverts (success, `InvalidInput`, undeclared, external, nothing to revert), bulk partial reverts, the `toolbelt:revert` entry and chain, agents and paired devices refused, pruning by age and cap, Delete history and removal, records across a restore, a damaged and a locked database; `test/sdk-records.test.ts` for `ctx.recorded`, `onRevert` and the fake host. Exercise a scratch protocol-3 plugin built against the local SDK in the preview on a sandboxed development profile: load it with `development` `load` over the RPC socket, send events, read `/history/records` and revert with `POST /history/revert` |
+| History (views) | `test/history-views.test.ts` (the `records/tasks` fixture): `history` nodes filled for the window, devices (no Revert) and agents, masking, refills, paging, Revert from a node and its refusals, the History screen's entries, `ui.history`, the preview's actor split and the naming helpers; scenario `33-history` for `read_history` and `toolbelt history`. In the preview with the demo above: a drawer's timeline, Revert and a refusal, Show more, the History screen's opened entries, an entry revert with a partial failure, a revert's name and Show that change, an agent's change with Open in Agents › Activity, the popover's quick view, a paired connection (`PREVIEW_REQUIRE_PAIRING=1`) without Revert, wide and phone widths, light and dark |
 | History (restore, screen) | `test/history-restore.test.ts` (rig in `test/fixtures/restore/`): round trips keeping excluded folders, undo, a busy plugin's refusal, failures before and after the swap, helper leases, migration from an older schema, newer and unmigratable schemas never offered, unreadable lists, protected snapshots across restarts, SIGKILL at every boundary with recovery and one journal entry, malformed restore journals, preview counts, entries filters and paging, the overview and the debug routes. In the preview (a sandboxed development profile with SDK Explorer): Restore… with the time picker and chips, the preview, a refusal (SDK Explorer's Defer switch), Delete history…, wide and phone widths, light and dark, and an interrupted restore with `crash.ts` |
 | Agent interface | Agents unit tests, agent scenarios over MCP and the CLI, MCP conformance; optional MCP Inspector smoke check (`TOOLBELT_MCP_INSPECTOR=1`). Serializer or tool changes: add or update a scenario ([docs/agent-interface.md](agent-interface.md#testing)). Acting or approval changes: the acting scenarios (`setup.acting`, the `errands` fixture), `test/agent-act.test.ts`, conformance on both eras, and the approval dialog and Settings → Agents → Making changes in the preview at desktop and phone widths, light and dark (a disposable copy whose preview loads `test/fixtures/agents-act`, driven with `toolbelt act`/`fill` on its socket) |
 | App updater/packaging | Updater unit tests, clean app builds, mounted DMG identity/version/signature and disposable updater rehearsal |
@@ -177,6 +186,30 @@ serve:
 - `POST /history/revert?plugin=<id>&seq=<n>` (optionally `record=<id>`): reverts the entry's
   records as the person in the window, returning which were reverted, which weren't and why, and
   the `toolbelt:revert` entry's `seq` when anything reached the plugin.
+
+### Per-record history in the preview
+
+`test/fixtures/records/tasks` doubles as a demo plugin (two tasks with a drawer form, revertible
+actions, a refused revert and a `history` node in each drawer); it stays a test fixture, never
+bundled. `demo.ts` beside it builds it as a local archive (`--out`, default
+`$TMPDIR/toolbelt-tasks-demo`), loads it into a preview on a development profile and makes sample
+changes as you and as a paired "iPhone":
+
+```sh
+export TOOLBELT_CONFIG_DIR=$(mktemp -d) PORT=5180 REMOTE_PORT=47480
+TOOLBELT_DEVELOPMENT_PROFILE=history-demo bun run preview   # sandboxed by default
+bun test/fixtures/records/tasks/demo.ts --port 5180         # in another terminal
+```
+
+Then open `http://localhost:5180/#/tasks`, select a task (its drawer ends with History) and open
+`http://localhost:5180/#/_history`. The sample changes include a bulk snooze whose revert puts back
+#13 and refuses #12, a snooze that reverts, a pin whose revert the plugin always refuses, and form
+fields (a title from the iPhone, a status, a sensitive token). For an agent's change, start the
+preview with `PREVIEW_AGENTS=1` and a short `TOOLBELT_AGENT_SOCKET`, run `bun src/cli/toolbelt.ts
+--socket <socket> fill tasks main task --row 12 --set Title="Pay invoice soon"`, allow it in the
+browser, then read it back with `toolbelt history tasks`. `--build-only` builds the archive
+without a running preview; `--no-changes` loads it without sample changes. Remove the scratch
+`TOOLBELT_CONFIG_DIR` afterwards.
 
 Records failures log as `history: can't write|read|prune …/records.sqlite: …` (once per distinct
 error) and show in `/history` as `records.error`. A damaged database is set aside as

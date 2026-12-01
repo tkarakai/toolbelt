@@ -4,7 +4,7 @@
 // Delete history… and the size cap (`HistorySettings`). Paired devices get history later.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, History as HistoryIcon, Loader2, RotateCcw, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronRight, History as HistoryIcon, Loader2, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
@@ -12,9 +12,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { SettingsGroup, SettingsRow } from "./components/settings-layout";
 import { Icon } from "./lib/icon";
 import { cn } from "./lib/utils";
-import { historyListeners, rpc } from "./lib/store";
+import { agentAudit, historyListeners, rpc } from "./lib/store";
+import { AROUND_MS, openActivity } from "./lib/activity-link";
+import { OPERATION_LABELS, type AuditRecord } from "../shared/agents";
 import { relative, useNow } from "./lib/time";
-import { humanize, rowsText, what } from "./lib/history-names";
+import { humanize, recordText, revertOutcome, rowsText, what } from "./lib/history-names";
 import { pillClass } from "./renderer/colors";
 import { ENTERING, enterStyle } from "./renderer/row-motion";
 import { FilterMenu } from "./renderer/Render";
@@ -28,13 +30,17 @@ import {
 	type HistoryEntry,
 	type HistoryOverview,
 	type HistoryPlugin,
+	type HistoryRecord,
+	type HistoryRecordsPage,
 	type HistoryRequest,
+	type RevertResult,
 	type RestorePoint,
 	type RestorePreview,
 	type RestoreResult,
 } from "../shared/history";
 
 const PAGE = 50;
+const PARTLY = { label: "Partly done", tone: "warning" as const };
 const OUTCOMES: Record<HistoryEntry["outcome"], { label: string; tone: "success" | "warning" | "danger" | "default" }> = {
 	ok: { label: "Done", tone: "success" },
 	"not-handled": { label: "Not handled", tone: "default" },
@@ -166,6 +172,17 @@ function Changes({ plugins, agents }: { plugins: HistoryPlugin[]; agents: string
 	const [loading, setLoading] = useState<"first" | "more" | null>("first");
 	const [error, setError] = useState<string | null>(null);
 	const [fresh, setFresh] = useState<Set<number>>(new Set());
+	const [expanded, setExpanded] = useState<Set<number>>(new Set());
+	const [flash, setFlash] = useState<number | null>(null);
+	const [reverting, setReverting] = useState<HistoryEntry | null>(null);
+	const toggle = (seq: number) => setExpanded((x) => (x.has(seq) ? new Set([...x].filter((s) => s !== seq)) : new Set([...x, seq])));
+	/** A revert's original change, when it's listed: opened, scrolled to and flashed. */
+	const showOriginal = (seq: number) => {
+		setExpanded((x) => new Set([...x, seq]));
+		setFlash(seq);
+		requestAnimationFrame(() => document.querySelector(`[data-entry-seq="${seq}"]`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
+		setTimeout(() => setFlash((f) => (f === seq ? null : f)), 1600);
+	};
 	const generation = useRef(0);
 	const rowsRef = useRef(rows);
 	rowsRef.current = rows;
@@ -256,6 +273,7 @@ function Changes({ plugins, agents }: { plugins: HistoryPlugin[]; agents: string
 					</Button>
 				)}
 			</div>
+			<RevertDialog entry={reverting} plugin={reverting ? (names.get(reverting.plugin) ?? reverting.plugin) : ""} onClose={() => setReverting(null)} onReverted={refresh} />
 			<div className="@container min-w-0 overflow-hidden rounded-xl border bg-card shadow-sm">
 				{error && <p className="border-b px-5 py-3 text-sm text-destructive">{error}</p>}
 				{loading === "first" && !rows.length ? (
@@ -280,41 +298,20 @@ function Changes({ plugins, agents }: { plugins: HistoryPlugin[]; agents: string
 								</TableRow>
 							</TableHeader>
 							<TableBody>
-								{rows.map((e) => {
-									const outcome = OUTCOMES[e.outcome];
-									const plugin = names.get(e.plugin) ?? e.plugin;
-									return (
-										<TableRow key={e.seq} className={cn("align-top", fresh.has(e.seq) && ENTERING)} style={fresh.has(e.seq) ? enterStyle : undefined}>
-											<TableCell className="pl-5 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-												<time dateTime={new Date(e.at).toISOString()} title={new Date(e.at).toLocaleString()}>
-													{relative(e.at, now)}
-												</time>
-											</TableCell>
-											<TableCell className="max-w-0 min-w-40 whitespace-normal">
-												<div className="font-medium break-words">{what(e)}</div>
-												<div className="truncate text-xs text-muted-foreground @xl:hidden">{[plugin, who(e.actor)].join(" · ")}</div>
-												<div className="mt-0.5 text-xs break-words text-muted-foreground">
-													{[
-														rowsText(e),
-														e.effect !== "write" ? e.effect : "",
-														e.approval === "once" ? "you allowed it" : e.approval === "grant" ? "allowed by a grant" : "",
-														e.snapshot ? `to the snapshot of ${when(snapshotTime(e.snapshot))}` : "",
-														e.error ?? "",
-													]
-														.filter(Boolean)
-														.join(" · ")}
-												</div>
-											</TableCell>
-											<TableCell className="hidden text-sm @xl:table-cell">{plugin}</TableCell>
-											<TableCell className="hidden text-sm @md:table-cell">
-												<span className="block max-w-56 truncate" title={who(e.actor)}>{who(e.actor)}</span>
-											</TableCell>
-											<TableCell className="pr-5 text-right">
-												<span className={cn("inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", pillClass(outcome.tone))}>{outcome.label}</span>
-											</TableCell>
-										</TableRow>
-									);
-								})}
+								{rows.map((e) => (
+									<EntryRow
+										key={e.seq}
+										entry={e}
+										plugin={names.get(e.plugin) ?? e.plugin}
+										now={now}
+										fresh={fresh.has(e.seq)}
+										open={expanded.has(e.seq)}
+										flash={flash === e.seq}
+										onToggle={() => toggle(e.seq)}
+										onRevert={() => setReverting(e)}
+										onOriginal={rows.some((r) => r.seq === e.reverted?.seq) ? () => showOriginal(e.reverted!.seq) : undefined}
+									/>
+								))}
 							</TableBody>
 						</Table>
 						<div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-3 text-xs text-muted-foreground">
@@ -334,6 +331,231 @@ function Changes({ plugins, agents }: { plugins: HistoryPlugin[]; agents: string
 				)}
 			</div>
 		</section>
+	);
+}
+
+/** One journal entry: what, who and how it went; it opens to its records, and to its agent's audit entries. */
+function EntryRow({ entry: e, plugin, now, fresh, open, flash, onToggle, onRevert, onOriginal }: { entry: HistoryEntry; plugin: string; now: number; fresh: boolean; open: boolean; flash: boolean; onToggle: () => void; onRevert: () => void; onOriginal?: () => void }) {
+	// A revert that put some records back (it kept their records) and not others.
+	const outcome = e.name === "toolbelt:revert" && e.outcome === "error" && e.records ? PARTLY : OUTCOMES[e.outcome];
+	const opens = !!e.records || e.actor.kind === "agent" || !!e.reverted;
+	const detailsId = `entry-${e.seq}-details`;
+	return (
+		<>
+			<TableRow data-entry-seq={e.seq} className={cn("align-top transition-colors duration-200", fresh && ENTERING, flash && "bg-accent", open && "border-b-0")} style={fresh ? enterStyle : undefined}>
+				<TableCell className="pl-5 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+					<time dateTime={new Date(e.at).toISOString()} title={new Date(e.at).toLocaleString()}>
+						{relative(e.at, now)}
+					</time>
+				</TableCell>
+				<TableCell className="max-w-0 min-w-40 whitespace-normal">
+					<div className="flex min-w-0 items-start gap-1">
+						{opens ? (
+							<button type="button" onClick={onToggle} aria-expanded={open} aria-controls={open ? detailsId : undefined} className="-ml-1 flex min-w-0 items-start gap-1 rounded-md px-1 text-left font-medium break-words outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-ring">
+								<ChevronRight aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none", open && "rotate-90")} />
+								<span className="min-w-0">{what(e)}</span>
+							</button>
+						) : (
+							<div className="pl-5 font-medium break-words">{what(e)}</div>
+						)}
+					</div>
+					<div className="truncate pl-5 text-xs text-muted-foreground @xl:hidden">{[plugin, who(e.actor)].join(" · ")}</div>
+					<div className="mt-0.5 pl-5 text-xs break-words text-muted-foreground">
+						{[
+							rowsText(e),
+							e.effect !== "write" ? e.effect : "",
+							e.approval === "once" ? "you allowed it" : e.approval === "grant" ? "allowed by a grant" : "",
+							e.snapshot ? `to the snapshot of ${when(snapshotTime(e.snapshot))}` : "",
+							e.reverted?.at ? `the change from ${when(e.reverted.at)}` : "",
+							e.revertedRecords ? (e.revertedRecords === e.records ? "reverted since" : `${e.revertedRecords} of ${e.records} reverted since`) : "",
+							e.error ?? "",
+						]
+							.filter(Boolean)
+							.join(" · ")}
+					</div>
+				</TableCell>
+				<TableCell className="hidden text-sm @xl:table-cell">{plugin}</TableCell>
+				<TableCell className="hidden text-sm @md:table-cell">
+					<span className="block max-w-56 truncate" title={who(e.actor)}>{who(e.actor)}</span>
+				</TableCell>
+				<TableCell className="pr-5 text-right">
+					<span className={cn("inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", pillClass(outcome.tone))}>{outcome.label}</span>
+				</TableCell>
+			</TableRow>
+			{open && (
+				<TableRow className={cn("hover:bg-transparent", flash && "bg-accent")}>
+					<TableCell colSpan={5} id={detailsId} className="px-5 pt-0 pb-4 whitespace-normal">
+						<EntryDetails entry={e} plugin={plugin} onOriginal={onOriginal} onRevert={onRevert} />
+					</TableCell>
+				</TableRow>
+			)}
+		</>
+	);
+}
+
+/** An entry's records (row, field, from → to), a revert's original change, and an agent's audit entries. */
+function EntryDetails({ entry: e, plugin, onOriginal, onRevert }: { entry: HistoryEntry; plugin: string; onOriginal?: () => void; onRevert: () => void }) {
+	const [records, setRecords] = useState<HistoryRecord[] | null>(e.records ? null : []);
+	const [audit, setAudit] = useState<AuditRecord[] | null>(e.event ? null : []);
+	const [error, setError] = useState<string | null>(null);
+	useEffect(() => {
+		if (!e.records) return;
+		let live = true;
+		ask<HistoryRecordsPage>({ kind: "records", plugin: e.plugin, seq: e.seq }).then(
+			(p) => live && setRecords(p.records),
+			(x) => live && setError(x instanceof Error ? x.message : String(x)),
+		);
+		return () => void (live = false);
+	}, [e.plugin, e.seq, e.records]);
+	useEffect(() => {
+		if (!e.event) return;
+		let live = true;
+		agentAudit({ limit: 10, filter: { event: e.event, plugins: [e.plugin], since: e.at - AROUND_MS, until: e.at + AROUND_MS } }).then(
+			(p) => live && setAudit(p.entries),
+			() => live && setAudit([]),
+		);
+		return () => void (live = false);
+	}, [e.event, e.plugin, e.at]);
+	const label = what(e);
+	return (
+		<div className="ml-5 space-y-3 rounded-lg border bg-muted/30 px-3 py-2.5 text-sm animate-in fade-in-0 duration-200 motion-reduce:animate-none">
+			{e.reverted && (
+				<p className="text-muted-foreground">
+					Reverts “{what(e.reverted)}”{e.reverted.at ? ` from ${when(e.reverted.at)}` : ""}.{" "}
+					{onOriginal ? (
+						<button type="button" onClick={onOriginal} className="rounded font-medium text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+							Show that change
+						</button>
+					) : (
+						<span>It’s further down the list.</span>
+					)}
+				</p>
+			)}
+			{error && <p role="alert" className="text-destructive">{error}</p>}
+			{e.records ? (
+				records === null ? (
+					<p className="flex items-center gap-2 text-muted-foreground">
+						<Loader2 className="size-4 animate-spin" /> Reading what changed…
+					</p>
+				) : records.length ? (
+					<ul aria-label="What changed" className="space-y-1">
+						{records.map((r) => (
+							<li key={r.id} className="flex min-w-0 flex-wrap gap-x-2">
+								{r.row && <span className="max-w-full truncate font-medium">{e.titles?.[r.row] ? `“${e.titles[r.row]}”` : `Row ${r.row}`}</span>}
+								<span className="min-w-0 break-words">{recordText(r)}</span>
+								{r.revertedBy !== undefined ? <span className="text-xs text-muted-foreground">reverted</span> : r.revertible && <span className="text-xs text-muted-foreground">can be reverted</span>}
+							</li>
+						))}
+					</ul>
+				) : (
+					<p className="text-muted-foreground">Its records were deleted.</p>
+				)
+			) : (
+				!e.reverted && e.actor.kind !== "agent" && <p className="text-muted-foreground">No record of what it changed.</p>
+			)}
+			{!!e.revertible && (
+				<Button variant="outline" size="xs" onClick={onRevert}>
+					<RotateCcw />
+					{e.revertible === e.records ? "Revert…" : `Revert ${e.revertible} of ${e.records}…`}
+				</Button>
+			)}
+			{e.event && (
+				<div className="space-y-1 border-t pt-2.5">
+					<p className="text-xs font-medium text-muted-foreground">What {e.actor.kind === "agent" ? e.actor.client : "the agent"} asked for</p>
+					{audit === null ? (
+						<p className="flex items-center gap-2 text-muted-foreground">
+							<Loader2 className="size-4 animate-spin" /> Reading agent activity…
+						</p>
+					) : audit.length ? (
+						<ul className="space-y-0.5">
+							{audit.map((a) => (
+								<li key={a.id} className="break-words">
+									{OPERATION_LABELS[a.operation] ?? a.operation}
+									<span className="text-muted-foreground">
+										{" · "}
+										{[a.action ? `“${a.action === e.name && e.label ? e.label : humanize(a.action)}”` : "", a.approval ? APPROVALS[a.approval] : "", a.mode === "autonomous" ? "autonomous" : "", when(a.at)].filter(Boolean).join(" · ")}
+									</span>
+								</li>
+							))}
+						</ul>
+					) : (
+						<p className="text-muted-foreground">No agent activity names this change.</p>
+					)}
+					<Button variant="ghost" size="xs" className="-ml-2" onClick={() => openActivity({ event: e.event!, plugin: e.plugin, at: e.at, label: `${label} in ${plugin}` })}>
+						Open in Agents › Activity
+						<ChevronRight />
+					</Button>
+				</div>
+			)}
+		</div>
+	);
+}
+
+const APPROVALS: Record<NonNullable<AuditRecord["approval"]>, string> = {
+	none: "no approval needed",
+	grant: "allowed by a grant",
+	once: "you allowed it",
+	denied: "not allowed",
+	"timed out": "no answer in time",
+	cancelled: "withdrawn by the agent",
+	changed: "the screen changed first",
+};
+
+/** Revert…: what reverting the whole entry does, then how it went (which records weren't put back, and why). */
+function RevertDialog({ entry: open, plugin, onClose, onReverted }: { entry: HistoryEntry | null; plugin: string; onClose: () => void; onReverted: () => void }) {
+	const last = useRef<HistoryEntry | null>(null);
+	if (open) last.current = open;
+	const e = open ?? last.current;
+	const [busy, setBusy] = useState(false);
+	const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
+	useEffect(() => {
+		if (open) setOutcome(null);
+	}, [open]);
+	const revert = async () => {
+		if (!e) return;
+		setBusy(true);
+		const result = await ask<RevertResult>({ kind: "revert", plugin: e.plugin, seq: e.seq }).catch((x): RevertResult => ({ ok: false, error: x instanceof Error ? x.message : String(x), reverted: [], failed: [] }));
+		setBusy(false);
+		onReverted();
+		const said = revertOutcome(result);
+		if (said.ok) {
+			toast.success(`Reverted “${what(e)}”`, { description: said.text === "Reverted." ? undefined : said.text });
+			onClose();
+		} else setOutcome(said);
+	};
+	const n = e?.revertible ?? 0;
+	const total = e?.records ?? 0;
+	return (
+		<Dialog open={!!open} onOpenChange={(o) => !o && !busy && onClose()}>
+			<DialogContent className="gap-4">
+				<DialogHeader>
+					<DialogTitle icon={<RotateCcw className="size-5" />} className="pr-7">
+						Revert “{e ? what(e) : ""}”?
+					</DialogTitle>
+					<DialogDescription>
+						{n === 1 ? "ToolBelt puts back what this change did" : `ToolBelt puts back each of the ${n} things this change did`}
+						{total > n ? ` that can be put back (${total - n} of its ${total} can’t)` : ""} in {plugin}, unless it changed again since. The revert is a change of its own, so it can be reverted too.
+					</DialogDescription>
+				</DialogHeader>
+				{e && rowsText(e) && <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm break-words">{rowsText(e)}</p>}
+				{outcome && (
+					<p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm break-words text-destructive">
+						{outcome.text}
+					</p>
+				)}
+				<DialogFooter>
+					<Button variant="outline" autoFocus aria-keyshortcuts="Escape" disabled={busy} onClick={onClose}>
+						{outcome ? "Close" : "Cancel"}
+					</Button>
+					{!outcome && (
+						<Button disabled={busy} onClick={() => void revert()}>
+							{busy && <Loader2 className="animate-spin" />}
+							{busy ? "Reverting…" : "Revert"}
+						</Button>
+					)}
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
 	);
 }
 
@@ -598,7 +820,7 @@ export function HistorySettings({ onOpen }: { onOpen: () => void }) {
 	return (
 		<SettingsGroup
 			title="History"
-			description="Snapshots of each plugin’s data, kept for 30 days, for restoring it to an earlier time."
+			description="Snapshots of each plugin’s data, kept for 30 days, for restoring it to an earlier time, and records of what each change did, kept for 90 days, for reverting a change."
 			actions={
 				<Button variant="ghost" size="sm" onClick={onOpen}>
 					<HistoryIcon />
@@ -631,10 +853,12 @@ export function HistorySettings({ onOpen }: { onOpen: () => void }) {
 						</span>
 						<div className="min-w-0">
 							<div className="truncate text-sm font-medium">{p.name}{!p.installed && <span className="font-normal text-muted-foreground"> (removed)</span>}</div>
-							<div className="text-sm text-muted-foreground tabular-nums">{p.optedOut ? "No snapshots (the plugin opts out)" : p.snapshots ? `${formatBytes(p.bytes)} · ${p.snapshots} snapshot${p.snapshots === 1 ? "" : "s"}` : "No snapshots yet"}</div>
+							<div className="text-sm text-muted-foreground tabular-nums">
+								{[p.optedOut ? "No snapshots (the plugin opts out)" : p.snapshots ? `${formatBytes(p.bytes)} · ${p.snapshots} snapshot${p.snapshots === 1 ? "" : "s"}` : "No snapshots yet", p.recordBytes ? `${formatBytes(p.recordBytes)} of records` : ""].filter(Boolean).join(" · ")}
+							</div>
 						</div>
 					</div>
-					<Button variant="outline" size="sm" disabled={!p.snapshots} onClick={() => setDeleting(p)}>
+					<Button variant="outline" size="sm" disabled={!p.snapshots && !p.recordBytes} onClick={() => setDeleting(p)}>
 						<Trash2 />
 						Delete history…
 					</Button>
@@ -645,7 +869,7 @@ export function HistorySettings({ onOpen }: { onOpen: () => void }) {
 					<DialogHeader>
 						<DialogTitle icon={<Trash2 className="size-5" />}>Delete {target?.name}’s history?</DialogTitle>
 						<DialogDescription>
-							This deletes its {target?.snapshots} snapshot{target?.snapshots === 1 ? "" : "s"} ({formatBytes(target?.bytes ?? 0)}), so it can’t be restored to an earlier time. Its data stays as it is, and the change journal keeps its entries.
+							This deletes its {target?.snapshots} snapshot{target?.snapshots === 1 ? "" : "s"} ({formatBytes(target?.bytes ?? 0)}) and its records of what each change did ({formatBytes(target?.recordBytes ?? 0)}), so it can’t be restored to an earlier time and its changes can’t be reverted. Its data stays as it is, and the change journal keeps its entries.
 						</DialogDescription>
 					</DialogHeader>
 					<DialogFooter>

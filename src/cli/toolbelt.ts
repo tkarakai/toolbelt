@@ -46,6 +46,12 @@ Usage:
       --open-window          as for act; view options and --person as for act
   toolbelt search <words…> [--plugin ID]  Lines mentioning every word, across all screens
   toolbelt plugins                      Installed plugins and available updates
+  toolbelt history <plugin>             What changed in a plugin's data, newest first: who, what,
+                                        and each row's and field's value before and after
+      --row ID               only changes to this row (its {id: …} in read)
+      --since WHEN           from a time on: 2026-11-30, 2026-11-30T09:00, or back from now: 90m, 24h, 7d, 2w
+      --by WHO               me (this command's agent), person, agents or anyone (default)
+      --limit N              changes to show (default 20, at most 100)
   toolbelt mcp                          Run as an MCP server on stdio (for Claude Code, Codex, …)
       --client NAME  name the session in grants and the audit log (else the MCP client's own name)
   toolbelt skill                        Print the agent skill file (SKILL.md)
@@ -81,13 +87,14 @@ const COMMAND_FLAGS: Record<string, string[]> = {
 	fill: ["set", "row", "open-window", "person", ...VIEW_FLAGS],
 	search: ["plugin"],
 	plugins: [],
+	history: ["row", "since", "by", "limit"],
 	mcp: ["client"],
 	skill: [],
 	help: [],
 };
 
 type Args = { positional: string[]; flags: Map<string, string | true>; repeated: Map<string, string[]> };
-const VALUED = ["socket", "max-rows", "table", "offset", "parent", "row", "plugin", "client", "target", "text", "dialog", "set", ...VIEW_FLAGS];
+const VALUED = ["socket", "max-rows", "table", "offset", "parent", "row", "plugin", "client", "target", "text", "dialog", "set", "since", "by", "limit", ...VIEW_FLAGS];
 /** Flags that may be given more than once (`--filter a=x --filter b=y`). */
 const REPEATABLE = new Set(["filter", "sort", "control", "row", "set"]);
 function parse(argv: string[]): Args {
@@ -440,6 +447,23 @@ async function main() {
 		case "plugins":
 			tool = "list_plugins";
 			break;
+		case "history": {
+			if (!rest[0]) throw new UsageError("Usage: toolbelt history <plugin> [--row ID] [--since WHEN] [--by me|person|agents|anyone] [--limit N]");
+			tool = "read_history";
+			if ((repeated.get("row") ?? []).length > 1) throw new UsageError("toolbelt history takes one --row.");
+			const by = flags.get("by");
+			if (typeof by === "string" && !["me", "person", "agents", "anyone"].includes(by)) throw new UsageError("--by needs me, person, agents or anyone. Run toolbelt help.");
+			const limit = int("limit");
+			if (limit !== undefined && (limit < 1 || limit > 100)) throw new UsageError("--limit needs a whole number from 1 to 100");
+			args = {
+				plugin: rest[0],
+				...(typeof flags.get("row") === "string" ? { row: flags.get("row") } : {}),
+				...(typeof flags.get("since") === "string" ? { since: flags.get("since") } : {}),
+				...(typeof by === "string" ? { by } : {}),
+				...(limit !== undefined ? { limit } : {}),
+			};
+			break;
+		}
 		default:
 			throw new UsageError(`Unknown command ${command}. Run toolbelt help.`);
 	}

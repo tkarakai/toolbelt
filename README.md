@@ -28,8 +28,9 @@ first on your ToolBelt screens unless you allow an agent to make them for a whil
 History, in the sidebar, lists every change made through plugins' screens and who made it, and
 restores a plugin's data to an earlier time from the snapshots ToolBelt keeps for 30 days.
 Settings → Plugins → History sets their size limit and deletes them. ToolBelt also records what
-each change did to each item (from what to what, for 90 days), and the person can revert a single
-change later.
+each change did to each item (from what to what, for 90 days): a row's details can show its
+history, and the person reverts a single change from there or from the History screen. Agents can
+read history (`read_history`, `toolbelt history`) but not revert it.
 
 ## Manual installation
 

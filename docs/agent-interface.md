@@ -6,8 +6,9 @@ screen and can search, filter and sort it in the same call without changing what
 sees. An agent can change the person's view (`show_screen`) when the person allows it on their
 own screens, and in plugins the person lets agents act on, it can run the actions and fill the
 forms a screen offers (`run_action`, `fill_form`), in a private copy of the screen, with the
-person approving changes on their own ToolBelt screens. Agents can't change settings or manage
-plugins. The person turns the interface on in **Settings → Agents** and chooses per plugin what
+person approving changes on their own ToolBelt screens. Agents read what changed in a plugin's
+data, who changed it and what it was before (`read_history`), but can't revert or restore it.
+Agents can't change settings or manage plugins. The person turns the interface on in **Settings → Agents** and chooses per plugin what
 agents may do.
 
 The plans for later phases (autonomous agents' approvals, plugin management, an in-app chat) are
@@ -97,8 +98,9 @@ replay: the shim sends its open `subscriptions/listen` streams again with their 
 their second acknowledgment, and sends each stream a tagged `notifications/resources/list_changed`
 (when it asked for list changes) and `notifications/resources/updated` for each of its screens.
 A stream's graceful end when ToolBelt stops isn't passed on: for the client, the stream continues. The other
-commands (`status`, `screens`, `read`, `show`, `act`, `fill`, `search`, `plugins`) make one modern MCP tool call each (no handshake) and print
-its text, or with `--json` ask for `format: "json"` and print the structured content. `act <plugin>
+commands (`status`, `screens`, `read`, `show`, `act`, `fill`, `search`, `plugins`, `history`) make one modern MCP tool call each (no handshake) and print
+its text, or with `--json` ask for `format: "json"` and print the structured content. `history
+<plugin>` takes `--row`, `--since`, `--by` (`me`, `person`, `agents`, `anyone`) and `--limit` (1–100). `act <plugin>
 <screen> <action>` takes `--row` (repeated for a bulk action's rows), `--table`, `--target`,
 `--text`, `--dialog` and `--open-window`; `fill <plugin> <screen> <form>` takes `--set
 FIELD=VALUE` (repeatable), `--row` and `--open-window`; both take the view flags (`--search`,
@@ -158,10 +160,13 @@ Capabilities, in both eras: `tools` with `listChanged: false` (the tool list nev
 | `show_screen` | Shows the person a screen, optionally with a view and a row selected with its details open, on every person's screen that is open, after the person allows it; reports devices that don't show it (see Showing the person a screen) |
 | `search_screens` | Content lines containing every query word, across readable screens or one plugin, grouped by row (a row's line with its matching details, each shortened to 300 characters); when no line has every word, the closest lines; rows the screens' default filters hide; and the screens that couldn't be read |
 | `list_plugins` | The installation view: every installed plugin agents may see, enabled or not, with version, state (the runtime state while enabled, else `disabled`), access, available update, repository and channel |
+| `read_history` | A plugin's changes made through its screens, newest first, each with who made it, what it was, the rows it touched, how it went and its records (each row's and field's value before and after, masked); by `row`, `since` and `by` (`me`, `person`, `agents`, `anyone`), at most `limit` (see Reading history) |
 | `run_action` | Runs one action a screen offers in the session's acting copy, approved where it matters (see Acting): the outcome, how it was approved, names read, the plugin's data, toasts, navigation and clipboard text it caused, and the acting copy's changes |
 | `fill_form` | Sets fields of a form (a dialog's draft, or a form that saves as it changes) in the acting copy, one field event per value, approved as a write for forms declared `write` |
 
-The list is fixed and in this order (`listChanged: false`). The read tools are declared
+The list is fixed and in this order (`listChanged: false`): `toolbelt_status`, `list_screens`,
+`read_screen`, `search_screens`, `show_screen`, `list_plugins`, `read_history`, `run_action`,
+`fill_form`. No tool reverts or restores. The read tools are declared
 `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`, and `readOnlyHint: true`
 except `show_screen` (risk `view`: it changes what the person's screens show, never data).
 `run_action` is `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`,
@@ -323,7 +328,10 @@ screens share one, `PERSON`; the core opens agent instances of its own through
   with " ⏎ " (not "/", which commands and paths are full of), so each value stays on its line
   and indentation.
 - Lists, forms, stats, cards, details, logs and terminals (last 40 lines), conversations (last
-  20 messages), timelines, progress and Markdown. Composers are left out. A collapsible card's
+  20 messages), timelines, progress and Markdown. A `history` node (a row's records, filled by
+  ToolBelt) reads as `- <time> · <who>: <field>: "<from>" → "<to>"` per record, newest first, with
+  sensitive values masked, and points to `read_history` for older ones; in a drawer, an empty one
+  says nothing. Composers are left out. A collapsible card's
   children are read whether the person has it open or not (that state stays in the renderer).
 - Tables are paged per table, 50 rows by default, counting child rows. Top-level rows come whole;
   only a first row too big for the page is cut, its remaining children counted
@@ -368,6 +376,31 @@ When no line contains every word, it retries ignoring word endings (`stem`: word
 letters lose up to three, keeping five) with every word, then one word fewer at a time, and
 shows up to 15 of the lines with the most words under `No line mentions every word of "…".
 Closest lines (…)` (JSON `closest`: how many of how many words).
+
+## Reading history
+
+`read_history` (`AgentCore.readHistory` over `HistoryService.agentEntries`) reads a plugin's
+change journal with its per-record history ([architecture.md](architecture.md#history)):
+
+- **Input:** `plugin` (required), `row` (entries that name it), `since` (an ISO 8601 date or time,
+  a span back from now such as `90m`, `24h`, `7d` or `2w`, or epoch milliseconds; anything else is
+  refused), `by` (`me`: this agent's client, in any session; `person`: the person on the Mac or a
+  paired device; `agents`; `anyone`, the default) and `limit` (1–100, default 20).
+- **Output:** entries newest first, each with when, who (`(you)` for this agent's), what (the
+  action's label with its id, `Edited <field>`, "Restored a snapshot", or "Reverted change N"
+  with what it reverted), its effect when not `write`, the rows it touched (by title where the
+  screens name them), how it went and `{change: <seq>}`, then its records: per row and field,
+  `"<from>" → "<to>"`, `added` or `removed`. JSON carries the same: `entries` (seq, `at` and
+  `atIso`, `by`, `you`, name, label, field, surface, effect, rows, titles, approval, outcome,
+  error, snapshot, `reverted`, `changes` with row, kind, field, from, to, sensitive, revertible)
+  and `more`. A field edit the journal still holds (it coalesces 10 s of edits) is written first,
+  so it's there.
+- **Masking:** sensitive values are stored masked (`••••••`), revert payloads are never read, and
+  everything passes `maskSecrets` like other plugin text.
+- **Access:** the plugin's agent access level, as `read_screen` has it: `read` or `act`. A plugin
+  kept from agents is refused as unknown. Reads are audited (`read_history`, "Read history"), and
+  a crashed or stopped plugin's history still reads.
+- Agents can't revert or restore; the person does, in ToolBelt (a row's history, the History screen).
 
 ## Showing the person a screen
 
@@ -705,6 +738,7 @@ Three layers run in `bun test` (and so in CI), without a model:
 | --- | --- | --- |
 | Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/agent-cli-sessions.test.ts`, `test/views.test.ts`, `test/sdk.test.ts`, `test/sdk-preview.test.ts`, `test/approval-choice.test.tsx`, `test/approval-details.test.tsx`, `test/approval-previews.test.tsx` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; the CLI's session groups (stable ancestors, `TOOLBELT_SESSION`, and real Bash scripts with pipes, `$(…)` and `bash -c` sharing a draft while separate scripts keep their own); acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling; the approval dialogs' Allow button (choices, default, labels, the answer per choice, no menu for calls that always ask); View details (what's kept per target: pane, details, cells, a list item, a dialog; the cap and `cut`; the digest; fetching only while pending; the longer wait while inspecting and its limit; the destructive re-check and none for writes) and the renderer's read-only mode (no actions, composers or editable controls, masked sensitive fields, one text size for every value); approval previews (the SDK's `onPreview`, effects ignored while it runs, limits, declines, `fakeHost.preview`; the core's describing, ready and unavailable states with `describe` and reasons, the timeout, marks placed in kept details and unmatched ones, no request under a grant or in an autonomous session, the result text and audit flag; host fill marks; person-only fields in reads, `list_screens`, `fill_form` and the host; marks drawn in View details; light Markdown) |
 | Scenarios | `test/agent-scenarios.test.ts`, `test/agent-scenarios/` | Life-like prompts with the tool calls an agent makes to answer them, run through every channel each lists, against real plugin processes |
+| History views | `test/history-views.test.ts` | `history` nodes filled for the window, paired devices (no Revert) and agents, masking, refills when records change, Show more paging, Revert as a host action and its refusals, the History screen's entries, `ui.history`, the preview's actor split, the naming helpers, `read_history`'s `since` and `toolbelt history`'s usage checks |
 | MCP conformance | `test/agent-mcp-conformance.test.ts` | Both eras: acting refusals and denials as `isError` results, progress and cancellation during an approval wait, progress while show_screen waits, progress while the person inspects details (increasing, with the longer total); modern `server/discover`, `_meta` checks (`-32602`, `-32022`), `resultType`, server identity and cache hints, removed methods, `subscriptions/listen` (acknowledgment, tagging, cancel), both eras on one connection, and the shim reopening modern streams; legacy version negotiation (also unsupported versions), tool input schemas compiled as JSON Schema 2020-12 in strict mode, annotations, JSON-RPC error codes (-32601, -32602, -32600, -32700), refusals as `isError` results, in-order answers, hello-less connections, resources (list, read, templates, subscribe and unsubscribe, `list_changed`) |
 
 ### Scenarios
@@ -749,7 +783,8 @@ A scenario (`test/agent-scenarios/format.ts`, one JSON file per case in
 - `origin`: where the case came from.
 
 `harness.ts` gives each run its own world: a real `PluginHost` with the fixture plugins in
-`test/fixtures/agents` (and `test/fixtures/agents-act` for acting), a change journal, the agent
+`test/fixtures/agents` (and `test/fixtures/agents-act` for acting), a change journal with
+per-record history (for `read_history`; no snapshots), the agent
 interface with its socket in a temporary folder, person actions applied through the host and the
 Settings → Agents requests, and toasts, clipboard text and plugin navigation routed to the
 person as the app routes them (`personRouting`). Adapters in `adapters.ts`
@@ -785,8 +820,9 @@ Scenarios 23–30 are written directly as JSON: acting through a dialog with one
 denied, unanswered, withdrawn and changed approvals that never run (24), write grants and what
 they never cover (25), two sessions' drafts (26), names by label and rows hidden by the acting view
 or found in the person's (27), autonomous refusal (28), nobody to ask and the bulk limit (29),
-routing (30), and View details before a deletion, with the deletion refused when the row's details
-changed while the person decided (31). New scenarios can be added to the converter's extras or written directly as JSON.
+routing (30), View details before a deletion, with the deletion refused when the row's details
+changed while the person decided (31), approval previews (32), and `read_history` by agent, person
+and row, masked, with its refusals and audit (33). New scenarios can be added to the converter's extras or written directly as JSON.
 
 `bun run test:agents` runs the three layers. `AGENT_SCENARIOS_OUT=<dir>` also writes each
 scenario run as Markdown (`<id>.<channel>.md`: the prompt, every step with what the agent got

@@ -18,6 +18,7 @@ import {
   type Declarations,
   type FormDeclaration,
   type HistoryDeclaration,
+  type HistoryNodeRecord,
   type PreviewMark,
   type RecordChange,
   type RevertRecord,
@@ -46,6 +47,7 @@ import type { PluginInfo, PluginState } from "../shared/plugin-state";
 import type { AgentMode } from "../shared/agents";
 import type { ChangeJournal } from "./journal";
 import type { History } from "./history";
+import { fillHistory, hasHistory, historyNodes, HISTORY_PAGE, withoutRevert, nodeRecord, type RowRecords } from "./history-node";
 import { checkEvent, isRefused, offerings, screenNames, undeclared, type ScreenNames } from "../shared/actions";
 import { fieldText, oneLine } from "./agent/serialize";
 import {
@@ -456,6 +458,8 @@ export class PluginProcess {
       sandbox?: boolean;
       /** The plugin's secrets, when its manifest declares the `secrets` capability. */
       secrets?: PluginSecrets;
+      /** A row's newest records, to fill `history` nodes (src/bun/history-node.ts); none without it. */
+      records?: RowRecords;
     },
     private readonly changed: () => void,
     private readonly listener: Listener,
@@ -954,7 +958,9 @@ export class PluginProcess {
         }
         {
           const secrets = this.opts.secrets;
-          const tree = secrets && secretFields ? annotateSecrets(msg.tree, (name) => secrets.stored(name)) : msg.tree;
+          const annotated = secrets && secretFields ? annotateSecrets(msg.tree, (name) => secrets.stored(name)) : msg.tree;
+          // `history` nodes are filled with their rows' records before the tree goes anywhere.
+          const tree = fillHistory(annotated, this.rowRecords);
           const key = instanceKey(msg.surface, msg.instance);
           this.renderErrors.delete(key);
           this.trees.set(key, tree);
@@ -1193,14 +1199,39 @@ export class PluginProcess {
     });
   }
 
+  /** Rows' records as `history` nodes show them, read once per row until records change. */
+  private recordPages = new Map<string, ReturnType<RowRecords>>();
+  private readonly rowRecords: RowRecords = (row) => {
+    let page = this.recordPages.get(row);
+    if (!page) {
+      page = this.opts.records?.(row) ?? { records: [], more: false };
+      this.recordPages.set(row, page);
+    }
+    return page;
+  };
+
+  /** The plugin's records changed (kept, pruned or deleted): refills and redraws trees with `history` nodes. */
+  recordsChanged() {
+    this.recordPages.clear();
+    for (const [key, tree] of this.trees) {
+      if (this.renderErrors.has(key) || !hasHistory(tree)) continue;
+      const next = fillHistory(tree, this.rowRecords);
+      this.trees.set(key, next);
+      const { surface, instance } = splitKey(key);
+      this.listener.tree(this.manifest.id, surface, next, instance);
+    }
+  }
+
   /** Redraws trees whose secret fields' saved state changed. */
   private secretsChanged() {
     const secrets = this.opts.secrets;
     if (!secrets) return;
     for (const [key, tree] of this.trees) {
       if (this.renderErrors.has(key)) continue;
-      const next = annotateSecrets(tree, (name) => secrets.stored(name));
-      if (next === tree) continue;
+      const annotated = annotateSecrets(tree, (name) => secrets.stored(name));
+      if (annotated === tree) continue;
+      // A copy of a filled tree is filled again, so it stays one (`hasHistory`).
+      const next = hasHistory(tree) ? fillHistory(annotated, this.rowRecords) : annotated;
       this.trees.set(key, next);
       const { surface, instance } = splitKey(key);
       this.listener.tree(this.manifest.id, surface, next, instance);
@@ -1574,7 +1605,11 @@ export class PluginHost {
       history?: History;
     },
   ) {
-    opts.history?.attach({ hold: (plugin, work) => this.holdEvents(plugin, work), info: (plugin) => this.historyInfo(plugin) });
+    opts.history?.attach({
+      hold: (plugin, work) => this.holdEvents(plugin, work),
+      info: (plugin) => this.historyInfo(plugin),
+      recordsChanged: (plugin) => this.plugins.get(plugin)?.recordsChanged(),
+    });
   }
 
   /** Runs `work` while the plugin's events wait (`PluginProcess.holdEvents`). */
@@ -1701,6 +1736,19 @@ export class PluginHost {
   /** The latest tree of a surface's person instance, without counting a viewer. */
   tree(plugin: string, surface: string) {
     return this.get(plugin).trees.get(surface) ?? null;
+  }
+
+  /**
+   * Older records of a row whose `history` node the person's tree of `surface` shows ("Show more"):
+   * `HISTORY_PAGE` records before record `before`, newest first, masked, without `revertible` for a
+   * paired device. Refused for a row the screen shows no `history` node for.
+   */
+  rowHistory(plugin: string, surface: string, row: string, before: number | undefined, device: boolean): { records: HistoryNodeRecord[]; more: boolean } {
+    const tree = this.plugins.get(plugin)?.trees.get(surface);
+    if (!tree || !historyNodes(tree).some((n) => n.row === row)) throw new Error(`${plugin} shows no history for row ${JSON.stringify(row)} on ${surface}`);
+    const page = this.opts.history?.rowRecords(plugin, row, HISTORY_PAGE, before) ?? { records: [], more: false };
+    const records = page.records.map(nodeRecord);
+    return { records: device ? withoutRevert(records) : records, more: page.more };
   }
 
   /** The latest tree of an instance with when it arrived, and how many viewers have it open. */
@@ -1891,6 +1939,7 @@ export class PluginHost {
           this.opts.secrets && declares(manifest, "secrets")
             ? this.opts.secrets.forPlugin({ id: manifest.id, name: manifest.name, repo: (manifest as PackageManifest).repo })
             : undefined,
+        records: (row) => this.opts.history?.rowRecords(manifest.id, row, HISTORY_PAGE) ?? { records: [], more: false },
         verify: this.opts.registryRoot
           ? () => {
               const m = parsePackageManifest(manifest),

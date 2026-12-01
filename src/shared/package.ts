@@ -49,6 +49,7 @@ export const CAPABILITIES = [
   "ui.floating",
   "ui.collapsible-cards",
   "secrets",
+  "ui.history",
   "ui.voice",
   "ui.conversation-more",
   "ui.floating-meter",

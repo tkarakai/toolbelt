@@ -692,6 +692,13 @@ const node: Schema = (v, p) => {
       const ids = (v as any).entries.map((e: { id: string }) => e.id);
       if (new Set(ids).size !== ids.length) fail(`${p}.entries`);
     },
+    history: object({
+      ...base,
+      id: optional(text),
+      row: text,
+      title: optional(text),
+      empty: optional(text),
+    }),
     composer: object({
       ...base,
       id: text,
