@@ -504,7 +504,7 @@ and `"--client", "<name>"` so grants and the audit log name the session
 
 ### Voice
 
-With capability `ui.voice` (ToolBelt 0.11.0 or newer), a floating window's `composer` can take
+With capability `ui.voice` (ToolBelt 0.13.0 or newer), a floating window's `composer` can take
 voice: give it `voice` and the person can talk to the plugin instead of typing. ToolBelt owns the
 microphone and the speaker on every screen (the Mac's window and paired phones); the plugin owns
 the conversation: deciding when the person finished, what they said, what to answer and the voice
