@@ -130,6 +130,13 @@ export class History {
 		return ids;
 	}
 
+	/** Marks records as put back by the `toolbelt:revert` entry `by`, and redraws the plugin's history nodes. */
+	markReverted(plugin: string, ids: readonly number[], by: number) {
+		if (!ids.length) return;
+		this.records(plugin).markReverted(ids, by);
+		this.recordsChanged(plugin);
+	}
+
 	/** Tells the plugin host the plugin's records changed (never throws). */
 	private recordsChanged(plugin: string) {
 		try {

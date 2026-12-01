@@ -37,7 +37,9 @@ export function nodeRecord(r: HistoryRecord): HistoryNodeRecord {
 		...(r.from !== undefined ? { from: r.from } : {}),
 		...(r.to !== undefined ? { to: r.to } : {}),
 		...(r.sensitive ? { sensitive: true as const } : {}),
-		...(r.revertible ? { revertible: true as const } : {}),
+		...(r.revertible && r.revertedBy === undefined ? { revertible: true as const } : {}),
+		...(r.revertedBy !== undefined ? { reverted: true as const } : {}),
+		...(r.reverts !== undefined ? { reverts: true as const } : {}),
 	};
 }
 

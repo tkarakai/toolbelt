@@ -111,7 +111,7 @@ export function HistoryTimeline({ node }: { node: FilledHistory }) {
 				<ol ref={list} aria-label={node.title ?? "History"} className="relative flex flex-col">
 					{motion.rows.map((item, i) => {
 						const r = item.record;
-						const canRevert = !readOnly && r.revertible === true && !item.leaving;
+						const canRevert = !readOnly && r.revertible === true && !r.reverted && !item.leaving;
 						return (
 							<li
 								key={item.id}
@@ -127,9 +127,11 @@ export function HistoryTimeline({ node }: { node: FilledHistory }) {
 											<span className="max-w-full truncate font-medium text-foreground">{byWho(r.by)}</span>
 											<span aria-hidden>·</span>
 											<When at={r.at} className="tabular-nums" />
+											{r.reverts && <span className="rounded-sm bg-muted px-1 py-px text-[0.6875rem] font-medium text-muted-foreground">Revert</span>}
 										</div>
-										<p className="mt-0.5 text-sm break-words">{recordText(r)}</p>
+										<p className={cn("mt-0.5 text-sm break-words", r.reverted && "text-muted-foreground")}>{recordText(r)}</p>
 									</div>
+									{r.reverted && <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">Reverted</span>}
 									{canRevert && (
 										<Button type="button" variant="ghost" size="xs" className="shrink-0 text-muted-foreground hover:text-foreground" onClick={() => (setRefusal(null), setAsking(r as Shown))}>
 											<RotateCcw />

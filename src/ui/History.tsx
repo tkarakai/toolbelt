@@ -40,6 +40,7 @@ import {
 } from "../shared/history";
 
 const PAGE = 50;
+const PARTLY = { label: "Partly done", tone: "warning" as const };
 const OUTCOMES: Record<HistoryEntry["outcome"], { label: string; tone: "success" | "warning" | "danger" | "default" }> = {
 	ok: { label: "Done", tone: "success" },
 	"not-handled": { label: "Not handled", tone: "default" },
@@ -335,7 +336,8 @@ function Changes({ plugins, agents }: { plugins: HistoryPlugin[]; agents: string
 
 /** One journal entry: what, who and how it went; it opens to its records, and to its agent's audit entries. */
 function EntryRow({ entry: e, plugin, now, fresh, open, flash, onToggle, onRevert, onOriginal }: { entry: HistoryEntry; plugin: string; now: number; fresh: boolean; open: boolean; flash: boolean; onToggle: () => void; onRevert: () => void; onOriginal?: () => void }) {
-	const outcome = OUTCOMES[e.outcome];
+	// A revert that put some records back (it kept their records) and not others.
+	const outcome = e.name === "toolbelt:revert" && e.outcome === "error" && e.records ? PARTLY : OUTCOMES[e.outcome];
 	const opens = !!e.records || e.actor.kind === "agent" || !!e.reverted;
 	const detailsId = `entry-${e.seq}-details`;
 	return (
@@ -365,19 +367,12 @@ function EntryRow({ entry: e, plugin, now, fresh, open, flash, onToggle, onRever
 							e.approval === "once" ? "you allowed it" : e.approval === "grant" ? "allowed by a grant" : "",
 							e.snapshot ? `to the snapshot of ${when(snapshotTime(e.snapshot))}` : "",
 							e.reverted?.at ? `the change from ${when(e.reverted.at)}` : "",
+							e.revertedRecords ? (e.revertedRecords === e.records ? "reverted since" : `${e.revertedRecords} of ${e.records} reverted since`) : "",
 							e.error ?? "",
 						]
 							.filter(Boolean)
 							.join(" · ")}
 					</div>
-					{!!e.revertible && (
-						<div className="mt-1.5 pl-5">
-							<Button variant="outline" size="xs" onClick={onRevert}>
-								<RotateCcw />
-								Revert…
-							</Button>
-						</div>
-					)}
 				</TableCell>
 				<TableCell className="hidden text-sm @xl:table-cell">{plugin}</TableCell>
 				<TableCell className="hidden text-sm @md:table-cell">
@@ -390,7 +385,7 @@ function EntryRow({ entry: e, plugin, now, fresh, open, flash, onToggle, onRever
 			{open && (
 				<TableRow className={cn("hover:bg-transparent", flash && "bg-accent")}>
 					<TableCell colSpan={5} id={detailsId} className="px-5 pt-0 pb-4 whitespace-normal">
-						<EntryDetails entry={e} plugin={plugin} onOriginal={onOriginal} />
+						<EntryDetails entry={e} plugin={plugin} onOriginal={onOriginal} onRevert={onRevert} />
 					</TableCell>
 				</TableRow>
 			)}
@@ -399,7 +394,7 @@ function EntryRow({ entry: e, plugin, now, fresh, open, flash, onToggle, onRever
 }
 
 /** An entry's records (row, field, from → to), a revert's original change, and an agent's audit entries. */
-function EntryDetails({ entry: e, plugin, onOriginal }: { entry: HistoryEntry; plugin: string; onOriginal?: () => void }) {
+function EntryDetails({ entry: e, plugin, onOriginal, onRevert }: { entry: HistoryEntry; plugin: string; onOriginal?: () => void; onRevert: () => void }) {
 	const [records, setRecords] = useState<HistoryRecord[] | null>(e.records ? null : []);
 	const [audit, setAudit] = useState<AuditRecord[] | null>(e.event ? null : []);
 	const [error, setError] = useState<string | null>(null);
@@ -448,7 +443,7 @@ function EntryDetails({ entry: e, plugin, onOriginal }: { entry: HistoryEntry; p
 							<li key={r.id} className="flex min-w-0 flex-wrap gap-x-2">
 								{r.row && <span className="max-w-full truncate font-medium">{e.titles?.[r.row] ? `“${e.titles[r.row]}”` : `Row ${r.row}`}</span>}
 								<span className="min-w-0 break-words">{recordText(r)}</span>
-								{r.revertible && <span className="text-xs text-muted-foreground">can be reverted</span>}
+								{r.revertedBy !== undefined ? <span className="text-xs text-muted-foreground">reverted</span> : r.revertible && <span className="text-xs text-muted-foreground">can be reverted</span>}
 							</li>
 						))}
 					</ul>
@@ -457,6 +452,12 @@ function EntryDetails({ entry: e, plugin, onOriginal }: { entry: HistoryEntry; p
 				)
 			) : (
 				!e.reverted && e.actor.kind !== "agent" && <p className="text-muted-foreground">No record of what it changed.</p>
+			)}
+			{!!e.revertible && (
+				<Button variant="outline" size="xs" onClick={onRevert}>
+					<RotateCcw />
+					{e.revertible === e.records ? "Revert…" : `Revert ${e.revertible} of ${e.records}…`}
+				</Button>
 			)}
 			{e.event && (
 				<div className="space-y-1 border-t pt-2.5">
@@ -472,7 +473,7 @@ function EntryDetails({ entry: e, plugin, onOriginal }: { entry: HistoryEntry; p
 									{OPERATION_LABELS[a.operation] ?? a.operation}
 									<span className="text-muted-foreground">
 										{" · "}
-										{[a.action ? `action ${a.action}` : a.form ? `form ${a.form}` : "", a.approval ? APPROVALS[a.approval] : "", a.mode === "autonomous" ? "autonomous" : "", when(a.at)].filter(Boolean).join(" · ")}
+										{[a.action ? `“${a.action === e.name && e.label ? e.label : humanize(a.action)}”` : "", a.approval ? APPROVALS[a.approval] : "", a.mode === "autonomous" ? "autonomous" : "", when(a.at)].filter(Boolean).join(" · ")}
 									</span>
 								</li>
 							))}

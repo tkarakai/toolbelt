@@ -190,7 +190,7 @@ export class HistoryService {
 	 */
 	private described(found: JournalEntry[]): HistoryEntry[] {
 		const names = new Map<string, ScreenNames>();
-		const counts = new Map<string, Map<number, { records: number; revertible: number }>>();
+		const counts = new Map<string, Map<number, { records: number; revertible: number; reverted: number }>>();
 		for (const plugin of new Set(found.map((e) => e.plugin)))
 			if (existsSync(join(this.o.history.root, plugin, "records.sqlite")))
 				counts.set(plugin, this.o.history.records(plugin).summaries(found.filter((e) => e.plugin === plugin).map((e) => e.seq)));
@@ -202,6 +202,7 @@ export class HistoryService {
 				...(e.actor.kind === "agent" ? { event: e.event } : {}),
 				...(c?.records ? { records: c.records } : {}),
 				...(c?.revertible ? { revertible: c.revertible } : {}),
+				...(c?.reverted ? { revertedRecords: c.reverted } : {}),
 				...(e.revert ? { reverted: reverted.get(e.revert.seq) ?? { seq: e.revert.seq, name: "" } } : {}),
 			};
 		});
@@ -352,6 +353,12 @@ export class HistoryService {
 		let records = existsSync(join(this.o.history.root, plugin, "records.sqlite")) ? this.o.history.records(plugin).bySeq(seq, true) : [];
 		if (only !== undefined) records = records.filter((r) => r.id === only);
 		if (!records.length) throw new RevertRefusal(only !== undefined ? `Change ${seq} has no record ${only}.` : `Change ${seq} has no records to revert.`);
+		// A whole entry reverts what wasn't put back already.
+		if (only === undefined) {
+			const left = records.filter((r) => r.revertedBy === undefined);
+			if (!left.length) throw new RevertRefusal(`Change ${seq} was already reverted.`);
+			records = left;
+		}
 		const names = this.namesOf(plugin);
 		const results: Reverted[] = [];
 		// Newest first: two records of one field go back in the order they came.
@@ -374,7 +381,11 @@ export class HistoryService {
 			...(failed.length ? { error: `${failed.length} of ${results.length} not reverted: ${failed.map((f) => f.error).join("; ")}`.slice(0, 500) } : {}),
 			revert: { seq, records: tried.map((x) => x.record) },
 		});
-		if (written) this.o.history.keepRecords(written, tried.flatMap((x) => (x.ok ? x.records : [])));
+		if (written) {
+			// The records put back can't be reverted again; the revert's records name the change they put back.
+			this.o.history.markReverted(plugin, reverted, written.seq);
+			this.o.history.keepRecords(written, tried.flatMap((x) => (x.ok ? x.records.map((r) => ({ ...r, reverts: seq })) : [])));
+		}
 		this.o.history.schedule(plugin);
 		return { ok: !failed.length, ...(written ? { seq: written.seq } : {}), reverted, failed };
 	}
@@ -386,6 +397,7 @@ export class HistoryService {
 		const refuse = (error: string, sent = false): Reverted => ({ record: r.id, ok: false, error, sent, rows: [r.row] });
 		if (entry.effect === "external") return refuse(`${what} reached outside the plugin and can't be reverted`);
 		if (!r.revertible) return refuse(`${what} can't be reverted: the plugin didn't say how to put it back`);
+		if (r.revertedBy !== undefined) return refuse(`${what} was already reverted`);
 		if (r.source === "field") return this.revertField(host, plugin, r, actor, what, refuse);
 		const declared = host.declarations(plugin)?.actions;
 		if (!declared || !Object.hasOwn(declared, r.name) || declared[r.name].revert !== true) return refuse(`${what} can't be reverted: the plugin no longer declares ${JSON.stringify(r.name)} revertible`);

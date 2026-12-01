@@ -3,13 +3,13 @@
 // select theme and a Keychain secret). Actions:
 // - `snooze` (write, revert: true), on a row, and `snooze-all` (write, revert: true), bulk: report
 //   records with a `revert` payload; `onRevert` puts them back, refusing a task that isn't snoozed;
-// - `unsnooze` (write): wakes a task, reporting nothing;
+// - `unsnooze` (write, not revertible): wakes a task, reporting a record without a `revert` payload;
 // - `label` (write, not revertible): reports a record with a `revert` payload anyway;
 // - `ping` (external, revert: true): reports a revertible-looking record;
 // - `leak` (write): reports one record for the secret field's label and one for the title;
 // - `peek` (view): reports a record that the host never keeps;
 // - `retitle` (write): changes #12's title behind the drawer's back;
-// - `archive` (write): hides a task's drawer form; `delete` (destructive): removes the task;
+// - `archive` (write): hides a task's drawer form, reporting nothing; `delete` (destructive): removes the task;
 // - `pin` (write, revert: true): reports a revertible record whose revert `onRevert` always refuses.
 // Each task's drawer ends with a `history` node (in a "History" card) where the host offers
 // `ui.history`. Tasks are kept in `tasks.json` in the data folder, so they survive restarts and
@@ -134,7 +134,10 @@ definePlugin({
 				ctx.recorded({ row: id, field: "Snoozed", from: yes(t.snoozed), to: "Yes", revert: { snoozed: t.snoozed } });
 				t.snoozed = true;
 			}
-		} else if (name === "unsnooze" && task) task.snoozed = false;
+		} else if (name === "unsnooze" && task) {
+			ctx.recorded({ row: task.id, field: "Snoozed", from: yes(task.snoozed), to: "No" });
+			task.snoozed = false;
+		}
 		else if (name === "label" && task) ctx.recorded({ row: task.id, field: "Label", from: "", to: "Urgent", revert: { label: "" } });
 		else if (name === "ping" && task) ctx.recorded({ row: task.id, field: "Pinged", from: "No", to: "Yes", revert: { pinged: false } });
 		else if (name === "leak") {

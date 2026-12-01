@@ -621,16 +621,18 @@ screens, as last rendered, call the action (`label`), the form field (`field`) a
 (`titles`): `PluginHost.screenNames` reads them with `screenNames` (`src/shared/actions.ts`), and the
 service remembers them while ToolBelt runs (up to 5,000 per kind and plugin), so a row deleted or
 filtered out keeps the title it had. Unnamed ids read as words (`src/ui/lib/history-names.ts`). Each
-entry also gets how many records it has and how many can be reverted (`records`, `revertible`: one
-`RecordStore.summaries` query per plugin and page), an agent's its `event` id, and a
+entry also gets how many records it has, how many can still be reverted and how many were reverted
+since (`records`, `revertible`, `revertedRecords`: one `RecordStore.summaries` query per plugin and
+page), an agent's its `event` id, and a
 `toolbelt:revert` the change it reverted (`reverted`: its seq, time, name, label and field, two
 levels deep), so it reads "Reverted “Snooze”" and points to that change (**Show that change**
 opens, scrolls to and flashes it when it's listed). An entry opens to its records (`records`
 request by `seq`: row, field, `from → to`) and, for an agent's change, to the agent's audit
 entries that sent its event (`AuditFilter.event`, within 6 minutes of it), with **Open in Agents ›
-Activity**, which opens that tab filtered to them (`src/ui/lib/activity-link.ts`). An entry with
-revertible records has **Revert…**: it confirms, reverts the whole entry (`revert` request), and
-says which records weren't put back and why.
+Activity**, which opens that tab filtered to them (`src/ui/lib/activity-link.ts`). An open entry
+with revertible records has **Revert…**: it confirms, reverts what of the entry wasn't put back
+already (`revert` request), and says which records weren't put back and why. A revert that put
+back some records and not others reads **Partly done**.
 **Restore…** picks a time with the date-time field and offers the newest restore point at
 or before it, with the others in that minute selectable; its preview (`HistoryService.preview`)
 counts the plugin's journal entries after the snapshot's `seq` that went through (outcome `ok` or
@@ -667,7 +669,9 @@ kept like the plugin's data, deleted with it.
 - **Storage.** `history/<id>/records.sqlite` (bun:sqlite, created 0600, WAL, incremental
   auto-vacuum), table `records`: `id`, `seq`, `at`, `actor` (JSON), `surface`, `name` (the action
   id or `form.field`: what reverts it), `source` (`field` or `plugin`), `row`, `kind`, `field`,
-  `from`, `to`, `sensitive`, `revert` (JSON) and `revertible`, indexed by row, time and seq. A
+  `from`, `to`, `sensitive`, `revert` (JSON), `revertible`, `reverted_by` (the `toolbelt:revert`
+  entry that put it back) and `reverts` (a revert's record: the entry it put back), indexed by row,
+  time and seq. A record put back can't be reverted again: a whole entry reverts only the rest. A
   plugin record is revertible when the action was declared `revert: true` when it settled, the
   record carries `revert` and the change wasn't `external`; a host field record always is. Records
   a plugin reports for a field event aren't revertible (no action declares them). Sensitive text
@@ -693,7 +697,8 @@ kept like the plugin's data, deleted with it.
 it when a render arrives, after `annotateSecrets` and before it keeps or sends the tree
 (`fillHistory`): the node is rebuilt from the plugin's keys with `records` (the row's newest 20,
 `HISTORY_PAGE`, as `HistoryNodeRecord`: id, seq, at, `by` without the agent's session, kind,
-field, from, to, `sensitive`, `revertible`) and `more`, so a plugin can't supply records. Rows' pages
+field, from, to, `sensitive`, `revertible`, `reverted` for a change put back since and `reverts`
+for a revert's own record) and `more`, so a plugin can't supply records. Rows' pages
 are cached per process until `recordsChanged`, which clears the cache and refills every kept tree
 with history nodes and sends it again (filled trees are marked in a `WeakSet`, `hasHistory`), so
 timelines update without a render. Every destination gets the filled tree: the window and the
@@ -731,7 +736,8 @@ that isn't revertible, or whose entry reached outside (`external`), is refused w
   or no answer is a failure the plugin may have half done.
 - **Journaling:** when anything reached the plugin (a success, a failure or no answer, but not a
   refusal), the revert is journaled as `toolbelt:revert` ("Change journal") with the records it made
-  under its own `seq`, and the plugin gets a change snapshot (`History.schedule`). A revert is a
+  under its own `seq` (each naming the entry it put back, `reverts`), the records put back are marked
+(`RecordStore.markReverted`), and the plugin gets a change snapshot (`History.schedule`). A revert is a
   change like any other: it can be reverted. Nothing is erased. The result says which records were
   reverted and why the others weren't (`RevertResult`).
 

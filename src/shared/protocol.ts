@@ -205,6 +205,10 @@ export type HistoryNodeRecord = {
 	to?: string;
 	sensitive?: true;
 	revertible?: true;
+	/** A later revert put this change back (it can't be reverted again). */
+	reverted?: true;
+	/** This record is a revert's: it put back an earlier change. */
+	reverts?: true;
 };
 
 /** A `history` node as the host fills it: the row's newest records, and whether older ones follow. */

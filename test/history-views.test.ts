@@ -12,7 +12,7 @@ import { ChangeJournal } from "../src/bun/journal";
 import { PluginHost, type Actor, type EventSettled } from "../src/bun/host";
 import { History } from "../src/bun/history";
 import { HistoryService } from "../src/bun/history-service";
-import { fillHistory, forDevice, hasHistory, historyNodes, HISTORY_PAGE } from "../src/bun/history-node";
+import { fillHistory, forDevice, hasHistory, historyNodes, HISTORY_PAGE, nodeRecord } from "../src/bun/history-node";
 import { MemorySecretBackend, SecretStore } from "../src/bun/secrets";
 import { isDevice, previewActor } from "../src/bun/preview-actor";
 import { treeJson, treeText } from "../src/bun/agent/serialize";
@@ -225,12 +225,40 @@ describe("the History screen's entries", () => {
 		await t.service.revert("tasks", bulk.seq);
 		const page = t.service.entries({ plugins: ["tasks"] });
 		const [revert, agent, original] = page.entries;
-		expect(original).toMatchObject({ seq: bulk.seq, records: 2, revertible: 2 });
+		// Both records were put back: none can be reverted again.
+		expect(original).toMatchObject({ seq: bulk.seq, records: 2, revertedRecords: 2 });
+		expect(original!.revertible).toBeUndefined();
 		expect(original!.event).toBeUndefined();
 		expect(agent).toMatchObject({ seq: label.seq, records: 1, event: label.event });
 		expect(agent!.revertible).toBeUndefined();
 		expect(revert).toMatchObject({ name: "toolbelt:revert", reverted: { seq: bulk.seq, name: "snooze-all", label: "Snooze" }, records: 2, revertible: 2 });
 		expect(what(revert!)).toBe("Reverted “Snooze”");
+		// Records link the change and its revert, and the timeline shows both.
+		const records = t.service.records("tasks", { seq: bulk.seq }).records;
+		expect(records.map((r) => r.revertedBy)).toEqual([revert!.seq, revert!.seq]);
+		const back = t.service.records("tasks", { seq: revert!.seq }).records;
+		expect(back.map((r) => r.reverts)).toEqual([bulk.seq, bulk.seq]);
+		const node = nodeRecord(records[0]!);
+		expect(node).toMatchObject({ reverted: true });
+		expect(node.revertible).toBeUndefined();
+		expect(nodeRecord(back[0]!)).toMatchObject({ reverts: true, revertible: true });
+		// Reverting it again is refused; a single record says so too.
+		await expect(t.service.revert("tasks", bulk.seq)).rejects.toThrow(`Change ${bulk.seq} was already reverted.`);
+		expect(await t.service.revert("tasks", bulk.seq, undefined, records[0]!.id)).toMatchObject({ ok: false, failed: [{ error: expect.stringContaining("was already reverted") }] });
+	});
+
+	test("a partly put back entry reverts only what's left", async () => {
+		const t = await start();
+		await t.send("snooze-all", { rowIds: ["12", "13"] });
+		const bulk = t.newest();
+		const [r12] = t.service.records("tasks", { seq: bulk.seq }).records.sort((a, b) => a.id - b.id);
+		expect(await t.service.revert("tasks", bulk.seq, undefined, r12!.id)).toMatchObject({ ok: true, reverted: [r12!.id] });
+		const entry = t.service.entries({ plugins: ["tasks"] }).entries.find((e) => e.seq === bulk.seq)!;
+		expect([entry.records, entry.revertible, entry.revertedRecords]).toEqual([2, 1, 1]);
+		const rest = await t.service.revert("tasks", bulk.seq);
+		expect(rest.ok).toBe(true);
+		expect(rest.reverted).not.toContain(r12!.id);
+		expect(rest.reverted.length).toBe(1);
 	});
 });
 

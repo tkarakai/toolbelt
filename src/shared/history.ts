@@ -17,9 +17,10 @@ export type HistoryEntry = Omit<JournalEntry, "hash" | "event"> & {
 	titles?: Record<string, string>;
 	/** An agent's change: its event id, which its agent audit entry names too (`AuditFilter.event`). */
 	event?: string;
-	/** How many records it has, and how many of them can be reverted (absent: none). */
+	/** How many records it has, how many of them can still be reverted, and how many were reverted since (absent: none). */
 	records?: number;
 	revertible?: number;
+	revertedRecords?: number;
 	/** A `toolbelt:revert`: the change it reverted, named as the screens name it. */
 	reverted?: RevertedEntry;
 };

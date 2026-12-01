@@ -48,6 +48,10 @@ export type HistoryRecord = {
 	to?: string;
 	sensitive: boolean;
 	revertible: boolean;
+	/** The `toolbelt:revert` entry that put this record's change back. */
+	revertedBy?: number;
+	/** A revert's record: the journal entry whose change it put back. */
+	reverts?: number;
 };
 
 /** A host field record's revert payload: the form and field, and their raw values before and after. */
@@ -57,7 +61,7 @@ export type FieldRevert = { form: string; field: string; from: unknown; to: unkn
 export type StoredRecord = HistoryRecord & { revert?: unknown };
 
 /** A record to store: what the journal entry adds (seq, time, actor) comes separately. */
-export type NewRecord = Omit<StoredRecord, "id" | "seq" | "at" | "actor">;
+export type NewRecord = Omit<StoredRecord, "id" | "seq" | "at" | "actor" | "revertedBy">;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS records (
@@ -75,7 +79,9 @@ CREATE TABLE IF NOT EXISTS records (
 	"to" TEXT,
 	sensitive INTEGER NOT NULL,
 	revert TEXT,
-	revertible INTEGER NOT NULL
+	revertible INTEGER NOT NULL,
+	reverted_by INTEGER,
+	reverts INTEGER
 );
 CREATE INDEX IF NOT EXISTS records_row ON records (row, id);
 CREATE INDEX IF NOT EXISTS records_at ON records (at);
@@ -98,6 +104,8 @@ type Row = {
 	sensitive: number;
 	revert: string | null;
 	revertible: number;
+	reverted_by: number | null;
+	reverts: number | null;
 };
 
 const recordOf = (r: Row, withRevert: boolean): StoredRecord => ({
@@ -115,6 +123,8 @@ const recordOf = (r: Row, withRevert: boolean): StoredRecord => ({
 	...(r.to !== null ? { to: r.to } : {}),
 	sensitive: !!r.sensitive,
 	revertible: !!r.revertible,
+	...(r.reverted_by !== null ? { revertedBy: r.reverted_by } : {}),
+	...(r.reverts !== null ? { reverts: r.reverts } : {}),
 	...(withRevert && r.revert !== null ? { revert: JSON.parse(r.revert) } : {}),
 });
 
@@ -155,6 +165,10 @@ export class RecordStore {
 			// The WAL is cut back to 1 MB after each checkpoint, so the file's size follows the records'.
 			db.exec("PRAGMA journal_size_limit = 1048576");
 			db.exec(SCHEMA);
+			// Databases made before reverts were linked to what they put back.
+			const columns = new Set(db.query<{ name: string }, []>("PRAGMA table_info(records)").all().map((c) => c.name));
+			if (!columns.has("reverted_by")) db.exec("ALTER TABLE records ADD COLUMN reverted_by INTEGER");
+			if (!columns.has("reverts")) db.exec("ALTER TABLE records ADD COLUMN reverts INTEGER");
 		} catch (error) {
 			db.close();
 			throw error;
@@ -203,8 +217,8 @@ export class RecordStore {
 		if (!records.length) return [];
 		return this.guard("write", [] as number[], (db) => {
 			const add = db.query<{ id: number }, Record<string, string | number | null>>(
-				`INSERT INTO records (seq, at, actor, surface, name, source, row, kind, field, "from", "to", sensitive, revert, revertible)
-				 VALUES ($seq, $at, $actor, $surface, $name, $source, $row, $kind, $field, $from, $to, $sensitive, $revert, $revertible) RETURNING id`,
+				`INSERT INTO records (seq, at, actor, surface, name, source, row, kind, field, "from", "to", sensitive, revert, revertible, reverts)
+				 VALUES ($seq, $at, $actor, $surface, $name, $source, $row, $kind, $field, $from, $to, $sensitive, $revert, $revertible, $reverts) RETURNING id`,
 			);
 			const json = JSON.stringify(actor);
 			return db.transaction(() =>
@@ -226,6 +240,7 @@ export class RecordStore {
 							sensitive: r.sensitive ? 1 : 0,
 							revert: r.revert !== undefined ? JSON.stringify(r.revert) : null,
 							revertible: r.revertible ? 1 : 0,
+							reverts: r.reverts ?? null,
 						})!.id,
 				),
 			)();
@@ -264,18 +279,29 @@ export class RecordStore {
 		);
 	}
 
-	/** Per journal entry among `seqs`: how many records it has, and how many can be reverted. */
-	summaries(seqs: readonly number[]): Map<number, { records: number; revertible: number }> {
-		const out = new Map<number, { records: number; revertible: number }>();
+	/** Marks records as put back by the `toolbelt:revert` entry `by`: they can't be reverted again. */
+	markReverted(ids: readonly number[], by: number) {
+		if (!ids.length) return;
+		this.guard("write", undefined, (db) => {
+			const mark = db.query("UPDATE records SET reverted_by = $by WHERE id = $id");
+			db.transaction(() => ids.forEach((id) => mark.run({ by, id })))();
+		});
+	}
+
+	/** Per journal entry among `seqs`: how many records it has, how many can still be reverted, and how many were. */
+	summaries(seqs: readonly number[]): Map<number, { records: number; revertible: number; reverted: number }> {
+		const out = new Map<number, { records: number; revertible: number; reverted: number }>();
 		if (!seqs.length) return out;
 		return this.guard("read", out, (db) => {
 			// One query per 500 seqs, well under SQLite's variable limit.
 			for (let i = 0; i < seqs.length; i += 500) {
 				const chunk = seqs.slice(i, i + 500);
 				const rows = db
-					.query<{ seq: number; n: number; r: number }, number[]>(`SELECT seq, count(*) AS n, sum(revertible) AS r FROM records WHERE seq IN (${chunk.map(() => "?").join(",")}) GROUP BY seq`)
+					.query<{ seq: number; n: number; r: number; d: number }, number[]>(
+						`SELECT seq, count(*) AS n, sum(revertible AND reverted_by IS NULL) AS r, sum(reverted_by IS NOT NULL) AS d FROM records WHERE seq IN (${chunk.map(() => "?").join(",")}) GROUP BY seq`,
+					)
 					.all(...chunk);
-				for (const row of rows) out.set(row.seq, { records: row.n, revertible: row.r ?? 0 });
+				for (const row of rows) out.set(row.seq, { records: row.n, revertible: row.r ?? 0, reverted: row.d ?? 0 });
 			}
 			return out;
 		});

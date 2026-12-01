@@ -827,7 +827,8 @@ render: {
 the node before the tree goes anywhere (the window, the popover, paired devices and agents): a
 read-only timeline of the row's records, newest first, 20 at a time with **Show more**. Each shows
 when, who (You, a paired device's name, or the agent), the field and `from → to`, with sensitive
-values masked. On the Mac, each revertible record has **Revert**, a ToolBelt action that never
+values masked. A revert's records are marked as a revert, and a change put back since says
+"Reverted" and can't be reverted again. On the Mac, each revertible record has **Revert**, a ToolBelt action that never
 reaches your `onEvent`: it asks the person, then reverts the record as in "Records and revert" and
 shows the outcome, or your refusal's message. Paired devices show the timeline without Revert. The
 timeline updates when records change (a field edit appears once its 10 s journal window closes). The
