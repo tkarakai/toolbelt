@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.14.0 — 2026-12-01
 - A task's details (and any row's, in plugins that support it) can show its history: each change, newest first, with when, who made it (you, a paired device or an agent), the field and what it was before and after, values a plugin marks sensitive hidden. On the Mac, **Revert** puts a change back after you confirm, and says why when it can't ("Title changed again since", or the plugin's own reason). A revert is marked as one, and a change put back says “Reverted” and can't be reverted twice. Paired devices show the history without Revert. It updates as changes are made.
 - The History screen names reverts after the change they undid ("Reverted “Snooze”") and takes you to that change. Each change opens to what it did to each row, and an agent's change to what the agent asked for, with a link to it in Settings → Agents → Activity. **Revert…**, in an opened change, reverts it as a whole, such as a snooze of several tasks (what was put back already is skipped), and says which items couldn't be put back; a revert that put back only some of them reads “Partly done”.
 - Settings → Plugins → History also shows how much space each plugin's records of changes take, and **Delete history…** deletes them with the snapshots.
