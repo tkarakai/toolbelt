@@ -10,6 +10,8 @@ import { ColorField, ComboboxField, TagsField, TextAreaField, useCommit, WIDE_FI
 import { OptionsField } from "./OptionsField";
 import { DateTimeField } from "./DateTimeField";
 import { DurationField } from "./DurationField";
+import { RecurrenceField } from "./RecurrenceField";
+import type { Recurrence } from "../../shared/recurrence";
 import { Timeline } from "./Timeline";
 import { HistoryTimeline } from "./HistoryTimeline";
 import { Composer, InlineMarkdown, MarkdownBox, PaneRow, leaveToCollection } from "./compose";
@@ -3644,7 +3646,7 @@ function AutoFocus({ on, className, children }: { on: boolean; className?: strin
 	);
 }
 
-type FieldValue = string | boolean | number | null | EnvironmentEntry[] | TagValue[] | OptionItem[];
+type FieldValue = string | boolean | number | null | EnvironmentEntry[] | TagValue[] | OptionItem[] | Recurrence;
 /**
  * A `field` event. A Keychain-backed field's names its secret (or prefix), so ToolBelt stores what
  * was typed and drops the event rather than hand the value to the plugin if the field changed.
@@ -3716,6 +3718,8 @@ function FieldControlOf({ id, field, onChange, onOpen, onCreate, fill }: { id: s
 			return <OptionsField id={id} field={field} onChange={onChange} />;
 		case "duration":
 			return <DurationField id={id} field={field} onChange={onChange} fill={fill} />;
+		case "recurrence":
+			return <RecurrenceField id={id} field={field} onChange={onChange} fill={fill} />;
 	}
 }
 

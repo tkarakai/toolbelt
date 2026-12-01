@@ -55,6 +55,7 @@ export const CAPABILITIES = [
   "ui.floating-meter",
   "ui.conversation-steps",
   "ui.tag-create",
+  "ui.recurrence-field",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,

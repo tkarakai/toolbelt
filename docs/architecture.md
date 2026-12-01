@@ -211,7 +211,12 @@ values commit on blur or pick, once: ↵ or ⌘↵ and the blur that follows sen
 and wording are pure code in `renderer/datetime.ts`. `renderer/OptionsField.tsx` draws the
 `options` list editor; it keeps row identity across renders (by key, or by text until the
 plugin keys a new item) so focus survives and moves animate, and it picks new items' colors with
-`shared/hues.ts`, which the SDK also exports. `renderer/Timeline.tsx` draws `timeline`
+`shared/hues.ts`, which the SDK also exports. `renderer/RecurrenceField.tsx` draws the
+`recurrence` field: its popover edits a draft rule (typed, preset or built with controls, the
+builder's pure parts in `renderer/recurrence.ts`) and sends it once on close; the rule's checks,
+expansion, wording and typed reading are `shared/recurrence.ts`, which validation, the agent
+tools and the SDK share, so a plugin schedules with the same code the preview uses.
+`renderer/Timeline.tsx` draws `timeline`
 nodes with roving focus and in-place entry editing; an edit ends once (pure.ts `editSession`),
 so ⌘↵ and the editor's blur send one `edit` event and Esc none. `renderer/compose.tsx` holds the Markdown box
 that sends on ⌘↵ and cancels on Esc, the `composer` node and the inline Markdown field. The CodeMirror

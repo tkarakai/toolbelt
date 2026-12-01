@@ -4,6 +4,7 @@
 // renders of the agent's acting instance (`changes`), what each target's details drawer shows
 // for the approval's View details (`keepDetails`), and where an approval preview's marks sit in it
 // (`placeMarks`, with ToolBelt's own for a form fill, `fillMarks`). No host state; the core runs them.
+import { parseRecurrence, recurrenceProblem } from "../../shared/recurrence";
 import { createHash } from "node:crypto";
 import { fieldValueFits, offerings, type FieldOffering, type Offering } from "../../shared/actions";
 import { HUES, PREVIEW_LIMITS, type Column, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
@@ -466,6 +467,15 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 			if (["true", "on", "yes", "1"].includes(word)) return { value: true };
 			if (["false", "off", "no", "0"].includes(word)) return { value: false };
 			return fits(raw);
+		}
+		case "recurrence": {
+			if (raw === null || (typeof raw === "string" && ["none", "null", "", norm(field.none ?? "none")].includes(norm(raw)))) return fits(null);
+			if (typeof raw === "string") {
+				const rule = parseRecurrence(raw);
+				return rule ? fits(rule) : { refused: `${name} can't read ${JSON.stringify(raw)} as a repeat rule. Try "every 2 weeks on mon", "monthly on the 2nd tue" or "dec 10 yearly", or pass a rule object.` };
+			}
+			const problem = recurrenceProblem(raw);
+			return problem ? { refused: `${name} takes ${fieldKind(field)}; ${problem}.` } : fits(raw);
 		}
 		case "duration": {
 			if (raw === null || (typeof raw === "string" && ["none", "null", ""].includes(norm(raw)))) return fits(null);

@@ -4,6 +4,7 @@
 // the person's current tree before the plugin hears it. Agents resolve their addresses with
 // `resolve`. It maps event names and payloads (`EventPayloads` in protocol.ts) back onto the tree,
 // and `undeclared` finds action and form ids a tree uses without the plugin declaring them.
+import { isRecurrence } from "./recurrence";
 import { HUES, type Action, type Cell, type Dialog, type EventPayloads, type Field, type Node, type Row, type TagValue, type TimelineEntry, type ViewDeclaration } from "./protocol";
 import { flatSections, rowSection } from "./sections";
 import { viewChange } from "./views";
@@ -392,6 +393,8 @@ function valueFits(field: Field | Control, value: unknown): boolean {
 			return str && (HUES as readonly string[]).includes(value);
 		case "duration":
 			return value === null || (typeof value === "number" && Number.isFinite(value));
+		case "recurrence":
+			return value === null ? field.none !== undefined : isRecurrence(value);
 		case "tags":
 			return Array.isArray(value) && value.every((t) => isRecord(t) && typeof t.key === "string" && (t.value === undefined || typeof t.value === "string"));
 		case "options":

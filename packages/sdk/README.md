@@ -90,6 +90,11 @@ or closes it (such as `open: true` after a failed check); otherwise the person's
 `ui.duration-field` adds the `duration` form field: whole minutes edited as days, hours and
 minutes, with presets and an optional none value (`null`). `ui.filter-sections` groups a
 filter's menu by each option's `section`.
+`ui.recurrence-field` adds the `recurrence` form field: a repeat rule (`Recurrence`, a subset of
+the iCalendar RRULE on local dates) typed ("every 2nd tue", "dec 10 yearly") or built with
+controls, previewing its next dates from an `anchor`. The SDK exports `occurrences`,
+`nextOccurrence`, `describeRecurrence`, `parseRecurrence`, `recurrenceProblem` and `isRecurrence`,
+so a plugin's dates match the field's preview.
 `ui.tag-multiple` lets a `tags` key hold several values (`TagKey.multiple`).
 `ui.tag-create` puts a `tags` field's `create` action under each Add value picker: it sends
 `{ form, field, key }`, plus the typed search as `text`, for the plugin to make a new value.

@@ -124,6 +124,14 @@ describe("which form and values", () => {
 		expect(coerce({ type: "duration", id: "d", label: "D", value: null, none: "Never" }, "90")).toEqual({ value: 90 });
 		expect(coerce({ type: "duration", id: "d", label: "D", value: null, none: "Never" }, "none")).toEqual({ value: null });
 		expect(coerce({ type: "switch", id: "s", label: "S", value: false }, "maybe")).toMatchObject({ refused: expect.any(String) });
+		// A repeat rule: typed, as an object, or none when the field names it.
+		const repeat: Field = { type: "recurrence", id: "r", label: "Repeats", value: null, none: "Doesn't repeat" };
+		expect(coerce(repeat, "every 2nd tue")).toEqual({ value: { freq: "monthly", interval: 1, byDay: [{ day: "tu", nth: 2 }] } });
+		expect(coerce(repeat, { freq: "yearly", interval: 1, byMonth: [12], byMonthDay: [10] })).toEqual({ value: { freq: "yearly", interval: 1, byMonth: [12], byMonthDay: [10] } });
+		expect(coerce(repeat, "Doesn't repeat")).toEqual({ value: null });
+		expect(coerce(repeat, "now and then")).toMatchObject({ refused: expect.stringContaining("can't read") });
+		expect(coerce(repeat, { freq: "weekly", interval: 0 })).toMatchObject({ refused: expect.stringContaining("interval") });
+		expect(coerce({ ...repeat, none: undefined } as Field, null)).toMatchObject({ refused: expect.any(String) });
 		expect(coerce({ type: "color", id: "c", label: "C", value: "red" }, "Blue")).toEqual({ value: "blue" });
 	});
 });
