@@ -15,7 +15,6 @@
 		"noUnusedLocals": true,
 		"noUnusedParameters": true,
 		"noFallthroughCasesInSwitch": true,
-		"baseUrl": ".",
 		"paths": {
 			"@/*": ["./src/ui/*"],
 			"electrobun": ["./.hutch/devkit/api/sdks/main/index.ts"],
