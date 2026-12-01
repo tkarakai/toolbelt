@@ -127,6 +127,13 @@ test("a finished question's work is one folded line above the answer", () => {
 	expect(out).not.toContain("Read a screen"); // folded
 	expect(out).toContain("Two tasks.");
 	expect(out).not.toContain("tb-shimmer");
+	// No rule after the line; the steps fold (animated) rather than vanish.
+	expect(out).not.toContain("h-px");
+	expect(out).toMatch(/<div inert="" class="grid transition-\[grid-template-rows,opacity\][^"]*grid-rows-\[0fr\]/);
+	// The question's time, and the answer's above it.
+	const times = [...out.matchAll(/<time dateTime="([^"]+)"/g)].map((m) => Date.parse(m[1]!));
+	expect(times).toEqual([1_000, 13_000]);
+	expect(out.indexOf('dateTime="1970-01-01T00:00:13.000Z"')).toBeLessThan(out.indexOf("Two tasks."));
 });
 
 test("while the agent works, its steps show and the line shimmers", () => {
@@ -134,6 +141,7 @@ test("while the agent works, its steps show and the line shimmers", () => {
 	expect(out).toMatch(/Working for \ds/);
 	expect(out).toContain("tb-shimmer");
 	expect(out).toContain("Reading a screen…");
+	expect(out).toMatch(/grid-rows-\[1fr\]/);
 });
 
 test("waiting for approval is said in its own words, without the shimmer", () => {

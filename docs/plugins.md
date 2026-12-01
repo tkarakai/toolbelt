@@ -434,10 +434,12 @@ render: {
   scroll like a page (settings, lists, cards). A last `composer` child floats over the bottom
   either way, as a raised tray with a send button, and the content scrolls under it. A
   conversation's questions show their `at` as a compact time ("14:03", "Mon 14:03", "Nov 20,
-  14:03"; the full date on hover), on the first of a run. Under each question, everything up to
+  14:03"; the full date on hover), on the first of a run, and each answer its own above it.
+  Under each question, everything up to
   the last tool call or thought (tool calls, thoughts, what the agent said between them) folds
   into one line, "Worked for 1m 28s" (from the question's `at` to the answer's), with the answer
-  below as plain text; it stays open, shimmering, while the agent works. Consecutive calls to one
+  below as plain text; it stays open, shimmering, while the agent works. Every fold opens and
+  closes with its height animated. Consecutive calls to one
   tool are one step in plain words ("Read 3 screens") that opens to each call's line and
   `detail`. With capability `ui.conversation-steps` (older hosts refuse these, so test for it) a
   conversation can say `working`, messages can be `thought`s (their `at` gives "Thought for 4s"),

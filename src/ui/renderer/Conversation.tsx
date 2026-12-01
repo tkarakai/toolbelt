@@ -121,6 +121,8 @@ function Note({ m }: { m: Message }) {
 /** One question, its work folded into a line, and the answer. */
 function TurnView({ turn, stamped, compact }: { turn: Turn; stamped: boolean; compact: boolean }) {
 	const q = turn.question;
+	// When the answer started, above it.
+	const answeredAt = turn.answer.find((m) => m.role === "assistant" && m.at !== undefined)?.at;
 	return (
 		<section className="flex flex-col gap-2.5" aria-label={q ? `Question: ${q.text.slice(0, 80)}` : undefined}>
 			{q && (
@@ -132,6 +134,7 @@ function TurnView({ turn, stamped, compact }: { turn: Turn; stamped: boolean; co
 				</div>
 			)}
 			{turn.steps.length > 0 && <Work turn={turn} compact={compact} />}
+			{answeredAt !== undefined && <MessageTime at={answeredAt} className="-mb-1.5 self-start text-[11px] text-muted-foreground" />}
 			{turn.answer.map((m, i) =>
 				m.role === "system" ? (
 					<Note key={i} m={m} />
@@ -162,21 +165,20 @@ function Work({ turn, compact }: { turn: Turn; compact: boolean }) {
 				type="button"
 				aria-expanded={open}
 				onClick={() => setChosen(!open)}
-				className="group -mx-1 flex items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[12.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+				className="group -mx-1 flex items-center gap-1.5 self-start rounded-md px-1 py-0.5 text-left text-[12.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
 			>
 				<span className={cn("tabular-nums", turn.working && !waiting && "tb-shimmer")}>{label}</span>
 				<ChevronDown className={cn("size-3.5 shrink-0 transition-transform duration-200", !open && "-rotate-90")} />
-				<span aria-hidden className="ml-1.5 h-px flex-1 bg-border" />
 			</button>
-			{open && (
-				<ol className={cn("mt-2 flex flex-col animate-in fade-in-0 duration-200", compact ? "gap-2" : "gap-2.5")}>
+			<Collapse open={open}>
+				<ol className={cn("flex flex-col pt-2", compact ? "gap-2" : "gap-2.5")}>
 					{turn.steps.map((s) => (
 						<li key={s.key}>
 							<StepView step={s} compact={compact} />
 						</li>
 					))}
 				</ol>
-			)}
+			</Collapse>
 		</div>
 	);
 }
@@ -256,7 +258,29 @@ function StepRow({ icon: Icon, label, extra, tone, running, open, onToggle, chil
 			) : (
 				<div className={cn("flex items-center gap-2 py-0.5 text-[12.5px]", color)}>{line}</div>
 			)}
-			{open && <div className="mt-1.5 mb-0.5 ml-[7px] border-l pl-[15px] animate-in fade-in-0 slide-in-from-top-1 duration-200">{children}</div>}
+			{onToggle && (
+				<Collapse open={open}>
+					<div className="pt-1.5 pb-0.5">
+						<div className="ml-[7px] border-l pl-[15px]">{children}</div>
+					</div>
+				</Collapse>
+			)}
+		</div>
+	);
+}
+
+/**
+ * Opens and closes with its height animated (rows from 0fr to 1fr), the content fading with it.
+ * What's inside is first drawn when it first opens, then kept so it can fold away smoothly.
+ */
+function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
+	const [drawn, setDrawn] = useState(open);
+	useEffect(() => {
+		if (open) setDrawn(true);
+	}, [open]);
+	return (
+		<div inert={!open} className={cn("grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none", open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")}>
+			<div className="min-h-0 overflow-hidden">{(open || drawn) && children}</div>
 		</div>
 	);
 }
