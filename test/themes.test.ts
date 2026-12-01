@@ -44,14 +44,28 @@ describe.each(THEMES.flatMap(theme => [theme.light, theme.dark]))("inactive sele
     });
 });
 
-// Hover must remain visible even where the sidebar and muted surfaces share a palette.
-describe.each(THEMES.flatMap(t => [t.light, t.dark]))("shared hover semantics", palette => {
-    test("uses one readable hover fill across surfaces", () => {
+// The selection is a soft tint, not an inverted fill, yet still reads as distinct from the page,
+// the sidebar and the hover fill.
+describe.each(THEMES.flatMap(t => [t.light, t.dark]))("soft selection", palette => {
+    test("keeps body text and stands apart from page, sidebar and hover", () => {
         const values = tokens(palette);
-        expect(values.accent).toBe(values["sidebar-accent"]);
-        expect(contrast(values.accent, palette.sidebar)).toBeGreaterThan(1.1);
-        expect(contrast(values.foreground, values.accent)).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(values["muted-foreground"], values.accent)).toBeGreaterThanOrEqual(4.5);
+        expect(palette.selectedFg).toBe(palette.fg);
+        expect(contrast(palette.selected, palette.bg)).toBeGreaterThan(1.3);
+        expect(contrast(palette.selected, palette.sidebar)).toBeGreaterThan(1.25);
+        expect(contrast(palette.selected, values.accent)).toBeGreaterThan(1.08);
+    });
+});
+
+// Hover stays visible on the surfaces it is drawn on, yet quieter than a remembered selection,
+// so hovering a row never looks like selecting it.
+describe.each(THEMES.flatMap(t => [t.light, t.dark]))("hover semantics", palette => {
+    test("shows on page, card and sidebar, and stays apart from the remembered selection", () => {
+        const values = tokens(palette);
+        expect(contrast(values.accent, palette.bg)).toBeGreaterThan(1.08);
+        expect(contrast(values.accent, palette.surface)).toBeGreaterThan(1.08);
+        expect(contrast(values["sidebar-accent"], palette.sidebar)).toBeGreaterThan(1.08);
+        expect(contrast(values.accent, values["inactive-selected"])).toBeGreaterThan(1.1);
+        expect(contrast(values["inactive-selected"], palette.bg)).toBeGreaterThan(contrast(values.accent, palette.bg));
     });
 });
 

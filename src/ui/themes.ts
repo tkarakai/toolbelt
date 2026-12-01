@@ -12,7 +12,7 @@ export type Palette = {
 	primary: string;
 	primaryFg: string;
 	accent: string; // hover
-	selected: string; // selected row, active item
+	selected: string; // selected row, active item: a soft tint of `group`, not an inverted fill
 	selectedFg: string;
 	sidebar: string;
 	ring: string;
@@ -27,44 +27,44 @@ export const THEMES: Theme[] = [
 	{
 		id: "graphite",
 		name: "Graphite",
-		light: { bg: "#ffffff", fg: "#0a0a0a", surface: "#ffffff", subtle: "#f4f4f5", mutedFg: "#5f5f66", border: "#e4e4e7", primary: "#18181b", primaryFg: "#fafafa", accent: "#f1f1f3", selected: "#27272a", selectedFg: "#fafafa", sidebar: "#fafafa", ring: "#8f8f99", destructive: "#c81e1e", group: "#1d4ed8" },
-		dark: { bg: "#09090b", fg: "#fafafa", surface: "#141417", subtle: "#1f1f23", mutedFg: "#a1a1aa", border: "#2a2a30", primary: "#ececef", primaryFg: "#18181b", accent: "#232327", selected: "#e4e4e7", selectedFg: "#09090b", sidebar: "#111114", ring: "#71717a", destructive: "#f87171", group: "#93c5fd" },
+		light: { bg: "#ffffff", fg: "#0a0a0a", surface: "#ffffff", subtle: "#f4f4f5", mutedFg: "#5f5f66", border: "#e4e4e7", primary: "#18181b", primaryFg: "#fafafa", accent: "#f1f1f3", selected: "#cdd8f6", selectedFg: "#0a0a0a", sidebar: "#fafafa", ring: "#8f8f99", destructive: "#c81e1e", group: "#1d4ed8" },
+		dark: { bg: "#09090b", fg: "#fafafa", surface: "#141417", subtle: "#1f1f23", mutedFg: "#a1a1aa", border: "#2a2a30", primary: "#ececef", primaryFg: "#18181b", accent: "#232327", selected: "#303e4f", selectedFg: "#fafafa", sidebar: "#111114", ring: "#71717a", destructive: "#f87171", group: "#93c5fd" },
 	},
 	{
 		id: "nord",
 		name: "Nord",
-		light: { bg: "#eceff4", fg: "#2e3440", surface: "#f5f7fa", subtle: "#e2e7ef", mutedFg: "#4c566a", border: "#d8dee9", primary: "#3b5b85", primaryFg: "#ffffff", accent: "#e2e7ef", selected: "#2e3440", selectedFg: "#eceff4", sidebar: "#e5e9f0", ring: "#5e81ac", destructive: "#a3434c", group: "#3b5b85" },
-		dark: { bg: "#2e3440", fg: "#eceff4", surface: "#353c4a", subtle: "#3b4252", mutedFg: "#b4bccb", border: "#4c566a", primary: "#88c0d0", primaryFg: "#2e3440", accent: "#3b4252", selected: "#d8dee9", selectedFg: "#2e3440", sidebar: "#292e39", ring: "#88c0d0", destructive: "#e0868e", group: "#88c0d0" },
+		light: { bg: "#eceff4", fg: "#2e3440", surface: "#f5f7fa", subtle: "#e2e7ef", mutedFg: "#4c566a", border: "#d8dee9", primary: "#3b5b85", primaryFg: "#ffffff", accent: "#e2e7ef", selected: "#c5cedc", selectedFg: "#2e3440", sidebar: "#e5e9f0", ring: "#5e81ac", destructive: "#a3434c", group: "#3b5b85" },
+		dark: { bg: "#2e3440", fg: "#eceff4", surface: "#353c4a", subtle: "#3b4252", mutedFg: "#b4bccb", border: "#4c566a", primary: "#88c0d0", primaryFg: "#2e3440", accent: "#3b4252", selected: "#475b68", selectedFg: "#eceff4", sidebar: "#292e39", ring: "#88c0d0", destructive: "#e0868e", group: "#88c0d0" },
 	},
 	{
 		id: "solarized",
 		name: "Solarized",
-		light: { bg: "#fdf6e3", fg: "#073642", surface: "#fffbee", subtle: "#eee8d5", mutedFg: "#4a5f66", border: "#e3dcc6", primary: "#1f6fa8", primaryFg: "#ffffff", accent: "#f3edda", selected: "#073642", selectedFg: "#fdf6e3", sidebar: "#f5efdc", ring: "#268bd2", destructive: "#b02a23", group: "#1a5f91" },
-		dark: { bg: "#002b36", fg: "#eee8d5", surface: "#073642", subtle: "#0a3d4a", mutedFg: "#a3b1b1", border: "#164e5c", primary: "#5eaee6", primaryFg: "#002b36", accent: "#073642", selected: "#eee8d5", selectedFg: "#002b36", sidebar: "#00232c", ring: "#268bd2", destructive: "#f26b66", group: "#5eaee6" },
+		light: { bg: "#fdf6e3", fg: "#073642", surface: "#fffbee", subtle: "#eee8d5", mutedFg: "#4a5f66", border: "#e3dcc6", primary: "#1f6fa8", primaryFg: "#ffffff", accent: "#f3edda", selected: "#cbd5d1", selectedFg: "#073642", sidebar: "#f5efdc", ring: "#268bd2", destructive: "#b02a23", group: "#1a5f91" },
+		dark: { bg: "#002b36", fg: "#eee8d5", surface: "#073642", subtle: "#0a3d4a", mutedFg: "#a3b1b1", border: "#164e5c", primary: "#5eaee6", primaryFg: "#002b36", accent: "#073642", selected: "#1a5067", selectedFg: "#eee8d5", sidebar: "#00232c", ring: "#268bd2", destructive: "#f26b66", group: "#5eaee6" },
 	},
 	{
 		id: "gruvbox",
 		name: "Gruvbox",
-		light: { bg: "#fbf1c7", fg: "#3c3836", surface: "#fdf6d8", subtle: "#f2e5bc", mutedFg: "#5f554d", border: "#e0d0a6", primary: "#076678", primaryFg: "#fbf1c7", accent: "#f2e5bc", selected: "#3c3836", selectedFg: "#fbf1c7", sidebar: "#f5e9bf", ring: "#458588", destructive: "#9d0006", group: "#076678" },
-		dark: { bg: "#282828", fg: "#ebdbb2", surface: "#32302f", subtle: "#3c3836", mutedFg: "#bdae93", border: "#504945", primary: "#fabd2f", primaryFg: "#282828", accent: "#3c3836", selected: "#ebdbb2", selectedFg: "#282828", sidebar: "#1d2021", ring: "#d79921", destructive: "#fc5c48", group: "#9fbfb3" },
+		light: { bg: "#fbf1c7", fg: "#3c3836", surface: "#fdf6d8", subtle: "#f2e5bc", mutedFg: "#5f554d", border: "#e0d0a6", primary: "#076678", primaryFg: "#fbf1c7", accent: "#f2e5bc", selected: "#c5d2b6", selectedFg: "#3c3836", sidebar: "#f5e9bf", ring: "#458588", destructive: "#9d0006", group: "#076678" },
+		dark: { bg: "#282828", fg: "#ebdbb2", surface: "#32302f", subtle: "#3c3836", mutedFg: "#bdae93", border: "#504945", primary: "#fabd2f", primaryFg: "#282828", accent: "#3c3836", selected: "#49524f", selectedFg: "#ebdbb2", sidebar: "#1d2021", ring: "#d79921", destructive: "#fc5c48", group: "#9fbfb3" },
 	},
 	{
 		id: "catppuccin",
 		name: "Catppuccin",
-		light: { bg: "#eff1f5", fg: "#4c4f69", surface: "#f6f7fa", subtle: "#e6e9ef", mutedFg: "#545770", border: "#ccd0da", primary: "#7c2fe0", primaryFg: "#ffffff", accent: "#e6e9ef", selected: "#4c4f69", selectedFg: "#eff1f5", sidebar: "#e6e9ef", ring: "#8839ef", destructive: "#b80d32", group: "#1e5ad8" },
-		dark: { bg: "#1e1e2e", fg: "#cdd6f4", surface: "#24273a", subtle: "#313244", mutedFg: "#a6adc8", border: "#45475a", primary: "#cba6f7", primaryFg: "#1e1e2e", accent: "#313244", selected: "#cdd6f4", selectedFg: "#1e1e2e", sidebar: "#181825", ring: "#cba6f7", destructive: "#f38ba8", group: "#89b4fa" },
+		light: { bg: "#eff1f5", fg: "#4c4f69", surface: "#f6f7fa", subtle: "#e6e9ef", mutedFg: "#545770", border: "#ccd0da", primary: "#7c2fe0", primaryFg: "#ffffff", accent: "#e6e9ef", selected: "#c1d0ef", selectedFg: "#4c4f69", sidebar: "#e6e9ef", ring: "#8839ef", destructive: "#b80d32", group: "#1e5ad8" },
+		dark: { bg: "#1e1e2e", fg: "#cdd6f4", surface: "#24273a", subtle: "#313244", mutedFg: "#a6adc8", border: "#45475a", primary: "#cba6f7", primaryFg: "#1e1e2e", accent: "#313244", selected: "#3c4867", selectedFg: "#cdd6f4", sidebar: "#181825", ring: "#cba6f7", destructive: "#f38ba8", group: "#89b4fa" },
 	},
 	{
 		id: "tokyo-night",
 		name: "Tokyo Night",
-		light: { bg: "#e6e7ed", fg: "#343b58", surface: "#eeeff3", subtle: "#dcdee6", mutedFg: "#4a5480", border: "#c8cbd8", primary: "#2959aa", primaryFg: "#ffffff", accent: "#dcdee6", selected: "#343b58", selectedFg: "#e6e7ed", sidebar: "#dfe0e7", ring: "#2e7de9", destructive: "#a72828", group: "#2959aa" },
-		dark: { bg: "#1a1b26", fg: "#c0caf5", surface: "#1f2133", subtle: "#24283b", mutedFg: "#9aa5ce", border: "#2f3449", primary: "#7aa2f7", primaryFg: "#1a1b26", accent: "#24283b", selected: "#c0caf5", selectedFg: "#1a1b26", sidebar: "#16161e", ring: "#7aa2f7", destructive: "#f7768e", group: "#7aa2f7" },
+		light: { bg: "#e6e7ed", fg: "#343b58", surface: "#eeeff3", subtle: "#dcdee6", mutedFg: "#4a5480", border: "#c8cbd8", primary: "#2959aa", primaryFg: "#ffffff", accent: "#dcdee6", selected: "#bcc8de", selectedFg: "#343b58", sidebar: "#dfe0e7", ring: "#2e7de9", destructive: "#a72828", group: "#2959aa" },
+		dark: { bg: "#1a1b26", fg: "#c0caf5", surface: "#1f2133", subtle: "#24283b", mutedFg: "#9aa5ce", border: "#2f3449", primary: "#7aa2f7", primaryFg: "#1a1b26", accent: "#24283b", selected: "#354161", selectedFg: "#c0caf5", sidebar: "#16161e", ring: "#7aa2f7", destructive: "#f7768e", group: "#7aa2f7" },
 	},
 	{
 		id: "rose-pine",
 		name: "Rosé Pine",
-		light: { bg: "#faf4ed", fg: "#575279", surface: "#fffaf3", subtle: "#f2e9e1", mutedFg: "#625e7c", border: "#dfdad9", primary: "#286983", primaryFg: "#faf4ed", accent: "#f4ede8", selected: "#575279", selectedFg: "#faf4ed", sidebar: "#f6efe8", ring: "#56949f", destructive: "#a03f5b", group: "#286983" },
-		dark: { bg: "#191724", fg: "#e0def4", surface: "#1f1d2e", subtle: "#26233a", mutedFg: "#a29fbf", border: "#403d52", primary: "#c4a7e7", primaryFg: "#191724", accent: "#26233a", selected: "#e0def4", selectedFg: "#191724", sidebar: "#16141f", ring: "#c4a7e7", destructive: "#eb6f92", group: "#9ccfd8" },
+		light: { bg: "#faf4ed", fg: "#575279", surface: "#fffaf3", subtle: "#f2e9e1", mutedFg: "#625e7c", border: "#dfdad9", primary: "#286983", primaryFg: "#faf4ed", accent: "#f4ede8", selected: "#ccd5d6", selectedFg: "#575279", sidebar: "#f6efe8", ring: "#56949f", destructive: "#a03f5b", group: "#286983" },
+		dark: { bg: "#191724", fg: "#e0def4", surface: "#1f1d2e", subtle: "#26233a", mutedFg: "#a29fbf", border: "#403d52", primary: "#c4a7e7", primaryFg: "#191724", accent: "#26233a", selected: "#3e4b56", selectedFg: "#e0def4", sidebar: "#16141f", ring: "#c4a7e7", destructive: "#eb6f92", group: "#9ccfd8" },
 	},
 ];
 
@@ -101,7 +101,7 @@ export function tokens(p: Palette): Record<string, string> {
 		"sidebar-foreground": p.fg,
 		"sidebar-primary": p.primary,
 		"sidebar-primary-foreground": p.primaryFg,
-		"sidebar-accent": hoverColor(p),
+		"sidebar-accent": hoverColor(p, p.sidebar),
 		"sidebar-accent-foreground": p.fg,
 		"sidebar-border": p.border,
 		"sidebar-ring": p.ring,
@@ -136,6 +136,9 @@ export function textPairs(p: Palette): [string, string, string][] {
 		["text on surface", p.fg, p.surface],
 		["text on subtle", p.fg, p.subtle],
 		["text on hover", p.fg, hoverColor(p)],
+		["text on sidebar hover", p.fg, hoverColor(p, p.sidebar)],
+		["muted on hover", p.mutedFg, hoverColor(p)],
+		["muted on sidebar hover", p.mutedFg, hoverColor(p, p.sidebar)],
 		["text on sidebar", p.fg, p.sidebar],
 		["muted on page", p.mutedFg, p.bg],
 		["muted on surface", p.mutedFg, p.surface],
@@ -143,15 +146,15 @@ export function textPairs(p: Palette): [string, string, string][] {
 		["muted on sidebar", p.mutedFg, p.sidebar],
 		["primary button", p.primaryFg, p.primary],
 		["selected", p.selectedFg, p.selected],
-		// Secondary text in a selected row is the selection text at 75% (index.css).
-		["muted in selected", mix(p.selectedFg, p.selected, 0.75), p.selected],
+		// Secondary text in a selected row (index.css) is the selection text, softened only as far as AA allows.
+		["muted in selected", selectionTokens(p)["selected-muted"]!, p.selected],
 		["destructive text", p.destructive, p.bg],
 		["group header on page", p.group, p.bg],
 		["group header on subtle", p.group, p.subtle],
 	];
 }
 
-/** Preserve semantic hue on an inverted selection while meeting AA in every theme. */
+/** Preserve semantic hue on the selection fill while meeting AA in every theme. */
 export const SELECTION_HUES = {"red":"#ef4444","orange":"#f97316","amber":"#f59e0b","yellow":"#eab308","lime":"#84cc16","green":"#22c55e","emerald":"#10b981","teal":"#14b8a6","cyan":"#06b6d4","sky":"#0ea5e9","blue":"#3b82f6","indigo":"#6366f1","violet":"#8b5cf6","purple":"#a855f7","fuchsia":"#d946ef","pink":"#ec4899","rose":"#f43f5e","slate":"#64748b","stone":"#78716c","success":"#10b981","warning":"#f59e0b","danger":"#ef4444","info":"#0ea5e9"};
 export function selectionTokens(p: Palette): Record<string,string> {
     const out: Record<string,string> = {};
@@ -186,10 +189,11 @@ export function selectionTokens(p: Palette): Record<string,string> {
 }
 
 
-/** Remembered selections use an intermediate fill with a legible foreground,
- * independently of the active selection's polarity. Semantic colors retain AA contrast. */
+/** Remembered selections use a neutral fill with a legible foreground, independently of the
+ * active selection's polarity, twice as strong as hover so the two stay apart. Semantic colors
+ * retain AA contrast. */
 export function inactiveSelectionTokens(p: Palette): Record<string, string> {
-    const background = hoverColor(p);
+    const background = quietSelectionColor(p);
     const foreground = [p.fg, p.selectedFg, "#000000", "#ffffff"].sort((a, b) => contrast(b, background) - contrast(a, background))[0]!;
     const colors = selectionTokens({ ...p, selected: background, selectedFg: foreground });
     return {
@@ -199,14 +203,19 @@ export function inactiveSelectionTokens(p: Palette): Record<string, string> {
     };
 }
 
-/** Shared hover fill: visible against page, card and sidebar, retaining readable text. */
-export function hoverColor(p: Palette) {
-    let color = mix(p.fg, p.bg, .12);
-    for (let amount = 12; amount >= 4; amount--) {
-        color = mix(p.fg, p.bg, amount / 100);
-        if (contrast(p.fg, color) >= 4.5 && contrast(p.mutedFg, color) >= 4.5) break;
-    }
-    return color;
+/** Of page and card, the one nearer the text color (the card in dark themes, the page in light
+ * ones): a fill blended from it toward the text shows on both. */
+const raisedSurface = (p: Palette) => (contrast(p.fg, p.surface) < contrast(p.fg, p.bg) ? p.surface : p.bg);
+
+/** Hover fill: a light step toward the text color, visible on page and card (or on `surface`,
+ * such as the sidebar), and lighter than a remembered selection. */
+export function hoverColor(p: Palette, surface = raisedSurface(p)) {
+    return mix(p.fg, surface, 0.07);
+}
+
+/** A remembered selection's fill (`inactive-selected`): twice hover's step. */
+export function quietSelectionColor(p: Palette) {
+    return mix(p.fg, raisedSurface(p), 0.14);
 }
 
 
