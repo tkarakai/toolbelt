@@ -2,6 +2,7 @@
 
 ## Unreleased
 - The History screen names the items a dialog's change touched ("Save · “Fix the login bug”"), from what the plugin recorded, instead of showing the action alone.
+- An open History screen no longer lists a change twice when it updates, and a change reverted since says so without reopening the screen.
 
 ## 0.14.0 — 2026-12-01
 - A task's details (and any row's, in plugins that support it) can show its history: each change, newest first, with when, who made it (you, a paired device or an agent), the field and what it was before and after, values a plugin marks sensitive hidden. On the Mac, **Revert** puts a change back after you confirm, and says why when it can't ("Title changed again since", or the plugin's own reason). A revert is marked as one, and a change put back says “Reverted” and can't be reverted twice. Paired devices show the history without Revert. It updates as changes are made.
