@@ -89,6 +89,7 @@ or restarts an app. The browser preview also has its existing simulated update f
 | Plugin secrets | `test/secrets.test.ts` (memory backend, host write path, SDK); `TOOLBELT_TEST_KEYCHAIN=1 bun test test/secrets.test.ts` also round-trips the real login Keychain under a throwaway service it deletes. Preview keeps secrets in memory (`PREVIEW_KEYCHAIN=1` uses the preview profile's own Keychain services) |
 | Change journal | `test/journal.test.ts`: entries per actor from a real fixture process, what isn't journaled, coalescing, outcomes, no values, the chain's checks, an unwritable journal, plugin removal, monthly files (headers, the chain across files, the old `changes.jsonl` as the first file, retention, a clock going back) |
 | History (snapshots) | `test/history.test.ts`: cutting stability and sizes, SQLite page cutting, dedup across snapshots, byte-for-byte rebuilds, exclusions, retention tiers and the cap, crash leftovers and failed snapshots, clones during write-then-rename, and with the notes fixture: change, start and upgrade snapshots, coalescing, holds, an unwritable history and the debug routes. Exercise real snapshots through the preview's `/history` routes on its own profile |
+| History (records, revert) | `test/history-records.test.ts` (the `records/tasks` fixture, and `journal/ledger` as a plugin without records): records validation and caps, secret records refused, records of unjournaled events ignored, host field records (select labels, coalescing, sensitive masking, page forms), the right `seq`, field reverts (success, a stale value, the field or row gone, a revert reverted), action reverts (success, `InvalidInput`, undeclared, external, nothing to revert), bulk partial reverts, the `toolbelt:revert` entry and chain, agents and paired devices refused, pruning by age and cap, Delete history and removal, records across a restore, a damaged and a locked database; `test/sdk-records.test.ts` for `ctx.recorded`, `onRevert` and the fake host. Exercise a scratch protocol-3 plugin built against the local SDK in the preview on a sandboxed development profile: load it with `development` `load` over the RPC socket, send events, read `/history/records` and revert with `POST /history/revert` |
 | History (restore, screen) | `test/history-restore.test.ts` (rig in `test/fixtures/restore/`): round trips keeping excluded folders, undo, a busy plugin's refusal, failures before and after the swap, helper leases, migration from an older schema, newer and unmigratable schemas never offered, unreadable lists, protected snapshots across restarts, SIGKILL at every boundary with recovery and one journal entry, malformed restore journals, preview counts, entries filters and paging, the overview and the debug routes. In the preview (a sandboxed development profile with SDK Explorer): Restore… with the time picker and chips, the preview, a refusal (SDK Explorer's Defer switch), Delete history…, wide and phone widths, light and dark, and an interrupted restore with `crash.ts` |
 | Agent interface | Agents unit tests, agent scenarios over MCP and the CLI, MCP conformance; optional MCP Inspector smoke check (`TOOLBELT_MCP_INSPECTOR=1`). Serializer or tool changes: add or update a scenario ([docs/agent-interface.md](agent-interface.md#testing)). Acting or approval changes: the acting scenarios (`setup.acting`, the `errands` fixture), `test/agent-act.test.ts`, conformance on both eras, and the approval dialog and Settings → Agents → Making changes in the preview at desktop and phone widths, light and dark (a disposable copy whose preview loads `test/fixtures/agents-act`, driven with `toolbelt act`/`fill` on its socket) |
 | App updater/packaging | Updater unit tests, clean app builds, mounted DMG identity/version/signature and disposable updater rehearsal |
@@ -166,7 +167,19 @@ serve:
   it): what a restore would lose, as the History screen shows it;
 - `POST /history/restore?plugin=<id>&snapshot=<id>` (or `at=<ms>`): restores it, by the person,
   through the real transaction; a refusal or failure answers 409 with the reason;
-- `POST /history/delete?plugin=<id>`: deletes its history (its journal entries stay).
+- `POST /history/delete?plugin=<id>`: deletes its history, snapshots and records (its journal
+  entries stay);
+- `GET /history/records?plugin=<id>` with `row=<id>` (a row's records) or `seq=<n>` (a journal
+  entry's), else the newest; `before=<record id>` and `limit=` page: records newest first, sensitive
+  values masked, never revert payloads;
+- `POST /history/revert?plugin=<id>&seq=<n>` (optionally `record=<id>`): reverts the entry's
+  records as the person in the window, returning which were reverted, which weren't and why, and
+  the `toolbelt:revert` entry's `seq` when anything reached the plugin.
+
+Records failures log as `history: can't write|read|prune …/records.sqlite: …` (once per distinct
+error) and show in `/history` as `records.error`. A damaged database is set aside as
+`records.damaged-<time>.sqlite` and a new one started; delete that copy once it's no longer of
+interest. Never edit `records.sqlite` while ToolBelt runs: a lock makes ToolBelt skip records.
 
 ```sh
 curl -X POST 'http://127.0.0.1:5174/history/snapshot?plugin=sdk-demo'

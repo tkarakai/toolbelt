@@ -84,6 +84,8 @@ const history = new History(join(root, "history"), {
   seq: (plugin) => journal.commit(plugin),
   cap: () => settings.history.capBytes,
 });
+// Per-record history: each journal entry's records, kept under its seq (history/<id>/records.sqlite).
+journal.written = (entry, events) => history.keep(entry, events);
 // Set once the agent interface exists (below); plugins started before that don't get it.
 let agentCommand: string[] | null = null;
 // Plugin secrets stay in memory unless PREVIEW_KEYCHAIN=1, which uses the login Keychain under
@@ -137,6 +139,7 @@ const historyService = new HistoryService({
   },
   changed: () => broadcast("historyChanged", {}),
   names: (plugin) => host.screenNames(plugin),
+  host,
 });
 // The agent interface, as the app has it; its socket lives in the preview's config folder.
 const agents = createAgentInterface({

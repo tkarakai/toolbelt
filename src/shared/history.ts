@@ -2,6 +2,9 @@
 // web view asks the main process (the `history` request) and what comes back.
 import type { JournalBreak, JournalEntry } from "../bun/journal";
 import type { SnapshotReason } from "../bun/history-store";
+import type { HistoryRecord } from "../bun/history-records";
+
+export type { HistoryRecord };
 
 /**
  * A journal entry as the History screen shows it. The journal holds ids only; `label` (an action's),
@@ -27,6 +30,8 @@ export type HistoryPlugin = {
 	newest?: number;
 	/** Snapshots it can be restored to now. */
 	restorable: number;
+	/** Its per-record history's bytes on disk. */
+	recordBytes: number;
 	/** It declared `history: { snapshots: false }`. */
 	optedOut: boolean;
 	/** The latest snapshot failure, until one succeeds. */
@@ -70,6 +75,16 @@ export type RestorePreview = {
 
 export type RestoreResult = { ok: true; tx: string; migrated: boolean } | { ok: false; error: string };
 
+/** A page of records, newest first; `more`: older ones follow (page with `before`, a record id). */
+export type HistoryRecordsPage = { records: HistoryRecord[]; more: boolean };
+
+/**
+ * What reverting a journal entry (or one of its records) did. `ok`: every record asked for was put
+ * back. `seq`: the `toolbelt:revert` entry, when anything was sent to the plugin. `reverted`: the
+ * records put back; `failed`: the others, each with why (a refusal sends nothing).
+ */
+export type RevertResult = { ok: boolean; seq?: number; reverted: number[]; failed: { record: number; error: string }[] } | { ok: false; error: string; reverted: []; failed: [] };
+
 export type HistoryRequest =
 	| { kind: "overview" }
 	/** Newest first; `plugins` and `actors` keep entries matching any of theirs; `before` pages by seq. */
@@ -78,9 +93,13 @@ export type HistoryRequest =
 	| { kind: "preview"; plugin: string; snapshot: string }
 	| { kind: "restore"; plugin: string; snapshot: string }
 	| { kind: "delete"; plugin: string }
+	/** A row's records (`row`), a journal entry's (`seq`), or the plugin's newest; newest first, paged by record id. */
+	| { kind: "records"; plugin: string; row?: string; seq?: number; before?: number; limit?: number }
+	/** Reverts a journal entry's records, or only `record` (by the person on the Mac). */
+	| { kind: "revert"; plugin: string; seq: number; record?: number }
 	| { kind: "cap"; bytes: number };
 
-export type HistoryResponse = HistoryOverview | HistoryEntriesPage | RestorePoint[] | RestorePreview | RestoreResult | { ok: true };
+export type HistoryResponse = HistoryOverview | HistoryEntriesPage | RestorePoint[] | RestorePreview | RestoreResult | HistoryRecordsPage | RevertResult | { ok: true };
 
 /** Cap choices Settings offers (bytes). */
 export const CAP_CHOICES = [256, 512, 1024, 2048, 5120, 10240].map((mb) => mb * 1024 ** 2);

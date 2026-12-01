@@ -19,6 +19,9 @@ import {
   type FormDeclaration,
   type HistoryDeclaration,
   type PreviewMark,
+  type RecordChange,
+  type RevertRecord,
+  type Field,
   type ToastAction,
   type ViewDeclaration,
   type ViewState,
@@ -29,7 +32,7 @@ import {
   parsePackageManifest,
   type PackageManifest,
 } from "../shared/package";
-import { protocolReason, validateMessage, validateEventPayload } from "../shared/validation";
+import { checkRecords, protocolReason, validateMessage, validateEventPayload } from "../shared/validation";
 import {
   runtimeEnv,
   verifyPackageBytes,
@@ -42,7 +45,8 @@ import type { PluginInfo, PluginState } from "../shared/plugin-state";
 import type { AgentMode } from "../shared/agents";
 import type { ChangeJournal } from "./journal";
 import type { History } from "./history";
-import { checkEvent, isRefused, screenNames, undeclared, type ScreenNames } from "../shared/actions";
+import { checkEvent, isRefused, offerings, screenNames, undeclared, type ScreenNames } from "../shared/actions";
+import { fieldText, oneLine } from "./agent/serialize";
 import {
   annotateSecrets,
   entrySecret,
@@ -130,7 +134,80 @@ export type EventSettled = {
   data?: unknown;
   /** What it may have changed (the change journal): absent for events that change no data. */
   change?: EventChange;
+  /**
+   * What the plugin's result said it changed, row by row (per-record history), checked
+   * (`checkRecords`), without records for secret fields. Absent when it reported none.
+   */
+  records?: RecordChange[];
+  /** The action was declared `revert: true` when it settled: its records that carry `revert` can be reverted. */
+  revertible?: boolean;
+  /** A field event of a `write` form: the field and its value before and after, for the host's own record. */
+  field?: FieldChange;
 };
+
+/**
+ * A form field's change as the host records it (per-record history): the form and field, the
+ * field's label, the drawer row, and the value before (from the tree the event was checked
+ * against) and after, raw and as display text (option labels, not values; sensitive values
+ * `••••••`). Never made for secret fields.
+ */
+export type FieldChange = {
+  form: string;
+  field: string;
+  label: string;
+  row?: string;
+  sensitive: boolean;
+  from: { value: unknown; text: string };
+  to: { value: unknown; text: string };
+};
+
+/** What sensitive values read as in records. */
+const MASK = "••••••";
+/** Display text in a record, at most (longer is cut with …). */
+const RECORD_TEXT = 500;
+
+/** Whether a field keeps a Keychain secret: never recorded. */
+const secretField = (f: Field | { type: string }) => (f.type === "text" && (f as { secret?: unknown }).secret !== undefined) || (f.type === "environment" && (f as { secretPrefix?: unknown }).secretPrefix !== undefined);
+
+/** A field's value as a record shows it: its display text (option labels), one line, cut; sensitive values masked. */
+export function recordText(field: Field, value: unknown, now = Date.now()): string {
+  if (field.type === "text" && field.sensitive) return value ? MASK : "";
+  const text = oneLine(fieldText({ ...field, value } as Field, now)).trim();
+  return text.length > RECORD_TEXT ? `${text.slice(0, RECORD_TEXT - 1)}…` : text;
+}
+
+/**
+ * The host's record of a field event (`FieldChange`), from the tree it was checked against: the
+ * field as that tree shows it (its value is the value before). Undefined for page controls,
+ * secret fields and fields the tree doesn't have.
+ */
+export function fieldChangeOf(tree: Node, payload: unknown): FieldChange | undefined {
+  const p = payload as { form?: unknown; field?: unknown; rowId?: unknown; value?: unknown; secret?: unknown } | null;
+  if (!p || typeof p !== "object" || typeof p.form !== "string" || typeof p.field !== "string" || p.secret !== undefined) return undefined;
+  const spot = offerings(tree).fields.find((f) => !f.control && f.form === p.form && f.field.id === p.field && f.row === (typeof p.rowId === "string" ? p.rowId : undefined));
+  if (!spot || secretField(spot.field)) return undefined;
+  const field = spot.field as Field;
+  const now = Date.now();
+  return {
+    form: p.form,
+    field: p.field,
+    label: field.label || field.id,
+    ...(spot.row !== undefined ? { row: spot.row } : {}),
+    sensitive: field.type === "text" && !!field.sensitive,
+    from: { value: field.value, text: recordText(field, field.value, now) },
+    to: { value: p.value, text: recordText(field, p.value, now) },
+  };
+}
+
+/** Labels and ids of the secret fields in a tree: plugin records naming one are refused. */
+function secretNames(tree: Node | undefined): Set<string> {
+  const names = new Set<string>();
+  if (tree) for (const f of offerings(tree).fields) if (secretField(f.field)) names.add(f.field.id), f.field.label && names.add(f.field.label);
+  return names;
+}
+
+/** The outcome of reverting one record through the plugin, or of the field event that reverts it. */
+export type RevertOutcome = EventSettled;
 
 /** Rows an event's change names, at most (the rest aren't recorded). */
 export const CHANGE_ROWS = 200;
@@ -201,6 +278,26 @@ export const PREVIEW_MS = 2000;
  * time, was refused, or the host couldn't ask).
  */
 export type PreviewAnswer = { text?: string; marks?: PreviewMark[]; unavailable?: string } | { failed: string };
+
+/**
+ * An event the host sent and waits on. `tree`: the tree it was checked against (its fields' values
+ * are the values before); `field`: its `FieldChange`; `done`: called once it settles.
+ */
+type SentEvent = {
+  surface: string;
+  name: string;
+  actor: Actor;
+  sentAt: number;
+  change?: EventChange;
+  tree?: Node;
+  field?: FieldChange;
+  /** A field event whose name is a secret field's: its records are refused. */
+  secret?: boolean;
+  done?: (e: EventSettled) => void;
+  timer?: ReturnType<typeof setTimeout>;
+  settled: boolean;
+  navigated: boolean;
+};
 
 export class PluginProcess {
   private readyResolve?: () => void;
@@ -289,7 +386,7 @@ export class PluginProcess {
   private holds = 0;
   private heldSends: (() => void)[] = [];
   /** Events sent to this process: waiting for their result, or settled within the grace window. */
-  private events = new Map<string, { surface: string; name: string; actor: Actor; sentAt: number; change?: EventChange; timer?: ReturnType<typeof setTimeout>; settled: boolean; navigated: boolean }>();
+  private events = new Map<string, SentEvent>();
   /** Approval previews waiting for the plugin's answer. */
   private previews = new Map<string, (answer: PreviewAnswer) => void>();
   private proc?: ReturnType<typeof Bun.spawn>;
@@ -814,6 +911,7 @@ export class PluginProcess {
           outcome: !msg.handled ? "not-handled" : msg.error !== undefined ? "error" : "ok",
           ...(msg.error !== undefined ? { error: msg.error.slice(0, 1000) } : {}),
           ...(msg.data !== undefined ? { data: msg.data } : {}),
+          ...(msg.handled && msg.records !== undefined ? { records: this.keptRecords(msg.id, msg.records) } : {}),
         });
         break;
       case "preview": {
@@ -861,6 +959,25 @@ export class PluginProcess {
     }
   }
 
+  /**
+   * A result's records as the host keeps them: checked (`checkRecords`; those that don't fit are
+   * dropped and logged), without records for a secret field (one the event's tree has with that
+   * label or id, or any record of a secret field's event).
+   */
+  private keptRecords(id: string, raw: unknown): RecordChange[] {
+    const { records, problems } = checkRecords(raw);
+    for (const problem of problems.slice(0, 5)) this.log(`record dropped: ${problem}`);
+    const event = this.events.get(id);
+    if (event?.secret && records.length) {
+      this.log("records refused: they're for a secret field");
+      return [];
+    }
+    const secrets = secretNames(event?.tree);
+    const kept = records.filter((r) => r.field === undefined || !secrets.has(r.field));
+    if (kept.length < records.length) this.log(`${records.length - kept.length} record(s) refused: they name a secret field`);
+    return kept;
+  }
+
   /** Takes the plugin's declarations, keeping views only for surfaces the manifest has. */
   private declare(d: Declarations) {
     this.declaredViews = Object.fromEntries(Object.entries(d.views).filter(([surface]) => this.declared(surface)));
@@ -889,10 +1006,29 @@ export class PluginProcess {
     return event ? { id: id!, actor: event.actor } : undefined;
   }
 
-  /** Sends an event and waits (`LIMITS.resultMs`) for its result. `change`: what it may change (`changeOf`). */
-  private sendEvent(id: string, surface: string, instance: string, name: string, payload: unknown, actor: Actor, change?: Omit<EventChange, "at">) {
+  /**
+   * Sends an event and waits (`LIMITS.resultMs`) for its result. `change`: what it may change
+   * (`changeOf`). `tree`: the tree it was checked against; a field event of a `write` form (or
+   * one `record` asks for: a revert's) gets its `FieldChange` from it. `done`: called once it settles.
+   */
+  private sendEvent(id: string, surface: string, instance: string, name: string, payload: unknown, actor: Actor, change?: Omit<EventChange, "at">, opts: { tree?: Node; record?: boolean; done?: (e: EventSettled) => void } = {}) {
     const sentAt = Date.now();
-    const record = { surface, name, actor, sentAt, ...(change ? { change: { ...change, at: sentAt } } : {}), settled: false, navigated: false, timer: undefined as ReturnType<typeof setTimeout> | undefined };
+    const field = name === "field" && (change || opts.record) && opts.tree ? fieldChangeOf(opts.tree, payload) : undefined;
+    const p = name === "field" && !!payload && typeof payload === "object" ? (payload as { form?: unknown; field?: unknown; rowId?: unknown; secret?: unknown }) : null;
+    const secret = !!p && (p.secret !== undefined || (!!opts.tree && !!findSecretField(opts.tree, String(p.form), String(p.field), typeof p.rowId === "string" ? p.rowId : undefined)));
+    const record: SentEvent = {
+      surface,
+      name,
+      actor,
+      sentAt,
+      ...(change ? { change: { ...change, at: sentAt } } : {}),
+      ...(opts.tree ? { tree: opts.tree } : {}),
+      ...(field ? { field } : {}),
+      ...(secret ? { secret } : {}),
+      ...(opts.done ? { done: opts.done } : {}),
+      settled: false,
+      navigated: false,
+    };
     record.timer = setTimeout(() => this.settle(id, { outcome: "no-answer", error: NO_ANSWER }), LIMITS.resultMs);
     this.events.set(id, record);
     const message: HostMessage = {
@@ -915,14 +1051,32 @@ export class PluginProcess {
   }
 
   /** Records an event's outcome once, and tells the listeners. */
-  private settle(id: string, outcome: Pick<EventSettled, "outcome" | "error" | "data">) {
+  private settle(id: string, outcome: Pick<EventSettled, "outcome" | "error" | "data" | "records">) {
     const event = this.events.get(id);
     if (!event || event.settled) return;
     event.settled = true;
     clearTimeout(event.timer);
     if (outcome.outcome === "error" || outcome.outcome === "no-answer")
       this.log(`event ${JSON.stringify(event.name.slice(0, 64))} on ${event.surface}: ${outcome.outcome}${outcome.error ? ` (${outcome.error.slice(0, 200)})` : ""}`);
-    this.listener.settled?.({ id, plugin: this.manifest.id, surface: event.surface, name: event.name, actor: event.actor, ...outcome, ...(event.change ? { change: event.change } : {}) });
+    const { records, ...rest } = outcome;
+    const declared = Object.hasOwn(this.declaredActions, event.name) ? this.declaredActions[event.name] : undefined;
+    const settled: EventSettled = {
+      id,
+      plugin: this.manifest.id,
+      surface: event.surface,
+      name: event.name,
+      actor: event.actor,
+      ...rest,
+      ...(event.change ? { change: event.change } : {}),
+      ...(records?.length ? { records } : {}),
+      ...(declared?.revert === true ? { revertible: true } : {}),
+      ...(event.field ? { field: event.field } : {}),
+    };
+    // A revert's waiter first: it reads the outcome before listeners see an event that changed nothing they journal.
+    try {
+      event.done?.(settled);
+    } catch {}
+    this.listener.settled?.(settled);
   }
 
   /** Events this process will never answer (it stopped or restarted): no answer. */
@@ -1039,7 +1193,8 @@ export class PluginProcess {
     const id = crypto.randomUUID();
     const secret = name === "field" ? this.secretField(surface, payload) : null;
     const change = this.changeOf(name, payload, checked.rows);
-    const deliver = (out: unknown) => this.sendEvent(id, surface, PERSON, name, out, actor, change);
+    const tree = this.trees.get(instanceKey(surface));
+    const deliver = (out: unknown) => this.sendEvent(id, surface, PERSON, name, out, actor, change, tree ? { tree } : {});
     if (!secret && !this.eventChain) {
       deliver(payload);
       return id;
@@ -1083,8 +1238,46 @@ export class PluginProcess {
     }
     const id = crypto.randomUUID();
     const change = this.changeOf(name, payload, resolved.rows.map((r) => r.id));
-    this.sendEvent(id, surface, instance, name, payload, actor, change ? { ...change, approval } : undefined);
+    this.sendEvent(id, surface, instance, name, payload, actor, change ? { ...change, approval } : undefined, { tree });
     return { id };
+  }
+
+  /**
+   * A field event ToolBelt sends for the person on an instance of its own (`toolbelt:…`, opened by
+   * the host to revert a record): checked against that instance's tree, never journaled itself (the
+   * revert is), and recorded as a field change. Resolves once it settles, or with why it was refused.
+   */
+  hostFieldEvent(surface: string, instance: string, payload: Record<string, unknown>, actor: PersonActor): Promise<EventSettled> | { refused: string } {
+    if (!instance.startsWith("toolbelt:")) return { refused: "the host acts only in its own instances" };
+    if (this.state !== "running") return { refused: `the plugin is ${this.state}` };
+    const key = instanceKey(surface, instance);
+    const tree = this.renderErrors.has(key) ? undefined : this.trees.get(key);
+    if (!tree) return { refused: "nothing is shown there yet" };
+    const resolved = checkEvent(tree, "field", payload, this.declaredViews[surface]);
+    if (isRefused(resolved)) return resolved;
+    if (payload.secret !== undefined || findSecretField(tree, String(payload.form), String(payload.field), typeof payload.rowId === "string" ? payload.rowId : undefined)) return { refused: "secret fields are never reverted" };
+    const id = crypto.randomUUID();
+    return new Promise<EventSettled>((done) => this.sendEvent(id, surface, instance, "field", payload, actor, undefined, { tree, record: true, done }));
+  }
+
+  /**
+   * Asks the plugin to put back one record of an action declared `revert: true` (`revert`,
+   * answered by a `result`). Resolves once it settles: `ok` (put back, with its records),
+   * `not-handled` (refused, `error` says why), `error` or `no-answer`. Never journaled itself.
+   */
+  revert(record: RevertRecord, actor: PersonActor): Promise<EventSettled> | { refused: string } {
+    if (this.state !== "running") return { refused: `the plugin is ${this.state}` };
+    const declared = Object.hasOwn(this.declaredActions, record.name) ? this.declaredActions[record.name] : undefined;
+    if (declared?.revert !== true) return { refused: `${JSON.stringify(record.name)} isn't declared revertible` };
+    const id = crypto.randomUUID();
+    return new Promise<EventSettled>((done) => {
+      const sent: SentEvent = { surface: record.surface, name: record.name, actor, sentAt: Date.now(), done, settled: false, navigated: false };
+      sent.timer = setTimeout(() => this.settle(id, { outcome: "no-answer", error: NO_ANSWER }), LIMITS.resultMs);
+      this.events.set(id, sent);
+      const message: HostMessage = { type: "revert", id, record, origin: "person" };
+      if (this.holds > 0) this.heldSends.push(() => sent.settled || this.send(message));
+      else this.send(message);
+    });
   }
 
   /**
@@ -1444,6 +1637,41 @@ export class PluginHost {
     const p = this.plugins.get(plugin);
     if (!p) return Promise.resolve({ failed: "the plugin isn't installed" });
     return p.preview(surface, instance, name, payload, actor);
+  }
+
+  /** A field event the host sends for the person on its own instance (`PluginProcess.hostFieldEvent`). */
+  hostFieldEvent(plugin: string, surface: string, instance: string, payload: Record<string, unknown>, actor: PersonActor): Promise<EventSettled> | { refused: string } {
+    const p = this.plugins.get(plugin);
+    if (!p) return { refused: "the plugin isn't running" };
+    validateEventPayload(payload);
+    return p.hostFieldEvent(surface, instance, payload, actor);
+  }
+
+  /** Asks the plugin to put back one record (`PluginProcess.revert`). */
+  revert(plugin: string, record: RevertRecord, actor: PersonActor): Promise<EventSettled> | { refused: string } {
+    const p = this.plugins.get(plugin);
+    if (!p) return { refused: "the plugin isn't running" };
+    return p.revert(record, actor);
+  }
+
+  /** Resolves once an instance renders again (true), or after `ms` (false). */
+  nextTree(plugin: string, surface: string, instance: string, ms: number): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      const listener: Listener = {
+        plugins: () => {},
+        toast: () => {},
+        tree: (p, s, _tree, i) => {
+          if (p === plugin && s === surface && i === instance) finish(true);
+        },
+      };
+      const timer = setTimeout(() => finish(false), ms);
+      const finish = (rendered: boolean) => {
+        clearTimeout(timer);
+        this.listeners.delete(listener);
+        resolve(rendered);
+      };
+      this.listeners.add(listener);
+    });
   }
 
   /** What a plugin declares its actions and forms do (empty until its hello). */

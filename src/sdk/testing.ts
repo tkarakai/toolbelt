@@ -11,10 +11,13 @@
 //   expect(r.toasts[0].text).toBe("Done");
 //   const p = await host.preview("screen:main", "done", { rowId: "1" }, { instance: "agent:a:main" });
 //   expect(p.text).toContain("Marks");
+//   expect(r.records).toEqual([{ row: "1", field: "Status", from: "Open", to: "Done", revert: { status: "open" } }]);
+//   const back = await host.revert({ row: "1", name: "done", revert: { status: "open" } });
+//   expect(back).toMatchObject({ handled: true });
 import { definePlugin, type PluginDefinition } from "./index";
-import { PERSON, PROTOCOL_VERSION, type Declarations, type HostMessage, type Node, type Origin, type PluginMessage, type ViewState } from "../shared/protocol";
+import { PERSON, PROTOCOL_VERSION, type Declarations, type HostMessage, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState } from "../shared/protocol";
 import { CAPABILITIES } from "../shared/package";
-import { validateMessage } from "../shared/validation";
+import { checkRecords, validateMessage } from "../shared/validation";
 import { undeclared } from "../shared/actions";
 
 type Result = Extract<PluginMessage, { type: "result" }>;
@@ -24,8 +27,13 @@ type Preview = Extract<PluginMessage, { type: "preview" }>;
 export type FakePreview = Omit<Preview, "type" | "id">;
 type Tagged = Extract<PluginMessage, { type: "toast" | "clipboard" | "navigate" }>;
 
-/** An event's answer, with the toasts, clipboard text and navigation the plugin tagged with it. */
-export type FakeResult = Result & {
+/**
+ * An event's (or a revert's) answer, with the toasts, clipboard text and navigation the plugin
+ * tagged with it, and the records it carried as the host keeps them (`ctx.recorded`, checked;
+ * none when it wasn't handled).
+ */
+export type FakeResult = Omit<Result, "records"> & {
+	records: RecordChange[];
 	toasts: Extract<PluginMessage, { type: "toast" }>[];
 	clipboard: string[];
 	navigations: { screen: string; select?: string }[];
@@ -99,6 +107,27 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 		wake?.();
 	};
 	let ids = 0;
+	/** Sends a message answered by a result (an event or a revert) and waits for it, with what the plugin tagged with it. */
+	const answered = async (id: string, what: string, message: HostMessage, timeout = 2000): Promise<FakeResult> => {
+		const from = messages.length;
+		const answer = new Promise<Result>((resolve, reject) => {
+			const timer = setTimeout(() => reject(new Error(`no result for ${what} in ${timeout} ms`)), timeout);
+			waiting.set(id, (r) => (clearTimeout(timer), resolve(r)));
+		});
+		send(message);
+		const { records: raw, ...r } = await answer;
+		await host.idle();
+		const tagged = messages.slice(from).filter((m): m is Tagged => (m.type === "toast" || m.type === "clipboard" || m.type === "navigate") && m.event === id);
+		const checked = r.handled ? checkRecords(raw) : { records: [], problems: [] };
+		for (const reason of checked.problems) invalid.push({ message: { type: "result", id, records: raw }, reason: `a record the host drops: ${reason}` });
+		return {
+			...r,
+			records: checked.records,
+			toasts: tagged.filter((m) => m.type === "toast"),
+			clipboard: tagged.flatMap((m) => (m.type === "clipboard" ? [m.text] : [])),
+			navigations: tagged.flatMap((m) => (m.type === "navigate" ? [{ screen: m.screen, ...(m.select !== undefined ? { select: m.select } : {}) }] : [])),
+		};
+	};
 	const host = {
 		messages,
 		invalid,
@@ -148,31 +177,39 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 		 */
 		async event(surface: string, name: string, payload?: unknown, options: { instance?: string; origin?: Origin; agent?: string; timeout?: number } = {}): Promise<FakeResult> {
 			const id = `e${++ids}`;
-			const from = messages.length;
 			const origin = options.origin ?? "person";
-			const answer = new Promise<Result>((resolve, reject) => {
-				const timer = setTimeout(() => reject(new Error(`no result for ${name} in ${options.timeout ?? 2000} ms`)), options.timeout ?? 2000);
-				waiting.set(id, (r) => (clearTimeout(timer), resolve(r)));
-			});
-			send({
-				type: "event",
+			return answered(
 				id,
-				surface,
-				instance: options.instance ?? PERSON,
 				name,
-				...(payload !== undefined ? { payload } : {}),
-				origin,
-				...(origin === "agent" ? { agent: options.agent ?? "test agent" } : {}),
-			});
-			const r = await answer;
-			await host.idle();
-			const tagged = messages.slice(from).filter((m): m is Tagged => (m.type === "toast" || m.type === "clipboard" || m.type === "navigate") && m.event === id);
-			return {
-				...r,
-				toasts: tagged.filter((m) => m.type === "toast"),
-				clipboard: tagged.flatMap((m) => (m.type === "clipboard" ? [m.text] : [])),
-				navigations: tagged.flatMap((m) => (m.type === "navigate" ? [{ screen: m.screen, ...(m.select !== undefined ? { select: m.select } : {}) }] : [])),
-			};
+				{
+					type: "event",
+					id,
+					surface,
+					instance: options.instance ?? PERSON,
+					name,
+					...(payload !== undefined ? { payload } : {}),
+					origin,
+					...(origin === "agent" ? { agent: options.agent ?? "test agent" } : {}),
+				},
+				options.timeout,
+			);
+		},
+		/**
+		 * Asks the plugin to put back a record, as the host does when the person reverts it
+		 * (`onRevert`), and waits for the result: handled (with the records the revert made), not
+		 * handled with the refusal in `error` (`InvalidInput`), or handled with an error. The record
+		 * needs `row`, `name` (the action) and `revert`; the rest defaults (`kind` "change",
+		 * `surface` "screen:main", `seq` 1, `at` now). It doesn't check that `name` declares
+		 * `revert: true`: `revertible(name)` does.
+		 */
+		async revert(record: Pick<RevertRecord, "row" | "name" | "revert"> & Partial<RevertRecord>, options: { timeout?: number } = {}): Promise<FakeResult> {
+			const id = `r${++ids}`;
+			const full: RevertRecord = { kind: "change", surface: "screen:main", seq: 1, at: Date.now(), ...record };
+			return answered(id, `the revert of ${record.name}`, { type: "revert", id, record: full, origin: "person" }, options.timeout);
+		},
+		/** Whether the host would offer reverting an action's records: it's declared `revert: true`. */
+		revertible(action: string): boolean {
+			return Object.hasOwn(declarations.actions, action) && declarations.actions[action].revert === true;
 		},
 		/**
 		 * Asks the plugin to describe an agent event (an action declared `preview: true`), as the host

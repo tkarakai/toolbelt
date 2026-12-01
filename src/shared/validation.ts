@@ -1,5 +1,5 @@
 import { LIMITS, SECRET_NAME } from "./package";
-import { HISTORY_LIMITS, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RESERVED_EVENTS, type Declarations, type Node, type PluginMessage } from "./protocol";
+import { HISTORY_LIMITS, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, type Declarations, type Node, type PluginMessage, type RecordChange } from "./protocol";
 
 type Schema = (value: unknown, path: string) => void;
 const fail = (path: string): never => {
@@ -791,7 +791,7 @@ const historyDeclaration: Schema = object({
 const declarations: Schema = object({
   views: record(viewDeclaration),
   history: optional(historyDeclaration),
-  actions: ids(object({ effect: enumeration("view", "write", "external", "destructive"), agent: optional(bool), describe: optional(shortText), preview: optional(bool) }), RESERVED_EVENTS),
+  actions: ids(object({ effect: enumeration("view", "write", "external", "destructive"), agent: optional(bool), describe: optional(shortText), preview: optional(bool), revert: optional(bool) }), RESERVED_EVENTS),
   forms: ids(object({ effect: enumeration("view", "write"), agent: optional(bool), fields: optional(ids(object({ agent: optional(bool), describe: optional(shortText) }))) })),
 });
 /** A plugin's declarations (`Declarations`), as its hello and `declarations` message carry them. */
@@ -862,6 +862,64 @@ export function previewProblem(answer: unknown): string | null {
   }
   return null;
 }
+/** Text cut to `max` characters, the last one an ellipsis. */
+const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+
+/**
+ * The records a result carries (`RecordChange`, per-record history), as the host keeps them: at
+ * most `RECORD_LIMITS.records`; each needs a `row` (1–256 characters); `kind` is `change`, `add` or
+ * `remove`; `field` is at most 256 characters; `from` and `to` are cut to `RECORD_LIMITS.text`
+ * characters with …; `sensitive` is `true` or absent; `revert` is JSON of at most
+ * `RECORD_LIMITS.revertBytes`. Unknown keys are dropped. A record that doesn't fit is dropped with
+ * a problem saying why; the others are kept. Undefined: none.
+ */
+export function checkRecords(value: unknown): { records: RecordChange[]; problems: string[] } {
+  const records: RecordChange[] = [];
+  const problems: string[] = [];
+  if (value === undefined) return { records, problems };
+  if (!Array.isArray(value)) return { records, problems: ["records isn't a list"] };
+  if (value.length > RECORD_LIMITS.records) problems.push(`more than ${RECORD_LIMITS.records} records: the rest were dropped`);
+  const id = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= RECORD_LIMITS.id;
+  value.slice(0, RECORD_LIMITS.records).forEach((r: unknown, i) => {
+    const o = r as Record<string, unknown>;
+    const why =
+      !o || typeof o !== "object" || Array.isArray(o)
+        ? "isn't an object"
+        : !id(o.row)
+          ? `needs a row of 1–${RECORD_LIMITS.id} characters`
+          : o.kind !== undefined && !["change", "add", "remove"].includes(o.kind as string)
+            ? "has a kind other than change, add or remove"
+            : o.field !== undefined && !id(o.field)
+              ? `has a field that isn't 1–${RECORD_LIMITS.id} characters`
+              : (o.from !== undefined && typeof o.from !== "string") || (o.to !== undefined && typeof o.to !== "string")
+                ? "has a from or to that isn't text"
+                : o.sensitive !== undefined && o.sensitive !== true && o.sensitive !== false
+                  ? "has a sensitive that isn't true"
+                  : null;
+    if (why) return void problems.push(`records[${i}] ${why}`);
+    let revert: unknown;
+    if (o.revert !== undefined) {
+      let json: string | undefined;
+      try {
+        json = JSON.stringify(o.revert);
+      } catch {}
+      if (json === undefined) return void problems.push(`records[${i}].revert isn't JSON`);
+      if (Buffer.byteLength(json) > RECORD_LIMITS.revertBytes) return void problems.push(`records[${i}].revert is larger than ${RECORD_LIMITS.revertBytes / 1024} KiB`);
+      revert = JSON.parse(json);
+    }
+    records.push({
+      row: o.row as string,
+      ...(o.kind !== undefined ? { kind: o.kind as RecordChange["kind"] } : {}),
+      ...(o.field !== undefined ? { field: o.field as string } : {}),
+      ...(o.from !== undefined ? { from: cut(o.from as string, RECORD_LIMITS.text) } : {}),
+      ...(o.to !== undefined ? { to: cut(o.to as string, RECORD_LIMITS.text) } : {}),
+      ...(o.sensitive === true ? { sensitive: true as const } : {}),
+      ...(revert !== undefined ? { revert } : {}),
+    });
+  });
+  return { records, problems };
+}
+
 export function validateMessage(
   value: unknown,
 ): asserts value is PluginMessage {
@@ -886,7 +944,8 @@ export function validateMessage(
     view: object({ type: literal("view"), surface: text, instance: text, view: viewState, refused: optional(text) }),
     declarations: object({ type: literal("declarations"), declarations }),
     result: (v, p) => {
-      object({ type: literal("result"), id: eventId, handled: bool, error: optional(text), data: any })(v, p);
+      // `records` are checked on their own (`checkRecords`): records that don't fit are dropped, never the result.
+      object({ type: literal("result"), id: eventId, handled: bool, error: optional(text), data: any, records: any })(v, p);
       if (resultDataProblem((v as { data?: unknown }).data)) fail(`${p}.data`);
     },
     preview: (v, p) => {

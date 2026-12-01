@@ -1,0 +1,3 @@
+{ "id": "tasks", "name": "Tasks", "icon": "list-checks", "version": "1.0.0", "protocol": 3, "repo": "test/tasks", "agent": { "access": "act" }, "entry": "index.ts",
+  "capabilities": { "required": ["ui.core", "secrets"], "optional": [] },
+  "screens": [{ "id": "main", "title": "Main", "default": true }] }
