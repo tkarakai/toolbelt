@@ -128,7 +128,7 @@ function TurnView({ turn, stamped, compact }: { turn: Turn; stamped: boolean; co
 			{q && (
 				<div className="flex max-w-[85%] flex-col items-end gap-1 self-end">
 					{stamped && q.at !== undefined && <MessageTime at={q.at} className="px-1 text-[11px] text-muted-foreground" />}
-					<div className={cn("rounded-2xl rounded-br-md bg-muted px-3.5 py-2 text-foreground [&_p]:my-0", compact ? "text-[13px]" : "text-sm")}>
+					<div className={cn("rounded-2xl bg-muted px-3.5 py-2 text-foreground [&_p]:my-0", compact ? "text-[13px]" : "text-sm")}>
 						<Markdown text={q.text} className="text-[length:inherit]" />
 					</div>
 				</div>
