@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.12.0 — 2026-12-01
 - A History screen (History in the sidebar, on the Mac) lists every change made through plugins' screens, newest first, named as the plugin's screens name the action and the tasks or rows it touched, with who made it (you, a paired device or an agent) and how it went, filtered by plugin and by who. It also shows problems ToolBelt's start check found in the change journal.
 - Restore a plugin's data to an earlier time: on the History screen, choose **Restore…**, pick a time, and ToolBelt offers the newest snapshot at or before it. Before you confirm it says how many changes will be lost and by whom (changes that failed aren't counted), and which ones reached outside the plugin and won't be undone. ToolBelt snapshots the current data first, so a restore can itself be undone, and keeps that snapshot until the next restore. A plugin that's busy can say no, and its data stays as it is; folders a plugin leaves out of snapshots, its secrets and ToolBelt's settings are never touched. A snapshot from an older version of a plugin's data is updated by the plugin's migration; one from a newer version isn't offered. Restores are recorded in the change journal.
 - Settings → Plugins → History shows how much space each plugin's snapshots take, sets the size limit per plugin (1 GB by default) and has **Delete history…**, which deletes a plugin's snapshots and keeps its change journal entries.
