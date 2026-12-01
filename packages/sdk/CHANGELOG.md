@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.11.0 — 2026-12-01
 - `HOST_VERSION` is 0.15.0, the ToolBelt release that ships `ui.tag-create`: plugin release tooling probes packages as it by default.
 - Add `ui.tag-create`: a `tags` field's `create` (an `Action`) is offered under the Add value picker of each key that takes a value. Choosing it adds no pill and sends the action with `{ form, field, key }`, plus `text` when the person had typed a search, so the plugin can make the value (for example through a dialog) and render the field with it. Hosts without the capability refuse the field: check `ctx.capabilities.has("ui.tag-create")`.
 
