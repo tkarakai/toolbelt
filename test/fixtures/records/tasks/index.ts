@@ -9,6 +9,7 @@
 // - `leak` (write): reports one record for the secret field's label and one for the title;
 // - `peek` (view): reports a record that the host never keeps;
 // - `retitle` (write): changes #12's title behind the drawer's back;
+// - `save` (write): a dialog's Save, with no row in its payload, reporting a record for #13;
 // - `archive` (write): hides a task's drawer form, reporting nothing; `delete` (destructive): removes the task;
 // - `pin` (write, revert: true): reports a revertible record whose revert `onRevert` always refuses.
 // Each task's drawer ends with a `history` node (in a "History" card) where the host offers
@@ -63,6 +64,7 @@ definePlugin({
 		leak: { effect: "write" },
 		peek: { effect: "view" },
 		retitle: { effect: "write" },
+		save: { effect: "write" },
 		archive: { effect: "write" },
 		delete: { effect: "destructive" },
 		pin: { effect: "write", revert: true },
@@ -76,7 +78,7 @@ definePlugin({
 		}),
 		"screen:main": (ctx): Node => ({
 			type: "page",
-			actions: [{ id: "retitle", label: "Retitle" }, { id: "leak", label: "Leak" }, { id: "peek", label: "Peek" }],
+			actions: [{ id: "retitle", label: "Retitle" }, { id: "leak", label: "Leak" }, { id: "peek", label: "Peek" }, { id: "save", label: "Save" }],
 			children: [
 				{
 					type: "form",
@@ -145,6 +147,7 @@ definePlugin({
 			ctx.recorded({ row: "12", field: "Title", from: "a", to: "b" });
 		} else if (name === "peek") ctx.recorded({ row: "12", field: "Peeked", from: "No", to: "Yes" });
 		else if (name === "retitle") tasks.get("12")!.title = "Retitled elsewhere";
+		else if (name === "save") ctx.recorded({ row: "13", field: "Due", from: "", to: "Friday" });
 		else if (name === "archive" && task) task.archived = true;
 		else if (name === "delete" && task) tasks.delete(task.id);
 		else if (name === "pin" && task) {

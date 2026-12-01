@@ -247,6 +247,16 @@ describe("the History screen's entries", () => {
 		expect(await t.service.revert("tasks", bulk.seq, undefined, records[0]!.id)).toMatchObject({ ok: false, failed: [{ error: expect.stringContaining("was already reverted") }] });
 	});
 
+	test("a change whose event names no row is named by its records' rows", async () => {
+		const t = await start();
+		await t.send("save", {});
+		const save = t.newest();
+		expect(save.rows ?? []).toEqual([]);
+		const entry = t.service.entries({ plugins: ["tasks"] }).entries.find((e) => e.seq === save.seq)!;
+		expect(entry.rows).toEqual(["13"]);
+		expect(entry.titles?.["13"]).toBeString();
+	});
+
 	test("a partly put back entry reverts only what's left", async () => {
 		const t = await start();
 		await t.send("snooze-all", { rowIds: ["12", "13"] });
