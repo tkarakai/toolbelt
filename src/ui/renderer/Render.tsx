@@ -3455,7 +3455,7 @@ function InlineForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emi
 					) : f.type === "textarea" && f.markdown ? (
 						<Marked mark={mark}><InlineMarkdown id={id} field={f} onChange={(v) => change(f, v)} /></Marked>
 					) : (
-						<FieldControl id={id} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} fill />
+						<FieldControl id={id} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} fill />
 					);
 				if (!f.label || (f.type === "text" && f.heading))
 					return (
@@ -3548,13 +3548,13 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 									{label(f)}
 									{f.description && <p className="text-xs text-muted-foreground">{f.description}</p>}
 								</div>
-								<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} />
+								<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
 							</div>
 						) : (
 							<div key={f.id} className="min-w-0 space-y-1.5">
 								{label(f)}
 								<div className="flex min-h-8 items-center *:w-full *:max-w-full">
-									<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} fill />
+									<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} fill />
 								</div>
 								{f.description && <p className="text-xs leading-relaxed text-muted-foreground">{f.description}</p>}
 							</div>
@@ -3582,14 +3582,14 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 							<div key={f.id} className="space-y-2 sm:col-span-2">
 								{label(f)}
 								{f.description && <p className="text-sm text-muted-foreground">{f.description}</p>}
-								<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} />
+								<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
 							</div>
 						) : (
 							<div key={f.id} className="contents">
 								{label(f, cn("sm:flex sm:min-h-8 sm:items-center sm:self-start sm:leading-snug sm:break-words", f.type === "textarea" && "sm:items-start sm:pt-2"))}
 								<AutoFocus on={!!f.autofocus} className="min-w-0 space-y-1.5">
 									<div className={cn("flex min-h-8 items-center *:max-w-full", f.type === "textarea" && "*:w-full", (f.type === "tags" || f.type === "color") && "py-1", f.type === "options" && "self-start")}>
-										<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} fill />
+										<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} fill />
 									</div>
 									{f.description && <p className="text-xs text-muted-foreground">{f.description}</p>}
 								</AutoFocus>
@@ -3616,7 +3616,7 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 							{label(f)}
 							{f.description && <p className="text-sm text-muted-foreground">{f.description}</p>}
 						</div>
-						<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} />
+						<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
 					</div>
 				))}
 			</CardContent>
@@ -3659,16 +3659,19 @@ const fieldEvent = (form: string, f: Field, value: FieldValue) =>
 	});
 /** `fill`: as wide as the space it's given (dialog forms), instead of the control's usual width. */
 /** A `tags` field's `open`: a pill's text sends it with the pill's key and value. */
+/** A `tags` field's `create`, from a key's Add value picker: sends the key, and the typed search as `text`. */
+const createTag = (form: string, f: Field, emit: Emit) =>
+	f.type === "tags" && f.create && !f.create.disabled ? (key: string, text: string) => emit(f.create!.id, payloadFor({ kind: "action", action: f.create!.id, form, field: f.id, tag: { key }, ...(text ? { text } : {}) })) : undefined;
 const openTag = (form: string, f: Field, emit: Emit) => (f.type === "tags" && f.open && !f.open.disabled ? (t: TagValue) => emit(f.open!.id, payloadFor({ kind: "action", action: f.open!.id, form, field: f.id, tag: t })) : undefined);
 
 /** A field's control (`FieldControlOf`), marked when View details has a mark on it (ids are `<form>-<field>`). */
-function FieldControl(props: { id: string; field: Field; onChange: (v: FieldValue) => void; onOpen?: (tag: TagValue) => void; fill?: boolean }) {
+function FieldControl(props: { id: string; field: Field; onChange: (v: FieldValue) => void; onOpen?: (tag: TagValue) => void; onCreate?: (key: string, text: string) => void; fill?: boolean }) {
 	const form = props.id.endsWith(`-${props.field.id}`) ? props.id.slice(0, -props.field.id.length - 1) : props.id;
 	const mark = useMark((at) => "field" in at && at.form === form && at.field === props.field.id);
 	return <Marked mark={mark}><FieldControlOf {...props} /></Marked>;
 }
 
-function FieldControlOf({ id, field, onChange, onOpen, fill }: { id: string; field: Field; onChange: (v: FieldValue) => void; onOpen?: (tag: TagValue) => void; fill?: boolean }) {
+function FieldControlOf({ id, field, onChange, onOpen, onCreate, fill }: { id: string; field: Field; onChange: (v: FieldValue) => void; onOpen?: (tag: TagValue) => void; onCreate?: (key: string, text: string) => void; fill?: boolean }) {
 	const readOnly = useContext(ReadOnly);
 	switch (field.type) {
 		case "environment":
@@ -3708,7 +3711,7 @@ function FieldControlOf({ id, field, onChange, onOpen, fill }: { id: string; fie
 		case "combobox":
 			return <ComboboxField id={id} field={field} onChange={onChange} className={fill ? "w-full" : undefined} />;
 		case "tags":
-			return <TagsField id={id} field={field} onChange={onChange} onOpen={onOpen} />;
+			return <TagsField id={id} field={field} onChange={onChange} onOpen={onOpen} onCreate={onCreate} />;
 		case "options":
 			return <OptionsField id={id} field={field} onChange={onChange} />;
 		case "duration":

@@ -111,8 +111,14 @@ export function ColorField({ id, field, onChange }: { id: string; field: Of<"col
 
 // ── searchable choice ───────────────────────────────────────────────────
 
-/** A list to pick from, with "Use …" for typed text when any text is allowed. */
-function Picker({ options, value, freeform, placeholder, onPick }: { options: { value: string; label: string; sub?: string; swatch?: CSSProperties; pill?: string }[]; value: string; freeform: boolean; placeholder: string; onPick: (v: string) => void }) {
+/** What a picker's footer button makes (a `tags` field's `create`): sent with the typed search. */
+type Create = { label: string; onCreate: (text: string) => void };
+
+/**
+ * A list to pick from, with "Use …" for typed text when any text is allowed, and with `create`, a
+ * button under the list (outside it, so ↵ still picks the highlighted match).
+ */
+function Picker({ options, value, freeform, placeholder, onPick, create }: { options: { value: string; label: string; sub?: string; swatch?: CSSProperties; pill?: string }[]; value: string; freeform: boolean; placeholder: string; onPick: (v: string) => void; create?: Create }) {
 	const [query, setQuery] = useState("");
 	const typed = query.trim();
 	const exact = options.some((o) => o.value === typed || o.label.toLowerCase() === typed.toLowerCase());
@@ -144,6 +150,15 @@ function Picker({ options, value, freeform, placeholder, onPick }: { options: { 
 					</CommandGroup>
 				)}
 			</CommandList>
+			{create && (
+				<div className="border-t p-1">
+					<Button type="button" variant="ghost" size="sm" onClick={() => create.onCreate(typed)} className="h-8 w-full justify-start gap-2 px-2 font-normal">
+						<Plus className="size-3.5" />
+						<span className="shrink-0">{create.label}</span>
+						{typed && <span className="min-w-0 truncate text-muted-foreground">“{typed}”</span>}
+					</Button>
+				</div>
+			)}
 		</Command>
 	);
 }
@@ -184,7 +199,7 @@ const valueColor = (k: TagKey, v?: string) => (v !== undefined && k.colors?.[v])
 /** A key's values as picker options, each shown as its pill when the key shades or colors values. */
 const valueOptions = (k: TagKey) => (k.values ?? []).map((v) => ({ value: v, label: v, swatch: shadeStyle(valueColor(k, v), k.shades?.[v]), pill: k.colors?.[v] && pillTint(k.colors[v]) }));
 
-export function TagsField({ id, field, onChange, onOpen }: { id: string; field: Of<"tags">; onChange: (v: TagValue[]) => void; onOpen?: (tag: TagValue) => void }) {
+export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: string; field: Of<"tags">; onChange: (v: TagValue[]) => void; onOpen?: (tag: TagValue) => void; onCreate?: (key: string, text: string) => void }) {
 	const [tags, setTags] = useState(field.value);
 	useEffect(() => setTags(field.value), [JSON.stringify(field.value)]);
 	const commit = (next: TagValue[]) => (setTags(next), onChange(next));
@@ -206,7 +221,7 @@ export function TagsField({ id, field, onChange, onOpen }: { id: string; field: 
 				if (!k) return null;
 				return <TagPillEditor key={k.multiple ? `${tag.key}\u0000${tag.value ?? ""}` : tag.key} k={k} tag={tag} onSet={(v) => set(tag.key, v, i)} onOpen={onOpen && (() => onOpen(tag))} onRemove={() => commit(tags.filter((_, n) => n !== i))} />;
 			})}
-			{unused.length > 0 && <AddTag keys={unused} onAdd={set} />}
+			{unused.length > 0 && <AddTag keys={unused} onAdd={set} create={onCreate && field.create && { label: field.create.label, onCreate }} />}
 			{!tags.length && !unused.length && <span className="text-sm text-muted-foreground">No keys to add</span>}
 		</div>
 	);
@@ -260,7 +275,8 @@ function TagPillEditor({ k, tag, onSet, onOpen, onRemove }: { k: TagKey; tag: Ta
 	);
 }
 
-function AddTag({ keys, onAdd }: { keys: TagKey[]; onAdd: (key: string, value?: string) => void }) {
+/** + Add: a key, then its value. With `create`, the value picker also offers making a new one (`ui.tag-create`). */
+function AddTag({ keys, onAdd, create }: { keys: TagKey[]; onAdd: (key: string, value?: string) => void; create?: { label: string; onCreate: (key: string, text: string) => void } }) {
 	const [open, setOpen] = useState(false);
 	const [key, setKey] = useState<TagKey | null>(null);
 	return (
@@ -272,7 +288,9 @@ function AddTag({ keys, onAdd }: { keys: TagKey[]; onAdd: (key: string, value?: 
 			</PopoverTrigger>
 			<PopoverContent className="w-64 p-0" align="start">
 				{key ? (
-					<Picker options={valueOptions(key)} value="" freeform={anyText(key)} placeholder={`${key.label}…`} onPick={(v) => (setOpen(false), setKey(null), onAdd(key.key, v))} />
+					<Picker options={valueOptions(key)} value="" freeform={anyText(key)} placeholder={`${key.label}…`} onPick={(v) => (setOpen(false), setKey(null), onAdd(key.key, v))}
+						create={create && { label: create.label, onCreate: (text) => (setOpen(false), setKey(null), create.onCreate(key.key, text)) }}
+					/>
 				) : (
 					<Command>
 						<CommandInput placeholder="Add…" />

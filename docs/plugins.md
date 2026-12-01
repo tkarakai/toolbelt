@@ -1394,6 +1394,14 @@ selection color, showing they're the same thing.
 - `ui.tag-multiple`: `TagKey.multiple` lets a `tags` field hold a key several times, once per
   value (Blocks: #3, Blocks: #7), for many-valued keys such as relations. The Add menu keeps
   offering it; each value appears once per key.
+- `ui.tag-create`: a `tags` field's `create` (an `Action`) lets the person make a new value from
+  the Add value picker of any key that takes one: a button under the list, labeled with the
+  action's label and the typed search ("New task “Fix login”"). Clicking it closes the picker,
+  adds no pill and sends the action with `{ form, field, key }`, plus `text` when something was
+  typed (and `rowId` in a drawer). The plugin makes the value, usually by opening a dialog, and
+  renders the field again with the new pill. ↵ still picks the highlighted value; flag keys and
+  a pill's own value picker don't offer it. Older hosts refuse the field, so require the
+  capability before sending `create`.
 
 - `ui.list-open`: a `list`'s `open` (an `Action`) makes its items links: clicking an item, or ↵
   on it, sends that action with `{ list, item }` instead of only selecting it (its own actions

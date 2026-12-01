@@ -152,8 +152,9 @@ export function pickAction(tree: Node, declared: Declared, input: ActionInput): 
 	}
 	const enabled = candidates.filter((o) => !o.action.disabled);
 	if (!enabled.length) return { refused: `${what} is disabled right now (${candidates[0].place}). Nothing was done.`, reason: "disabled" };
-	// The same action twice in one place (a row menu and an inline button) is one place.
-	let places = [...new Map(enabled.map((o) => [`${o.place}\n${JSON.stringify(o.payload)}`, o])).values()];
+	// The same action twice in one place (a row menu and an inline button) is one place; one that
+	// takes text and one that doesn't (a tag field's create, with a typed search or without) are two.
+	let places = [...new Map(enabled.map((o) => [`${o.place}\n${JSON.stringify(o.payload)}\n${o.text}`, o])).values()];
 	// Places that differ in taking text (a row's menu item and the composer in its drawer, sharing
 	// an id): whether the agent passed text says which one it means.
 	if (places.length > 1) {

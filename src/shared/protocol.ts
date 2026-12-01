@@ -700,7 +700,15 @@ export type Field = (
 	 * action with `{ form, field, key, value }`. The pill's key still opens the value picker. A
 	 * flag pill, having no value, is a link as a whole.
 	 */
-	| { type: "tags"; id: string; label: string; value: TagValue[]; keys: TagKey[]; description?: string; open?: Action }
+	/**
+	 * With `create` (capability `ui.tag-create`), the Add value picker of a key that takes a value
+	 * offers that action first, as its label (with the typed search text when there is some):
+	 * picking it closes the picker, adds no pill and sends the action with `{ form, field, key }`,
+	 * plus `text` when the person had typed something. The plugin makes the thing (often through a
+	 * dialog) and renders the field again with the new pill. Flag keys and a pill's own value
+	 * picker don't offer it.
+	 */
+	| { type: "tags"; id: string; label: string; value: TagValue[]; keys: TagKey[]; description?: string; open?: Action; create?: Action }
 	/**
 	 * An editable list of choices (capability `ui.options-field`): add, rename, remove and, with
 	 * `reorder`, move items; with `colors`, each item has a color of its own. See `OptionItem`.
@@ -1214,6 +1222,7 @@ export type EventPayloads = {
 	 * - timeline entry: `{ timeline, entryId }`; its `edit`: `{ timeline, entryId, text }`
 	 * - composer: `{ composer, text }`
 	 * - a `tags` field's `open`: `{ form, field, key, value }` (no `value` for a flag)
+	 * - a `tags` field's `create`: `{ form, field, key }`, with `text` when the person typed some
 	 * - toast button: surface `"toast"`, the button's own `payload`
 	 *
 	 * An action with `input` adds `text` (toolbar, rows, bulk, cards, list items, timeline entries).
@@ -1234,12 +1243,12 @@ export type EventPayloads = {
 		/** A list's `open`: the list's id and the item's. */
 		list?: string;
 		item?: string;
-		/** A `tags` field's `open`: the form, the field, and the pill's key and value. */
+		/** A `tags` field's `open`: the form, the field, and the pill's key and value; its `create`: the key. */
 		form?: string;
 		field?: string;
 		key?: string;
 		value?: string;
-		/** What was written: a composer, a timeline entry edited in place, an action's `input`. */
+		/** What was written: a composer, a timeline entry edited in place, an action's `input`, a tag `create`'s search. */
 		text?: string;
 	};
 	/** The person closed a dialog (Esc, close button, Cancel). */
