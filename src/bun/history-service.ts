@@ -51,6 +51,11 @@ export function recordRestore(history: History, journal: ChangeJournal, r: Resto
 
 const entryOf = ({ hash: _h, event: _e, ...rest }: HistoryEntry & { hash?: string; event?: string }): HistoryEntry => rest;
 
+/**
+ * Entries the History screen and `read_history` list: changes, so not events the plugin didn't
+ * handle (it changed nothing, such as a pick that only opens a dialog). The journal keeps them.
+ */
+const changed = (e: { outcome: HistoryEntry["outcome"] }) => e.outcome !== "not-handled";
 /** Changes a restore loses: those that went through (a failed or unhandled event changed nothing it reported). */
 const wentThrough = (e: { outcome: HistoryEntry["outcome"] }) => e.outcome === "ok" || e.outcome === "no-answer";
 
@@ -178,7 +183,7 @@ export class HistoryService {
 		const plugins = q.plugins?.length ? new Set(q.plugins) : null;
 		const found = this.o.journal.read(limit + 1, {
 			before: q.before,
-			match: (e) => (!plugins || plugins.has(e.plugin)) && matchesActors(e.actor, q.actors),
+			match: (e) => changed(e) && (!plugins || plugins.has(e.plugin)) && matchesActors(e.actor, q.actors),
 		});
 		return { entries: this.described(found.slice(0, limit)), more: found.length > limit };
 	}
@@ -243,7 +248,7 @@ export class HistoryService {
 		// A field edit the journal still holds (coalescing) is written first, so the read has it.
 		this.o.journal.commit(plugin);
 		const found = this.o.journal.read(limit + 1, {
-			match: (e) => e.plugin === plugin && (q.row === undefined || (e.rows ?? []).includes(q.row)) && (q.by?.(e.actor) ?? true),
+			match: (e) => changed(e) && e.plugin === plugin && (q.row === undefined || (e.rows ?? []).includes(q.row)) && (q.by?.(e.actor) ?? true),
 			...(q.since !== undefined ? { stop: (e: JournalEntry) => e.at < q.since! - 60_000 } : {}),
 		}).filter((e) => q.since === undefined || e.at >= q.since);
 		const page = found.slice(0, limit);

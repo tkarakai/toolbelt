@@ -750,7 +750,8 @@ definePlugin({
   `onPreview`, is ignored and logged once.
 
 **Form fields need nothing.** For a field event of a `write` form, ToolBelt records the change
-itself: the drawer row (`""` for a form outside a drawer), the field's label, its value before
+itself: the drawer row (`""` for a form outside a drawer), the field's label (its id as words for
+a field without one: `description` reads "Description"), its value before
 (from the screen the edit was made on) and after as display text, and the raw values to revert
 it. Edits ToolBelt coalesces in the journal (10 s on one field) make one record, from the first
 value to the last. Report records for a field event only when you can say more than the field

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- The History screen lists only changes: a pick a plugin didn't act on, such as choosing Snoozed in OnTrack's Workflow field (which only opens its dialog), no longer shows as a “Not handled” change. Agents reading history don't see them either.
+- A form field without a label is recorded under its id in words, such as “Due date” for `dueDate`, instead of the raw id.
 - A plugin can ask how something repeats with a repeat field: type it the way you say it ("every 2nd Tuesday", "every other Friday", "last business day of the month", "Dec 10 yearly"), or build it with controls for how often, which days and when it ends, and see the next dates it falls on before you close it.
 - The active item in the sidebar, tabs, lists and tables is a soft tint of the theme's accent color with normal text, instead of an inverted, high-contrast fill. Every theme keeps AA contrast for text and status colors on it.
 - Hover is a lighter fill than a selection in a list or table that doesn't have focus, so hovering a row no longer looks like selecting it. The sidebar's hover is matched to the sidebar's own color.

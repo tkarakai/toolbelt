@@ -485,7 +485,7 @@ prevent them, and removing the newest entries can't be told from never having wr
 **Reading.** The History screen (the `history` request, newest first, filtered by plugin and by
 who, paged by `seq`; see "History"), the restore preview (`since`: a plugin's entries after a seq),
 the debug API (`/journal`, see [maintenance.md](maintenance.md#debugging)), which reads the newest
-entries across files, agents' `read_history` (with each entry's records) and tests read it. No operation, for agents, the person, the debug API, the
+entries across files, agents' `read_history` (with each entry's records) and tests read it. The History screen and `read_history` list changes, so they leave out events the plugin didn't handle (`not-handled`: it changed nothing, such as a pick that only opens a dialog); the journal and the debug API keep them. No operation, for agents, the person, the debug API, the
 CLI, renderer RPC or remote clients, edits or deletes entries.
 
 ## History

@@ -10,6 +10,7 @@
 // - `peek` (view): reports a record that the host never keeps;
 // - `retitle` (write): changes #12's title behind the drawer's back;
 // - `save` (write): a dialog's Save, with no row in its payload, reporting a record for #13;
+// - `noop` (write): never handled (the plugin changes nothing);
 // - `archive` (write): hides a task's drawer form, reporting nothing; `delete` (destructive): removes the task;
 // - `pin` (write, revert: true): reports a revertible record whose revert `onRevert` always refuses.
 // Each task's drawer ends with a `history` node (in a "History" card) where the host offers
@@ -65,6 +66,7 @@ definePlugin({
 		peek: { effect: "view" },
 		retitle: { effect: "write" },
 		save: { effect: "write" },
+		noop: { effect: "write" },
 		archive: { effect: "write" },
 		delete: { effect: "destructive" },
 		pin: { effect: "write", revert: true },
@@ -78,7 +80,7 @@ definePlugin({
 		}),
 		"screen:main": (ctx): Node => ({
 			type: "page",
-			actions: [{ id: "retitle", label: "Retitle" }, { id: "leak", label: "Leak" }, { id: "peek", label: "Peek" }, { id: "save", label: "Save" }],
+			actions: [{ id: "retitle", label: "Retitle" }, { id: "leak", label: "Leak" }, { id: "peek", label: "Peek" }, { id: "save", label: "Save" }, { id: "noop", label: "Nothing" }],
 			children: [
 				{
 					type: "form",
@@ -122,6 +124,7 @@ definePlugin({
 		}),
 	},
 	onEvent(_surface, name, payload, ctx) {
+		if (name === "noop") return false;
 		heard.push(JSON.stringify({ name, payload }));
 		const task = typeof payload?.rowId === "string" ? tasks.get(payload.rowId) : undefined;
 		if (name === "field" && payload.form === "task" && task) {

@@ -49,6 +49,7 @@ import type { ChangeJournal } from "./journal";
 import type { History } from "./history";
 import { fillHistory, hasHistory, historyNodes, HISTORY_PAGE, withoutRevert, nodeRecord, type RowRecords } from "./history-node";
 import { checkEvent, isRefused, offerings, screenNames, undeclared, type ScreenNames } from "../shared/actions";
+import { humanize } from "../shared/humanize";
 import { fieldText, oneLine } from "./agent/serialize";
 import {
   annotateSecrets,
@@ -194,7 +195,8 @@ export function fieldChangeOf(tree: Node, payload: unknown): FieldChange | undef
   return {
     form: p.form,
     field: p.field,
-    label: field.label || field.id,
+    // An unlabeled field (a drawer's full-width description) is named by its id, as words.
+    label: field.label || humanize(field.id),
     ...(spot.row !== undefined ? { row: spot.row } : {}),
     sensitive: field.type === "text" && !!field.sensitive,
     from: { value: field.value, text: recordText(field, field.value, now) },
