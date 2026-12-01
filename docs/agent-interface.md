@@ -67,8 +67,17 @@ valid hello is closed. Each connection is one session. Its client name comes fro
 then from MCP `clientInfo`. Requests on one connection are answered in order. Connections with
 the same client, mode and `group` continue the session id of the last one that ended within 10
 minutes, unless that session is still connected, so short connections from one source read as
-one session in the audit log. The CLI sends `ppid:<parent process id>`: one shell's or script's
-calls group.
+one session in the audit log, and continue its acting instances and "this session" grants.
+The group is only a label: grants still bind to the client name. The CLI
+(`src/cli/session-group.ts`) sends `session:<label>` when `TOOLBELT_SESSION` is set (trimmed, at
+most 64 characters), so commands from any shell that share the label group. Otherwise it sends
+`pid:<nearest stable ancestor>`: from its parent process up, it skips shells that exist for one
+command line (a shell run with `-c`, as agents run each command, or a subshell or pipeline element
+forked from a shell, which shows its parent shell's command line) and stops at the first other
+process, such as an interactive shell, a script's shell or the agent itself. So a pipe
+(`toolbelt act … | head`), `$(toolbelt fill …)` and an agent's per-command `bash -c` stay in one
+session, and separate terminals and scripts don't merge. When the process table can't be read
+(`ps`) or the walk reaches launchd, it falls back to `ppid:<parent process id>`.
 
 `toolbelt mcp` is the stdio shim MCP clients start. It writes the hello and then pipes stdin and
 stdout to the socket, with `--autonomous` setting the session's mode and `--client NAME` naming the
@@ -442,7 +451,8 @@ other agents' and the person's screens never show them.
   the plugin refuses is refused, and the instance keeps its view.
 - The instance stays open for 10 minutes after the session's last call (any call;
   `actingHoldMs`). CLI connections that continue a grouped session (see Transport) continue its
-  instances and drafts, so a script's `toolbelt act` and `toolbelt fill` work on one draft. After a
+  instances and drafts, so a script's or agent's `toolbelt act` and `toolbelt fill` work on one
+  draft, pipes and subshells included. After a
   ToolBelt restart the drafts are gone.
 
 ### Finding what the agent names
@@ -693,7 +703,7 @@ Three layers run in `bun test` (and so in CI), without a model:
 
 | Layer | Where | What it checks |
 | --- | --- | --- |
-| Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/views.test.ts`, `test/sdk.test.ts`, `test/sdk-preview.test.ts`, `test/approval-choice.test.tsx`, `test/approval-details.test.tsx`, `test/approval-previews.test.tsx` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling; the approval dialogs' Allow button (choices, default, labels, the answer per choice, no menu for calls that always ask); View details (what's kept per target: pane, details, cells, a list item, a dialog; the cap and `cut`; the digest; fetching only while pending; the longer wait while inspecting and its limit; the destructive re-check and none for writes) and the renderer's read-only mode (no actions, composers or editable controls, masked sensitive fields, one text size for every value); approval previews (the SDK's `onPreview`, effects ignored while it runs, limits, declines, `fakeHost.preview`; the core's describing, ready and unavailable states with `describe` and reasons, the timeout, marks placed in kept details and unmatched ones, no request under a grant or in an autonomous session, the result text and audit flag; host fill marks; person-only fields in reads, `list_screens`, `fill_form` and the host; marks drawn in View details; light Markdown) |
+| Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/agent-cli-sessions.test.ts`, `test/views.test.ts`, `test/sdk.test.ts`, `test/sdk-preview.test.ts`, `test/approval-choice.test.tsx`, `test/approval-details.test.tsx`, `test/approval-previews.test.tsx` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; the CLI's session groups (stable ancestors, `TOOLBELT_SESSION`, and real Bash scripts with pipes, `$(…)` and `bash -c` sharing a draft while separate scripts keep their own); acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling; the approval dialogs' Allow button (choices, default, labels, the answer per choice, no menu for calls that always ask); View details (what's kept per target: pane, details, cells, a list item, a dialog; the cap and `cut`; the digest; fetching only while pending; the longer wait while inspecting and its limit; the destructive re-check and none for writes) and the renderer's read-only mode (no actions, composers or editable controls, masked sensitive fields, one text size for every value); approval previews (the SDK's `onPreview`, effects ignored while it runs, limits, declines, `fakeHost.preview`; the core's describing, ready and unavailable states with `describe` and reasons, the timeout, marks placed in kept details and unmatched ones, no request under a grant or in an autonomous session, the result text and audit flag; host fill marks; person-only fields in reads, `list_screens`, `fill_form` and the host; marks drawn in View details; light Markdown) |
 | Scenarios | `test/agent-scenarios.test.ts`, `test/agent-scenarios/` | Life-like prompts with the tool calls an agent makes to answer them, run through every channel each lists, against real plugin processes |
 | MCP conformance | `test/agent-mcp-conformance.test.ts` | Both eras: acting refusals and denials as `isError` results, progress and cancellation during an approval wait, progress while show_screen waits, progress while the person inspects details (increasing, with the longer total); modern `server/discover`, `_meta` checks (`-32602`, `-32022`), `resultType`, server identity and cache hints, removed methods, `subscriptions/listen` (acknowledgment, tagging, cancel), both eras on one connection, and the shim reopening modern streams; legacy version negotiation (also unsupported versions), tool input schemas compiled as JSON Schema 2020-12 in strict mode, annotations, JSON-RPC error codes (-32601, -32602, -32600, -32700), refusals as `isError` results, in-order answers, hello-less connections, resources (list, read, templates, subscribe and unsubscribe, `list_changed`) |
 

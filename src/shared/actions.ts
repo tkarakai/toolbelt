@@ -583,6 +583,23 @@ export function offerings(tree: Node): { actions: Offering[]; fields: FieldOffer
 	};
 }
 
+/** What a tree calls things, for naming journaled changes: action labels by id, field labels by `form.field`, row titles by id (the first seen wins). */
+export type ScreenNames = { actions: Map<string, string>; fields: Map<string, string>; rows: Map<string, string> };
+
+/** Adds what a tree calls its actions, fields and rows to `into` (names already there stay). */
+export function screenNames(tree: Node, into: ScreenNames = { actions: new Map(), fields: new Map(), rows: new Map() }): ScreenNames {
+	const found = offered(tree);
+	const add = (m: Map<string, string>, k: string, v: string | undefined) => void (v && !m.has(k) && m.set(k, v));
+	for (const o of found.offers) {
+		add(into.actions, o.name, o.action.label);
+		for (const r of o.rows) add(into.rows, r.id, r.title);
+		for (const [id, title] of o.bulk ?? []) add(into.rows, id, title);
+	}
+	for (const t of found.tables) for (const [id, title] of t.titles) add(into.rows, id, title);
+	for (const f of found.fields) if (!f.control) add(into.fields, `${f.form}.${f.field.id}`, f.field.label);
+	return into;
+}
+
 /** Whether a field's value has the shape its type takes (as `checkEvent` checks field events). */
 export const fieldValueFits = (field: Field | Control, value: unknown) => valueFits(field, value);
 

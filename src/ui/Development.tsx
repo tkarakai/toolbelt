@@ -1,9 +1,10 @@
 // Plugin development mode in Settings → Plugins (docs/plugin-development.md): switch to a
-// development profile, open local archives (optionally watched), and read diagnostics. Each local
+// development profile (sandboxed or not), open local archives (optionally watched), and read
+// diagnostics. Each local
 // plugin's card in Installed Plugins shows its archive and watch switch (LocalSourceControl).
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Eye, FlaskConical, FolderOpen, FolderSearch, Loader2, LogOut } from "lucide-react";
+import { Box, Eye, FlaskConical, FolderOpen, FolderSearch, Loader2, LogOut } from "lucide-react";
 import { Switch } from "./components/ui/switch";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -31,10 +32,16 @@ export function DevelopmentSettings() {
     return state.active ? <DevelopmentWorkspace /> : <EnterDevelopment />;
 }
 
+/** What sandbox mode means for the person testing, under its switch. */
+const SANDBOX_HINT = "Plugins are told to use fakes and scratch data instead of real software, services and private data.";
+
 function EnterDevelopment() {
     const state = useDevelopment()!;
     const [profile, setProfile] = useState("default");
     const [confirming, setConfirming] = useState(false);
+    // An existing profile starts with its saved setting, a new one sandboxed; a choice here wins.
+    const [choice, setChoice] = useState<{ profile: string; sandbox: boolean } | null>(null);
+    const sandbox = choice?.profile === profile ? choice.sandbox : state.profiles.includes(profile) ? state.sandboxed.includes(profile) : true;
     const valid = PROFILE_NAME.test(profile);
     return <SettingsGroup title="Plugin development" description="Test unreleased plugin archives in a separate profile. Released plugins stop until you return to normal mode, and nothing installed there carries over.">
         <form className="space-y-3 p-5" onSubmit={e => { e.preventDefault(); if (valid) setConfirming(true); }}>
@@ -49,9 +56,13 @@ function EnterDevelopment() {
                 </Button>
             </div>
             {!valid && <p className="text-xs text-destructive">Use letters, digits, underscores and dashes.</p>}
+            <label className="flex items-start gap-2 text-sm">
+                <Switch className="mt-0.5" checked={sandbox} onCheckedChange={value => setChoice({ profile, sandbox: value })} aria-describedby="development-sandbox-hint" />
+                <span className="min-w-0">Sandbox <span id="development-sandbox-hint" className="block text-xs text-muted-foreground">{SANDBOX_HINT}</span></span>
+            </label>
             {state.profiles.length > 0 && <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                 Existing profiles:
-                {state.profiles.map(name => <Button key={name} type="button" size="xs" variant={name === profile ? "secondary" : "ghost"} className="font-mono" onClick={() => setProfile(name)}>{name}</Button>)}
+                {state.profiles.map(name => <Button key={name} type="button" size="xs" variant={name === profile ? "secondary" : "ghost"} className="font-mono" onClick={() => setProfile(name)}>{name}{state.sandboxed.includes(name) && <span className="font-sans text-muted-foreground">sandbox</span>}</Button>)}
             </div>}
         </form>
         <Dialog open={confirming} onOpenChange={setConfirming}>
@@ -59,17 +70,18 @@ function EnterDevelopment() {
                 <DialogHeader>
                     <DialogTitle>Switch to development mode?</DialogTitle>
                     <DialogDescription>
-                        ToolBelt asks your plugins to stop, then relaunches with the development profile <span className="font-mono">{profile}</span>.
+                        ToolBelt asks your plugins to stop, then relaunches with the development profile <span className="font-mono">{profile}</span>{sandbox ? " in sandbox mode" : ""}.
                     </DialogDescription>
                 </DialogHeader>
                 <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                    <li>{sandbox ? "Sandbox: plugins are told to use fakes, not your real software, services or private data." : "Not sandboxed: plugins can run real commands and reach real services, as released plugins do."}</li>
                     <li>Released plugins don’t run, so their scheduled work pauses until you return.</li>
                     <li>Development plugins keep their own data, separate from your normal plugins.</li>
                     <li>Quitting ToolBelt always brings it back in normal mode.</li>
                 </ul>
                 <DialogFooter>
                     <Button variant="outline" onClick={() => setConfirming(false)}>Cancel</Button>
-                    <Button autoFocus disabled={state.switching} onClick={() => { setConfirming(false); void run({ operation: "enter", profile }); }}>Relaunch</Button>
+                    <Button autoFocus disabled={state.switching} onClick={() => { setConfirming(false); void run({ operation: "enter", profile, sandbox }); }}>Relaunch</Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>
@@ -94,7 +106,7 @@ function DevelopmentWorkspace() {
     return <SettingsGroup
         title="Plugin development"
         actions={<div className="flex flex-wrap items-center gap-2">
-            <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs", pillClass("warning"))}><FlaskConical className="size-3" />Profile <span className="font-mono">{state.profile}</span></span>
+            <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs", pillClass("warning"))}><FlaskConical className="size-3" />Profile <span className="font-mono">{state.profile}</span>{state.sandbox && <> · sandbox</>}</span>
             <Button size="sm" variant="outline" disabled={state.switching} onClick={() => void run({ operation: "exit" })}>
                 {state.switching ? <Loader2 className="animate-spin" /> : <LogOut />}
                 {state.switching ? "Preparing plugins…" : "Return to normal mode"}
@@ -102,6 +114,7 @@ function DevelopmentWorkspace() {
         </div>}
         description="Released plugins aren’t running. Plugins here use this profile’s own data; quitting ToolBelt returns to normal mode."
     >
+        <SandboxSwitch />
         <form className="space-y-4 p-5" onSubmit={e => { e.preventDefault(); void open(false); }}>
             <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                 <div className="min-w-0 space-y-1 text-sm">
@@ -137,6 +150,40 @@ function DevelopmentWorkspace() {
         </form>
         <div className="p-3"><Diagnostics /></div>
     </SettingsGroup>;
+}
+
+/** The running profile's sandbox setting; changing it relaunches into the same profile. */
+function SandboxSwitch() {
+    const state = useDevelopment()!;
+    const saved = !!state.profile && state.sandboxed.includes(state.profile);
+    // TOOLBELT_SANDBOX=1 on ToolBelt (or the preview's default) keeps it sandboxed whatever the profile says.
+    const forced = state.sandbox && !saved;
+    const [confirming, setConfirming] = useState(false);
+    return <div className="flex flex-wrap items-start justify-between gap-3 border-b p-5">
+        <label className="flex min-w-0 flex-1 items-start gap-2 text-sm">
+            <Switch className="mt-0.5" checked={state.sandbox} disabled={forced || state.switching} onCheckedChange={() => setConfirming(true)} aria-describedby="development-sandbox-state" />
+            <span className="min-w-0">
+                <span className="inline-flex items-center gap-1.5">Sandbox{state.sandbox && <Box className="size-3.5 text-muted-foreground" />}</span>
+                <span id="development-sandbox-state" className="block text-xs text-muted-foreground">
+                    {forced ? "On for all of this ToolBelt (started with TOOLBELT_SANDBOX=1, or the browser preview). " : ""}{state.sandbox ? SANDBOX_HINT : "Off: plugins can run real commands and reach real services."}
+                </span>
+            </span>
+        </label>
+        <Dialog open={confirming} onOpenChange={setConfirming}>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>{saved ? "Turn sandbox off?" : "Turn sandbox on?"}</DialogTitle>
+                    <DialogDescription>
+                        ToolBelt asks your plugins to stop, then relaunches the profile <span className="font-mono">{state.profile}</span> {saved ? "without sandbox mode: its plugins can run real commands and reach real services." : "in sandbox mode: its plugins are told to use fakes."}
+                    </DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                    <Button variant="outline" onClick={() => setConfirming(false)}>Cancel</Button>
+                    <Button autoFocus disabled={state.switching} onClick={() => { setConfirming(false); void run({ operation: "sandbox", profile: state.profile ?? undefined, sandbox: !saved }); }}>Relaunch</Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    </div>;
 }
 
 /** Confirms deleting a local plugin's data; it reinstalls fresh from its recorded archive. */

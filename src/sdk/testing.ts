@@ -39,8 +39,11 @@ export type FakeRefusal = { surface: string; instance: string; view: ViewState; 
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-/** In-memory transport using the production SDK; call close() to release the reader. */
-export function fakeHost(def: PluginDefinition) {
+/**
+ * In-memory transport using the production SDK; call close() to release the reader. `sandbox`
+ * sets `ctx.sandbox` as `TOOLBELT_SANDBOX=1` would (default: the test process's environment).
+ */
+export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } = {}) {
 	const messages: PluginMessage[] = [];
 	/** Messages that failed the host's validation, with why. */
 	const invalid: { message: unknown; reason: string }[] = [];
@@ -93,7 +96,7 @@ export function fakeHost(def: PluginDefinition) {
 			previews.delete(m.id);
 		}
 	};
-	const context = definePlugin(def, { input, write: receive });
+	const context = definePlugin(def, { input, write: receive, ...(options.sandbox !== undefined && { sandbox: options.sandbox }) });
 	const send = (message: HostMessage) => {
 		queue.push(message);
 		wake?.();
@@ -113,6 +116,10 @@ export function fakeHost(def: PluginDefinition) {
 		/** The plugin's current declarations (hello, then `declarations` messages). */
 		get declarations() {
 			return declarations;
+		},
+		/** How the host would snapshot the plugin's data (`history` in its declarations; undefined: the defaults). */
+		get history() {
+			return declarations.history;
 		},
 		/** Says hello with these capabilities (all of this SDK's by default) and waits until the plugin is ready. */
 		async hello(capabilities: string[] = [...CAPABILITIES]) {

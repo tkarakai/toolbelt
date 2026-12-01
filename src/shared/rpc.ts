@@ -45,6 +45,8 @@ export type ToolbeltRPC = {
 			remoteAccess: { params: import("./remote").RemoteAccessRequest; response: import("./remote").RemoteAccessState };
 			/** Settings → Agents (docs/agent-interface.md); changes arrive as `agentsState`. */
 			agents: { params: import("./agents").AgentsRequest; response: import("./agents").AgentsState | import("./agents").AuditPage | import("./agents").ApprovalDetails | null };
+			/** The History screen and Settings' history controls (docs/architecture.md, "History"); the Mac's window only. Changes arrive as `historyChanged`. */
+			history: { params: import("./history").HistoryRequest; response: import("./history").HistoryResponse };
 			/** The UI build the server is serving (remote connections), null inside the app. */
 			buildId: { params: {}; response: string | null };
 			setAppearance: { params: { theme?: string; mode?: string }; response: true };
@@ -107,6 +109,8 @@ export type ToolbeltRPC = {
 			developmentState: import("./development").DevelopmentState;
 			remoteAccessState: import("./remote").RemoteAccessState;
 			agentsState: import("./agents").AgentsState;
+			/** A restore, a deleted history or the history cap changed: the History screen reloads. */
+			historyChanged: {};
 			/** From the app menu: a command for the window (toggleSidebar…). */
 			command: { name: string };
 			/** Voice (`ui.voice`): for the view holding a session, or (`held`) for every view. */

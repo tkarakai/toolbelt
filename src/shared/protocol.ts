@@ -134,14 +134,27 @@ export type PreviewMark = {
 	note?: string;
 };
 
+/** The most folders a `history` declaration may exclude, and the longest path. */
+export const HISTORY_LIMITS = { exclude: 64, path: 256 } as const;
+
+/**
+ * How the host snapshots the plugin's data folder (docs/plugins.md, "History"). `exclude`: folders
+ * in the data folder, relative and `/`-separated (`"cache"`, `"media/thumbs"`), never snapshotted,
+ * nor touched by a restore. `snapshots: false`: no snapshots and no restore. Hosts without
+ * snapshots ignore it.
+ */
+export type HistoryDeclaration = { exclude?: string[]; snapshots?: false };
+
 /**
  * Everything a plugin declares, sent in its hello and again in a `declarations` message: each
- * surface's view controls, and the plugin-wide action and form ids its trees may use.
+ * surface's view controls, the plugin-wide action and form ids its trees may use, and how its data
+ * is snapshotted.
  */
 export type Declarations = {
 	views: Record<string, ViewDeclaration>;
 	actions: Record<string, ActionDeclaration>;
 	forms: Record<string, FormDeclaration>;
+	history?: HistoryDeclaration;
 };
 
 /** Built-in event names, which can't be action ids. */
@@ -1025,7 +1038,7 @@ export type HostMessage =
 	| { type: "voice-stop"; session: string; reason: VoiceStopReason };
 
 export type PluginMessage =
-	/** `declarations`: its views, actions and forms (`Declarations`). */
+	/** `declarations`: its views, actions, forms and history (`Declarations`). */
 	| { type: "hello"; protocol: number; sdk: string; capabilities: string[]; declarations: Declarations }
 	| { type: "ready" }
 	| { type: "prepared"; requestId: string; ready: boolean; reason?: string }

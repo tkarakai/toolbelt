@@ -20,13 +20,19 @@ bun run views
 `bun run dev` starts ToolBelt Dev with its own identity, profile, amber icon and shortcut
 ⌃⌥⇧⌘T. The official shortcut defaults to ⌃⌥⇧T. `TOOLBELT_CONFIG_DIR` overrides the profile.
 `bun run preview` builds the seed/UI and serves the real host/manager at localhost:5174;
-`PORT` selects another port. It uses an independent preview profile. `/#popover` chooses
+`PORT` selects another port. It uses an independent preview profile and runs plugins in sandbox
+mode ([plugins.md](plugins.md#sandbox-mode)); `PREVIEW_SANDBOX=0` turns that off. `/#popover` chooses
 the popover surface on page load, so reload after changing the hash.
+`bun run preview` and `bun run views` first run `scripts/devkit.ts`, which prepares the
+git-ignored Electrobun devkit (`.hutch/devkit`, imported by `vite.config.ts`) with `bun run
+devkit` when a fresh checkout or worktree lacks it; `dev`, `build` and `typecheck` prepare it
+themselves, and `bun test` doesn't need it.
 
 `bun run build` creates the official-identity app and update bundle under `build.noindex/`
 and `artifacts/`. `bun run dmg` creates a verified disk image from the real update-bundle
 app. `bun scripts/run-evaluation.ts` copies a built app outside the checkout and launches
-with temporary profile, renderer preferences, TUI installation home and distinct shortcut.
+with temporary profile, renderer preferences, TUI installation home and distinct shortcut
+(prefix `TOOLBELT_SANDBOX=1` to run its plugins in sandbox mode).
 Generated apps are unregistered from Launch Services after builds.
 
 Dev and app builds share a lock. If an existing dev session is running, leave it alone and
@@ -77,17 +83,24 @@ or restarts an app. The browser preview also has its existing simulated update f
 | Installer/lifecycle/data | Packages, activation-integrity, owned-process and power-recovery tests; real package install/prepare/probe/restore/remove with isolated data |
 | Assets | Asset-path/content validation tests and rendered icons/images on both surfaces |
 | Manager | Real service/RPC/UI review/install, channel/check/cancel/cleanup/remove/recovery and reactive state; backend validation remains authoritative |
-| Development mode | Development tests; preview with `TOOLBELT_DEVELOPMENT_PROFILE`; isolated native enter/exit relaunch, refusal, local load/watch/reset |
+| Development mode | Development tests; preview with `TOOLBELT_DEVELOPMENT_PROFILE`; isolated native enter/exit relaunch, refusal, local load/watch/reset, sandbox toggle |
+| Sandbox mode | Development, host, packages and SDK tests (environment per mode and profile, never on the app's own profile, `ctx.sandbox`, the preview default); the "sandbox" label in the sidebar footer, popover and window title |
 | Remote access | Tailscale, remote-server, remote-access and remote-client tests; preview Tailscale scenarios and phone emulation; isolated native server and owner-check probe |
 | Plugin secrets | `test/secrets.test.ts` (memory backend, host write path, SDK); `TOOLBELT_TEST_KEYCHAIN=1 bun test test/secrets.test.ts` also round-trips the real login Keychain under a throwaway service it deletes. Preview keeps secrets in memory (`PREVIEW_KEYCHAIN=1` uses the preview profile's own Keychain services) |
 | Voice (`ui.voice`) | `test/voice.test.ts` (validation, host sessions against `test/voice-fixtures`, `VoiceRoutes`, SDK over the fake host); the browser preview with a fake microphone (Chrome `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`) and a source plugin (`PREVIEW_PLUGIN_DIRS=/path/to/plugin`, which runs those folders instead of the installed packages); a real microphone on the Mac app and a paired phone |
 | Change journal | `test/journal.test.ts`: entries per actor from a real fixture process, what isn't journaled, coalescing, outcomes, no values, the chain's checks, an unwritable journal and plugin removal |
+| Change journal | `test/journal.test.ts`: entries per actor from a real fixture process, what isn't journaled, coalescing, outcomes, no values, the chain's checks, an unwritable journal, plugin removal, monthly files (headers, the chain across files, the old `changes.jsonl` as the first file, retention, a clock going back) |
+| History (snapshots) | `test/history.test.ts`: cutting stability and sizes, SQLite page cutting, dedup across snapshots, byte-for-byte rebuilds, exclusions, retention tiers and the cap, crash leftovers and failed snapshots, clones during write-then-rename, and with the notes fixture: change, start and upgrade snapshots, coalescing, holds, an unwritable history and the debug routes. Exercise real snapshots through the preview's `/history` routes on its own profile |
+| History (restore, screen) | `test/history-restore.test.ts` (rig in `test/fixtures/restore/`): round trips keeping excluded folders, undo, a busy plugin's refusal, failures before and after the swap, helper leases, migration from an older schema, newer and unmigratable schemas never offered, unreadable lists, protected snapshots across restarts, SIGKILL at every boundary with recovery and one journal entry, malformed restore journals, preview counts, entries filters and paging, the overview and the debug routes. In the preview (a sandboxed development profile with SDK Explorer): Restore… with the time picker and chips, the preview, a refusal (SDK Explorer's Defer switch), Delete history…, wide and phone widths, light and dark, and an interrupted restore with `crash.ts` |
 | Agent interface | Agents unit tests, agent scenarios over MCP and the CLI, MCP conformance; optional MCP Inspector smoke check (`TOOLBELT_MCP_INSPECTOR=1`). Serializer or tool changes: add or update a scenario ([docs/agent-interface.md](agent-interface.md#testing)). Acting or approval changes: the acting scenarios (`setup.acting`, the `errands` fixture), `test/agent-act.test.ts`, conformance on both eras, and the approval dialog and Settings → Agents → Making changes in the preview at desktop and phone widths, light and dark (a disposable copy whose preview loads `test/fixtures/agents-act`, driven with `toolbelt act`/`fill` on its socket) |
 | App updater/packaging | Updater unit tests, clean app builds, mounted DMG identity/version/signature and disposable updater rehearsal |
 
 Plugin behavior belongs in plugin repositories. Host tests use generic valid/broken fixtures;
 consume real released archives for integration without maintaining duplicate plugin source.
-Use fake software providers and scratch commands for mutating actions.
+Use fake software providers and scratch commands for mutating actions. Run real plugin archives
+in sandbox mode: the preview (its default), a sandboxed development profile, or
+`TOOLBELT_SANDBOX=1` with a scratch `TOOLBELT_CONFIG_DIR`, and confirm with process monitoring
+that the plugin starts no real tools.
 
 ## Debugging
 
@@ -118,7 +131,7 @@ host history. Diagnostics send no additional GitHub requests.
 For a disposable native run:
 
 ```sh
-TOOLBELT_CONFIG_DIR=/tmp/toolbelt-debug-profile TOOLBELT_DEBUG_PORT=47811 bun run dev
+TOOLBELT_CONFIG_DIR=/tmp/toolbelt-debug-profile TOOLBELT_SANDBOX=1 TOOLBELT_DEBUG_PORT=47811 bun run dev
 curl http://127.0.0.1:47811/state
 curl -X POST 'http://127.0.0.1:47811/eval?target=window' -d 'document.title'
 ```
@@ -134,9 +147,39 @@ The change journal ([architecture.md](architecture.md#change-journal)) is checke
 are logged on stderr as `change journal: N problems in …` with each line number and kind, and
 write failures as `change journal: can't write …`. `/state` carries a `journal` summary (entries,
 last `seq`, break count, `writable`, `error`, `dropped`). `GET /journal?limit=N` returns the full
-status with every break the check found (the first 100) and `newest`: the newest N entries
-(default 50, at most 1,000), newest first. It only reads; nothing edits or deletes entries. In the browser preview, read the
-preview profile's `journal/changes.jsonl` directly.
+status with every break the check found (the first 100, each naming its file) and `newest`: the
+newest N entries across files (default 50, at most 1,000), newest first. It only reads; nothing
+edits or deletes entries. The browser preview serves the same `/journal`.
+
+Snapshots ([architecture.md](architecture.md#history)) log failures on stderr as `history: can't
+snapshot <plugin>: …` (once per distinct error) and pruning failures as `history: can't prune …`.
+`/state` carries `history.plugins`. The debug channel and the browser preview (on its own profile)
+serve:
+
+- `GET /history`: the status of every plugin's history;
+- `GET /history/snapshots?plugin=<id>`: its snapshots, oldest first (id, time, reason, journal
+  `seq`, version, schema, exclusions, file count, bytes);
+- `GET /history/size?plugin=<id>`: its bytes on disk, measured now, and its snapshot count;
+- `POST /history/snapshot?plugin=<id>`: takes a snapshot now and returns it with what it cost
+  (`cloneMs`, `cutMs`, files read and reused, pieces written and their bytes);
+- `GET /history/points?plugin=<id>`: the snapshots it can be restored to, oldest first (`migrate`
+  when its migration converts one);
+- `GET /history/preview?plugin=<id>&snapshot=<id>` (or `at=<ms>`: the newest point at or before
+  it): what a restore would lose, as the History screen shows it;
+- `POST /history/restore?plugin=<id>&snapshot=<id>` (or `at=<ms>`): restores it, by the person,
+  through the real transaction; a refusal or failure answers 409 with the reason;
+- `POST /history/delete?plugin=<id>`: deletes its history (its journal entries stay).
+
+```sh
+curl -X POST 'http://127.0.0.1:5174/history/snapshot?plugin=sdk-demo'
+```
+
+Never delete pieces, lists or `restore.json` by hand; pruning keeps every piece a list uses and
+the snapshot before the latest restore. An interrupted restore is a transaction in
+`plugins/transactions/` like an interrupted upgrade, recovered at the next start; never delete it
+to unblock anything. To rehearse one, stop the preview on a scratch development profile and run
+`bun test/fixtures/restore/crash.ts <profile> <snapshot> <boundary> <plugin>`, which kills itself at
+that boundary, then start the preview again and check the data and `/journal`.
 
 Protocol stdout must remain JSON-lines; diagnostics use stderr. Inspect manager activity,
 errors and development-mode diagnostics before restarting. Never edit active package files: integrity

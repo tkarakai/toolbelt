@@ -25,6 +25,10 @@ changes for you. You choose what each plugin shares and whether agents may act; 
 first on your ToolBelt screens unless you allow an agent to make them for a while. See
 [Agent interface](docs/agent-interface.md).
 
+History, in the sidebar, lists every change made through plugins' screens and who made it, and
+restores a plugin's data to an earlier time from the snapshots ToolBelt keeps for 30 days.
+Settings → Plugins → History sets their size limit and deletes them.
+
 ## Manual installation
 
 1. Download `Toolbelt-<version>-arm64.dmg` from the official

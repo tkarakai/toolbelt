@@ -37,6 +37,28 @@ test("the hello carries views, actions and forms; functions are read again after
 	h.close();
 });
 
+test("the history declaration rides with the others; without it the hello has none", async () => {
+	const h = plugin({ history: { exclude: ["cache", "media/thumbs"] } });
+	await h.hello();
+	const hello = h.messages.find((m) => m.type === "hello")!;
+	expect(hello.type === "hello" && hello.declarations.history).toEqual({ exclude: ["cache", "media/thumbs"] });
+	expect(h.history).toEqual({ exclude: ["cache", "media/thumbs"] });
+	h.close();
+	const off = plugin({ history: { snapshots: false } });
+	await off.hello();
+	expect(off.history).toEqual({ snapshots: false });
+	off.close();
+	const none = plugin({});
+	await none.hello();
+	expect("history" in none.declarations).toBe(false);
+	none.close();
+	// The fake host reports what the host would refuse.
+	const bad = plugin({ history: { exclude: ["../outside"] } });
+	await bad.hello();
+	expect(bad.invalid[0]?.reason).toContain("message.declarations.history.exclude");
+	bad.close();
+});
+
 test("declarations unchanged by start aren't sent twice", async () => {
 	const h = plugin({ actions: { go: { effect: "view" } }, start: async () => {} });
 	await h.hello();

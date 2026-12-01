@@ -156,6 +156,20 @@ definePlugin({
   log says so. The SDK's `fakeHost` reports both the same way, so a missing declaration shows up
   in tests and development mode the first time the screen renders.
 
+### Row ids
+
+A row is a row on a screen: a table row, list item, timeline entry or tree node, named by the
+`id` the plugin gives it. How a row id maps to the plugin's stored data is up to the plugin; the
+host only sees the id. Agents, the change journal and selection all hold on to row ids, so treat
+them as a contract:
+
+- **Unique within a tree.** Actions, checked rows and the details drawer find rows by id.
+- **Stable.** The same thing keeps the same id across renders, restarts and surfaces (a quick view
+  and the main screen use the same id for the same item). An agent reads a screen and acts on a
+  row id seconds later; a journal entry names row ids that must still mean something later.
+- **Not reused.** When a record is deleted, don't give its id to a different record later. Use
+  the record's own durable id (OnTrack uses its task number), not a position or index.
+
 ### Designing actions for agents
 
 Agents take the same paths through a plugin as the person, but every step that isn't `view`
@@ -226,6 +240,11 @@ A thrown error becomes the result's `error` (handled, failed); data that isn't J
 large becomes an error too, and the host refuses an oversized result the same way. A plugin
 without `onEvent` answers every event as not handled. View events the SDK applies are answered
 by the SDK (a refused view change is not handled, with why in `error`).
+
+**Finish writing before the result.** Make a change durable in your data folder (written, and
+renamed into place if you save by write-then-rename) before `onEvent` returns: the SDK sends the
+result when it does, and ToolBelt snapshots the data folder after changes on the assumption that a
+reported result is on disk ("History" below). Don't defer the write to a timer or a debounce.
 
 The host waits 10 s (`LIMITS.resultMs`) for a result. A plugin that starts longer work returns
 early, with ids in `data`, and reports progress through its screens. Without a result in time
@@ -371,7 +390,7 @@ definePlugin({
 
 Protocol 3 messages: the host sends `open`/`close` with `instance` (and `open` with the view to
 start from), `view` to set an instance's view and `event` with `id`, `instance`, `origin` and,
-for an agent, `agent`. The plugin sends `hello` with `declarations` (`{ views, actions, forms }`),
+for an agent, `agent`. The plugin sends `hello` with `declarations` (`{ views, actions, forms, history? }`),
 `declarations` when they change, `render` with `instance`, `view` when an instance's view changes
 or a change was refused (`refused`), `result` once per event, and `toast`, `clipboard` and
 `navigate` with the `event` they were sent for. The host refuses to install or start plugins
@@ -609,7 +628,15 @@ that conflict with exported schemas and runtime tests.
 
 ## Data, assets and payloads
 
-`dataDir()` is the writable managed directory. Package files are immutable: read them with
+`dataDir()` is the writable managed directory. Its contents are the plugin's own: any files, in
+any format (JSON, SQLite, binary). ToolBelt never interprets them. It treats the folder as opaque
+bytes: before an upgrade or migration it copies the whole folder to a recovery snapshot, a failed
+one puts the whole copy back, it keeps snapshots of the folder after changes ("History" below), and
+removing a plugin with its data deletes the folder and its snapshots. Nothing the host shows or
+records (screens, agent reads, the change journal) comes from this folder; it all comes from what
+the plugin renders and the events sent to it.
+
+Package files are immutable: read them with
 `packageRoot()` or `payload("relative-file")`, not source-relative paths or sibling checkouts.
 Do not rely on another plugin's dependencies, `NODE_PATH`, host credentials or developer
 machine paths. Bundle ordinary JS dependencies; explicitly package dynamic/native dependencies
@@ -630,6 +657,61 @@ own explicit install/cleanup confirmations. A stable launcher resolves the activ
 lease validation; do not hard-code a disposable immutable version path in installed launchers.
 CLI command collisions are rejected. Active helper leases block version/data changes.
 
+## History
+
+ToolBelt keeps snapshots of every plugin's data folder, with no plugin code: after changes made
+through its screens, when it starts with files that changed since the last snapshot, and before
+an upgrade ([architecture.md](architecture.md#history)). They are kept for 30 days (all of the
+last 24 hours, then hourly for a week, then daily), up to a size cap per plugin (1 GB by default),
+outside the data folder, and deleted with the plugin's data. The person can restore your plugin's
+data to a snapshot from ToolBelt's History screen: ToolBelt asks your plugin to prepare (reason
+`restore`), stops it, snapshots the current data, puts the snapshot's files back (except excluded
+folders, which stay as they are), runs your migration if the snapshot's data schema is older, starts
+it in `probe` mode, then swaps the data and starts it in `active` mode, as an upgrade does. A
+snapshot from a newer data schema than the installed version declares isn't offered, nor an older
+one it neither `supports` nor migrates. Restores don't touch secrets or anything outside the data
+folder, so data that mirrors something outside it can disagree with it afterwards.
+
+Snapshots store pieces, not copies: each file is cut into pieces by its content (SQLite files at
+their pages), and a piece shared with an earlier snapshot is stored once, so a 20 MB file with one
+changed task costs about one piece per snapshot.
+
+Declare what to leave out with `history`, sent with the other declarations in `hello` and
+`declarations`:
+
+```ts
+definePlugin({
+  history: { exclude: ["cache", "media/thumbs"] }, // folders in dataDir(), never snapshotted
+  // or: history: { snapshots: false }              // no snapshots (and no restore)
+  render: { /* … */ },
+});
+```
+
+- `exclude`: folders in the data folder, relative and `/`-separated, at most 64 of at most 256
+  characters, without empty, `.` or `..` parts (`HISTORY_LIMITS`). A folder and everything in it is
+  left out; changes in it don't count as changes, and a restore leaves it as it is. Each
+  snapshot records the exclusions it used.
+- `snapshots: false`: for a plugin whose data can't usefully be restored, such as a mirror of
+  something outside it.
+- It's additive to protocol 3: hosts without snapshots ignore it. The host refuses a hello whose
+  `history` is malformed, as it does other declarations, and `fakeHost().history` shows what the
+  plugin declared.
+
+### Data that snapshots well
+
+These are guidance, not enforcement; a plugin that ignores them costs more disk.
+
+1. Write data in a stable order (keys, rows), and don't compress or encrypt your own data files:
+   either scrambles the bytes, so nothing matches between snapshots. ToolBelt compresses pieces.
+2. Keep large attachments in files of their own.
+3. Exclude caches and anything that can be rebuilt.
+4. Finish writing before reporting an event's result ("Events and results").
+5. A plugin whose data can't usefully be restored can declare `snapshots: false`.
+
+Save whole files by write-then-rename (or use SQLite, whose database and WAL file are snapshotted
+together): a snapshot clones each file whole, so it sees the old file or the new one, never half a
+write. Changes your plugin makes on its own (timers, sync) are in the next snapshot.
+
 ## Lifecycle and migrations
 
 `definePlugin` supports `start`, `prepare`, `stop`, `onOpen`, `onClose`, `onView` and `onEvent`
@@ -642,8 +724,9 @@ before exposing trees. Initialization must distinguish `context.mode`:
 - `active`: final runtime activation; start approved background work here.
 
 Accept `prepare(reason, context)` only when it is safe to freeze writes and stop. Reasons
-include `upgrade`, `restart`, `remove`, `host-upgrade` (app update) and `mode-switch`
-(relaunching into or out of plugin development mode); treat unknown reasons like a stop. Return
+include `upgrade`, `restore` (the person restores your data from a snapshot), `restart`, `remove`,
+`host-upgrade` (app update) and `mode-switch` (relaunching into or out of plugin development mode);
+treat unknown reasons like a stop. Return
 `{ready:false, reason:"..."}` while an operation cannot safely stop. A software update must
 not be interrupted just because a plugin package update is available. After accepting,
 quiesce application writes. `stop` closes owned resources/helpers; it must never kill observed
@@ -678,6 +761,44 @@ Recovery retains three historical selections/snapshots. Code-only downgrade need
 current data; otherwise matching snapshot restoration warns about data lost since that
 snapshot. Directory rollback cannot undo external services, dotfiles or software updates.
 Never describe it as a general security sandbox or external rollback mechanism.
+
+## Sandbox mode
+
+ToolBelt sets `TOOLBELT_SANDBOX=1` in a plugin's processes (the plugin itself, its probe and its
+migrations) when it is testing the plugin rather than using it. The environment variable is the
+contract, so any SDK version can adopt it; SDKs newer than 0.8.0 also offer `context.sandbox`, and
+`fakeHost(plugin, { sandbox: true })` sets it in tests.
+
+ToolBelt runs plugins sandboxed when:
+
+- the running plugin development profile is saved as sandboxed (Settings → Plugins → Plugin
+  development, or the debug channel's `sandbox` operation; see
+  [plugin-development.md](plugin-development.md#sandbox-mode)),
+- the browser preview runs (`bun run preview`), unless started with `PREVIEW_SANDBOX=0`,
+- ToolBelt itself is started with `TOOLBELT_SANDBOX=1` on a profile that isn't its own: a
+  development profile or a scratch `TOOLBELT_CONFIG_DIR`, as `bun run dev`, evaluation runs and
+  tests use.
+
+On the app's own profile (`~/Library/Application Support/Toolbelt`, or ToolBelt Dev's) ToolBelt
+ignores `TOOLBELT_SANDBOX` and logs `sandbox: TOOLBELT_SANDBOX=1 ignored on ToolBelt's own profile`,
+so the plugins people use never pretend over their real data. Plugins never inherit the variable
+from ToolBelt's environment: the host sets it from its own decision, fixed for the process, and
+changing it relaunches. A sandboxed profile shows "sandbox" next to its name in the sidebar footer,
+the popover header and the window title; the agent interface's status says so too.
+
+When `TOOLBELT_SANDBOX` is `1`:
+
+- Never run real commands that change the system (package managers, software updates, installers,
+  shell or dotfile edits), and don't reach the network, real accounts or services, or read private
+  data (mail, messages, documents, keychains beyond the plugin's own secrets).
+- Use fakes: fake providers with realistic items and versions, fixtures shipped in the package, and
+  scratch data under `dataDir()`. Run only processes the plugin starts itself, never observed or
+  adopted ones.
+- Keep the plugin's real behavior otherwise (screens, actions, approvals, data, migrations), so
+  what is tested is what ships.
+- Say so somewhere honest, such as "Sandbox: fake software" in the page summary or a card.
+
+Hosts without sandbox mode never set the variable, and `context.sandbox` is false there.
 
 ## Build and validate an archive
 

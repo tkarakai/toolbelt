@@ -65,7 +65,9 @@ real archive execution checks. Exercise local archives through plugin developmen
 changes through fake-host tests and the SDK Explorer.
 
 Verify UI through `bun run preview` and `chrome-devtools-axi`, and native behavior with the
-debug API, including plugin development mode's `/development` controls. Use isolated profiles, temporary homes, scratch resources,
+debug API, including plugin development mode's `/development` controls. Prefer sandbox mode for
+plugin testing: the preview's default, sandboxed development profiles or `TOOLBELT_SANDBOX=1`
+([docs/plugins.md](docs/plugins.md#sandbox-mode)). Use isolated profiles, temporary homes, scratch resources,
 fake feeds and only disposable processes. Never kill, restart, focus or type into the user's
 processes/terminals, run real software updates, or test shell installation against real dotfiles.
 Only stop PIDs you started and clean up their tabs, ports and mounted disk images.

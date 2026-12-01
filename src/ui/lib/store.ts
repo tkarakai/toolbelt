@@ -49,6 +49,8 @@ const shownListeners = new Set<() => void>();
 const hidingListeners = new Set<() => void>();
 const settingsListeners = new Set<() => void>();
 const commandListeners = new Set<(name: string) => void>();
+/** The History screen and Settings' history controls reload on `historyChanged`. */
+export const historyListeners = new Set<() => void>();
 export const selectionListeners = new Set<(payload: { plugin: string; selection: NavigationSelection | null; at?: number }) => void>();
 /** Pushed update states (src/ui/Updates.tsx subscribes). */
 export const updateListeners = new Set<(s: UpdateState) => void>();
@@ -110,6 +112,7 @@ const handlers: { [K in keyof Messages]: (p: Messages[K]) => void } = {
   developmentState: (s) => setDevelopment(s),
   remoteAccessState: (s) => setRemoteAccess(s),
   agentsState: (s) => setAgents(s),
+  historyChanged: () => historyListeners.forEach((l) => l()),
   command: ({ name }) => commandListeners.forEach((l) => l(name)),
   voice: (m) => voiceListener?.(m),
   confirmQuit: () => commandListeners.forEach((l) => l("confirmQuit")),

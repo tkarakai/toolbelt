@@ -1,5 +1,5 @@
 import { LIMITS, SECRET_NAME } from "./package";
-import { MAX_SECTION_DEPTH, PREVIEW_LIMITS, RESERVED_EVENTS, type Declarations, type Node, type PluginMessage } from "./protocol";
+import { HISTORY_LIMITS, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RESERVED_EVENTS, type Declarations, type Node, type PluginMessage } from "./protocol";
 
 type Schema = (value: unknown, path: string) => void;
 const fail = (path: string): never => {
@@ -788,8 +788,22 @@ const shortText: Schema = (v, p) => {
   text(v, p);
   if ((v as string).length > 1000) fail(p);
 };
+/** A folder in the data folder: relative, `/`-separated, without empty, `.` or `..` parts. */
+const dataFolder: Schema = (v, p) => {
+  text(v, p);
+  const s = v as string;
+  if (!s || s.length > HISTORY_LIMITS.path || s.split("/").some((part) => !part || part === "." || part === ".." || part.includes("\0"))) fail(p);
+};
+const historyDeclaration: Schema = object({
+  exclude: optional((v, p) => {
+    array(dataFolder)(v, p);
+    if ((v as unknown[]).length > HISTORY_LIMITS.exclude) fail(p);
+  }),
+  snapshots: optional(literal(false)),
+});
 const declarations: Schema = object({
   views: record(viewDeclaration),
+  history: optional(historyDeclaration),
   actions: ids(object({ effect: enumeration("view", "write", "external", "destructive"), agent: optional(bool), describe: optional(shortText), preview: optional(bool) }), RESERVED_EVENTS),
   forms: ids(object({ effect: enumeration("view", "write"), agent: optional(bool), fields: optional(ids(object({ agent: optional(bool), describe: optional(shortText) }))) })),
 });

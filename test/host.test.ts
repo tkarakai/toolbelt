@@ -124,6 +124,39 @@ describe("PluginHost", () => {
     expect(toasts).toEqual(['agent ["/bun","/cli.js","--socket","/agent.sock"]']);
   });
 
+  test("plugin processes get TOOLBELT_SANDBOX only when the host is sandboxed", async () => {
+    const saved = process.env.TOOLBELT_SANDBOX;
+    // ToolBelt's own environment never reaches plugins: only the host's setting does.
+    process.env.TOOLBELT_SANDBOX = "1";
+    try {
+      for (const sandbox of [undefined, false, true]) {
+        const toasts: string[] = [];
+        let rendered = false;
+        host = new PluginHost({
+          dirs: [join(fixtures, "floater")],
+          bun: process.execPath,
+          host: { name: "test", version: "0" },
+          data,
+          env: { TOOLBELT_SANDBOX: "1" },
+          ...(sandbox === undefined ? {} : { sandbox }),
+        });
+        host.subscribe({ plugins: () => {}, tree: (plugin) => (rendered ||= plugin === "floater"), toast: (_p, t) => toasts.push(t), navigate: () => {} });
+        host.start();
+        host.open("floater", "floating");
+        // The action must be on screen first: an event sent before the tree arrives is refused.
+        await until(() => rendered);
+        host.event("floater", "floating", "sandbox");
+        await until(() => toasts.length);
+        expect(toasts).toEqual([sandbox ? "sandbox 1 true" : "sandbox none false"]);
+        host.stop();
+        host = undefined;
+      }
+    } finally {
+      if (saved === undefined) delete process.env.TOOLBELT_SANDBOX;
+      else process.env.TOOLBELT_SANDBOX = saved;
+    }
+  });
+
   test("navigation follows the person's action, to declared screens only", async () => {
     const s = start();
     host!.open("echo", "screen:main");

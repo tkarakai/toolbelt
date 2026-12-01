@@ -433,6 +433,11 @@ test("protocol 3 messages: declarations, results, tags and view refusals", () =>
   expect(() => validateMessage(hello({ ...declarations, forms: { x: { effect: "external" } } }))).toThrow();
   expect(() => validateMessage(hello({ ...declarations, actions: { [""]: { effect: "write" } } }))).toThrow();
   expect(() => validateMessage({ type: "declarations", declarations })).not.toThrow();
+  // history: folders to exclude from snapshots, or snapshots: false.
+  for (const history of [{}, { exclude: [] }, { exclude: ["cache", "media/thumbs", ".hidden"] }, { snapshots: false }, { exclude: ["x"], snapshots: false }])
+    expect(() => validateMessage(hello({ ...declarations, history }))).not.toThrow();
+  for (const history of [{ exclude: [""] }, { exclude: ["/abs"] }, { exclude: ["a/../b"] }, { exclude: ["a//b"] }, { exclude: ["trailing/"] }, { exclude: ["."] }, { exclude: ["x".repeat(257)] }, { exclude: Array.from({ length: 65 }, (_, i) => `d${i}`) }, { exclude: "cache" }, { snapshots: true }, "off"])
+    expect(() => validateMessage(hello({ ...declarations, history }))).toThrow("message.declarations.history");
 
   expect(() => validateMessage({ type: "result", id: "e1", handled: true, data: { ids: ["a"] } })).not.toThrow();
   expect(() => validateMessage({ type: "result", id: "e1", handled: false, error: "refused: no" })).not.toThrow();

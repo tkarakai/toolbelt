@@ -1,4 +1,5 @@
 import { terminateOwned } from "./owned-process";
+import { sandboxEnv } from "./sandbox";
 // Finds plugins, starts each as a Bun child process, and relays its UI trees to the web views.
 // No Electrobun imports here, so it can be tested on its own.
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
@@ -14,7 +15,9 @@ import {
   type Node,
   type PluginMessage,
   type ActionDeclaration,
+  type Declarations,
   type FormDeclaration,
+  type HistoryDeclaration,
   type PreviewMark,
   type ToastAction,
   type ViewDeclaration,
@@ -39,7 +42,8 @@ import {
 import type { PluginInfo, PluginState } from "../shared/plugin-state";
 import type { AgentMode } from "../shared/agents";
 import type { ChangeJournal } from "./journal";
-import { checkEvent, isRefused, undeclared } from "../shared/actions";
+import type { History } from "./history";
+import { checkEvent, isRefused, screenNames, undeclared, type ScreenNames } from "../shared/actions";
 import {
   annotateSecrets,
   entrySecret,
@@ -181,6 +185,8 @@ type Listener = {
    * `voice-end` too.
    */
   voice?(plugin: string, message: VoiceOut): void;
+  /** The plugin became ready in active mode (not a probe). */
+  started?(plugin: string): void;
 };
 
 /** What a plugin sends a voice session's device (`ui.voice`). */
@@ -315,6 +321,11 @@ export class PluginProcess {
   declaredActions: Record<string, ActionDeclaration> = {};
   /** Form id → its declaration; trees may use only these. */
   declaredForms: Record<string, FormDeclaration> = {};
+  /** How its data is snapshotted (`history` in its declarations), kept after it stops. */
+  declaredHistory?: HistoryDeclaration;
+  /** While above zero, events wait (`holdEvents`); `heldSends` sends them in order afterwards. */
+  private holds = 0;
+  private heldSends: (() => void)[] = [];
   /** Events sent to this process: waiting for their result, or settled within the grace window. */
   private events = new Map<string, { surface: string; name: string; actor: Actor; sentAt: number; change?: EventChange; timer?: ReturnType<typeof setTimeout>; settled: boolean; navigated: boolean }>();
   /** Approval previews waiting for the plugin's answer. */
@@ -344,6 +355,8 @@ export class PluginProcess {
       views?: PersonViews;
       /** How to start `toolbelt` against this ToolBelt (null while there's no CLI script). */
       agentCommand?: () => string[] | null;
+      /** Run with `TOOLBELT_SANDBOX=1` (src/bun/sandbox.ts). */
+      sandbox?: boolean;
       /** The plugin's secrets, when its manifest declares the `secrets` capability. */
       secrets?: PluginSecrets;
     },
@@ -423,6 +436,8 @@ export class PluginProcess {
         // The command that reaches this ToolBelt's agent socket (`… mcp` is its MCP server), for
         // plugins that hand ToolBelt to an agent they start, like an in-app chat.
         ...(this.opts.agentCommand?.() ? { TOOLBELT_AGENT_COMMAND: JSON.stringify(this.opts.agentCommand()) } : {}),
+        // Only the host's own setting: never inherited from ToolBelt's environment.
+        ...sandboxEnv(this.opts.sandbox),
         ...Object.fromEntries(
           Object.entries(this.opts.env).filter(([k]) =>
             k.startsWith("TOOLBELT_TEST_"),
@@ -741,6 +756,7 @@ export class PluginProcess {
       this.readyResolve = undefined;
       for (const message of this.startupMessages) this.handle(message);
       this.startupMessages = [];
+      if ((this.opts.mode ?? "active") === "active") this.listener.started?.(this.manifest.id);
       for (const [key, n] of this.viewers)
         if (n > 0) {
           const { surface, instance } = splitKey(key);
@@ -922,10 +938,25 @@ export class PluginProcess {
   }
 
   /** Takes the plugin's declarations, keeping views only for surfaces the manifest has. */
-  private declare(d: { views: Record<string, ViewDeclaration>; actions: Record<string, ActionDeclaration>; forms: Record<string, FormDeclaration> }) {
+  private declare(d: Declarations) {
     this.declaredViews = Object.fromEntries(Object.entries(d.views).filter(([surface]) => this.declared(surface)));
     this.declaredActions = d.actions;
     this.declaredForms = d.forms;
+    this.declaredHistory = d.history;
+  }
+
+  /**
+   * Runs `work` while this plugin's events wait: events sent meanwhile are recorded (their result
+   * wait starts) and reach the plugin, in order, when it ends. The history clones the data folder
+   * this way, so no event is handled mid-clone.
+   */
+  async holdEvents<T>(work: () => Promise<T>): Promise<T> {
+    this.holds++;
+    try {
+      return await work();
+    } finally {
+      if (--this.holds === 0) for (const send of this.heldSends.splice(0)) send();
+    }
   }
 
   /** The event a plugin message is tagged with, while the host still knows it. */
@@ -940,7 +971,7 @@ export class PluginProcess {
     const record = { surface, name, actor, sentAt, ...(change ? { change: { ...change, at: sentAt } } : {}), settled: false, navigated: false, timer: undefined as ReturnType<typeof setTimeout> | undefined };
     record.timer = setTimeout(() => this.settle(id, { outcome: "no-answer", error: NO_ANSWER }), LIMITS.resultMs);
     this.events.set(id, record);
-    this.send({
+    const message: HostMessage = {
       type: "event",
       id,
       surface,
@@ -949,7 +980,10 @@ export class PluginProcess {
       payload,
       origin: actor.kind,
       ...(actor.kind === "agent" ? { agent: actor.client } : {}),
-    });
+    };
+    // A held event goes once the hold ends, unless it settled meanwhile (the process restarted).
+    if (this.holds > 0) this.heldSends.push(() => record.settled || this.send(message));
+    else this.send(message);
     // Forget settled events past the grace window, and the oldest beyond a bound.
     const now = Date.now();
     for (const [key, e] of this.events)
@@ -1337,12 +1371,46 @@ export class PluginHost {
       views?: PersonViews;
       /** How to start `toolbelt` against this ToolBelt, passed to plugins as `TOOLBELT_AGENT_COMMAND`. */
       agentCommand?: () => string[] | null;
+      /** Plugin processes (probes too) get `TOOLBELT_SANDBOX=1` (docs/plugins.md, "Sandbox mode"). */
+      sandbox?: boolean;
       /** Where plugins that declare `secrets` keep them; without it they're refused. */
       secrets?: SecretStore;
       /** Records every settled event that may have changed data (src/bun/journal.ts). */
       journal?: ChangeJournal;
+      /** Snapshots plugin data after changes, at start and before upgrades (src/bun/history.ts). */
+      history?: History;
     },
-  ) {}
+  ) {
+    opts.history?.attach({ hold: (plugin, work) => this.holdEvents(plugin, work), info: (plugin) => this.historyInfo(plugin) });
+  }
+
+  /** Runs `work` while the plugin's events wait (`PluginProcess.holdEvents`). */
+  holdEvents<T>(plugin: string, work: () => Promise<T>): Promise<T> {
+    const p = this.plugins.get(plugin);
+    return p ? p.holdEvents(work) : work();
+  }
+
+  /** What the history records about a plugin: its version, data schema and `history` declaration. */
+  historyInfo(plugin: string): { version: string; schema: number | null; history?: HistoryDeclaration } | null {
+    const p = this.plugins.get(plugin);
+    if (!p) return null;
+    let schema: number | null = (p.manifest as PackageManifest).data?.schema ?? null;
+    if (this.opts.registryRoot)
+      try {
+        const record = readRegistry(this.opts.registryRoot).plugins[plugin];
+        schema = record?.dataSchema ?? record?.manifest.data.schema ?? schema;
+      } catch {}
+    return { version: p.manifest.version, schema, ...(p.declaredHistory ? { history: p.declaredHistory } : {}) };
+  }
+
+  /** What a plugin's person screens, as last rendered, call its actions, fields and rows (empty when it isn't running). */
+  screenNames(plugin: string): ScreenNames {
+    const names: ScreenNames = { actions: new Map(), fields: new Map(), rows: new Map() };
+    const p = this.plugins.get(plugin);
+    if (!p) return names;
+    for (const [key, tree] of p.trees) if (!key.includes("\n") && !p.renderErrors.has(key)) screenNames(tree, names);
+    return names;
+  }
 
   /** Deletes a plugin's secrets (removing it with its data). Failures are logged, not thrown. */
   async deleteSecrets(plugin: { id: string; name: string; repo?: string }) {
@@ -1393,6 +1461,7 @@ export class PluginHost {
   }
 
   stop() {
+    this.opts.history?.stop();
     for (const p of this.plugins.values()) p.stop();
     // Stopping settles what plugins never answered; write and sync it before ToolBelt quits.
     this.opts.journal?.flush();
@@ -1589,6 +1658,7 @@ export class PluginHost {
         diagnostic: this.opts.diagnostic,
         views: this.opts.views,
         agentCommand: this.opts.agentCommand,
+        sandbox: this.opts.sandbox,
         secrets:
           this.opts.secrets && declares(manifest, "secrets")
             ? this.opts.secrets.forPlugin({ id: manifest.id, name: manifest.name, repo: (manifest as PackageManifest).repo })
@@ -1652,6 +1722,8 @@ export class PluginHost {
         settled: (event) => {
           // The journal never throws: a journal that can't be written doesn't hold up an event.
           this.opts.journal?.record(event);
+          // Nor does the history: it only schedules a snapshot.
+          this.opts.history?.changed(event);
           this.listeners.forEach((l) => {
             try {
               l.settled?.(event);
@@ -1670,6 +1742,7 @@ export class PluginHost {
               l.voice?.(plugin, message);
             } catch {}
           }),
+        started: (plugin) => this.opts.history?.started(plugin),
       },
     );
   }

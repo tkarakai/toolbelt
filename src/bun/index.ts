@@ -23,11 +23,15 @@ import {
   LocalArchives,
   developmentProfileName,
   developmentRoot,
+  profileSandbox,
 } from "./development";
+import { resolveSandbox } from "./sandbox";
 import type { DevelopmentRequest } from "../shared/development";
 import { PluginHost, configDir, type PersonActor } from "./host";
 import { VoiceRoutes } from "./voice-routes";
 import { ChangeJournal } from "./journal";
+import { History, MAINTENANCE_MS, historyRoute } from "./history";
+import { HistoryService, recordRestore } from "./history-service";
 import { EventRoutes } from "./event-routes";
 import { PATHS } from "electrobun/main";
 import { PackageManager, type Installed } from "./packages";
@@ -78,12 +82,13 @@ let popoverDetails = false;
 let popoverAnchorTop = 0;
 const channel = await Updater.localInfo.channel();
 const variant = appVariant(channel === "dev");
+/** This app's own profile: where it keeps the person's plugins without TOOLBELT_CONFIG_DIR. */
+const ownProfile =
+  channel === "dev"
+    ? join(homedir(), "Library/Application Support", variant.settingsFolder)
+    : configDir(homedir(), {});
 if (channel === "dev" && !process.env.TOOLBELT_CONFIG_DIR)
-  process.env.TOOLBELT_CONFIG_DIR = join(
-    homedir(),
-    "Library/Application Support",
-    variant.settingsFolder,
-  );
+  process.env.TOOLBELT_CONFIG_DIR = ownProfile;
 let settings = loadSettings({
   ...DEFAULTS,
   shortcut: variant.shortcut,
@@ -107,6 +112,16 @@ const profileRoot = developmentProfile
   ? developmentRoot(configRoot, developmentProfile)
   : configRoot;
 mkdirSync(profileRoot, { recursive: true });
+// Sandbox mode (src/bun/sandbox.ts): a sandboxed development profile, or TOOLBELT_SANDBOX=1 away
+// from the app's own profile. Fixed for this process; changing it relaunches.
+const sandbox = resolveSandbox({
+  env: process.env,
+  profileRoot,
+  ownProfile,
+  developmentProfile,
+  profileSandbox: !!developmentProfile && profileSandbox(configRoot, developmentProfile),
+  log: (line) => console.error(line),
+});
 /** The amber menu-bar glyph marks ToolBelt Dev builds and development mode. */
 const amberTray = channel === "dev" || !!developmentProfile;
 const devServer =
@@ -132,7 +147,13 @@ const developmentLog = new DiagnosticLog();
 // The person's view of each screen, shared by every person's screen and saved by the host.
 const personViews = new ViewStore(join(profileRoot, "views.json"));
 // Every change made through a plugin's screens (docs/architecture.md, "Change journal"); checked now.
-const journal = new ChangeJournal(join(profileRoot, "journal/changes.jsonl"));
+const journal = new ChangeJournal(join(profileRoot, "journal"));
+// Snapshots of each plugin's data after changes (docs/architecture.md, "History").
+const history = new History(join(profileRoot, "history"), {
+  data: join(profileRoot, "data"),
+  seq: (plugin) => journal.commit(plugin),
+  cap: () => settings.history.capBytes,
+});
 // Set once the agent interface exists (below); plugins started before that don't get it.
 let agentCommand: string[] | null = null;
 // Plugin secrets live in the login Keychain; other profiles (ToolBelt Dev, TOOLBELT_CONFIG_DIR,
@@ -140,6 +161,7 @@ let agentCommand: string[] | null = null;
 const secrets = new SecretStore(new KeychainBackend(), profileKey(profileRoot, configDir(homedir(), {})));
 const host = new PluginHost({
   agentCommand: () => agentCommand,
+  sandbox,
   secrets,
   dirs: [],
   registryRoot: profileRoot,
@@ -148,6 +170,7 @@ const host = new PluginHost({
   data: join(profileRoot, "data"),
   views: personViews,
   journal,
+  history,
   ...(developmentProfile
     ? {
         diagnostic: (plugin: string, kind: string, detail: unknown) =>
@@ -164,11 +187,15 @@ const packages = new PackageManager(
     activate: (p) => host.activate(p),
     remove: (id) => host.remove(id),
     deleteSecrets: (p) => host.deleteSecrets({ id: p.id, name: p.manifest.name, repo: p.repo }),
+    snapshot: (p) => history.beforeUpgrade(p.id, { version: p.version, schema: p.dataSchema ?? p.manifest.data.schema }),
+    deleteHistory: (id) => history.delete(id),
+    restored: (record) => recordRestore(history, journal, record),
   },
   pkg.version,
   undefined,
   undefined,
   !!developmentProfile,
+  sandbox,
 );
 // Recovery problems are reported in Settings → Plugins; they never stop ToolBelt from starting.
 await packages.recover().catch((error) => {
@@ -176,6 +203,19 @@ await packages.recover().catch((error) => {
   packages.recoveryWarnings.push(`Plugin recovery stopped: ${error instanceof Error ? error.message : String(error)}`);
 });
 const manager = new PluginManagerService(packages, host);
+// The History screen, Settings' history controls and the debug API's restore routes.
+const historyService = new HistoryService({
+  history,
+  journal,
+  packages,
+  cap: () => settings.history.capBytes,
+  setCap: (capBytes) => {
+    settings = { ...settings, history: { ...settings.history, capBytes } };
+    saveSettings(settings);
+  },
+  changed: () => views.forEach((v) => v.send.historyChanged({})),
+  names: (plugin) => host.screenNames(plugin),
+});
 // ── agent interface (docs/agent-interface.md) ─────────────────────────────────────
 const agents = createAgentInterface({
   host,
@@ -185,7 +225,7 @@ const agents = createAgentInterface({
     saveSettings(settings);
   },
   // The bundle this process runs from (…/ToolBelt Dev.app/Contents/MacOS/bun), so agents can tell builds apart.
-  app: () => ({ name: variant.name, version: pkg.version, channel, developmentProfile, location: process.execPath.match(/^(.*?\.app)\//)?.[1] ?? null }),
+  app: () => ({ name: variant.name, version: pkg.version, channel, developmentProfile, sandbox, location: process.execPath.match(/^(.*?\.app)\//)?.[1] ?? null }),
   appUpdate: () => {
     const s = updater.state();
     return { available: s.available?.version ?? null, lastChecked: s.lastChecked };
@@ -359,6 +399,11 @@ function requestHandlers(view: () => View): RequestHandlers {
         }),
         remoteAccess: (request) => remoteAccess.handle(request),
         agents: (request) => agents.handle(request),
+        // Paired devices see history later (plans/history.md): the Mac's window only for now.
+        history: (request) => {
+          if (remoteViews.has(view())) throw new Error("History is available on the Mac");
+          return historyService.handle(request, actorOf(view()));
+        },
         buildId: () => (remoteViews.has(view()) ? buildIdOf(remoteRoot) : null),
         setAppearance: ({ theme, mode }) => {
           settings = {
@@ -553,8 +598,10 @@ function showWindow(plugin?: string, screen?: string, selection?: NavigationSele
   pendingWindowFocus = true;
   win = new BrowserWindow({
     title: developmentProfile
-      ? `${variant.name} — Plugin development (${developmentProfile})`
-      : variant.name,
+      ? `${variant.name} — Plugin development (${developmentProfile}${sandbox ? ", sandbox" : ""})`
+      : sandbox
+        ? `${variant.name} — Sandbox`
+        : variant.name,
     url: viewUrl(hash),
     frame: { width: 1180, height: 760 },
     titleBarStyle: "hiddenInset",
@@ -739,6 +786,7 @@ const updater = new AppUpdater({
 const development = new DevelopmentController({
   configRoot,
   profile: developmentProfile,
+  sandbox,
   archives: localArchives,
   log: developmentLog,
   changed: (state) => views.forEach((v) => v.send.developmentState(state)),
@@ -949,6 +997,8 @@ if (
       // Reading only: nothing edits or deletes journal entries.
       if (url.pathname === "/journal")
         return Response.json({ ...journal.status(), newest: journal.read(Number(q.get("limit") ?? 50) || 50) });
+      const historyResponse = (await historyService.route(req, url)) ?? (await historyRoute(history, req, url));
+      if (historyResponse) return historyResponse;
       switch (url.pathname) {
         case "/popover":
           showPopover();
@@ -994,6 +1044,7 @@ if (
         development: development.state(),
         remote: remoteAccess.state(),
         journal: (({ breaks: _, ...summary }) => summary)(journal.status()),
+        history: history.status(),
         profile: profileRoot,
         pid: process.pid,
         execPath: process.execPath,
@@ -1010,6 +1061,12 @@ if (
 
 Utils.setDockIconVisible(false);
 host.start();
+// Pruning at start (also clears what an interrupted snapshot left) and daily, with the journal's old files.
+void history.pruneAll();
+setInterval(() => {
+  journal.prune();
+  void history.pruneAll();
+}, MAINTENANCE_MS).unref?.();
 // Development profiles start empty: no seed and no scheduled plugin update checks.
 if (!developmentProfile)
   void seedDemo().catch((error) => console.error("SDK demo seed:", error));
@@ -1031,7 +1088,7 @@ setInterval(() => {
   if (trayAlert) showTrayAlert(true); // the menu bar may have changed shade
 }, 60_000);
 console.log(
-  `ToolBelt ${pkg.version} (${channel}${developmentProfile ? `, development profile ${developmentProfile}` : ""}) — plugins: ${
+  `ToolBelt ${pkg.version} (${channel}${developmentProfile ? `, development profile ${developmentProfile}` : ""}${sandbox ? ", sandbox" : ""}) — plugins: ${
     host
       .list()
       .map((p) => p.manifest.id)

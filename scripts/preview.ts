@@ -8,6 +8,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { PluginHost, configDir } from "../src/bun/host";
 import { ChangeJournal } from "../src/bun/journal";
+import { History, MAINTENANCE_MS, historyRoute } from "../src/bun/history";
+import { HistoryService, recordRestore } from "../src/bun/history-service";
 import { EventRoutes } from "../src/bun/event-routes";
 import { VoiceRoutes } from "../src/bun/voice-routes";
 import { PackageManager } from "../src/bun/packages";
@@ -37,7 +39,9 @@ import {
   LocalArchives,
   developmentProfileName,
   developmentRoot,
+  profileSandbox,
 } from "../src/bun/development";
+import { previewSandbox, previewSandboxNotice } from "../src/bun/sandbox";
 
 // Settings live in memory here (the preview doesn't touch the app's settings file).
 // The preview's pretend remote access listens away from the app's port.
@@ -62,9 +66,25 @@ const root = developmentProfile
   ? developmentRoot(configDir(homedir()), developmentProfile)
   : configDir(homedir());
 mkdirSync(root, { recursive: true });
+// Sandbox mode is on by default here (docs/plugins.md, "Sandbox mode"): plugins get
+// TOOLBELT_SANDBOX=1 and use fakes. PREVIEW_SANDBOX=0 turns it off, unless TOOLBELT_SANDBOX=1 or a
+// sandboxed development profile keeps it on. The preview always runs on its own profile.
+const sandbox = previewSandbox({
+  env: process.env,
+  profileRoot: root,
+  ownProfile: configDir(homedir(), {}),
+  developmentProfile,
+  profileSandbox: !!developmentProfile && profileSandbox(configDir(homedir()), developmentProfile),
+  log: (line) => console.error(line),
+});
 const developmentLog = new DiagnosticLog();
 const personViews = new ViewStore(join(root, "views.json"));
-const journal = new ChangeJournal(join(root, "journal/changes.jsonl"));
+const journal = new ChangeJournal(join(root, "journal"));
+const history = new History(join(root, "history"), {
+  data: join(root, "data"),
+  seq: (plugin) => journal.commit(plugin),
+  cap: () => settings.history.capBytes,
+});
 // Set once the agent interface exists (below); plugins started before that don't get it.
 let agentCommand: string[] | null = null;
 // Plugin secrets stay in memory unless PREVIEW_KEYCHAIN=1, which uses the login Keychain under
@@ -76,6 +96,7 @@ const secrets = new SecretStore(
 const sourceDirs = (process.env.PREVIEW_PLUGIN_DIRS ?? "").split(":").filter(Boolean);
 const host = new PluginHost({
   agentCommand: () => agentCommand,
+  sandbox,
   secrets,
   // `PREVIEW_PLUGIN_DIRS=/a:/b` runs these plugin folders from source instead of the installed ones.
   dirs: sourceDirs,
@@ -85,6 +106,7 @@ const host = new PluginHost({
   data: join(root, "data"),
   views: personViews,
   journal,
+  history,
   diagnostic: (plugin, kind, detail) => developmentLog.record(kind, { plugin, detail }),
 });
 const packages = new PackageManager(
@@ -96,14 +118,29 @@ const packages = new PackageManager(
     activate: (p) => host.activate(p),
     remove: (id) => host.remove(id),
     deleteSecrets: (p) => host.deleteSecrets({ id: p.id, name: p.manifest.name, repo: p.repo }),
+    snapshot: (p) => history.beforeUpgrade(p.id, { version: p.version, schema: p.dataSchema ?? p.manifest.data.schema }),
+    deleteHistory: (id) => history.delete(id),
+    restored: (record) => recordRestore(history, journal, record),
   },
   pkg.version,
   undefined,
   undefined,
   !!developmentProfile,
+  sandbox,
 );
 await packages.recover();
 const manager = new PluginManagerService(packages, host);
+const historyService = new HistoryService({
+  history,
+  journal,
+  packages,
+  cap: () => settings.history.capBytes,
+  setCap: (capBytes) => {
+    settings = { ...settings, history: { ...settings.history, capBytes } };
+  },
+  changed: () => broadcast("historyChanged", {}),
+  names: (plugin) => host.screenNames(plugin),
+});
 // The agent interface, as the app has it; its socket lives in the preview's config folder.
 const agents = createAgentInterface({
   host,
@@ -111,7 +148,7 @@ const agents = createAgentInterface({
   save: (next) => {
     settings = { ...settings, agents: next };
   },
-  app: () => ({ name: "Toolbelt preview", version: pkg.version, channel: "preview", developmentProfile, location: join(import.meta.dir, "..") }),
+  app: () => ({ name: "Toolbelt preview", version: pkg.version, channel: "preview", developmentProfile, sandbox, location: join(import.meta.dir, "..") }),
   appUpdate: () => ({ available: update.available?.version ?? null, lastChecked: update.lastChecked }),
   installed: () =>
     manager.read().plugins.map((p) => ({
@@ -162,12 +199,15 @@ const localArchives = developmentProfile
 const development = new DevelopmentController({
   configRoot: configDir(homedir()),
   profile: developmentProfile,
+  sandbox,
   archives: localArchives,
   log: developmentLog,
   changed: (state) => broadcast("developmentState", state),
   switchMode: async (profile) => {
     throw new Error(
-      `The browser preview can't relaunch. Restart it ${profile ? `with ${DEVELOPMENT_ENV}=${profile}` : `without ${DEVELOPMENT_ENV}`}.`,
+      profile && profile === developmentProfile
+        ? "The browser preview can't relaunch to change sandbox mode. Restart it (PREVIEW_SANDBOX=0 turns the default sandbox off)."
+        : `The browser preview can't relaunch. Restart it ${profile ? `with ${DEVELOPMENT_ENV}=${profile}` : `without ${DEVELOPMENT_ENV}`}.`,
     );
   },
 });
@@ -424,6 +464,8 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
     return state;
   },
   agents: (p) => agents.handle(p),
+  // The preview's browser tabs stand in for the Mac's window.
+  history: (p) => historyService.handle(p),
   buildId: () => buildIdOf("dist"),
   updateState: () => update,
   checkForUpdates: () => {
@@ -451,7 +493,9 @@ const server = startRemoteServer({
     localControlRequest(req) && (peer === "127.0.0.1" || peer === "::1" || peer === "::ffff:127.0.0.1")
       ? { ok: true, ip: null }
       : { ok: false, status: 403, reason: "Forbidden origin" },
-  route: (_req, url) => {
+  route: (req, url) => {
+    if (url.pathname === "/history" || url.pathname.startsWith("/history/")) return historyService.route(req, url).then((r) => r ?? historyRoute(history, req, url));
+    if (url.pathname === "/journal") return Response.json({ ...journal.status(), newest: journal.read(Number(url.searchParams.get("limit") ?? 50) || 50) });
     if (url.pathname === "/update") return updateRoute(url);
     if (url.pathname === "/remote") return remoteRoute(url);
     // The app bundle copies the home-screen icons; the preview serves them from assets/.
@@ -474,8 +518,14 @@ const server = startRemoteServer({
 });
 broadcast = server.broadcast;
 void agents.start();
+void history.pruneAll();
+setInterval(() => {
+  journal.prune();
+  void history.pruneAll();
+}, MAINTENANCE_MS).unref?.();
 console.log(
   `Toolbelt preview: http://localhost:${port}  (popover: http://localhost:${port}/#popover)`,
 );
+console.log(previewSandboxNotice(sandbox));
 process.on("SIGINT", () => (agents.stop(), host.stop(), process.exit(0)));
 process.on("SIGTERM", () => (agents.stop(), host.stop(), process.exit(0)));
