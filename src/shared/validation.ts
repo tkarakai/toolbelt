@@ -411,6 +411,7 @@ const field: Schema = (v, p) => {
         ...base,
         type: literal("tags"),
         open: optional(action),
+        create: optional(action),
         value: array(object({ key: text, value: optional(text) })),
         keys: array(
           object({

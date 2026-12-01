@@ -262,6 +262,11 @@ test("lists can open their items, and tags fields their pills", () => {
   expect(() => validateTree(form({ id: "open-related", label: "Open" }))).not.toThrow();
   expect(() => validateTree(form(true))).toThrow();
 });
+test("a tags field can offer to create a value", () => {
+  const form = (create: unknown) => ({ type: "form", id: "f", fields: [{ type: "tags", id: "related", label: "Related", value: [], keys: [{ key: "blocks", label: "Blocks" }], create }] });
+  expect(() => validateTree(form({ id: "new-related", label: "New task" }))).not.toThrow();
+  expect(() => validateTree(form("new-related"))).toThrow();
+});
 test("a list can be inset", () => {
   const list = (inset: unknown) => ({ type: "list", id: "children", inset, items: [{ id: "rel:2", title: "Write notes" }] });
   expect(() => validateTree(list(true))).not.toThrow();

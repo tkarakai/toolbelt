@@ -88,6 +88,11 @@ describe("which action an agent names", () => {
 		expect(pickAction(t, declared, { action: "reply", row: "t1", text: "On it" })).toMatchObject({ offering: { kind: "composer" }, payload: { composer: "comments", rowId: "t1", text: "On it" } });
 		expect(pickAction(t, declared, { action: "reply", row: "t1" })).toMatchObject({ offering: { kind: "row" }, payload: { rowId: "t1" } });
 	});
+	test("a tags field's create: passing text picks the place that takes the typed search", () => {
+		const t: Node = { type: "form", id: "draft", fields: [{ type: "tags", id: "related", label: "Related", value: [], keys: [{ key: "blocks", label: "Blocks" }], create: { id: "new-related", label: "New task" } }] };
+		expect(pickAction(t, declared, { action: "new-related", text: "Fix login" })).toMatchObject({ offering: { kind: "tag" }, payload: { form: "draft", field: "related", key: "blocks", text: "Fix login" } });
+		expect(pickAction(t, declared, { action: "new-related" })).toMatchObject({ payload: { form: "draft", field: "related", key: "blocks" } });
+	});
 	test("text, targets, confirm and actions kept from agents", () => {
 		expect(pickAction(tree(), declared, { action: "reply", row: "t1" })).toMatchObject({ reason: "needs text" });
 		expect(pickAction(tree(), declared, { action: "reply", row: "t1", text: "On it" })).toMatchObject({ payload: { composer: "comments", rowId: "t1", text: "On it" } });

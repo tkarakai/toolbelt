@@ -3,6 +3,7 @@
 ## Unreleased
 - The active item in the sidebar, tabs, lists and tables is a soft tint of the theme's accent color with normal text, instead of an inverted, high-contrast fill. Every theme keeps AA contrast for text and status colors on it.
 - Hover is a lighter fill than a selection in a list or table that doesn't have focus, so hovering a row no longer looks like selecting it. The sidebar's hover is matched to the sidebar's own color.
+- A plugin can offer to make a new value right from a tag field's picker: after **+ Add** and a key, a button under the list (OnTrack: **New task**) starts from what you typed, instead of only picking an existing value. ↵ still picks the highlighted one.
 
 ## 0.14.1 — 2026-12-01
 - The bundled SDK Explorer is 0.8.0: its Actions tab shows per-record history. Item actions record what they changed, each item's drawer ends with its history, a change can be reverted (one is always refused, and one is refused when the item moved on since), a share code shows masked, and its cache folder is left out of snapshots. New profiles get it; existing ones update it from its releases.

@@ -2,7 +2,7 @@
 // the renderer builds for them, and the refusals for events the tree doesn't offer.
 import { describe, expect, test } from "bun:test";
 import { checkEvent, inPane, isRefused, payloadFor, resolve, screenNames, undeclared, type Address, type Resolved } from "../src/shared/actions";
-import type { Node, Row } from "../src/shared/protocol";
+import type { Field, Node, Row } from "../src/shared/protocol";
 
 const ok = (r: ReturnType<typeof checkEvent>) => {
 	if (isRefused(r)) throw new Error(`refused: ${r.refused}`);
@@ -206,6 +206,30 @@ describe("checkEvent: actions where the tree offers them", () => {
 		expect(refused(checkEvent(tree, "open-label", { form: "task", field: "labels", key: "urgent", value: "x", rowId: "4" }))).toBeTruthy();
 	});
 
+	test("tags fields: create from a key that takes a value, with the typed search or without", () => {
+		const t: Node = {
+			type: "form",
+			id: "task",
+			fields: [{ type: "tags", id: "related", label: "Related", value: [{ key: "blocks", value: "#3" }], keys: [{ key: "blocks", label: "Blocks", values: ["#3", "#7"], multiple: true }, { key: "~blocks", label: "Blocked by" }, { key: "pinned", label: "Pinned", flag: true }], create: { id: "new-related", label: "New task" } }],
+		};
+		ok(checkEvent(t, "new-related", { form: "task", field: "related", key: "blocks" }));
+		ok(checkEvent(t, "new-related", { form: "task", field: "related", key: "~blocks", text: "Fix login" }));
+		// A flag takes no value, so it has no picker to make one from; unknown keys, blank text and values are refused.
+		expect(refused(checkEvent(t, "new-related", { form: "task", field: "related", key: "pinned" }))).toBeTruthy();
+		expect(refused(checkEvent(t, "new-related", { form: "task", field: "related", key: "parent" }))).toBeTruthy();
+		expect(refused(checkEvent(t, "new-related", { form: "task", field: "related", key: "blocks", text: "  " }))).toBeTruthy();
+		expect(refused(checkEvent(t, "new-related", { form: "task", field: "related", key: "blocks", value: "#3" }))).toBeTruthy();
+		const disabled: Node = { ...t, fields: [{ ...(t.fields[0] as Extract<Field, { type: "tags" }>), create: { id: "new-related", label: "New task", disabled: true } }] } as Node;
+		expect(refused(checkEvent(disabled, "new-related", { form: "task", field: "related", key: "blocks" }))).toContain("disabled");
+		// The renderer's payload: no value, the typed search as text.
+		expect(payloadFor({ kind: "action", action: "new-related", form: "task", field: "related", tag: { key: "blocks" }, text: "Fix login" })).toEqual({ form: "task", field: "related", key: "blocks", text: "Fix login" });
+		expect(payloadFor({ kind: "action", action: "new-related", form: "task", field: "related", tag: { key: "blocks" } })).toEqual({ form: "task", field: "related", key: "blocks" });
+		// In a drawer, with its row.
+		const drawer: Node = { type: "table", id: "tasks", columns: [{ key: "title", title: "Title" }], rows: [row("4", "Plan offsite", { pane: [t] })] };
+		ok(checkEvent(drawer, "new-related", inPane({ form: "task", field: "related", key: "blocks", text: "Fix login" }, "4")));
+		expect(refused(checkEvent(drawer, "new-related", inPane({ form: "task", field: "related", key: "blocks" }, "5")))).toBeTruthy();
+	});
+
 	test("a floating window: title bar actions and suggestions", () => {
 		const floating: Node = { type: "floating", mode: "bar", actions: [{ id: "env", label: "Env" }, { id: "off", label: "Off", disabled: true }], suggestions: [{ id: "ask-hello", label: "Hello" }], children: [{ type: "composer", id: "ask", action: { id: "send", label: "Ask" } }] };
 		ok(checkEvent(floating, "env", {}));
@@ -396,11 +420,11 @@ describe("undeclared: every action and form id a tree uses must be declared", ()
 				{ type: "table", id: "t", columns: [{ key: "a", title: "A" }], rows: [], actions: [{ id: "row-action", label: "R", menu: [{ id: "row-alt", label: "Alt" }] }] },
 				{ type: "list", id: "l", items: [], open: { id: "list-open", label: "Open" } },
 				{ type: "timeline", id: "tl", entries: [], edit: { id: "entry-edit", label: "Edit" }, actions: [{ id: "entry-action", label: "E" }] },
-				{ type: "form", id: "f", fields: [{ type: "tags", id: "tags", label: "Tags", value: [], keys: [], open: { id: "tag-open", label: "Open" } }] },
+				{ type: "form", id: "f", fields: [{ type: "tags", id: "tags", label: "Tags", value: [], keys: [], open: { id: "tag-open", label: "Open" }, create: { id: "tag-create", label: "New" } }] },
 				{ type: "card", title: "C", actions: [{ id: "card-action", label: "C" }], children: [] },
 			],
 		};
-		const ids = ["row-action", "row-alt", "list-open", "entry-edit", "entry-action", "tag-open", "card-action"];
+		const ids = ["row-action", "row-alt", "list-open", "entry-edit", "entry-action", "tag-open", "tag-create", "card-action"];
 		expect(undeclared(empty, { actions: all(ids), forms: all(["f"]) })).toBeNull();
 		for (const id of ids) expect(undeclared(empty, { actions: all(ids.filter((a) => a !== id)), forms: all(["f"]) })).toStartWith(`action "${id}"`);
 	});

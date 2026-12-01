@@ -15,7 +15,7 @@ export type FieldValue = EventPayloads["field"]["value"];
  * list item (with `list` to tell lists apart), or the row whose drawer (`pane`) holds the
  * timeline, composer, list or form that sends it. `card` is a boxed card's `id`. `list` with
  * `item` is a list's `open` action on that item; `form`, `field` and `tag` a `tags` field's
- * `open` on that pill. `table`, `list` and `dialog` narrow where to look.
+ * `open` on that pill, or its `create` for `tag.key` (with `text`, the typed search). `table`, `list` and `dialog` narrow where to look.
  */
 export type ActionAddress = {
 	kind: "action";
@@ -78,7 +78,7 @@ export const inPane = (payload: Record<string, unknown>, row: string | undefined
 
 /**
  * The payload the renderer sends for an address, keys in the renderer's order. A row action's
- * `rowId` comes first; inside a drawer (timeline, composer, list `open`, tag `open`) it comes last,
+ * `rowId` comes first; inside a drawer (timeline, composer, list `open`, tag `open`/`create`) it comes last,
  * where the drawer adds it.
  */
 export function payloadFor(address: Address): Record<string, unknown> {
@@ -109,7 +109,7 @@ export function payloadFor(address: Address): Record<string, unknown> {
 	if (a.target !== undefined) p.target = a.target;
 	if (a.timeline !== undefined) (p.timeline = a.timeline), (p.entryId = a.entry);
 	if (a.item !== undefined) (p.list = a.list), (p.item = a.item);
-	if (a.form !== undefined) (p.form = a.form), (p.field = a.field), (p.key = a.tag?.key), (p.value = a.tag?.value);
+	if (a.form !== undefined) (p.form = a.form), (p.field = a.field), (p.key = a.tag?.key), a.tag?.value !== undefined && (p.value = a.tag.value);
 	if (a.composer !== undefined) p.composer = a.composer;
 	if (a.dialog !== undefined) p.dialog = a.dialog;
 	if (a.text !== undefined) p.text = a.text;
@@ -277,10 +277,16 @@ function offered(tree: Node): Offered {
 				uses(out.formIds, node.id, inDrawer(ctx, `form ${quote(node.id)}`));
 				for (const f of node.fields) {
 					if (f.type === "tags" && f.open) uses(out.actionIds, f.open.id, inDrawer(ctx, `field ${quote(f.label || f.id)} of form ${quote(node.id)}`));
+					if (f.type === "tags" && f.create) uses(out.actionIds, f.create.id, inDrawer(ctx, `field ${quote(f.label || f.id)} of form ${quote(node.id)}`));
 					out.fields.push({ form: node.id, field: f, row: ctx.pane?.row, place: inDrawer(ctx, `field ${quote(f.label || f.id)} of form ${quote(node.id)}`), control: false, ...(node.title ? { title: node.title } : {}), ...(ctx.dialog ? { dialog: ctx.dialog.id } : {}) });
 					if (f.type === "tags" && f.open)
 						for (const t of f.value)
 							offer(ctx, { name: f.open.id, kind: "tag", action: f.open, place: `field ${quote(f.label || f.id)} of form ${quote(node.id)}`, base: { form: node.id, field: f.id, key: t.key, value: t.value }, text: false });
+					// `create`: from the Add value picker of each key that takes a value, with the typed search or without.
+					if (f.type === "tags" && f.create)
+						for (const k of f.keys.filter((k) => !k.flag))
+							for (const text of [false, true])
+								offer(ctx, { name: f.create.id, kind: "tag", action: f.create, place: `key ${quote(k.label)} of field ${quote(f.label || f.id)} of form ${quote(node.id)}`, base: { form: node.id, field: f.id, key: k.key }, text });
 				}
 				return;
 			case "conversation":
