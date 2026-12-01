@@ -2,14 +2,14 @@ import { isAbsolute } from "node:path";
 import { parseManifest, type Manifest } from "./protocol";
 
 export const PACKAGE_FORMAT = 1;
-export const SDK_VERSION = "0.8.0";
+export const SDK_VERSION = "0.9.0";
 /**
  * The ToolBelt version this SDK matches: the first app release that speaks its `PROTOCOL_VERSION`
  * and offers its `CAPABILITIES`. Plugin release tooling probes packages as this host version unless
  * a release config names another (docs/releases.md). A host change that adds to the protocol or the
  * capabilities sets it to the app version that will ship the change.
  */
-export const HOST_VERSION = "0.11.0";
+export const HOST_VERSION = "0.13.0";
 export const CAPABILITIES = [
   "ui.core",
   "ui.action-key",
@@ -50,6 +50,10 @@ export const CAPABILITIES = [
   "ui.collapsible-cards",
   "secrets",
   "ui.history",
+  "ui.voice",
+  "ui.conversation-more",
+  "ui.floating-meter",
+  "ui.conversation-steps",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,
@@ -75,6 +79,15 @@ export const LIMITS = {
   resultBytes: 64 * 1024,
   /** How long the host waits for an event's `result` before reporting no answer. */
   resultMs: 10000,
+  /** The longest base64 `pcm` in one `voice-audio` message, either way (`ui.voice`). */
+  voiceChunk: 64 * 1024,
+  /**
+   * `voice-*` messages a plugin may send per second (`ui.voice`). They have their own budget,
+   * outside `messagesPerSecond`, so streaming a voice doesn't crowd out renders.
+   */
+  voiceMessagesPerSecond: 100,
+  /** The sample rates `voice-audio` may use (`ui.voice`). */
+  voiceRates: [8000, 48000] as [number, number],
 };
 /**
  * A secret's name (`secrets`): what the plugin calls it, such as `openai/api-key`. Environment

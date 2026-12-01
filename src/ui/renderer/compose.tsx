@@ -13,6 +13,8 @@ import { Input } from "@/components/ui/input";
 import { KeyHint } from "@/components/key-hint";
 import { ArrowUp } from "lucide-react";
 import { FloatingSurface } from "./floating-context";
+import { BackToTalking, MicButton, VoiceStrip, useComposerVoice } from "./voice";
+import { touchPrimary } from "@/lib/device";
 import { Markdown, type Emit } from "./Render";
 import { ReadOnly } from "./read-only";
 import { payloadFor } from "../../shared/actions";
@@ -104,6 +106,26 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
 	// In a floating window the composer is a raised tray over the bottom of the conversation, with
 	// a send button (a phone has no ⌘↵).
 	const floating = useContext(FloatingSurface);
+	// Voice (`ui.voice`, floating windows): the strip replaces the box while a conversation is on.
+	const voice = useComposerVoice(floating ? node : null);
+	const [typing, setTyping] = useState(false);
+	useEffect(() => {
+		if (!voice?.mine) setTyping(false);
+	}, [voice?.mine]);
+	const mic = floating && node.voice ? (voice?.mine ? <BackToTalking onClick={() => setTyping(false)} /> : <MicButton node={node} />) : null;
+	if (voice && ((voice.mine && !typing) || voice.elsewhere))
+		return (
+			<div ref={root} data-pane-id={node.id} data-floating-composer>
+				<VoiceStrip node={node} here={voice} emit={emit} mobile={touchPrimary} onType={() => setTyping(true)} />
+			</div>
+		);
+	if (floating && node.voice?.only)
+		return (
+			<div ref={root} data-pane-id={node.id} data-floating-composer className="flex items-center gap-2 rounded-2xl border bg-muted py-1.5 pr-1.5 pl-3 shadow-[0_6px_20px_-8px_rgb(0_0_0/0.3)]">
+				<span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{node.placeholder ?? node.voice.label ?? "Tap the microphone to start"}</span>
+				<MicButton node={node} large />
+			</div>
+		);
 	const sendButton = (text: () => string) => (
 		<Button
 			size="icon-sm"
@@ -141,6 +163,7 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
 					className="h-8 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground disabled:opacity-60 sm:text-sm"
 				/>
 				{!focused && !draft && hint}
+				{mic}
 				{sendButton(() => draft)}
 			</div>
 		);
@@ -190,6 +213,7 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
 				/>
 				<div className="flex items-center justify-end gap-2 pr-0.5 pl-2.5">
 					<span className={cn("mr-auto truncate max-sm:hidden text-xs text-muted-foreground transition-opacity duration-200", open ? "opacity-100" : "opacity-0")}>Markdown · ⌘↵ to send</span>
+					{mic}
 					{sendButton(() => box.current?.text() ?? draft)}
 				</div>
 			</div>

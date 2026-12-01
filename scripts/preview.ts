@@ -11,6 +11,7 @@ import { ChangeJournal } from "../src/bun/journal";
 import { History, MAINTENANCE_MS, historyRoute } from "../src/bun/history";
 import { HistoryService, recordRestore } from "../src/bun/history-service";
 import { EventRoutes } from "../src/bun/event-routes";
+import { VoiceRoutes } from "../src/bun/voice-routes";
 import { PackageManager } from "../src/bun/packages";
 import { PluginManagerService } from "../src/bun/plugin-manager-service";
 import { pluginAsset } from "../src/bun/plugin-assets";
@@ -97,12 +98,14 @@ const secrets = new SecretStore(
   process.env.PREVIEW_KEYCHAIN === "1" ? new KeychainBackend() : new MemorySecretBackend(),
   profileKey(root, configDir(homedir(), {})),
 );
+const sourceDirs = (process.env.PREVIEW_PLUGIN_DIRS ?? "").split(":").filter(Boolean);
 const host = new PluginHost({
   agentCommand: () => agentCommand,
   sandbox,
   secrets,
-  dirs: [],
-  registryRoot: root,
+  // `PREVIEW_PLUGIN_DIRS=/a:/b` runs these plugin folders from source instead of the installed ones.
+  dirs: sourceDirs,
+  registryRoot: sourceDirs.length ? undefined : root,
   bun: process.execPath,
   host: { name: "Toolbelt preview", version: pkg.version },
   data: join(root, "data"),
@@ -190,6 +193,12 @@ agentCommand = agents.command;
 const icons = new FileIcons(join(root, "cache/icons"));
 /** The browser tab that sent each recent plugin event. */
 const eventClients = new EventRoutes<RemoteClient>();
+/** Voice sessions (`ui.voice`) and the tab holding each, as the app routes them. */
+const voice = new VoiceRoutes<RemoteClient>(host, {
+  send: (client, message) => client.send("voice", message),
+  broadcast: (message) => broadcast("voice", message),
+});
+const actorOf = (client: RemoteClient) => ({ kind: "person" as const, via: "remote" as const, ...(client.device ? { device: client.device.name } : {}) });
 // Replaced by the server's broadcast once it listens.
 let broadcast: (name: string, payload: unknown) => void = () => {};
 // The server's connections, once it listens.
@@ -240,6 +249,7 @@ host.subscribe({
     client?.send("navigate", { plugin, screen, selection: select ? { item: select } : undefined });
   },
   settled: (event) => settling.get(event.id)?.(event),
+  voice: (_plugin, message) => voice.fromPlugin(message),
 });
 host.start();
 manager.start({ scheduledChecks: !developmentProfile });
@@ -481,6 +491,7 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
     eventClients.record(host.event(p.plugin, p.surface, p.name, p.payload, previewActor(client)), client);
     return true;
   },
+  voiceStart: (p, client) => voice.start(client, actorOf(client), p),
   restartPlugin: async (p) => (await host.restart(p.plugin), true),
   settings: () => ({
     ...settings,
@@ -563,10 +574,12 @@ const server = startRemoteServer({
     if (!handler) throw new Error(`Unknown method ${method}`);
     return handler(params, client);
   },
-  message: (_client, name, payload) => {
+  message: (client, name, payload) => {
     if (name === "selectionChanged") broadcast("selectionChanged", payload);
+    else if (name === "voiceAudio" || name === "voicePlayed" || name === "voiceStop") voice.message(client, name, payload);
   },
   closed: (client) => {
+    voice.viewClosed(client);
     for (const k of client.opened) host.close(...(k.split("\n") as [string, string]));
   },
 });

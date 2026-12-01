@@ -759,15 +759,22 @@ export type Dialog = {
 
 /** A message in a `conversation`. */
 export type Message = {
-	role: "user" | "assistant" | "tool" | "system";
+	/** `thought`: the agent's reasoning, folded into its work (capability `ui.conversation-steps`). */
+	role: "user" | "assistant" | "tool" | "system" | "thought";
 	/** Who wrote it ("you", "claude"). */
 	author?: string;
-	/** Markdown for user/assistant messages; a one-line summary for tools. */
+	/** Markdown for user/assistant messages and thoughts; a one-line summary for tools. */
 	text: string;
+	/** When it started (epoch ms). Steps with times let the chat say how long the work took. */
 	at?: number;
-	/** Tool calls: the tool's name and, optionally, its input/output (shown on request). */
-	tool?: { name: string; detail?: string };
+	/**
+	 * Tool calls: the tool's name and, optionally, its input/output (shown on request). `status`
+	 * (capability `ui.conversation-steps`): `waiting` is for the person's approval.
+	 */
+	tool?: { name: string; detail?: string; status?: ToolStatus };
 };
+
+export type ToolStatus = "running" | "done" | "failed" | "waiting";
 
 /**
  * A suggestion an ask bar offers while it's empty: clicking it sends the action `id`. Consecutive
@@ -776,6 +783,14 @@ export type Message = {
  * `group`, `meta` and `metaAt` (ToolBelt 0.7.1 or newer shows them).
  */
 export type Suggestion = { id: string; label: string; icon?: string; group?: string; meta?: string; metaAt?: number };
+
+/**
+ * A floating window's ring ("context 38% full"): `value` from 0 to 1 fills it clockwise, `tone`
+ * colors it (amber for `warning`, red for `danger`), and `busy` moves a highlight around it
+ * while something is in progress. `label` (and `detail`, a quieter second line) is its tooltip
+ * and its accessible name. It does nothing when pressed.
+ */
+export type Meter = { value: number; label: string; detail?: string; tone?: "default" | "warning" | "danger"; busy?: boolean };
 
 export type Node =
 	| { type: "stack"; direction?: "row" | "column"; gap?: number; children: Node[] }
@@ -787,7 +802,8 @@ export type Node =
 	 * empty, and other children show above the input. `mode: "panel"` draws the title bar and the
 	 * children below it. Switching mode animates; the size the person gives the panel is kept.
 	 * `busy` spins the sidebar item while the window is minimized, and when it ends while minimized
-	 * the item shows a dot until the window opens.
+	 * the item shows a dot until the window opens. `meter` (capability `ui.floating-meter`; older
+	 * hosts refuse it) draws a small ring before the actions, in both modes.
 	 */
 	| {
 			type: "floating";
@@ -795,6 +811,7 @@ export type Node =
 			subtitle?: string;
 			actions?: Action[];
 			busy?: boolean;
+			meter?: Meter;
 			suggestions?: Suggestion[];
 			children: Node[];
 	  }
@@ -967,8 +984,15 @@ export type Node =
 	 * logical lines, not ones already wrapped. Fills the space it gets; ⌘+ / ⌘- zoom its text.
 	 */
 	| { type: "terminal"; id: string; lines: string[]; follow?: boolean; empty?: string }
-	/** A chat between a person and an agent: messages as bubbles, tool calls as compact rows. */
-	| { type: "conversation"; id: string; messages: Message[]; empty?: string }
+	/**
+	 * A chat between a person and an agent. Each question's work (tool calls, thoughts, what the
+	 * agent said between them) folds under "Worked for 12s" above its answer; it stays open while
+	 * the agent works. `working` (capability `ui.conversation-steps`) says the last question is
+	 * still being worked on; without it the host guesses from the last step.
+	 * `more`: earlier messages the plugin left out; the host draws it as a button above the first
+	 * message, and the list keeps its place when they arrive.
+	 */
+	| { type: "conversation"; id: string; messages: Message[]; empty?: string; more?: Action; working?: boolean }
 	/**
 	 * Dated Markdown notes in the order given, with a rail down the side (capability
 	 * `ui.timeline`). ↑/↓ move between entries and an action's `key` runs it on the focused
@@ -995,7 +1019,7 @@ export type Node =
 	 * an unsent draft is kept while the window is open. Markdown on several lines, sent with ⌘↵;
 	 * with `single`, one line sent with ↵. `key` focuses it from the rest of the surface.
 	 */
-	| { type: "composer"; id: string; action: Action; placeholder?: string; single?: boolean; key?: string }
+	| { type: "composer"; id: string; action: Action; placeholder?: string; single?: boolean; key?: string; voice?: ComposerVoice }
 	/**
 	 * Capability `ui.history`: a row's per-record history (docs/plugins.md, "The history element"),
 	 * meant for a row's details (`pane`). The host fills it before the tree goes anywhere: a
@@ -1022,6 +1046,35 @@ export type Node =
 	 * links (opened in the browser). Raw HTML is shown as text, never interpreted.
 	 */
 	| { type: "markdown"; text: string };
+
+/**
+ * Capability `ui.voice`: what a voice conversation on a composer is doing. The host draws it as the
+ * voice strip in place of the text box, on every screen showing the composer.
+ */
+export type VoiceState = "listening" | "holding" | "thinking" | "speaking" | "waiting";
+/**
+ * Capability `ui.voice`: a composer the person can talk to. The host draws a microphone button
+ * beside the box (and ⌘⇧ plus a floating window's shortcut letter starts it); tapping it opens the
+ * microphone on that device and starts a voice session (`voice-start`). Audio streams as
+ * `voice-audio` messages; the plugin decides what was said and answers with its own `voice-audio`.
+ * Only one device holds a plugin's microphone at a time.
+ */
+export type ComposerVoice = {
+  /** The microphone button's tooltip. Default "Talk". */
+  label?: string;
+  /** The conversation's state, while one is on. */
+  state?: VoiceState;
+  /** The strip's second line (default: one per state, such as "Talk to interrupt"). */
+  hint?: string;
+  /** The words heard so far in the person's turn, shown above the strip. */
+  words?: string;
+  /** A short note above the strip, such as "Not answered: “mm-hmm”", with an optional action. */
+  note?: { text: string; action?: Action };
+  /** The strip only, without a text box (say, recording a voice sample in settings). */
+  only?: boolean;
+};
+/** Why a voice session stopped on the host's side: the person ended it, or its device went away. */
+export type VoiceStopReason = "person" | "lost";
 
 export type HostMessage =
 	| { type: "prepare"; requestId: string; reason: string }
@@ -1056,7 +1109,27 @@ export type HostMessage =
 	 * The answer to the plugin's `secret` request (capability `secrets`): `value` for `get` (null
 	 * when there's no such secret), `exists` for `has`, or why it failed.
 	 */
-	| { type: "secret"; requestId: string; ok: boolean; value?: string | null; exists?: boolean; error?: string };
+	| { type: "secret"; requestId: string; ok: boolean; value?: string | null; exists?: boolean; error?: string }
+	/**
+	 * Capability `ui.voice`: the person tapped a composer's microphone on one device (`via`,
+	 * `device`). Its audio follows as `voice-audio`, mono PCM16 at `rate` Hz, until `voice-stop` or
+	 * the plugin's `voice-end`.
+	 */
+	| { type: "voice-start"; session: string; surface: string; instance: string; composer: string; rate: number; via: "window" | "popover" | "remote"; device?: string }
+	/** Microphone audio: base64 of little-endian PCM16 samples at the session's rate. */
+	| { type: "voice-audio"; session: string; pcm: string }
+	/**
+	 * A clip the plugin sent finished playing (`played`) or was cut short (`stopped`, by
+	 * `voice-flush` or the session ending). Times are the host's clock (ms since the epoch).
+	 */
+	| { type: "voice-played"; session: string; clip: string; outcome: "played" | "stopped"; startedAt?: number; endedAt: number }
+	/**
+	 * The person muted the microphone (`on`) or unmuted it. No audio arrives while muted, and the
+	 * session stays on: a plugin that ends quiet conversations shouldn't count the muted time.
+	 */
+	| { type: "voice-mute"; session: string; on: boolean }
+	/** The session ended on the host's side; the microphone is closed. */
+	| { type: "voice-stop"; session: string; reason: VoiceStopReason };
 
 export type PluginMessage =
 	/** `declarations`: its views, actions, forms and history (`Declarations`). */
@@ -1101,7 +1174,19 @@ export type PluginMessage =
 	 * Read, write or delete one of the plugin's secrets in the Keychain (capability `secrets`,
 	 * declared in the manifest). `value` only for `set`. Answered by a host `secret` message.
 	 */
-	| { type: "secret"; requestId: string; op: "get" | "has" | "set" | "delete"; name: string; value?: string };
+	| { type: "secret"; requestId: string; op: "get" | "has" | "set" | "delete"; name: string; value?: string }
+	/**
+	 * Capability `ui.voice`: play audio on the session's device. A `clip` (such as one sentence) is
+	 * one or more chunks, base64 of mono little-endian PCM16 at `rate` Hz, played back to back;
+	 * `last` on its final chunk, so the host can report it with `voice-played`.
+	 */
+	| { type: "voice-audio"; session: string; clip: string; pcm: string; rate: number; last?: boolean }
+	/** Play quieter (someone is talking over it) or at full volume again. */
+	| { type: "voice-duck"; session: string; on: boolean }
+	/** Stop playing now and drop the audio not played yet. */
+	| { type: "voice-flush"; session: string }
+	/** End the conversation: the host closes the microphone and plays its closing tone. */
+	| { type: "voice-end"; session: string };
 
 /**
  * Events Toolbelt sends, by `name`. The renderer builds every payload with `payloadFor`

@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import pkg from "../package.json";
 import config from "../electrobun.config";
+import { MICROPHONE_USAGE } from "./info-plist";
 
 const build = join(process.cwd(), config.build.buildFolder);
 if (process.env.TOOLBELT_VARIANT === "dev" && process.platform === "darwin") {
@@ -25,7 +26,7 @@ if (process.platform === "darwin" && existsSync(build)) {
             if (!app.isDirectory() || !app.name.endsWith(".app")) continue;
             const plist = join(directory, app.name, "Contents/Info.plist");
             const commit = process.env.TOOLBELT_SOURCE_COMMIT || Bun.spawnSync(["git", "rev-parse", "--short=7", "HEAD"]).stdout.toString().trim();
-            for (const [key, value] of [["NSHumanReadableCopyright", "Copyright NetSense LLC."], ["CFBundleVersion", commit], ["CFBundleShortVersionString", pkg.version]]) {
+            for (const [key, value] of [["NSHumanReadableCopyright", "Copyright NetSense LLC."], ["CFBundleVersion", commit], ["CFBundleShortVersionString", pkg.version], ["NSMicrophoneUsageDescription", MICROPHONE_USAGE]]) {
                 const metadata = Bun.spawnSync(["/usr/bin/plutil", "-replace", key!, "-string", value!, plist]);
                 if (metadata.exitCode !== 0) throw new Error(`Couldn't set ${key} in ${app.name}`);
             }

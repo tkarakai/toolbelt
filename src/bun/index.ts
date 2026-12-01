@@ -28,6 +28,7 @@ import {
 import { resolveSandbox } from "./sandbox";
 import type { DevelopmentRequest } from "../shared/development";
 import { PluginHost, configDir, type PersonActor } from "./host";
+import { VoiceRoutes } from "./voice-routes";
 import { ChangeJournal } from "./journal";
 import { History, MAINTENANCE_MS, historyRoute } from "./history";
 import { HistoryService, recordRestore } from "./history-service";
@@ -296,6 +297,11 @@ const remoteViews = new WeakSet<View>();
 const remoteDevices = new WeakMap<View, string>();
 /** The view that sent each recent plugin event: its navigation goes back there. */
 const eventViews = new EventRoutes<View>();
+/** Voice sessions (`ui.voice`) and the view holding each. */
+const voice = new VoiceRoutes<View>(host, {
+  send: (view, message) => views.has(view) && view.send.voice(message),
+  broadcast: (message) => views.forEach((v) => v.send.voice(message)),
+});
 /** Who an event from this view comes from, for the host's records. */
 /** A tree as a view gets it: paired devices' without Revert in `history` nodes (src/bun/history-node.ts). */
 function treeFor<T>(view: View, tree: T): T {
@@ -379,6 +385,7 @@ function requestHandlers(view: () => View): RequestHandlers {
           eventViews.record(host.event(plugin, surface, name, payload, actorOf(view())), view());
           return true;
         },
+        voiceStart: (params) => voice.start(view(), actorOf(view()), params),
         openUrl: ({ url }) =>
           /^(https?:|mailto:)/i.test(url) && Utils.openExternal(url),
         restartPlugin: async ({ plugin }): Promise<true> => {
@@ -469,6 +476,10 @@ function makeRPC() {
         },
         debugReport: ({ id, value }) => debugReport(id, value),
         quit: () => Utils.quit(),
+        voiceAudio: (payload) => voice.message(rpc, "voiceAudio", payload),
+        voicePlayed: (payload) => voice.message(rpc, "voicePlayed", payload),
+        voiceMute: (payload) => voice.message(rpc, "voiceMute", payload),
+        voiceStop: (payload) => voice.message(rpc, "voiceStop", payload),
       },
     },
   });
@@ -478,6 +489,8 @@ function makeRPC() {
 }
 
 function releaseView(rpc: View) {
+  // A closed window or a dropped connection lets go of its microphone.
+  voice.viewClosed(rpc);
   for (const key of opened.get(rpc) ?? []) {
     const [plugin, surface] = key.split("\n");
     host.close(plugin, surface);
@@ -513,6 +526,8 @@ host.subscribe({
     }
     if (event.actor.kind === "person" && event.actor.via !== "remote") showWindow(plugin, screen, selection);
   },
+  // Voice goes only to the view holding the session.
+  voice: (_plugin, message) => voice.fromPlugin(message),
 });
 
 // ── remote access (docs/remote-access.md) ───────────────────────────────
@@ -557,10 +572,14 @@ const remoteAccess = new RemoteAccess({
       if (!handler) throw new Error(`Unknown method ${method}`);
       return handler(params);
     },
-    message: (_client, name, payload) => {
+    message: (client, name, payload) => {
       if (name === "selectionChanged")
         views.forEach((view) => view.send.selectionChanged(payload as never));
       else if (name === "quit") Utils.quit();
+      else if (name === "voiceAudio" || name === "voicePlayed" || name === "voiceMute" || name === "voiceStop") {
+        const entry = remoteClients.get(client.id);
+        if (entry) voice.message(entry.view, name, payload);
+      }
     },
   },
 });

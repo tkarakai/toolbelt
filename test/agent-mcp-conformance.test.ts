@@ -473,5 +473,17 @@ describe("MCP conformance: acting", () => {
 			expect(audit.at(-1)).toMatchObject({ outcome: "denied", approval: "cancelled", effect: "destructive", rows: 1 });
 			expect((await acting.state()).removed).toEqual([]);
 		});
+
+		test(`${era}: showing a screen reports progress while it waits for the person, as changes do`, async () => {
+			const { send, client } = await connect(initialize);
+			const id = `show-${era}`;
+			const start = client.notifications().length;
+			send({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "show_screen", arguments: { plugin: "errands", screen: "list" }, ...meta({ progressToken: `show-${era}` }) } });
+			await until(() => acting.agents.core.state().approvals.some((a) => !a.change), 4000, "the screen approval");
+			const progress = await until(() => client.notifications().slice(start).find((n) => n.method === "notifications/progress" && (n.params as { progressToken?: string }).progressToken === `show-${era}`), 4000, "progress");
+			expect(progress.params).toMatchObject({ message: "Waiting for your approval in ToolBelt" });
+			send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "done testing" } });
+			await until(() => !acting.agents.core.state().approvals.length, 4000, "the dialog to go");
+		});
 	}
 });
