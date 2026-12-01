@@ -20,7 +20,7 @@ JSON-lines and do not inject browser JavaScript, HTML or React components.
 | Protocol, manifest/capabilities and runtime validation | `src/shared/protocol.ts`, `package.ts`, `validation.ts`, `rpc.ts` |
 | Action resolver: event payloads and the check of every person's event | `src/shared/actions.ts`, `PluginProcess.personEvent` in `src/bun/host.ts` |
 | Change journal: every change made through a plugin's screens | `src/bun/journal.ts`, `PluginProcess.changeOf` in `src/bun/host.ts` |
-| History: snapshots of plugin data in a store of pieces | `src/bun/history.ts` (when), `src/bun/history-store.ts` (the store), `PluginProcess.holdEvents` in `src/bun/host.ts` |
+| History: snapshots of plugin data in a store of pieces, restore, the History screen | `src/bun/history.ts` (when), `src/bun/history-store.ts` (the store), `src/bun/history-service.ts` (screen, restore, preview), `PackageManager.restoreData` in `src/bun/packages.ts`, `src/ui/History.tsx`, `src/shared/history.ts`, `PluginProcess.holdEvents` in `src/bun/host.ts` |
 | Public author SDK and fake-host tools | `src/sdk/`, packaged by `scripts/build-sdk.ts` |
 | Main window, popover, manager and renderer | `src/ui/App.tsx`, `Popover.tsx`, `PluginManager.tsx`, `renderer/` |
 | Plugin development mode | `src/bun/development.ts`, `src/shared/development.ts`, `src/ui/Development.tsx` |
@@ -72,13 +72,13 @@ A development profile's `profile.json` records whether it is sandboxed.
 | `agent.sock` | The agent interface's Unix socket while it is on (config folder, not the development profile) |
 | `agent-audit.jsonl` | Every agent operation, append-only ([agent-interface.md](agent-interface.md)) |
 | `journal/changes-<YYYY-MM>.jsonl` | Every change made through a plugin's screens, one file per month, append-only and hash-chained across files; `journal/changes.jsonl`, from before monthly files, is the first file (see "Change journal") |
-| `history/<id>/` | Snapshots of the plugin's data folder: `pieces/`, `snapshots/` and, while one is taken, `staging/` (mode 0700; see "History") |
+| `history/<id>/` | Snapshots of the plugin's data folder: `pieces/`, `snapshots/`, `restore.json` (the latest restore) and, while one is taken, `staging/`; per-record history in `records.sqlite` (mode 0600, with its `-wal` and `-shm`) (mode 0700; see "History") |
 | `views.json` | The person's view (search, filters, sort, controls) of each plugin surface, saved by the host ([plugins.md](plugins.md#views)) |
 | `plugins/registry.json` | Source bindings, active selections, channel, enabled/removal/data state, history and update schedule |
 | `plugins/packages/<id>/<version>-<hash>/` | Verified package files; plugins treat them as immutable |
 | `plugins/staging/` | Incomplete package extraction; never runtime discovery |
 | `plugins/candidates/` | Expiring pending-approval package leases |
-| `plugins/transactions/` | Durable upgrade/deletion journals and staged data |
+| `plugins/transactions/` | Durable upgrade, restore and deletion journals and staged data |
 | `plugins/leases/<id>/` | Live helper PID leases pinning package versions |
 | `data/<id>/` | Current writable managed plugin data |
 | `backups/<id>/<transaction>/` | Managed-data recovery snapshots |
@@ -127,6 +127,20 @@ trees may use, with their effects), replaced by `declarations` messages. Plugin 
 complete render trees, badges, toasts, clipboard requests, screen navigation and event results.
 stdout is protocol only; stderr is diagnostic output.
 
+**Voice** (`ui.voice`, [plugins.md](plugins.md#voice)). A view's `voiceStart` request (the person
+tapped a composer's microphone) reaches `PluginHost.voiceStart`, which opens a session when the
+plugin declares the capability, is running, its person tree shows that composer with `voice`, and no
+other view holds its microphone (one session per plugin); the plugin gets `voice-start`.
+`VoiceRoutes` (`src/bun/voice-routes.ts`, used by the app's `index.ts` and the browser preview)
+records the view that started it: only that view's `voiceAudio`, `voicePlayed` (times moved onto
+the Mac's clock) and `voiceStop` reach the plugin, and the plugin's `voice-audio`, `voice-duck`,
+`voice-flush` and `voice-end` go to that view alone, as `voice` messages. Every view hears `held`
+when a plugin's microphone is taken or released. A view that closes or disconnects stops its
+sessions (`lost`); a plugin that stops, fails or exits ends its session for the view. The renderer
+(`src/ui/lib/voice.ts`) captures 16 kHz PCM16 through an AudioWorklet in 60 ms chunks and plays
+the plugin's clips through Web Audio; `src/ui/renderer/voice.tsx` draws the microphone button and
+the voice strip. Microphone audio is never logged; the diagnostic log shows a chunk's length.
+
 **Event ids and results.** `PluginHost.event(plugin, surface, name, payload, actor)` returns the
 id it gave the event (null when the event was refused). The actor is `{ kind: "person", via:
 "window" | "popover" | "remote", device? }` or, for an agent, `{ kind: "agent", client, session,
@@ -168,6 +182,7 @@ effects ignored (`invalidate`, `badge`, `toast`, `copy`, `navigate`, `declare`, 
 
 The host validates every message, tree and host action payload. Limits include a 4 MiB frame,
 32 levels, 50,000 tree values/nodes, 120 messages and 16 MiB per second, 30 renders per second per instance (every open view re-renders on an invalidation),
+100 voice messages per second (their own budget) with base64 audio chunks of at most 64 KiB,
 and 64 KiB bounded log handling. Handshake and prepare deadlines are 10 seconds; migration
 completion is bounded to 60 seconds. Archive limits are 64 MiB compressed, 256 MiB expanded
 and 10,000 entries. `src/shared/package.ts` is authoritative for limits.
@@ -383,7 +398,7 @@ drawer row of a pane field; toast buttons name none). The change rides with the 
 `settled`, and `PluginHost` hands every settled event to the journal before its listeners. View
 events, `select`, `dialog-close`, `view` actions, `view` forms (dialog drafts) and page controls
 the SDK keeps in the view change no data and aren't journaled; the action that saves a draft is.
-`reorder` (a row moved, often into another section) has no declaration in protocol 3 but changes data, so it is journaled as a `write` naming the moved row. Changes a plugin makes on its own (timers, sync) have no event and aren't
+`reorder` (a row moved, often into another section) has no declaration in protocol 3 but changes data, so it is journaled as a `write` naming the moved row. ToolBelt journals its own changes to a plugin's data too: a restore (see "History") is `toolbelt:restore`, a revert `toolbelt:revert`. Changes a plugin makes on its own (timers, sync) have no event and aren't
 journaled. Every actor is: the window, the popover, paired devices and agents' sessions.
 
 **Entries.** One JSON line per change, written once the event settles (`JournalEntry` in
@@ -391,7 +406,7 @@ journaled. Every actor is: the window, the popover, paired devices and agents' s
 (`{ kind: "person", via: "window" | "popover" | "remote", device? }` or `{ kind: "agent", client,
 session, mode }`), `plugin`, `surface`, `name`, `effect`, `rows?`, `approval?` (`none`, `grant`
 or `once`, agents only), `outcome` (`ok`, `not-handled`, `error`, `no-answer`, as `settled` has
-it), `error?` (the plugin's message, at most 500 characters) and `hash`. Entries never contain
+it), `error?` (the plugin's message, at most 500 characters), `snapshot?`, `revert?` and `hash`. A restore's entry (`ChangeJournal.host`, written and synced when the restore stands) has `name` `toolbelt:restore`, `surface` `toolbelt:history`, effect `write`, outcome `ok`, the person as actor, `event` the restore's transaction id and `snapshot` the snapshot restored; it follows the same chain and canonical form. A revert's entry (also `ChangeJournal.host`, written when the revert's events settle) has `name` `toolbelt:revert`, `surface` `toolbelt:history`, effect `write`, the person as actor, `rows` (the rows it tried), outcome `ok` (every record asked for was put back) or `error` (with which weren't and why), and `revert: { seq, records }`: the entry reverted and the ids of the records sent to the plugin. Entries never contain
 `text`, field values, row titles or the plugin's result `data`. Lines are in the order events
 settled.
 
@@ -399,7 +414,9 @@ settled.
 same actor, with the same outcome, sent within 10 s (`COALESCE_MS`) of the first one, are one
 entry. The journal holds that entry until its window closes, another entry is written, or
 `flush`; an event with another outcome starts a new entry. The entry keeps the first event's
-`event` and `at` (when the edit began) and takes the latest event's `error`.
+`event` and `at` (when the edit began) and takes the latest event's `error`. The held entry keeps
+the settled events it covers, and `ChangeJournal.written` gets them with the entry once it's
+written (per-record history keeps their records under its `seq`; see "History").
 
 **Why entries carry no content.** The journal answers who changed what, when, and with what
 approval; it is not a copy of the data. The host does see some content (a field event's value,
@@ -460,16 +477,20 @@ newline and the chain continues from the last complete entry, so the next start 
 `torn` line the chain continues past. The chain reveals edits by the person's own account; it can't
 prevent them, and removing the newest entries can't be told from never having written them.
 
-**Reading.** Only the debug API (`/journal`, see [maintenance.md](maintenance.md#debugging)), which
-reads the newest entries across files, and tests read it. No operation, for agents, the person, the debug API, the CLI, renderer RPC or
-remote clients, edits or deletes entries. The person's views of it come with the History wave.
+**Reading.** The History screen (the `history` request, newest first, filtered by plugin and by
+who, paged by `seq`; see "History"), the restore preview (`since`: a plugin's entries after a seq),
+the debug API (`/journal`, see [maintenance.md](maintenance.md#debugging)), which reads the newest
+entries across files, agents' `read_history` (with each entry's records) and tests read it. No operation, for agents, the person, the debug API, the
+CLI, renderer RPC or remote clients, edits or deletes entries.
 
 ## History
 
 `History` (`src/bun/history.ts`) snapshots each plugin's data folder into `history/<id>/` (mode
 0700, beside `data/<id>/`), a store of pieces (`PieceStore`, `src/bun/history-store.ts`). The host
-manages it; plugins only declare what to leave out. Restoring and per-record history come later
-([plans/history.md](../plans/history.md)).
+manages it; plugins only declare what to leave out. The person restores a plugin's data from a
+snapshot on the History screen (below). Per-record history (below) keeps what each change did,
+row by row, in `history/<id>/records.sqlite`, and reverts one change. People see it in a row's
+`history` node and on the History screen; agents read it with `read_history` (below).
 
 **When.** `PluginHost` hands every settled event to the history after the journal. A journaled
 change (any outcome but `not-handled`) schedules a `change` snapshot once the plugin has been
@@ -480,7 +501,7 @@ its data folder's files (paths, sizes, modification times) with its newest snaps
 ToolBelt wasn't running. Changes a plugin makes on its own between events are in the next
 snapshot. Before an upgrade, the package manager's `snapshot` hook takes an `upgrade` snapshot of
 the stopped plugin's data (after it stops, before the data is copied to transaction staging) and
-waits only for the clone. `restore` is reserved for restores. Quitting drops a pending change
+waits only for the clone. Before a restore swaps the data, it takes a `restore` snapshot (below). Quitting drops a pending change
 snapshot; the next start's comparison takes it. A plugin that declares `history: { snapshots:
 false }` gets none.
 
@@ -532,8 +553,9 @@ checking every piece, for restore.
 once a day (`History.pruneAll`):
 
 1. keeps every snapshot from the last 24 hours, the newest of each hour (local time) for 7 days and
-   the newest of each day for 30 days (`retained`), and always the newest snapshot (restore will
-   add protected ones);
+   the newest of each day for 30 days (`retained`), and always the newest snapshot, the snapshots
+   taken before the latest restore and before a pending one (`restore.json`'s `latest.before` and
+   `pending.before`) and any snapshot a restore is using (`History.protectedSnapshots`);
 2. while the plugin's pieces and lists are over its cap (`settings.json` `history.capBytes`, 1 GiB
    by default), deletes its oldest snapshots, never the newest;
 3. deletes the lists first (synced), then every piece no remaining list uses, temporary files and
@@ -547,8 +569,187 @@ Removing a plugin with its data deletes `history/<id>/` too (the package manager
 `deleteHistory` hook, after the plugin's queued snapshot work, and again on startup recovery of an
 interrupted deletion): snapshots hold the data's content.
 
+**Restore.** `HistoryService.restore` (src/bun/history-service.ts) restores a plugin to one of its
+restore points: an installed plugin's readable snapshots whose data schema it reads (`data.supports`)
+or converts with its migration (an older schema); a newer schema, or an older one without a
+migration, isn't offered (`restoreMigration`), nor a plugin that declares `snapshots: false`.
+`History.restoreSource` hands `PackageManager.restoreData` what it needs, and the restore runs as
+a managed-data transaction like an upgrade's, inside the plugin's package operations and its
+history queue (`exclusive`), so no snapshot or prune overlaps it and the restored snapshot can't be
+pruned meanwhile:
+
+1. Verify the installed package's bytes; refuse while command-line helpers hold its package.
+   Journal the transaction (`plugins/transactions/<tx>/journal.json`, `kind: "restore"`, the
+   snapshot, the actor, `at`, the installed record as both `old` and `next`).
+2. Ask the plugin to prepare (reason `restore`); a refusal leaves it running and untouched, and
+   the screen shows its reason.
+3. Stop it and take the `restore` snapshot of the current data (in the queue already, so it's taken
+   directly; it waits for the cut and fails the restore if it fails, so a restore can always be
+   undone). `restore.json` (`{format, latest?, pending?}`, each `{at, restored, before}`, written
+   durably) records it as `pending`, keeping the latest restore that stood as it was.
+4. Copy the data to the recovery backup, then `PieceStore.rebuild` the snapshot into transaction
+   staging (checking every piece) and copy in the current excluded folders (the snapshot's and the
+   current declaration's) as they are.
+5. For an older schema, run the plugin's migration on the staged data (`sourceDir` a copy of the
+   rebuilt snapshot), as an upgrade does.
+6. Start the plugin on the staged data in `probe` mode, then swap with the upgrade's `promote`
+   (synced staged tree, `promoting` phase, renames with synced parents) and start it in `active`
+   mode if it's enabled. If the restored data's schema differs from the registry's `dataSchema`,
+   update it. Journal `committed`, then call the `restored` hook (`recordRestore`): the pending mark
+   becomes `latest`, and the `toolbelt:restore` change journal entry is written ("Change journal").
+   Delete the backup and the transaction.
+
+A failure before `committed` stops the plugin, puts the data from before back, the registry's
+`dataSchema` too, drops the pending mark (the latest restore's `before` keeps its protection) and
+starts the plugin again. Startup recovery (`PackageManager.recover`) treats an
+interrupted restore as an upgrade's data: `prepared` changed nothing, `promoting` renames
+`previous` back (or copies the backup), and only the data schema is put back, never the whole
+registry record, and the pending mark stays (still protected) until the next restore; a
+`committed` restore stands, and recovery calls `restored` again (`recovered`), which makes the mark
+`latest` if it's still pending and journals the restore unless an entry with its transaction id is
+in the journal already (searching every file). Crash tests kill a restore at each
+boundary (`snapshot-synced`, `candidate-synced`, `previous-renamed`, `candidate-promoted`,
+`journal-committed`, `restore-journaled`). Restores never touch Keychain secrets, settings, saved
+views, the journal or the history itself.
+
+**The History screen** (`src/ui/History.tsx`, opened from History in the sidebar; route
+`#/_history`) is the Mac window's only: the `history` request is refused for paired devices. It
+shows journal breaks from the start check, each plugin's snapshots with **Restore…**, and the
+journal newest first with filters by plugin and by who (you, paired devices, any agent or one
+agent). The journal holds ids only, so `HistoryService.entries` adds what the plugin's person
+screens, as last rendered, call the action (`label`), the form field (`field`) and the rows
+(`titles`): `PluginHost.screenNames` reads them with `screenNames` (`src/shared/actions.ts`), and the
+service remembers them while ToolBelt runs (up to 5,000 per kind and plugin), so a row deleted or
+filtered out keeps the title it had. Unnamed ids read as words (`src/ui/lib/history-names.ts`). Each
+entry also gets how many records it has, how many can still be reverted and how many were reverted
+since (`records`, `revertible`, `revertedRecords`: one `RecordStore.summaries` query per plugin and
+page), an agent's its `event` id, and a
+`toolbelt:revert` the change it reverted (`reverted`: its seq, time, name, label and field, two
+levels deep), so it reads "Reverted “Snooze”" and points to that change (**Show that change**
+opens, scrolls to and flashes it when it's listed). An entry opens to its records (`records`
+request by `seq`: row, field, `from → to`) and, for an agent's change, to the agent's audit
+entries that sent its event (`AuditFilter.event`, within 6 minutes of it), with **Open in Agents ›
+Activity**, which opens that tab filtered to them (`src/ui/lib/activity-link.ts`). An open entry
+with revertible records has **Revert…**: it confirms, reverts what of the entry wasn't put back
+already (`revert` request), and says which records weren't put back and why. A revert that put
+back some records and not others reads **Partly done**.
+**Restore…** picks a time with the date-time field and offers the newest restore point at
+or before it, with the others in that minute selectable; its preview (`HistoryService.preview`)
+counts the plugin's journal entries after the snapshot's `seq` that went through (outcome `ok` or
+`no-answer`; a failed or unhandled event reported no change)
+by you, paired devices and each agent, and lists the `external` ones as not undone. Settings →
+Plugins → History has the size cap (`history.capBytes`), each plugin's snapshot and record sizes
+(`recordBytes`) and **Delete history…** (`History.delete`: the whole `history/<id>/`, never the journal). A `historyChanged`
+message tells open screens to reload after a restore, a deletion or a cap change.
+
+**Per-record history** (`src/bun/history-records.ts`) is the journal with values: each record
+belongs to one journal entry (`seq`) and says which row (and field) a change touched, from what to
+what as display text, and whether it can be reverted. The journal stays value-free; records are
+kept like the plugin's data, deleted with it.
+
+- **From plugins.** A plugin's result may carry `records` (`RecordChange`: `row`, `kind`,
+  `field`, `from`, `to`, `sensitive`, `revert`; `ctx.recorded` in the SDK). `PluginProcess` checks
+  them with `checkRecords` (`src/shared/validation.ts`): at most 200; `row` and `field` 1–256
+  characters; `from` and `to` cut to 500 with …; `revert` JSON of at most 16 KB; unknown keys
+  dropped. A record that doesn't fit is dropped and logged, never the result. Records for a secret
+  field (one the event's tree has with that label or id, or any record of a secret field's event)
+  are refused. Only a handled result's records are kept (outcome `ok` or `error`), and only for a
+  journaled change: `settled` carries them, the journal holds them with a coalesced field entry,
+  and `ChangeJournal.written` hands them to `History.keep` once the entry has its `seq`. Records of
+  events that aren't journaled (view actions, selections) are ignored.
+- **From the host.** When `PluginProcess` sends a field event of a `write` form (or a revert's), it
+  takes a `FieldChange` from the tree the event was checked against (`fieldChangeOf`): the form,
+  field, label, drawer row (`""` for a form outside a drawer), the value before (the field's value
+  in that tree) and after, raw and as display text (`recordText`: option and tag labels, one line,
+  cut at 500). A field event whose plugin reported no records gets one record from it; coalesced
+  events make one record from the first value to the last, and none when they end where they
+  began. A field event that failed or got no answer records nothing. Secret fields (Keychain
+  `text` and `environment`) never get one. Sensitive `text` fields read `••••••`; the raw values
+  are kept only in the record's revert payload (`FieldRevert`: form, field, from, to).
+- **Storage.** `history/<id>/records.sqlite` (bun:sqlite, created 0600, WAL, incremental
+  auto-vacuum), table `records`: `id`, `seq`, `at`, `actor` (JSON), `surface`, `name` (the action
+  id or `form.field`: what reverts it), `source` (`field` or `plugin`), `row`, `kind`, `field`,
+  `from`, `to`, `sensitive`, `revert` (JSON), `revertible`, `reverted_by` (the `toolbelt:revert`
+  entry that put it back) and `reverts` (a revert's record: the entry it put back), indexed by row,
+  time and seq. A record put back can't be reverted again: a whole entry reverts only the rest. A
+  plugin record is revertible when the action was declared `revert: true` when it settled, the
+  record carries `revert` and the change wasn't `external`; a host field record always is. Records
+  a plugin reports for a field event aren't revertible (no action declares them). Sensitive text
+  is stored masked. `History.prunePlugin` prunes records in the same runs as snapshots (after each
+  snapshot, at start and daily): records older than 90 days (`RECORD_AGE_MS`), then the oldest
+  until the pages in use fit 100 MB (`RECORDS_CAP`), then `incremental_vacuum`. `History.delete`
+  (Delete history…, and removing a plugin with its data) closes the database before deleting the
+  folder. It lives outside `data/<id>/`, so restores never touch it; a restore makes no records.
+- **Failures.** Every `RecordStore` operation catches its own errors: a locked database (200 ms
+  busy timeout) or a damaged one is logged once per distinct error (`history: can't write …`),
+  counted in `status()` (`records.error`, `failures`), and the call records or returns nothing; the
+  journal entry and the event never wait on it. A damaged database (`SQLITE_CORRUPT`,
+  `SQLITE_NOTADB`) is renamed `records.damaged-<time>.sqlite` (replacing an earlier one) and the
+  next write starts a new one.
+- **Reads.** `HistoryService.records(plugin, { row | seq, before, limit })`: a row's records or a
+  journal entry's, newest first, paged by record id (the `records` history request, and
+  `GET /history/records`). Reads never return revert payloads, and sensitive values read masked.
+  `History.rowRecords` reads a row's page without creating a database. `History.keepRecords`,
+  pruning that deletes records and `History.delete` tell the plugin host (`HistorySource.recordsChanged`).
+
+**The `history` node** (capability `ui.history`; `src/bun/history-node.ts`) is a plugin's
+`{ type: "history", row, id?, title?, empty? }`, meant for a row's details. `PluginProcess` fills
+it when a render arrives, after `annotateSecrets` and before it keeps or sends the tree
+(`fillHistory`): the node is rebuilt from the plugin's keys with `records` (the row's newest 20,
+`HISTORY_PAGE`, as `HistoryNodeRecord`: id, seq, at, `by` without the agent's session, kind,
+field, from, to, `sensitive`, `revertible`, `reverted` for a change put back since and `reverts`
+for a revert's own record) and `more`, so a plugin can't supply records. Rows' pages
+are cached per process until `recordsChanged`, which clears the cache and refills every kept tree
+with history nodes and sends it again (filled trees are marked in a `WeakSet`, `hasHistory`), so
+timelines update without a render. Every destination gets the filled tree: the window and the
+popover as is; paired devices through `forDevice` (`index.ts` `treeFor`, the preview per
+connection), a copy made once per tree without `revertible`; agents through `snapshot`, read by
+`serialize.ts` (masked, newest first, pointing to `read_history` for older ones). The renderer
+(`renderer/HistoryTimeline.tsx`) draws a rail of records with who (`byWho`: You, the device's name,
+the agent's client), when and `recordText`; **Show more** asks `rowHistory` (every person's
+screen; `PluginHost.rowHistory` serves only rows the person's tree of that surface shows a history
+node for, without `revertible` for devices) and merges pages by id. **Revert** on a revertible
+record (never in read-only mode) confirms, sends the `history` request's `revert` for that record
+and shows the outcome in place (the popover has no toasts): the plugin's refusal, or the host's
+("…'s Title changed again since"). The history service refuses agents and paired devices whatever
+the caller.
+
+**Revert** (`HistoryService.revert(plugin, seq, actor, record?)`, the `revert` history request and
+`POST /history/revert`) puts back a journal entry's records (all of them, as a whole, or one), newest
+first, one revert at a time per plugin. Only the person on the Mac reverts: an agent actor or a
+paired device (`via: "remote"`) is refused by the service itself, whatever the caller. A record
+that isn't revertible, or whose entry reached outside (`external`), is refused with why.
+
+- **A form field's record:** the service opens the record's surface in an instance of the host's
+  own (`toolbelt:revert:<uuid>`), with the person's view and, if the row isn't there, the screen's
+  defaults; finds the field in the row's drawer; refuses when the field or row is gone ("#13 is
+  gone", "…'s Status is no longer there") or when its value is neither the record's raw `to` nor
+  displays as its `to` ("\"Pay invoice\"'s Title changed again since"); then sends a field event
+  setting the raw `from`, as the person (`PluginHost.hostFieldEvent`, checked against that
+  instance's tree, secret fields refused), and closes the instance. The event isn't journaled on
+  its own; its `FieldChange` becomes the revert's record.
+- **An action's record:** the action must still be declared `revert: true`. The host sends
+  `{ type: "revert", id, record, origin: "person" }` (`RevertRecord`: what the plugin reported, with
+  `at`, `seq`, `name` and `surface`; no `from`/`to` for sensitive records) and waits for the
+  `result` like an event's (`PluginProcess.revert`, 10 s): handled is put back (its records are the
+  revert's), not handled is the plugin's refusal (`InvalidInput`'s message), handled with an error
+  or no answer is a failure the plugin may have half done.
+- **Journaling:** when anything reached the plugin (a success, a failure or no answer, but not a
+  refusal), the revert is journaled as `toolbelt:revert` ("Change journal") with the records it made
+  under its own `seq` (each naming the entry it put back, `reverts`), the records put back are marked
+(`RecordStore.markReverted`), and the plugin gets a change snapshot (`History.schedule`). A revert is a
+  change like any other: it can be reverted. Nothing is erased. The result says which records were
+  reverted and why the others weren't (`RevertResult`).
+
+**Agents** read history with `read_history` ([agent-interface.md](agent-interface.md#reading-history)):
+`HistoryService.agentEntries` writes a held field entry of the plugin first (`commit`), reads the
+plugin's journal entries newest first (by row, since, and actor), described as for the History
+screen, each with its records. Agents can't revert or restore. The CLI's `toolbelt history` is the
+same call.
+
 **Diagnostics.** `/state` carries `history` (per plugin: snapshots, the newest, bytes as of the last
-prune, a pending change snapshot, the latest error, failures and unreadable lists). The debug API's
+prune, a pending change snapshot, the latest error, failures, unreadable lists, the latest
+restore and `records`: the database's bytes and its latest failure). The debug API's
 history routes are in [maintenance.md](maintenance.md#debugging).
 
 ## Secrets
@@ -583,7 +784,12 @@ host and from their own origin. Each connection becomes a view in `index.ts` wit
 request handlers, minus the popover geometry and plugin development mode; unknown methods fail
 closed and a plugin's navigation returns to the view that sent the event. The server keeps only
 the newest render tree per surface while a socket is backed up. The browser preview uses the
-same server module (`remote-server.ts`) with loopback checks and its own handler table. In a
+same server module (`remote-server.ts`) with loopback checks and its own handler table. Its own
+browser tabs stand in for the Mac's window: their events, reverts and restores are `via: "window"`.
+A connection that paired as a device (`PREVIEW_REQUIRE_PAIRING=1`) or came through a tailnet
+address is a paired device (`via: "remote"`, refused the History screen, `history` nodes without
+Revert). The server decides from the pairing it verified, never from what a client sends
+(`src/bun/preview-actor.ts`). In a
 browser, `lib/connection.ts` reconnects with backoff, follows the server's heartbeat and closes
 surfaces while the page is hidden; remote and touch devices get the main window only and hide
 key hints until a physical keyboard is used. Narrow windows get a phone layout (bottom tab bar,
@@ -610,7 +816,8 @@ plugin's `navigate` carries), after the person grants it on those screens for a 
 when the declared effect calls for it (host-drawn, showing the host's resolution, with each
 target's details drawer kept for View details), resolves again after an Allow and sends through
 `PluginHost.agentEvent`. Write grants, limits, routing and audit
-are in agent-interface.md.
+are in agent-interface.md. `read_history` reads a plugin's change journal with its per-record
+history (see "History"); agents never revert or restore.
 
 ## Keyboard
 
@@ -692,8 +899,10 @@ upgrade sequence is:
    with synced parent directories. Start final activation in `active` mode.
 7. Sync final managed data, commit registry/journal, then retire temporary previous data.
 
-Failure restores the previous selection/data and restarts it where enabled. Startup recovers
-interrupted transactions; malformed journals are quarantined per transaction with diagnostics.
+Restoring a snapshot (see "History") reuses steps 2–7 with the installed version: prepare reason
+`restore`, the same staging, migration, probe, promotion, syncs and journal, without a registry
+selection change. Failure restores the previous selection/data and restarts it where enabled.
+Startup recovers interrupted transactions; malformed journals are quarantined per transaction with diagnostics.
 The durability helpers sync files/directories as well as atomic JSON; process-crash tests
 exercise interruption boundaries. This is managed-directory recovery, not reversal of app
 updates, external databases, dotfiles or network side effects performed by a plugin.

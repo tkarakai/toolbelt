@@ -5,6 +5,7 @@ import { PaneActionsContext } from "./lib/pane-actions";
 import { usePluginDrag } from "./lib/use-plugin-drag";
 import { PluginManager } from "./PluginManager";
 import { DevelopmentSettings } from "./Development";
+import { HistoryScreen, HistorySettings } from "./History";
 // The main window: the app sidebar (resizable, collapses to an icon rail) and the selected
 // plugin's pane with its tabs. Route: #/<plugin>/<screen>, or #/toolbelt for ToolBelt's own page.
 //
@@ -12,7 +13,7 @@ import { DevelopmentSettings } from "./Development";
 // previous tab · F6 / ⇧F6 next and previous region (sidebar, header, content, drawer) · ⌘B sidebar ·
 // ⌘W closes the window (app menu). The shared rules live in lib/keyboard.tsx.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, Box, ChevronRight, ExternalLink, Check, FlaskConical, Menu, PanelLeft, RotateCw, Settings, X } from "lucide-react";
+import { ArrowLeft, Box, ChevronRight, ExternalLink, Check, FlaskConical, History as HistoryIcon, Menu, PanelLeft, RotateCw, Settings, X } from "lucide-react";
 import { defaultScreen, floatingOnly, PROTOCOL_VERSION, type Manifest } from "../shared/protocol";
 import { FloatingLayer, FloatingProvider, FloatingSidebarItems } from "./Floating";
 import type { PluginInfo } from "../shared/rpc";
@@ -63,6 +64,10 @@ import {
 } from "@/components/ui/sidebar";
 
 const TOOLBELT = "toolbelt";
+/** The History screen's route (#/_history): not a plugin id, which can't start with `_`. The Mac's window only. */
+const HISTORY = "_history";
+/** ToolBelt's own pages: they go back to where you were. */
+const HOST_PAGES = [TOOLBELT, HISTORY];
 /** Where the traffic lights end, plus breathing room (window x, px). With the window's
  *  `trafficLightOffset` of 6 they sit at x 15…69, y 15…29 (measured via the debug channel). */
 const TRAFFIC_LIGHTS_END = 80;
@@ -123,7 +128,7 @@ export default function App() {
 	}, []);
 	const go = useCallback((plugin: string, screen?: string) => {
         setHandoff(null);
-		if (plugin === TOOLBELT && parseHash().plugin !== TOOLBELT) before.current = location.hash;
+		if (HOST_PAGES.includes(plugin) && !HOST_PAGES.includes(parseHash().plugin ?? "")) before.current = location.hash;
 		setHash(`#/${plugin}${screen ? `/${screen}` : ""}`);
 	}, []);
 	const back = useCallback(() => {
@@ -143,7 +148,7 @@ export default function App() {
 	// Default route: the remembered plugin, else the first.
 	const pluginId = route.plugin ?? (plugins.some(p => p.manifest.id === lastPlugin) ? lastPlugin ?? undefined : plugins[0]?.manifest.id);
 	useEffect(() => {
-		if (pluginId && pluginId !== TOOLBELT) setLastPlugin(pluginId);
+		if (pluginId && !HOST_PAGES.includes(pluginId)) setLastPlugin(pluginId);
 	}, [pluginId, setLastPlugin]);
 	const current = plugins.find((p) => p.manifest.id === pluginId);
 	// A screen the plugin doesn't (or no longer) declare falls back to its default one.
@@ -194,10 +199,12 @@ export default function App() {
 			<ViewApprovalDialog />
 			<ZoomKeys />
 			<WindowZoom />
-			<AppSidebar plugins={plugins} current={route.plugin === TOOLBELT ? TOOLBELT : pluginId} go={go} width={width} onResize={setWidth} />
+			<AppSidebar plugins={plugins} current={route.plugin && HOST_PAGES.includes(route.plugin) ? route.plugin : pluginId} go={go} width={width} onResize={setWidth} />
 			<SidebarInset className="min-w-0" onPointerDownCapture={() => setHandoff(null)} onKeyDownCapture={() => setHandoff(null)}>
 				{route.plugin === TOOLBELT ? (
 					<ToolbeltPage plugins={plugins} onClose={back} section={route.screen} />
+				) : route.plugin === HISTORY && !remoteClient ? (
+					<HistoryPage onClose={back} />
 				) : current && screen ? (
 					<PluginPane key={current.manifest.id} info={current} screen={screen} go={go} handoff={handoff?.plugin === current.manifest.id ? handoff : null} onHandoffApplied={() => setHandoff(null)} />
 				) : plugins.length || !pluginsKnown ? null : (
@@ -300,6 +307,13 @@ function AppSidebar({ plugins, current, go: navigate, width, onResize }: { plugi
 						<SidebarMenuButton tooltip="Sandbox: plugins use fakes, not real software or services" onClick={() => go(TOOLBELT, "plugins")} className={cn(row, pillClass("warning"), "hover:bg-amber-500/25")}>
 							<Box />
 							<span className="truncate">Sandbox</span>
+						</SidebarMenuButton>
+					</SidebarMenuItem>}
+					{/* History is the Mac's for now: paired devices get it later. */}
+					{!remoteClient && <SidebarMenuItem>
+						<SidebarMenuButton isActive={current === HISTORY} tooltip="History: changes and restoring data" onClick={() => go(HISTORY)} className={cn(row, ACTIVE)}>
+							<HistoryIcon />
+							<span className="truncate">History</span>
 						</SidebarMenuButton>
 					</SidebarMenuItem>}
 					<SidebarMenuItem>
@@ -504,6 +518,38 @@ function Loading() {
 			{Array.from({ length: 6 }, (_, i) => (
 				<Skeleton key={i} className="h-11 w-full" />
 			))}
+		</div>
+	);
+}
+
+// ── History ───────────────────────────────────────────────────────────────
+/** The History screen (src/ui/History.tsx) as a page of the window, like Settings: esc closes it. */
+function HistoryPage({ onClose }: { onClose: () => void }) {
+	const { isMobile } = useSidebar();
+	const page = useRef<HTMLDivElement>(null);
+	const { hidden: barsHidden, show: showBars } = useHideOnScroll(page, isMobile, "history", () => barsHeight(page.current));
+	const content = useRef<HTMLDivElement>(null);
+	useEffect(() => { if (focusIsIdle(content.current)) content.current?.focus({ preventScroll: true }); }, []);
+	useWindowKeys((e) => {
+		if (e.key !== "Escape" || e.defaultPrevented || isTyping(e) || overlayOpen()) return;
+		e.preventDefault();
+		onClose();
+	});
+	return (
+		<div ref={page} className={cn("flex h-dvh min-h-0 flex-col animate-in fade-in-0 slide-in-from-bottom-1 duration-200", isMobile && "overflow-hidden")}>
+			<MobileBar edge="top" mobile={isMobile} hidden={barsHidden} onFocus={showBars}>
+				<PaneHeader manifest={{ name: "History", icon: "history" }}>
+					<div data-window-drag-handle aria-hidden="true" className="electrobun-webkit-app-region-drag min-w-8 flex-1 self-stretch" />
+					<Button variant="ghost" size={isMobile ? "icon" : "icon-sm"} className={cn("electrobun-webkit-app-region-no-drag ml-auto text-muted-foreground", !isMobile && "-mr-2")} onClick={onClose} aria-label="Close history" aria-keyshortcuts="Escape" title="Close  esc">
+						<X />
+					</Button>
+				</PaneHeader>
+			</MobileBar>
+			<div ref={content} data-focus-region="content" className="settings-scroll min-h-0 flex-1 focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring" tabIndex={0} role="region" aria-label="History content">
+				<div className="mx-auto max-w-4xl px-4 py-5 md:px-6 md:py-8">
+					<HistoryScreen />
+				</div>
+			</div>
 		</div>
 	);
 }
@@ -779,7 +825,9 @@ function LicenseHit({text, query}: {text: string; query: string}) {
 /** In development mode the workspace comes first; otherwise the switch sits below the manager. */
 function PluginsTab() {
     const development = useDevelopment();
+    // History is the Mac's for now: paired devices get it later.
+    const history = remoteClient ? null : <HistorySettings onOpen={() => setHash(`#/${HISTORY}`)} />;
     return development?.active
-        ? <div className="space-y-8"><DevelopmentSettings /><PluginManager /></div>
-        : <div className="space-y-8"><PluginManager /><DevelopmentSettings /></div>;
+        ? <div className="space-y-8"><DevelopmentSettings /><PluginManager />{history}</div>
+        : <div className="space-y-8"><PluginManager />{history}<DevelopmentSettings /></div>;
 }

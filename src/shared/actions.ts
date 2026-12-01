@@ -283,6 +283,9 @@ function offered(tree: Node): Offered {
 							offer(ctx, { name: f.open.id, kind: "tag", action: f.open, place: `field ${quote(f.label || f.id)} of form ${quote(node.id)}`, base: { form: node.id, field: f.id, key: t.key, value: t.value }, text: false });
 				}
 				return;
+			case "conversation":
+				if (node.more) offer(ctx, { name: node.more.id, kind: "section", action: node.more, place: `earlier messages of conversation ${quote(node.id)}`, base: {}, text: false });
+				return;
 			case "timeline":
 				usesActions([...(node.edit ? [node.edit] : []), ...(node.actions ?? [])], inDrawer(ctx, `timeline ${quote(node.id)}`));
 				for (const e of node.entries)
@@ -291,6 +294,7 @@ function offered(tree: Node): Offered {
 				return;
 			case "composer":
 				offer(ctx, { name: node.action.id, kind: "composer", action: node.action, place: `composer ${quote(node.id)}`, base: { composer: node.id }, text: true });
+				if (node.voice?.note?.action) offer(ctx, { name: node.voice.note.action.id, kind: "composer", action: node.voice.note.action, place: `voice note of composer ${quote(node.id)}`, base: { composer: node.id }, text: false });
 				return;
 			case "segmented":
 			case "choice":
@@ -577,6 +581,23 @@ export function offerings(tree: Node): { actions: Offering[]; fields: FieldOffer
 		})),
 		fields: found.fields.map((f) => ({ ...f })),
 	};
+}
+
+/** What a tree calls things, for naming journaled changes: action labels by id, field labels by `form.field`, row titles by id (the first seen wins). */
+export type ScreenNames = { actions: Map<string, string>; fields: Map<string, string>; rows: Map<string, string> };
+
+/** Adds what a tree calls its actions, fields and rows to `into` (names already there stay). */
+export function screenNames(tree: Node, into: ScreenNames = { actions: new Map(), fields: new Map(), rows: new Map() }): ScreenNames {
+	const found = offered(tree);
+	const add = (m: Map<string, string>, k: string, v: string | undefined) => void (v && !m.has(k) && m.set(k, v));
+	for (const o of found.offers) {
+		add(into.actions, o.name, o.action.label);
+		for (const r of o.rows) add(into.rows, r.id, r.title);
+		for (const [id, title] of o.bulk ?? []) add(into.rows, id, title);
+	}
+	for (const t of found.tables) for (const [id, title] of t.titles) add(into.rows, id, title);
+	for (const f of found.fields) if (!f.control) add(into.fields, `${f.form}.${f.field.id}`, f.field.label);
+	return into;
 }
 
 /** Whether a field's value has the shape its type takes (as `checkEvent` checks field events). */

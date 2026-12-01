@@ -63,6 +63,13 @@ describe("MCP conformance", () => {
 		expect(read({ plugin: "desk", view: "person" })).toBe(true);
 		expect(read({ plugin: "desk", view: "mine" })).toBe(false);
 		expect(read({ plugin: "desk", view: { colour: "red" } })).toBe(false);
+		const history = ajv.compile(tools.find((t: { name: string }) => t.name === "read_history").inputSchema);
+		expect(history({ plugin: "desk", row: "t1", since: "24h", by: "me", limit: 5, format: "json" })).toBe(true);
+		expect(history({ plugin: "desk", by: "someone" })).toBe(false);
+		expect(history({ plugin: "desk", limit: 0 })).toBe(false);
+		expect(history({ row: "t1" })).toBe(false);
+		// Agents read history; reverting and restoring stay the person's: no tool does either.
+		expect(tools.map((t: { name: string }) => t.name).filter((n: string) => /revert|restore/.test(n))).toEqual([]);
 	});
 
 	test("JSON-RPC errors: unknown method, unknown tool, invalid request; notifications get no reply", async () => {
@@ -104,6 +111,7 @@ describe("MCP conformance", () => {
 			["read_screen", { plugin: "kit", screen: "updates", max_rows: 2, details: false }],
 			["search_screens", { query: "job" }],
 			["list_plugins", {}],
+			["read_history", { plugin: "desk" }],
 		];
 		for (const [name, args] of calls) {
 			const text = (await request("tools/call", { name, arguments: args })).result;
@@ -464,6 +472,18 @@ describe("MCP conformance: acting", () => {
 			const audit = acting.audit().filter((a) => a.operation === "run_action" && a.action === "remove");
 			expect(audit.at(-1)).toMatchObject({ outcome: "denied", approval: "cancelled", effect: "destructive", rows: 1 });
 			expect((await acting.state()).removed).toEqual([]);
+		});
+
+		test(`${era}: showing a screen reports progress while it waits for the person, as changes do`, async () => {
+			const { send, client } = await connect(initialize);
+			const id = `show-${era}`;
+			const start = client.notifications().length;
+			send({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "show_screen", arguments: { plugin: "errands", screen: "list" }, ...meta({ progressToken: `show-${era}` }) } });
+			await until(() => acting.agents.core.state().approvals.some((a) => !a.change), 4000, "the screen approval");
+			const progress = await until(() => client.notifications().slice(start).find((n) => n.method === "notifications/progress" && (n.params as { progressToken?: string }).progressToken === `show-${era}`), 4000, "progress");
+			expect(progress.params).toMatchObject({ message: "Waiting for your approval in ToolBelt" });
+			send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "done testing" } });
+			await until(() => !acting.agents.core.state().approvals.length, 4000, "the dialog to go");
 		});
 	}
 });

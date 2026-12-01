@@ -40,8 +40,9 @@ import {
 	type WriteGrant,
 } from "../../shared/agents";
 import { AuditLog } from "./audit";
+import type { HistoryEntry, HistoryRecord } from "../../shared/history";
 import { labelled, NameRefusal, resolveNames, type NamedView, type ViewNames } from "./names";
-import { cellText, effectNote, findRow, maskSecrets, oneLine, searchText, stem, treeJson, treeText, TEXT_BUDGET, when, type Declared, type Hidden, type SearchHit } from "./serialize";
+import { cellText, changeText, effectNote, findRow, maskSecrets, oneLine, recordWho, redact, searchText, stem, treeJson, treeText, TEXT_BUDGET, when, type Declared, type Hidden, type SearchHit } from "./serialize";
 
 /** The parts of PluginHost the agent interface uses. Instances default to the person's. */
 export type AgentHost = {
@@ -143,7 +144,31 @@ export type AgentCoreOptions = {
 	settleRenderMs?: number;
 	/** Agent instances one plugin may have open at once; opening another closes the longest idle. Default 6. */
 	maxAgentInstances?: number;
+	/** Per-record history (`read_history`); without it the tool says there's none. */
+	history?: HistoryReads;
 };
+
+/** What `read_history` reads (`HistoryService` has it): journal entries with their records, masked. */
+export type HistoryReads = {
+	agentEntries(plugin: string, q: { row?: string; since?: number; by?: (actor: HistoryEntry["actor"]) => boolean; limit?: number }): { entries: (HistoryEntry & { changes: HistoryRecord[] })[]; more: boolean };
+};
+
+/** Whose changes `read_history` reads. */
+const HISTORY_BY = ["anyone", "me", "person", "agents"] as const;
+const SINCE_UNITS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 7 * 86_400_000 };
+/** `read_history`'s `since`: an ISO 8601 date or time, a span back from now ("90m", "24h", "7d", "2w"), or epoch ms (a number, or 10 digits or more). */
+export function parseSince(v: unknown, now: number): number | undefined {
+	if (v === undefined) return undefined;
+	if (typeof v === "number" && Number.isFinite(v) && v >= 0) return v;
+	if (typeof v === "string") {
+		if (/^\s*\d{10,}\s*$/.test(v)) return Number(v);
+		const span = /^\s*(\d+(?:\.\d+)?)\s*([mhdw])\s*$/i.exec(v);
+		if (span) return now - Number(span[1]) * SINCE_UNITS[span[2]!.toLowerCase()]!;
+		const at = Date.parse(v.trim());
+		if (Number.isFinite(at)) return at;
+	}
+	throw new AgentRefusal('since must be a time: epoch milliseconds, an ISO 8601 date or time ("2026-11-30", "2026-11-30T09:00"), or a span back from now ("90m", "24h", "7d", "2w").');
+}
 
 /** What a transport lets a call do while it runs: report progress, and be cancelled by the agent. */
 export type CallHooks = { progress?(message: string, progress: number, total: number): void; signal?: AbortSignal };
@@ -969,7 +994,7 @@ export class AgentCore {
 	}
 
 	/** Changes the person's view of a screen and shows it on their open screens, after any approval. */
-	private async show(session: AgentSession, params: Record<string, unknown>) {
+	private async show(session: AgentSession, params: Record<string, unknown>, hooks?: CallHooks) {
 		const person = this.o.person;
 		if (!person) throw new AgentUnavailable("This ToolBelt can't show screens to the person.");
 		const { p, screen } = this.screenOf(params.plugin, params.screen);
@@ -999,7 +1024,8 @@ export class AgentCore {
 				throw new AgentRefusal(
 					`Nobody can approve this: ${this.deviceText(devices())}. Tell the person, and ask whether to open ToolBelt's window on the Mac (call show_screen again with open_window: true) or wait until they open ToolBelt.`,
 				);
-			const asked = await this.ask(session, what);
+			// Progress while it waits, as for changes: a voice can say it's waiting for the person.
+			const asked = await this.ask(session, what, undefined, hooks);
 			const answer = asked === "cancelled" ? null : asked;
 			if (!answer) {
 				this.record(session, { operation: "view_grant", plugin: p.id, screen: screen.id, outcome: "denied", detail: "no answer in time" });
@@ -1819,6 +1845,73 @@ export class AgentCore {
 		}
 	}
 
+	// ── history ───────────────────────────────────────────────────────────
+	/** `read_history`: a plugin's journal entries with their records, for a plugin agents may read. */
+	private async readHistory(session: AgentSession, params: Record<string, unknown>): Promise<CallResult> {
+		const p = this.plugin(params.plugin);
+		if (!this.o.history) throw new AgentUnavailable("This ToolBelt keeps no history.");
+		if (params.row !== undefined && (typeof params.row !== "string" || !params.row)) throw new AgentRefusal("row must be a row id, as read_screen shows it in {id: …}.");
+		const by = params.by ?? "anyone";
+		if (!HISTORY_BY.includes(by as never)) throw new AgentRefusal(`by must be one of ${HISTORY_BY.join(", ")}.`);
+		if (params.limit !== undefined && (typeof params.limit !== "number" || !Number.isInteger(params.limit) || params.limit < 1)) throw new AgentRefusal("limit must be a whole number from 1 to 100.");
+		const now = this.now();
+		const since = parseSince(params.since, now);
+		const row = params.row as string | undefined;
+		const keep = (actor: HistoryEntry["actor"]) =>
+			by === "me" ? actor.kind === "agent" && actor.client === session.client : by === "person" ? actor.kind === "person" : by === "agents" ? actor.kind === "agent" : true;
+		const read = this.o.history.agentEntries(p.id, { ...(row !== undefined ? { row } : {}), ...(since !== undefined ? { since } : {}), by: keep, limit: Math.min(100, (params.limit as number | undefined) ?? 20) });
+		const mine = (actor: HistoryEntry["actor"]) => actor.kind === "agent" && actor.client === session.client;
+		const entries = redact(
+			read.entries.map((e) => ({
+				seq: e.seq,
+				at: e.at,
+				atIso: iso(e.at),
+				by: e.actor.kind === "agent" ? { kind: "agent" as const, client: e.actor.client, mode: e.actor.mode } : { kind: "person" as const, via: e.actor.via, ...(e.actor.device ? { device: e.actor.device } : {}) },
+				...(mine(e.actor) ? { you: true } : {}),
+				name: e.name,
+				...(e.label ? { label: e.label } : {}),
+				...(e.field ? { field: e.field } : {}),
+				surface: e.surface,
+				effect: e.effect,
+				rows: e.rows ?? [],
+				...(e.titles ? { titles: e.titles } : {}),
+				...(e.approval ? { approval: e.approval } : {}),
+				outcome: e.outcome,
+				...(e.error ? { error: e.error } : {}),
+				...(e.snapshot ? { snapshot: e.snapshot } : {}),
+				...(e.reverted ? { reverted: e.reverted } : {}),
+				changes: e.changes.map((r) => ({ row: r.row, kind: r.kind, ...(r.field !== undefined ? { field: r.field } : {}), ...(r.from !== undefined ? { from: r.from } : {}), ...(r.to !== undefined ? { to: r.to } : {}), sensitive: r.sensitive, revertible: r.revertible })),
+			})),
+		);
+		const filters = [row !== undefined ? `row ${row}` : "", since !== undefined ? `since ${when(since, now)}` : "", by !== "anyone" ? `by ${by === "me" ? "you" : by === "person" ? "the person" : "agents"}` : ""].filter(Boolean);
+		const rowName = (e: (typeof entries)[number], id: string) => (e.titles?.[id] ? `${JSON.stringify(oneLine(e.titles[id]))} {id: ${id}}` : `{id: ${id}}`);
+		const whatText = (e: { name: string; label?: string; field?: string; reverted?: { seq: number; name: string; label?: string; field?: string } }): string =>
+			e.name === "toolbelt:restore"
+				? "Restored a snapshot"
+				: e.name === "toolbelt:revert"
+					? `Reverted change ${e.reverted?.seq ?? "?"}${e.reverted?.name ? ` (${whatText(e.reverted)})` : ""}`
+					: e.label
+						? `${e.label} [${e.name}]`
+						: e.field
+							? `Edited ${e.field} [${e.name}]`
+							: e.name;
+		const outcomeText = (e: (typeof entries)[number]) => (e.outcome === "ok" ? "done" : e.outcome === "error" ? `failed${e.error ? `: ${oneLine(e.error)}` : ""}` : e.outcome === "no-answer" ? "no answer from the plugin" : "not handled");
+		const lines = [
+			`# ${p.name} history (plugin "${p.id}")${filters.length ? `: ${filters.join(", ")}` : ""}`,
+			entries.length ? `${entries.length} change${entries.length === 1 ? "" : "s"}, newest first${read.more ? `; older ones follow: pass a later since or a higher limit (at most 100)` : ""}. Changes the plugin made on its own aren't recorded.` : `No changes${filters.length ? " match" : " recorded yet"}. Changes the plugin made on its own aren't recorded.`,
+			...entries.flatMap((e) => [
+				"",
+				`- ${when(e.at, now)} · ${recordWho(e.by)}${e.you ? " (you)" : ""} · ${whatText(e)}${e.effect !== "write" ? ` (${e.effect})` : ""}${e.rows.length ? ` · ${e.rows.length > 5 ? `${e.rows.slice(0, 5).map((id) => rowName(e, id)).join(", ")} and ${e.rows.length - 5} more` : e.rows.map((id) => rowName(e, id)).join(", ")}` : ""} · ${outcomeText(e)}  {change: ${e.seq}}`,
+				// A change to one row names it once, on the change's line.
+				...e.changes.map((r) => `    ${r.row && !(e.rows.length === 1 && e.rows[0] === r.row) ? `${rowName(e, r.row)} ` : ""}${oneLine(changeText(r))}`),
+			]),
+		];
+		return {
+			text: lines.join("\n"),
+			data: { plugin: p.id, pluginName: p.name, ...(row !== undefined ? { row } : {}), ...(since !== undefined ? { since, sinceIso: iso(since) } : {}), by, entries, more: read.more },
+		};
+	}
+
 	// ── the registry of agent operations ──────────────────────────────────
 	private defineOperations(): Operation[] {
 		const str = (description: string) => ({ type: "string", description });
@@ -2034,7 +2127,7 @@ export class AgentCore {
 					required: ["plugin"],
 					additionalProperties: false,
 				},
-				run: async (session, params) => this.show(session, params),
+				run: async (session, params, hooks) => this.show(session, params, hooks),
 			},
 			{
 				name: "list_plugins",
@@ -2067,6 +2160,27 @@ export class AgentCore {
 						data: { plugins: installed },
 					};
 				},
+			},
+			{
+				name: "read_history",
+				title: "Read a plugin's history",
+				description:
+					"What changed in a plugin's data through its screens, newest first: each change (journal entry) with when, who made it (the person, on the Mac or a paired device, or an agent: you, or another), what it was (the action or field, as the screens name it), the rows it touched, how it went, and its records: per row and field, the value before and after (sensitive values masked). Filter by row (its id as read_screen shows it in {id: …}), since (a time, or a span back like \"24h\" or \"7d\") and by: \"me\" (your own changes, in any session), \"person\", \"agents\" or \"anyone\" (default). \"What did you change yesterday?\" is one call: by \"me\", since \"1d\". You can read history but not revert or restore it: the person does that in ToolBelt.",
+				risk: "read",
+				params: {
+					type: "object",
+					properties: {
+						plugin: str("Plugin id, from toolbelt_status or list_screens."),
+						row: str("Only changes to this row: its id, as read_screen shows it in {id: …}."),
+						since: str('Only changes from this time on: an ISO 8601 date or time ("2026-11-30", "2026-11-30T09:00"), a span back from now ("90m", "24h", "7d", "2w"), or epoch milliseconds.'),
+						by: { type: "string", enum: [...HISTORY_BY], description: 'Whose changes: "me" (yours, in any session), "person" (the person, on the Mac or a paired device), "agents" (any agent) or "anyone" (default).' },
+						limit: { type: "integer", minimum: 1, maximum: 100, description: "Changes to return, newest first (default 20, at most 100)." },
+						format,
+					},
+					required: ["plugin"],
+					additionalProperties: false,
+				},
+				run: async (session, params) => this.readHistory(session, params),
 			},
 			{
 				name: "run_action",

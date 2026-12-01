@@ -497,7 +497,9 @@ trees.
 4. **Newest tree wins.** `OutboundQueue` sends straight through until the socket has more than
    256 KiB buffered. Then messages wait in order, a waiting tree is replaced by a newer one for
    the same surface (counted as skipped), and the queue flushes on `drain`. Nothing else is
-   dropped.
+   dropped. A voice conversation (`ui.voice`) streams about 43 KB/s of base64 microphone audio
+   up and, while the plugin speaks, about 64 KB/s down (24 kHz), in order; a page that's hidden
+   (a locked phone) ends its conversation.
 5. **Caching.** Immutable hashed assets and the service worker's shell cache.
 6. **Reconnect.** One connection owner per page (`createSocketTransport`). The server sends a
    heartbeat every 20 seconds; 50 seconds of silence counts as a dead socket. On becoming

@@ -58,6 +58,15 @@ export type Snapshot = {
 	bytes: number;
 };
 
+/** A restore: the snapshot restored and the one taken just before it (so it can be undone). */
+export type RestoreRecordMark = { at: number; restored: string; before: string | null };
+/**
+ * `restore.json`. `latest`: the latest restore that stood; its `before` snapshot is never pruned
+ * until another restore stands. `pending`: a restore in progress (or one interrupted before it
+ * stood); its `before` is kept too, until the next restore replaces it.
+ */
+export type RestoreMark = { format: 1; latest?: RestoreRecordMark; pending?: RestoreRecordMark };
+
 /** What a snapshot of one file costs and finds (for status and measurements). */
 export type CutStats = { files: number; read: number; reused: number; pieces: number; written: number; writtenBytes: number };
 
@@ -217,6 +226,28 @@ export class PieceStore {
 	}
 	get stagingDir() {
 		return join(this.dir, "staging");
+	}
+	get markFile() {
+		return join(this.dir, "restore.json");
+	}
+
+	/** `restore.json`, or null: none, or a file that can't be read. */
+	restoreMark(): RestoreMark | null {
+		try {
+			const m = JSON.parse(readFileSync(this.markFile, "utf8")) as RestoreMark;
+			const id = (v: unknown) => typeof v === "string" && snapshotFile.test(`${v}.json`);
+			const valid = (r: RestoreRecordMark | undefined) => r === undefined || (!!r && Number.isFinite(r.at) && id(r.restored) && (r.before === null || id(r.before)));
+			return m?.format === 1 && valid(m.latest) && valid(m.pending) ? m : null;
+		} catch {
+			return null;
+		}
+	}
+
+	/** Writes `restore.json` durably (it protects snapshots across restarts). */
+	markRestore(mark: Omit<RestoreMark, "format">) {
+		this.ensure();
+		writeDurably(this.markFile, Buffer.from(JSON.stringify({ format: 1, ...mark })));
+		syncPath(this.dir);
 	}
 
 	private ensure() {
@@ -450,7 +481,7 @@ export class PieceStore {
 
 	/** Temporary files from interrupted writes, and staging folders. */
 	removeTemporary() {
-		for (const dir of [this.snapshotsDir, ...this.pieceDirs()])
+		for (const dir of [this.dir, this.snapshotsDir, ...this.pieceDirs()])
 			try {
 				for (const name of readdirSync(dir)) if (name.startsWith(".tmp-")) unlinkSync(join(dir, name));
 			} catch {}

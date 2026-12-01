@@ -12,10 +12,11 @@ import { ENTERING, enterStyle } from "./renderer/row-motion";
 import { ACTIVE_QUERY, FilterMenu } from "./renderer/Render";
 import { TimeRangeFilter, rangeBounds, type TimeRange } from "./components/time-range-filter";
 import { agentAudit } from "./lib/store";
+import { AROUND_MS, takeActivityLink, useActivityLink, type ActivityLink } from "./lib/activity-link";
+import { relative, useNow } from "./lib/time";
 import { OPERATION_LABELS, type AgentMode, type AgentPlugin, type AuditEntry, type AuditFilter, type AuditRecord } from "../shared/agents";
 
 const PAGE = 50;
-const HOUR = 3_600_000;
 const OUTCOMES: Record<AuditEntry["outcome"], string> = { ok: "Allowed", denied: "Refused", error: "Failed" };
 /** How an agent's change was allowed, in words. */
 const APPROVALS: Record<NonNullable<AuditEntry["approval"]>, string> = {
@@ -43,32 +44,9 @@ const change = (e: AuditEntry) =>
 				.join(" · ")
 		: "";
 const MODES: Record<AgentMode, string> = { interactive: "Interactive", autonomous: "Autonomous" };
-type Filters = { query: string; plugins: string[]; outcomes: AuditEntry["outcome"][]; modes: AgentMode[]; range: TimeRange };
-const NO_FILTERS: Filters = { query: "", plugins: [], outcomes: [], modes: [], range: null };
-
-/** "2m ago", "3h ago", "Yesterday 14:05", "12 Nov 09:30". */
-function relative(at: number, now: number) {
-	const s = Math.max(0, Math.round((now - at) / 1000));
-	if (s < 45) return "Just now";
-	if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;
-	if (s < 6 * 3600) return `${Math.floor(s / 3600)}h ago`;
-	const d = new Date(at);
-	const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-	const today = new Date(now);
-	const yesterday = new Date(now - 24 * HOUR);
-	if (d.toDateString() === today.toDateString()) return `Today ${time}`;
-	if (d.toDateString() === yesterday.toDateString()) return `Yesterday ${time}`;
-	return `${d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}) })} ${time}`;
-}
-
-function useNow(ms: number) {
-	const [now, setNow] = useState(Date.now());
-	useEffect(() => {
-		const t = setInterval(() => setNow(Date.now()), ms);
-		return () => clearInterval(t);
-	}, [ms]);
-	return now;
-}
+/** `change`: one agent change's entries (the History screen's link), by its event id. */
+type Filters = { query: string; plugins: string[]; outcomes: AuditEntry["outcome"][]; modes: AgentMode[]; range: TimeRange; change: ActivityLink | null };
+const NO_FILTERS: Filters = { query: "", plugins: [], outcomes: [], modes: [], range: null, change: null };
 
 function useDebounced<T>(value: T, ms: number) {
 	const [v, setV] = useState(value);
@@ -86,7 +64,14 @@ const merge = (a: AuditRecord[], b: AuditRecord[]) => {
 };
 
 export function AgentActivity({ plugins, newest }: { plugins: AgentPlugin[]; newest: number | undefined }) {
-	const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+	// The History screen's link to one agent change: shown from the first render, taken once shown.
+	const link = useActivityLink();
+	const [filters, setFilters] = useState<Filters>(() => (link ? { ...NO_FILTERS, change: link } : NO_FILTERS));
+	useEffect(() => {
+		if (!link) return;
+		const change = takeActivityLink();
+		if (change) setFilters({ ...NO_FILTERS, change });
+	}, [link]);
 	const query = useDebounced(filters.query.trim(), 200);
 	const filter = useMemo<AuditFilter>(
 		() => ({
@@ -95,8 +80,10 @@ export function AgentActivity({ plugins, newest }: { plugins: AgentPlugin[]; new
 			...(filters.outcomes.length ? { outcomes: filters.outcomes } : {}),
 			...(filters.modes.length ? { modes: filters.modes } : {}),
 			...rangeBounds(filters.range),
+			// One change: its event, around its time (an approval waits up to 5 minutes before it's sent).
+			...(filters.change ? { event: filters.change.event, plugins: [filters.change.plugin], since: filters.change.at - AROUND_MS, until: filters.change.at + AROUND_MS } : {}),
 		}),
-		[query, filters.plugins, filters.outcomes, filters.modes, filters.range],
+		[query, filters.plugins, filters.outcomes, filters.modes, filters.range, filters.change],
 	);
 	const [rows, setRows] = useState<AuditRecord[]>([]);
 	const [next, setNext] = useState<number | null>(null);
@@ -115,7 +102,7 @@ export function AgentActivity({ plugins, newest }: { plugins: AgentPlugin[]; new
 		const ids = new Set([...plugins.map((p) => p.id), ...rows.flatMap((r) => (r.plugin ? [r.plugin] : [])), ...filters.plugins]);
 		return [...ids].map((id) => ({ value: id, label: names.get(id) ?? id })).sort((a, b) => a.label.localeCompare(b.label));
 	}, [plugins, rows, filters.plugins, names]);
-	const active = filters.query !== "" || filters.plugins.length > 0 || filters.outcomes.length > 0 || filters.modes.length > 0 || filters.range !== null;
+	const active = filters.query !== "" || filters.plugins.length > 0 || filters.outcomes.length > 0 || filters.modes.length > 0 || filters.range !== null || filters.change !== null;
 
 	useEffect(() => {
 		const g = ++generation.current;
@@ -178,6 +165,16 @@ export function AgentActivity({ plugins, newest }: { plugins: AgentPlugin[]; new
 			</div>
 			<p className="px-1 text-sm text-muted-foreground">Everything agents asked ToolBelt for, newest first. It’s kept for good in agent-audit.jsonl in ToolBelt’s folder.</p>
 
+			{filters.change && (
+				<div role="status" className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-3 py-2 text-sm", pillClass("info"))}>
+					<span className="min-w-0 flex-1 break-words">
+						Showing what the agent asked for to make one change: <span className="font-medium">{filters.change.label}</span>, {relative(filters.change.at, now).toLowerCase()}.
+					</span>
+					<Button variant="ghost" size="sm" onClick={() => set("change", null)}>
+						Show all activity
+					</Button>
+				</div>
+			)}
 			<div className="flex flex-wrap items-center gap-2">
 				<InputGroup data-view-control data-filtering={!!filters.query} className={cn("h-8 w-full min-w-48 flex-1 transition-colors duration-200 sm:w-auto", !!filters.query && ACTIVE_QUERY)}>
 					<InputGroupAddon>

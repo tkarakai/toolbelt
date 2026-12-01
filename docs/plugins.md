@@ -107,7 +107,7 @@ definePlugin({
   actions: {
     "new-task": { effect: "view" },                 // opens a dialog in this instance
     done: { effect: "write" },
-    snooze: { effect: "write", describe: "Hides the task until the date", preview: true },
+    snooze: { effect: "write", describe: "Hides the task until the date", preview: true, revert: true },
     "open-in-editor": { effect: "external" },
     delete: { effect: "destructive" },
     reveal: { effect: "view", agent: false },       // never offered to agents
@@ -133,6 +133,8 @@ definePlugin({
   line for agents when the label isn't enough (at most 1,000 characters).
 - `preview: true` lets the plugin describe an agent's run of the action before the person is
   asked to allow it ("Approval previews" below).
+- `revert: true` lets the person revert the action's records from their history: ToolBelt hands
+  a record back to `onRevert` ("History" below).
 - `fields` on a form keeps single fields for the person: `{ agent: false, describe? }` per field
   id. Agents read such a field as "person only" with its `describe`, can't fill it (refused before
   anything is sent, with the `describe`), and `list_screens` names it as not fillable. The person's
@@ -235,6 +237,9 @@ itself. `onEvent` returns:
 - `false`: not handled (the plugin doesn't act on this event);
 - `{ data }`: handled, with JSON of at most 64 KiB (`LIMITS.resultBytes`) for whoever sent it,
   such as a created task's id or a started job's id.
+
+Records made with `ctx.recorded` while it runs ride with a handled result (`records`; "History"
+below).
 
 A thrown error becomes the result's `error` (handled, failed); data that isn't JSON or is too
 large becomes an error too, and the host refuses an oversized result the same way. A plugin
@@ -452,8 +457,26 @@ render: {
   `conversation`, `log` or `terminal` child takes the space that's left; otherwise the children
   scroll like a page (settings, lists, cards). A last `composer` child floats over the bottom
   either way, as a raised tray with a send button, and the content scrolls under it. A
-  conversation's messages show their `at` as a compact time ("14:03", "Mon 14:03", "Nov 20,
-  14:03"; the full date on hover), on the first message of each run from one side. Forms in a
+  conversation's questions show their `at` as a compact time ("14:03", "Mon 14:03", "Nov 20,
+  14:03"; the full date on hover), on the first of a run, and each answer its own above it.
+  Under each question, everything up to
+  the last tool call or thought (tool calls, thoughts, what the agent said between them) folds
+  into one line, "Worked for 1m 28s" (from the question's `at` to the answer's), with the answer
+  below as plain text; it stays open, shimmering, while the agent works. Every fold opens and
+  closes with its height animated. Consecutive calls to one
+  tool are one step in plain words ("Read 3 screens") that opens to each call's line and
+  `detail`. With capability `ui.conversation-steps` (older hosts refuse these, so test for it) a
+  conversation can say `working`, messages can be `thought`s (their `at` gives "Thought for 4s"),
+  and a tool's `status` is `running`, `done`, `failed` or `waiting` (for the person's approval,
+  shown in amber); without them the host reads the state from the tool's line. A plugin that
+  leaves out older messages gives the conversation `more` (capability `ui.conversation-more`;
+  older hosts refuse it, so test for it), an action drawn as a button above the
+  first message ("Show 40 earlier messages"); when the earlier messages arrive the list keeps its
+  place. A floating window's `meter` (capability `ui.floating-meter`; older hosts
+  refuse it) draws a small ring before the actions, in the title bar and the ask bar: `value`
+  (0–1) fills it clockwise, `tone` (`warning` amber, `danger` red) colors it, `busy` moves a
+  highlight around it (a pulse with reduced motion), and `label` with an optional `detail` is
+  its tooltip and accessible name. It isn't a button. Forms in a
   floating window put each label above its control, without a card around them.
 - Switching modes animates. The window keeps the place it first opened in: a bar grows upward
   from its bottom edge into a panel. Opening grows the window out of its sidebar item's icon, and
@@ -483,6 +506,64 @@ A plugin that starts an AI agent can give it ToolBelt's MCP server: `agentComman
 `TOOLBELT_AGENT_COMMAND`) is `[bun, cli, "--socket", path]` for this ToolBelt; append `"mcp"`
 and `"--client", "<name>"` so grants and the audit log name the session
 ([agent-interface.md](agent-interface.md)). It is undefined when ToolBelt has no CLI to offer.
+
+### Voice
+
+With capability `ui.voice` (ToolBelt 0.13.0 or newer), a floating window's `composer` can take
+voice: give it `voice` and the person can talk to the plugin instead of typing. ToolBelt owns the
+microphone and the speaker on every screen (the Mac's window and paired phones); the plugin owns
+the conversation: deciding when the person finished, what they said, what to answer and the voice
+it answers in.
+
+```ts
+{ type: "composer", id: "ask", single: true, action: { id: "ask", label: "Ask" },
+  voice: { state: "holding", hint: "Take your time", words: "Show me the tasks that are due in the…",
+           note: { text: "Not answered: “mm-hmm”", action: { id: "heard", label: "That was me" } } } }
+```
+
+- **Starting.** A microphone button sits beside the box (and in the ask bar); ⌘⇧ and the window's
+  shortcut letter (⌘⇧K for ⌘K) opens the window and starts talking from anywhere but Settings. The
+  first time, macOS (or the phone's browser) asks for the microphone. ToolBelt plays a short rising
+  tone and the plugin gets `voice.start` with the session, the composer and the device.
+- **The voice strip** replaces the box while a conversation is on: the level, what it's doing, Mute
+  and End. In the minimized bar, the window's buttons stay beside it. `voice.state` says what: `listening`, `holding` (waiting through a pause: "Still
+  listening…"), `thinking`, `speaking` or `waiting` (for the person, such as an approval); `hint`
+  replaces the strip's second line, `words` shows above it what was heard so far, and `note` a short
+  line with an optional action (declared, like every action). The plugin renders these as it goes;
+  every screen showing the window shows them. Leave `state` out while no conversation is on.
+- **Audio.** The plugin's `voice.audio` gets mono PCM16 at the session's `rate` (16 kHz) about every
+  60 ms, captured with echo cancellation, noise suppression and automatic gain (and voice isolation
+  where the browser has it). It answers with `ctx.voice.play(session, clip, pcm, { rate, last })`:
+  mono PCM16 at any rate from 8 to 48 kHz, played back to back through Web Audio, so echo
+  cancellation keeps the answer out of the microphone. A clip (one sentence, say) can come in several
+  calls; `last` on its final one, and `voice.played` reports it once it finished (`played`) or was
+  cut short (`stopped`), with when it started and ended on the host's clock.
+- **Being talked over.** `ctx.voice.duck(session, true)` plays quieter (about −14 dB) while the plugin
+  decides whether the person is interrupting; `duck(session, false)` restores it, and
+  `ctx.voice.flush(session)` stops playing and drops what's queued.
+- **Muting.** Mute pauses the microphone without ending the conversation: no audio is sent, the
+  strip says "Muted", and the plugin gets `voice.mute(session, true)`, then `false` on Unmute. A
+  plugin that ends a quiet conversation by itself shouldn't count the muted time.
+- **Ending.** End, or Esc while talking (a second Esc minimizes as usual), ends the session:
+  `voice.stop` with reason `person`. A closed window, a dropped connection or a phone that locks
+  gives `lost`. `ctx.voice.end(session)` ends it from the plugin (say, after a quiet spell): ToolBelt
+  closes the microphone and plays a falling tone. A plugin that stops or crashes loses its session.
+- **One device at a time.** A plugin's microphone is held by the screen that tapped it; the others
+  show "Listening on <device>" without End, and their microphone button is refused while it's held.
+  Minimizing the window keeps the conversation; its sidebar item shows a microphone.
+- **Typing.** The strip's keyboard button shows the box again without ending the conversation;
+  "Listening" brings the strip back.
+- `voice.only` draws the strip only, without a text box (recording a voice sample in settings): a
+  tray with the placeholder and the microphone until the person taps it.
+
+Voice messages are handled in order among themselves, apart from events: a slow event doesn't hold
+up the audio. Keep `voice.audio` quick. The plugin's `voice-*` messages have their own budget
+(`LIMITS.voiceMessagesPerSecond`, 100 per second; base64 chunks of at most `LIMITS.voiceChunk`),
+outside the 120 messages per second; `ctx.voice.play` splits large buffers for you. Voice messages
+from a plugin that doesn't declare `ui.voice` stop it. Older hosts ignore `voice` and show the
+plain composer. Test with `fakeHost`: `voiceStart(surface, composer, options?)` returns the session,
+`voiceAudio(session, pcm)`, `voicePlayed(session, clip, outcome?)`, `voiceMute(session, on)`, `voiceStop(session, reason?)`, and
+`voice(session)` lists what the plugin sent (decoded audio, ducking, flushes, its end).
 
 ## Manifest
 
@@ -528,7 +609,8 @@ explicit targets such as `darwin-arm64` or `darwin-x64`; ship every required bin
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards` ([collapsible cards](#collapsible-cards)) and `secrets` ([secrets](#secrets)). Require what cannot be omitted. For optional features, test
+`ui.collapsible-cards` ([collapsible cards](#collapsible-cards)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
+([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
 `handoffActions` lists plugin action IDs needing host foreground ordering before focusing
@@ -587,8 +669,14 @@ ToolBelt keeps snapshots of every plugin's data folder, with no plugin code: aft
 through its screens, when it starts with files that changed since the last snapshot, and before
 an upgrade ([architecture.md](architecture.md#history)). They are kept for 30 days (all of the
 last 24 hours, then hourly for a week, then daily), up to a size cap per plugin (1 GB by default),
-outside the data folder, and deleted with the plugin's data. Restoring a snapshot comes in a later
-release; it will replace the whole data folder, except excluded folders.
+outside the data folder, and deleted with the plugin's data. The person can restore your plugin's
+data to a snapshot from ToolBelt's History screen: ToolBelt asks your plugin to prepare (reason
+`restore`), stops it, snapshots the current data, puts the snapshot's files back (except excluded
+folders, which stay as they are), runs your migration if the snapshot's data schema is older, starts
+it in `probe` mode, then swaps the data and starts it in `active` mode, as an upgrade does. A
+snapshot from a newer data schema than the installed version declares isn't offered, nor an older
+one it neither `supports` nor migrates. Restores don't touch secrets or anything outside the data
+folder, so data that mirrors something outside it can disagree with it afterwards.
 
 Snapshots store pieces, not copies: each file is cut into pieces by its content (SQLite files at
 their pages), and a piece shared with an earlier snapshot is stored once, so a 20 MB file with one
@@ -607,13 +695,151 @@ definePlugin({
 
 - `exclude`: folders in the data folder, relative and `/`-separated, at most 64 of at most 256
   characters, without empty, `.` or `..` parts (`HISTORY_LIMITS`). A folder and everything in it is
-  left out; changes in it don't count as changes, and a restore will leave it as it is. Each
+  left out; changes in it don't count as changes, and a restore leaves it as it is. Each
   snapshot records the exclusions it used.
 - `snapshots: false`: for a plugin whose data can't usefully be restored, such as a mirror of
   something outside it.
 - It's additive to protocol 3: hosts without snapshots ignore it. The host refuses a hello whose
   `history` is malformed, as it does other declarations, and `fakeHost().history` shows what the
   plugin declared.
+
+### Records and revert
+
+ToolBelt also keeps what each change did, row by row: per-record history. Each record belongs to
+one change in the journal, and the person can revert it later, a change at a time (Undo stays for
+"oops, not that"; revert is later and chosen). Records are kept 90 days (up to 100 MB per plugin)
+outside your data folder, so restoring a snapshot keeps the history of the changes it undoes, and
+they're deleted with your data or by **Delete history…**.
+
+**Report what changed** with `ctx.recorded` while handling the event, after making the change:
+
+```ts
+definePlugin({
+  actions: { "snooze:tomorrow": { effect: "write", revert: true } },
+  onEvent(surface, name, payload, ctx, event) {
+    const task = tasks.get(payload.rowId);
+    // … make the change and write it, then:
+    ctx.recorded({
+      row: task.id,
+      field: "Snoozed until",              // the field's label, as the person reads it
+      from: "—",                           // display text
+      to: "Tue 9:00",
+      revert: { until: null },             // JSON onRevert gets back
+    });
+  },
+});
+```
+
+`RecordChange` is `{ row, kind?, field?, from?, to?, sensitive?, revert? }`:
+
+- `row`: the row's id as the screen names it (1–256 characters). `kind`: `change` (the default),
+  or `add` and `remove` for a whole row, usually without `field`.
+- `field`: the field's label (at most 256 characters). `from` and `to`: display text, as the person
+  reads it (option labels, not values), cut at 500 characters with … (`RECORD_LIMITS`).
+- `sensitive: true`: `from` and `to` are kept and shown as `••••••` only; only `revert` keeps the
+  value. Never record a secret: ToolBelt refuses records naming a secret field (a Keychain `text`
+  or `environment` field) and never records those fields itself.
+- `revert`: JSON of at most 16 KB, only for changes you can revert, on actions declared
+  `revert: true`. A record is revertible when it carries `revert`, its action is declared
+  `revert: true` and the action isn't `external`.
+- At most 200 records per result. The SDK sends them only when the event is handled (a thrown
+  error still counts: the record says what happened before it failed), and ToolBelt keeps them
+  only for changes it journals (`write`, `external` or `destructive` actions, `write` forms,
+  `reorder`); records of `view` actions are dropped. A record that doesn't fit is dropped and
+  logged by the SDK and the host, never the result. `recorded` outside an event handler, or in
+  `onPreview`, is ignored and logged once.
+
+**Form fields need nothing.** For a field event of a `write` form, ToolBelt records the change
+itself: the drawer row (`""` for a form outside a drawer), the field's label, its value before
+(from the screen the edit was made on) and after as display text, and the raw values to revert
+it. Edits ToolBelt coalesces in the journal (10 s on one field) make one record, from the first
+value to the last. Report records for a field event only when you can say more than the field
+does: yours replace ToolBelt's, and aren't revertible.
+
+**Reverting a form field** is generic: ToolBelt opens the row's details in an instance of its own
+(`toolbelt:revert:…`; your `onOpen` sees it with origin `agent`, since it isn't the person's
+instance) and sets the field back with a normal `field` event from the person. It refuses when the
+field shows something else than the record's `to` ("#12's Title changed again since"), or when the
+field or the row is gone.
+
+**Reverting an action** goes through you:
+
+```ts
+definePlugin({
+  onRevert(record, ctx, event) {
+    // record: { row, kind, field?, from?, to?, revert, at, seq, name, surface }
+    const task = tasks.get(record.row);
+    if (!task || task.snoozedUntil === null) throw new InvalidInput(`#${record.row} moved again since.`);
+    task.snoozedUntil = record.revert.until;
+    save();
+    ctx.recorded({ row: task.id, field: "Snoozed until", from: "Tue 9:00", to: "—", revert: { until: task.snoozedUntil } });
+  },
+});
+```
+
+- `record` is what you reported, with `at` (when), `seq` (its journal entry), `name` (the action
+  id) and `surface`; `from` and `to` are absent for sensitive records. `event` is `{ id, origin:
+  "person" }`.
+- Check the row is still as the record left it, put it back, write it, and report what you put
+  back with `ctx.recorded`: a revert is a new change, journaled as `toolbelt:revert` with its own
+  records, and can itself be reverted.
+- `throw new InvalidInput(message)` refuses: nothing changed, and the person reads the message.
+  Returning `false`, or having no `onRevert`, refuses too. Any other error is a failed revert,
+  which the person sees as such.
+- A change with several records (a bulk snooze of five tasks) is reverted as a whole: ToolBelt
+  sends each record in turn and reports the ones that didn't go back.
+- Only the person on the Mac reverts in this version, from a row's history (below) or the History
+  screen; agents and paired devices can't. Agents read history (`read_history`).
+- **Protocol.** The host sends `{ type: "revert", id, record, origin: "person" }` and the SDK
+  answers with a `result` for that `id`: handled with `records`, not handled with the refusal in
+  `error`, or handled with `error` when it failed. Toasts and records sent while `onRevert` runs
+  carry its id. Results carry `records?: RecordChange[]`. All of it is additive to protocol 3:
+  hosts without per-record history ignore `records` and `revert: true` (their validators ignore
+  unknown keys) and never send `revert`.
+- **Testing.** `fakeHost(plugin).event(…)` resolves with `records`, checked as the host checks
+  them (one that doesn't fit lands in `invalid`); `fakeHost(plugin).revert({ row, name, revert,
+  … })` sends a revert and resolves the same way; `revertible(action)` says whether the action is
+  declared `revert: true`.
+
+### The history element
+
+With `ui.history`, place a `history` node in a row's details (its `pane`) and ToolBelt shows that
+row's records there:
+
+```ts
+render: {
+  "screen:main": (ctx) => page({
+    rows: tasks.map((t) => ({
+      id: t.id,
+      cells: { title: t.title },
+      pane: [
+        taskForm(t),
+        // ToolBelt fills it; leave it out where the host doesn't offer ui.history.
+        ...(ctx.capabilities.has("ui.history") ? [{ type: "card", title: "History", children: [{ type: "history", row: t.id }] }] : []),
+      ],
+    })),
+  }),
+},
+```
+
+`{ type: "history", row, id?, title?, empty? }`: `row` is the row's id as your records name it;
+`empty` is what it says when the row has none (default "No changes recorded yet."). ToolBelt fills
+the node before the tree goes anywhere (the window, the popover, paired devices and agents): a
+read-only timeline of the row's records, newest first, 20 at a time with **Show more**. Each shows
+when, who (You, a paired device's name, or the agent), the field and `from → to`, with sensitive
+values masked. A revert's records are marked as a revert, and a change put back since says
+"Reverted" and can't be reverted again. On the Mac, each revertible record has **Revert**, a ToolBelt action that never
+reaches your `onEvent`: it asks the person, then reverts the record as in "Records and revert" and
+shows the outcome, or your refusal's message. Paired devices show the timeline without Revert. The
+timeline updates when records change (a field edit appears once its 10 s journal window closes). The
+node renders anywhere, but belongs in a row's details. ToolBelt replaces whatever else the node
+carries with the records, so a plugin can't show records of its own through it. Agents read the
+records in `read_screen` (with details) and through `read_history`.
+
+The capability is additive to protocol 3: hosts without it don't offer `ui.history` and reject a
+render with the node (an unknown node type), so leave it out unless `ctx.capabilities.has("ui.history")`;
+`fakeHost(plugin).hello(capabilities)` without it tests that. Records and revert work without
+the node; the person then reverts from the History screen.
 
 ### Data that snapshots well
 
@@ -642,8 +868,9 @@ before exposing trees. Initialization must distinguish `context.mode`:
 - `active`: final runtime activation; start approved background work here.
 
 Accept `prepare(reason, context)` only when it is safe to freeze writes and stop. Reasons
-include `upgrade`, `restart`, `remove`, `host-upgrade` (app update) and `mode-switch`
-(relaunching into or out of plugin development mode); treat unknown reasons like a stop. Return
+include `upgrade`, `restore` (the person restores your data from a snapshot), `restart`, `remove`,
+`host-upgrade` (app update) and `mode-switch` (relaunching into or out of plugin development mode);
+treat unknown reasons like a stop. Return
 `{ready:false, reason:"..."}` while an operation cannot safely stop. A software update must
 not be interrupted just because a plugin package update is available. After accepting,
 quiesce application writes. `stop` closes owned resources/helpers; it must never kill observed
@@ -740,7 +967,8 @@ the host's checks: `hello()`, `open(surface, instance?, view?)`, `closeInstance`
 `event(surface, name, payload?, { instance, origin, agent })` (resolving to the result with the
 toasts, clipboard text and navigation tagged with it), `tree(surface, instance?)`,
 `declarations`, `rejected` (renders the host would reject, with why), `refusals` (refused view
-changes), `invalid` (messages that fail validation), and the raw `messages`, `send` and `close`.
+changes), `invalid` (messages that fail validation), `voiceStart`, `voiceAudio`, `voicePlayed`,
+`voiceStop` and `voice` ([voice](#voice)), and the raw `messages`, `send` and `close`.
 Use real bounded host integration as well as the in-memory tests for packaging and readiness.
 
 Archive with portable ustar headers and no macOS metadata:

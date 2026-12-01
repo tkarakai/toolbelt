@@ -18,10 +18,15 @@ import {
   type Declarations,
   type FormDeclaration,
   type HistoryDeclaration,
+  type HistoryNodeRecord,
   type PreviewMark,
+  type RecordChange,
+  type RevertRecord,
+  type Field,
   type ToastAction,
   type ViewDeclaration,
   type ViewState,
+  type VoiceStopReason,
 } from "../shared/protocol";
 import {
   LIMITS,
@@ -29,7 +34,7 @@ import {
   parsePackageManifest,
   type PackageManifest,
 } from "../shared/package";
-import { protocolReason, validateMessage, validateEventPayload } from "../shared/validation";
+import { checkRecords, protocolReason, validateMessage, validateEventPayload, validateVoicePcm } from "../shared/validation";
 import {
   runtimeEnv,
   verifyPackageBytes,
@@ -42,7 +47,9 @@ import type { PluginInfo, PluginState } from "../shared/plugin-state";
 import type { AgentMode } from "../shared/agents";
 import type { ChangeJournal } from "./journal";
 import type { History } from "./history";
-import { checkEvent, isRefused, undeclared } from "../shared/actions";
+import { fillHistory, hasHistory, historyNodes, HISTORY_PAGE, withoutRevert, nodeRecord, type RowRecords } from "./history-node";
+import { checkEvent, isRefused, offerings, screenNames, undeclared, type ScreenNames } from "../shared/actions";
+import { fieldText, oneLine } from "./agent/serialize";
 import {
   annotateSecrets,
   entrySecret,
@@ -130,7 +137,80 @@ export type EventSettled = {
   data?: unknown;
   /** What it may have changed (the change journal): absent for events that change no data. */
   change?: EventChange;
+  /**
+   * What the plugin's result said it changed, row by row (per-record history), checked
+   * (`checkRecords`), without records for secret fields. Absent when it reported none.
+   */
+  records?: RecordChange[];
+  /** The action was declared `revert: true` when it settled: its records that carry `revert` can be reverted. */
+  revertible?: boolean;
+  /** A field event of a `write` form: the field and its value before and after, for the host's own record. */
+  field?: FieldChange;
 };
+
+/**
+ * A form field's change as the host records it (per-record history): the form and field, the
+ * field's label, the drawer row, and the value before (from the tree the event was checked
+ * against) and after, raw and as display text (option labels, not values; sensitive values
+ * `••••••`). Never made for secret fields.
+ */
+export type FieldChange = {
+  form: string;
+  field: string;
+  label: string;
+  row?: string;
+  sensitive: boolean;
+  from: { value: unknown; text: string };
+  to: { value: unknown; text: string };
+};
+
+/** What sensitive values read as in records. */
+const MASK = "••••••";
+/** Display text in a record, at most (longer is cut with …). */
+const RECORD_TEXT = 500;
+
+/** Whether a field keeps a Keychain secret: never recorded. */
+const secretField = (f: Field | { type: string }) => (f.type === "text" && (f as { secret?: unknown }).secret !== undefined) || (f.type === "environment" && (f as { secretPrefix?: unknown }).secretPrefix !== undefined);
+
+/** A field's value as a record shows it: its display text (option labels), one line, cut; sensitive values masked. */
+export function recordText(field: Field, value: unknown, now = Date.now()): string {
+  if (field.type === "text" && field.sensitive) return value ? MASK : "";
+  const text = oneLine(fieldText({ ...field, value } as Field, now)).trim();
+  return text.length > RECORD_TEXT ? `${text.slice(0, RECORD_TEXT - 1)}…` : text;
+}
+
+/**
+ * The host's record of a field event (`FieldChange`), from the tree it was checked against: the
+ * field as that tree shows it (its value is the value before). Undefined for page controls,
+ * secret fields and fields the tree doesn't have.
+ */
+export function fieldChangeOf(tree: Node, payload: unknown): FieldChange | undefined {
+  const p = payload as { form?: unknown; field?: unknown; rowId?: unknown; value?: unknown; secret?: unknown } | null;
+  if (!p || typeof p !== "object" || typeof p.form !== "string" || typeof p.field !== "string" || p.secret !== undefined) return undefined;
+  const spot = offerings(tree).fields.find((f) => !f.control && f.form === p.form && f.field.id === p.field && f.row === (typeof p.rowId === "string" ? p.rowId : undefined));
+  if (!spot || secretField(spot.field)) return undefined;
+  const field = spot.field as Field;
+  const now = Date.now();
+  return {
+    form: p.form,
+    field: p.field,
+    label: field.label || field.id,
+    ...(spot.row !== undefined ? { row: spot.row } : {}),
+    sensitive: field.type === "text" && !!field.sensitive,
+    from: { value: field.value, text: recordText(field, field.value, now) },
+    to: { value: p.value, text: recordText(field, p.value, now) },
+  };
+}
+
+/** Labels and ids of the secret fields in a tree: plugin records naming one are refused. */
+function secretNames(tree: Node | undefined): Set<string> {
+  const names = new Set<string>();
+  if (tree) for (const f of offerings(tree).fields) if (secretField(f.field)) names.add(f.field.id), f.field.label && names.add(f.field.label);
+  return names;
+}
+
+/** The outcome of reverting one record through the plugin, or of the field event that reverts it. */
+export type RevertOutcome = EventSettled;
 
 /** Rows an event's change names, at most (the rest aren't recorded). */
 export const CHANGE_ROWS = 200;
@@ -178,9 +258,46 @@ type Listener = {
   settled?(event: EventSettled): void;
   /** The plugin refused a view change; the instance keeps `view`. */
   viewRefused?(plugin: string, surface: string, instance: string, reason: string, view: ViewState): void;
+  /**
+   * Capability `ui.voice`: audio to play, ducking, flushing, or the session's end, for the device
+   * holding the session. A session the plugin's process loses (a crash, a stop) ends with
+   * `voice-end` too.
+   */
+  voice?(plugin: string, message: VoiceOut): void;
   /** The plugin became ready in active mode (not a probe). */
   started?(plugin: string): void;
 };
+
+/** What a plugin sends a voice session's device (`ui.voice`). */
+export type VoiceOut = Extract<PluginMessage, { type: "voice-audio" | "voice-duck" | "voice-flush" | "voice-end" }>;
+/** A voice session the host opened for a plugin. */
+export type VoiceSession = { session: string; surface: string; instance: string; composer: string; actor: PersonActor };
+/** Microphone audio's sample rate (`voice-start`). */
+export const VOICE_RATE = 16000;
+
+/** The composer `id` in a tree, when it takes voice (`ui.voice`). */
+export function voiceComposer(tree: Node | undefined, id: string): Extract<Node, { type: "composer" }> | null {
+  const seen = (v: unknown): Extract<Node, { type: "composer" }> | null => {
+    if (!v || typeof v !== "object") return null;
+    if (Array.isArray(v)) {
+      for (const x of v) {
+        const hit = seen(x);
+        if (hit) return hit;
+      }
+      return null;
+    }
+    const n = v as { type?: unknown; id?: unknown; voice?: unknown };
+    if (n.type === "composer" && n.id === id && n.voice && typeof n.voice === "object") return n as Extract<Node, { type: "composer" }>;
+    for (const x of Object.values(n)) {
+      if (x && typeof x === "object") {
+        const hit = seen(x);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
+  return seen(tree);
+}
 
 /** How long after the host sent an event the plugin may still navigate the view that sent it. */
 export const NAVIGATE_GRACE_MS = 10_000;
@@ -201,6 +318,26 @@ export const PREVIEW_MS = 2000;
  * time, was refused, or the host couldn't ask).
  */
 export type PreviewAnswer = { text?: string; marks?: PreviewMark[]; unavailable?: string } | { failed: string };
+
+/**
+ * An event the host sent and waits on. `tree`: the tree it was checked against (its fields' values
+ * are the values before); `field`: its `FieldChange`; `done`: called once it settles.
+ */
+type SentEvent = {
+  surface: string;
+  name: string;
+  actor: Actor;
+  sentAt: number;
+  change?: EventChange;
+  tree?: Node;
+  field?: FieldChange;
+  /** A field event whose name is a secret field's: its records are refused. */
+  secret?: boolean;
+  done?: (e: EventSettled) => void;
+  timer?: ReturnType<typeof setTimeout>;
+  settled: boolean;
+  navigated: boolean;
+};
 
 export class PluginProcess {
   private readyResolve?: () => void;
@@ -289,9 +426,13 @@ export class PluginProcess {
   private holds = 0;
   private heldSends: (() => void)[] = [];
   /** Events sent to this process: waiting for their result, or settled within the grace window. */
-  private events = new Map<string, { surface: string; name: string; actor: Actor; sentAt: number; change?: EventChange; timer?: ReturnType<typeof setTimeout>; settled: boolean; navigated: boolean }>();
+  private events = new Map<string, SentEvent>();
   /** Approval previews waiting for the plugin's answer. */
   private previews = new Map<string, (answer: PreviewAnswer) => void>();
+  /** The voice session on, if any (`ui.voice`): one device holds a plugin's microphone at a time. */
+  voiceSession?: VoiceSession;
+  private voiceWindow = 0;
+  private voiceCount = 0;
   private proc?: ReturnType<typeof Bun.spawn>;
   private stderrTail: string[] = [];
   private restarts = 0;
@@ -317,6 +458,8 @@ export class PluginProcess {
       sandbox?: boolean;
       /** The plugin's secrets, when its manifest declares the `secrets` capability. */
       secrets?: PluginSecrets;
+      /** A row's newest records, to fill `history` nodes (src/bun/history-node.ts); none without it. */
+      records?: RowRecords;
     },
     private readonly changed: () => void,
     private readonly listener: Listener,
@@ -432,7 +575,16 @@ export class PluginProcess {
     void proc.exited.then((code) => this.exited(proc, code));
   }
 
+  /** The process is gone or going: its voice session ends for the device holding it. */
+  private loseVoice() {
+    const v = this.voiceSession;
+    if (!v) return;
+    this.voiceSession = undefined;
+    this.listener.voice?.(this.manifest.id, { type: "voice-end", session: v.session });
+  }
+
   stop() {
+    this.loseVoice();
     this.stopping = true;
     clearTimeout(this.handshakeTimer);
     this.send({ type: "shutdown" });
@@ -530,20 +682,33 @@ export class PluginProcess {
           this.fail("Protocol frame exceeds limit");
           return;
         }
-        if (Date.now() - this.messageWindow >= 1000) {
-          this.messageWindow = Date.now();
-          this.messageCount = 0;
-        }
-        if (++this.messageCount > LIMITS.messagesPerSecond) {
-          this.fail("Protocol message rate exceeds limit");
-          return;
-        }
         let msg: PluginMessage;
         try {
           msg = JSON.parse(line);
         } catch {
           this.fail("Invalid protocol message: not JSON");
           return;
+        }
+        // Voice messages stream audio and have their own budget (`ui.voice`).
+        const voice = typeof (msg as { type?: unknown } | null)?.type === "string" && (msg as { type: string }).type.startsWith("voice-");
+        if (voice) {
+          if (Date.now() - this.voiceWindow >= 1000) {
+            this.voiceWindow = Date.now();
+            this.voiceCount = 0;
+          }
+          if (++this.voiceCount > LIMITS.voiceMessagesPerSecond) {
+            this.fail("Voice message rate exceeds limit");
+            return;
+          }
+        } else {
+          if (Date.now() - this.messageWindow >= 1000) {
+            this.messageWindow = Date.now();
+            this.messageCount = 0;
+          }
+          if (++this.messageCount > LIMITS.messagesPerSecond) {
+            this.fail("Protocol message rate exceeds limit");
+            return;
+          }
         }
         try {
           validateMessage(msg);
@@ -572,7 +737,7 @@ export class PluginProcess {
         this.opts.diagnostic?.(
           this.manifest.id,
           "plugin-message",
-          msg.type === "secret" ? JSON.stringify(redacted(msg)) : line.slice(0, 16000),
+          msg.type === "secret" ? JSON.stringify(redacted(msg)) : msg.type === "voice-audio" ? JSON.stringify({ ...msg, pcm: `[${msg.pcm.length} characters]` }) : line.slice(0, 16000),
         );
         this.handle(msg);
       }
@@ -605,6 +770,7 @@ export class PluginProcess {
   }
 
   private fail(error: string) {
+    this.loseVoice();
     this.abandonEvents("the plugin stopped before answering");
     this.readyReject?.(new Error(error));
     this.readyReject = undefined;
@@ -719,6 +885,17 @@ export class PluginProcess {
       this.secretRequest(msg);
       return;
     }
+    if (msg.type === "voice-audio" || msg.type === "voice-duck" || msg.type === "voice-flush" || msg.type === "voice-end") {
+      if (!declares(this.manifest, "ui.voice")) {
+        this.fail("Voice message without the ui.voice capability");
+        return;
+      }
+      // A session that already ended (the person tapped End as the plugin answered) drops it.
+      if (this.state !== "running" || this.voiceSession?.session !== msg.session) return;
+      if (msg.type === "voice-end") this.voiceSession = undefined;
+      this.listener.voice?.(this.manifest.id, msg);
+      return;
+    }
     if (this.state !== "running") {
       if (
         this.greeted &&
@@ -781,7 +958,9 @@ export class PluginProcess {
         }
         {
           const secrets = this.opts.secrets;
-          const tree = secrets && secretFields ? annotateSecrets(msg.tree, (name) => secrets.stored(name)) : msg.tree;
+          const annotated = secrets && secretFields ? annotateSecrets(msg.tree, (name) => secrets.stored(name)) : msg.tree;
+          // `history` nodes are filled with their rows' records before the tree goes anywhere.
+          const tree = fillHistory(annotated, this.rowRecords);
           const key = instanceKey(msg.surface, msg.instance);
           this.renderErrors.delete(key);
           this.trees.set(key, tree);
@@ -814,6 +993,7 @@ export class PluginProcess {
           outcome: !msg.handled ? "not-handled" : msg.error !== undefined ? "error" : "ok",
           ...(msg.error !== undefined ? { error: msg.error.slice(0, 1000) } : {}),
           ...(msg.data !== undefined ? { data: msg.data } : {}),
+          ...(msg.handled && msg.records !== undefined ? { records: this.keptRecords(msg.id, msg.records) } : {}),
         });
         break;
       case "preview": {
@@ -861,6 +1041,25 @@ export class PluginProcess {
     }
   }
 
+  /**
+   * A result's records as the host keeps them: checked (`checkRecords`; those that don't fit are
+   * dropped and logged), without records for a secret field (one the event's tree has with that
+   * label or id, or any record of a secret field's event).
+   */
+  private keptRecords(id: string, raw: unknown): RecordChange[] {
+    const { records, problems } = checkRecords(raw);
+    for (const problem of problems.slice(0, 5)) this.log(`record dropped: ${problem}`);
+    const event = this.events.get(id);
+    if (event?.secret && records.length) {
+      this.log("records refused: they're for a secret field");
+      return [];
+    }
+    const secrets = secretNames(event?.tree);
+    const kept = records.filter((r) => r.field === undefined || !secrets.has(r.field));
+    if (kept.length < records.length) this.log(`${records.length - kept.length} record(s) refused: they name a secret field`);
+    return kept;
+  }
+
   /** Takes the plugin's declarations, keeping views only for surfaces the manifest has. */
   private declare(d: Declarations) {
     this.declaredViews = Object.fromEntries(Object.entries(d.views).filter(([surface]) => this.declared(surface)));
@@ -889,10 +1088,29 @@ export class PluginProcess {
     return event ? { id: id!, actor: event.actor } : undefined;
   }
 
-  /** Sends an event and waits (`LIMITS.resultMs`) for its result. `change`: what it may change (`changeOf`). */
-  private sendEvent(id: string, surface: string, instance: string, name: string, payload: unknown, actor: Actor, change?: Omit<EventChange, "at">) {
+  /**
+   * Sends an event and waits (`LIMITS.resultMs`) for its result. `change`: what it may change
+   * (`changeOf`). `tree`: the tree it was checked against; a field event of a `write` form (or
+   * one `record` asks for: a revert's) gets its `FieldChange` from it. `done`: called once it settles.
+   */
+  private sendEvent(id: string, surface: string, instance: string, name: string, payload: unknown, actor: Actor, change?: Omit<EventChange, "at">, opts: { tree?: Node; record?: boolean; done?: (e: EventSettled) => void } = {}) {
     const sentAt = Date.now();
-    const record = { surface, name, actor, sentAt, ...(change ? { change: { ...change, at: sentAt } } : {}), settled: false, navigated: false, timer: undefined as ReturnType<typeof setTimeout> | undefined };
+    const field = name === "field" && (change || opts.record) && opts.tree ? fieldChangeOf(opts.tree, payload) : undefined;
+    const p = name === "field" && !!payload && typeof payload === "object" ? (payload as { form?: unknown; field?: unknown; rowId?: unknown; secret?: unknown }) : null;
+    const secret = !!p && (p.secret !== undefined || (!!opts.tree && !!findSecretField(opts.tree, String(p.form), String(p.field), typeof p.rowId === "string" ? p.rowId : undefined)));
+    const record: SentEvent = {
+      surface,
+      name,
+      actor,
+      sentAt,
+      ...(change ? { change: { ...change, at: sentAt } } : {}),
+      ...(opts.tree ? { tree: opts.tree } : {}),
+      ...(field ? { field } : {}),
+      ...(secret ? { secret } : {}),
+      ...(opts.done ? { done: opts.done } : {}),
+      settled: false,
+      navigated: false,
+    };
     record.timer = setTimeout(() => this.settle(id, { outcome: "no-answer", error: NO_ANSWER }), LIMITS.resultMs);
     this.events.set(id, record);
     const message: HostMessage = {
@@ -915,14 +1133,32 @@ export class PluginProcess {
   }
 
   /** Records an event's outcome once, and tells the listeners. */
-  private settle(id: string, outcome: Pick<EventSettled, "outcome" | "error" | "data">) {
+  private settle(id: string, outcome: Pick<EventSettled, "outcome" | "error" | "data" | "records">) {
     const event = this.events.get(id);
     if (!event || event.settled) return;
     event.settled = true;
     clearTimeout(event.timer);
     if (outcome.outcome === "error" || outcome.outcome === "no-answer")
       this.log(`event ${JSON.stringify(event.name.slice(0, 64))} on ${event.surface}: ${outcome.outcome}${outcome.error ? ` (${outcome.error.slice(0, 200)})` : ""}`);
-    this.listener.settled?.({ id, plugin: this.manifest.id, surface: event.surface, name: event.name, actor: event.actor, ...outcome, ...(event.change ? { change: event.change } : {}) });
+    const { records, ...rest } = outcome;
+    const declared = Object.hasOwn(this.declaredActions, event.name) ? this.declaredActions[event.name] : undefined;
+    const settled: EventSettled = {
+      id,
+      plugin: this.manifest.id,
+      surface: event.surface,
+      name: event.name,
+      actor: event.actor,
+      ...rest,
+      ...(event.change ? { change: event.change } : {}),
+      ...(records?.length ? { records } : {}),
+      ...(declared?.revert === true ? { revertible: true } : {}),
+      ...(event.field ? { field: event.field } : {}),
+    };
+    // A revert's waiter first: it reads the outcome before listeners see an event that changed nothing they journal.
+    try {
+      event.done?.(settled);
+    } catch {}
+    this.listener.settled?.(settled);
   }
 
   /** Events this process will never answer (it stopped or restarted): no answer. */
@@ -963,14 +1199,39 @@ export class PluginProcess {
     });
   }
 
+  /** Rows' records as `history` nodes show them, read once per row until records change. */
+  private recordPages = new Map<string, ReturnType<RowRecords>>();
+  private readonly rowRecords: RowRecords = (row) => {
+    let page = this.recordPages.get(row);
+    if (!page) {
+      page = this.opts.records?.(row) ?? { records: [], more: false };
+      this.recordPages.set(row, page);
+    }
+    return page;
+  };
+
+  /** The plugin's records changed (kept, pruned or deleted): refills and redraws trees with `history` nodes. */
+  recordsChanged() {
+    this.recordPages.clear();
+    for (const [key, tree] of this.trees) {
+      if (this.renderErrors.has(key) || !hasHistory(tree)) continue;
+      const next = fillHistory(tree, this.rowRecords);
+      this.trees.set(key, next);
+      const { surface, instance } = splitKey(key);
+      this.listener.tree(this.manifest.id, surface, next, instance);
+    }
+  }
+
   /** Redraws trees whose secret fields' saved state changed. */
   private secretsChanged() {
     const secrets = this.opts.secrets;
     if (!secrets) return;
     for (const [key, tree] of this.trees) {
       if (this.renderErrors.has(key)) continue;
-      const next = annotateSecrets(tree, (name) => secrets.stored(name));
-      if (next === tree) continue;
+      const annotated = annotateSecrets(tree, (name) => secrets.stored(name));
+      if (annotated === tree) continue;
+      // A copy of a filled tree is filled again, so it stays one (`hasHistory`).
+      const next = hasHistory(tree) ? fillHistory(annotated, this.rowRecords) : annotated;
       this.trees.set(key, next);
       const { surface, instance } = splitKey(key);
       this.listener.tree(this.manifest.id, surface, next, instance);
@@ -1026,6 +1287,47 @@ export class PluginProcess {
    * which they didn't ask to happen. A secret field's value goes to the Keychain; the plugin
    * hears only the outcome. Returns the event's id, or null when it was refused.
    */
+  /**
+   * The person tapped a composer's microphone (`ui.voice`): opens a voice session when the plugin
+   * declares the capability, is running, and the person's tree shows that composer with `voice`,
+   * and no other device holds its microphone.
+   */
+  voiceStart(surface: string, composer: string, actor: PersonActor): { session: string } | { refused: string } {
+    if (!declares(this.manifest, "ui.voice")) return { refused: `${this.manifest.name} doesn't take voice` };
+    if (this.state !== "running") return { refused: `${this.manifest.name} isn't running` };
+    if (!voiceComposer(this.trees.get(instanceKey(surface, PERSON)), composer)) return { refused: "that composer doesn't take voice" };
+    if (this.voiceSession) return { refused: this.voiceSession.actor.device ? `already talking on ${this.voiceSession.actor.device}` : "already talking on another screen" };
+    const session = `v${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    this.voiceSession = { session, surface, instance: PERSON, composer, actor };
+    this.send({ type: "voice-start", session, surface, instance: PERSON, composer, rate: VOICE_RATE, via: actor.via, ...(actor.device ? { device: actor.device } : {}) });
+    return { session };
+  }
+
+  /** Microphone audio for the session on (dropped for any other). */
+  voiceAudio(session: string, pcm: string) {
+    if (this.voiceSession?.session !== session) return;
+    validateVoicePcm(pcm);
+    this.send({ type: "voice-audio", session, pcm });
+  }
+
+  voicePlayed(session: string, clip: string, outcome: "played" | "stopped", startedAt: number | undefined, endedAt: number) {
+    if (this.voiceSession?.session !== session || typeof clip !== "string" || clip.length > 64) return;
+    this.send({ type: "voice-played", session, clip, outcome, ...(startedAt !== undefined ? { startedAt } : {}), endedAt });
+  }
+
+  /** The person muted the session's microphone, or unmuted it. */
+  voiceMute(session: string, on: boolean) {
+    if (this.voiceSession?.session !== session) return;
+    this.send({ type: "voice-mute", session, on });
+  }
+
+  /** The session ends on the host's side: the person ended it, or its device went away. */
+  voiceStop(session: string, reason: VoiceStopReason) {
+    if (this.voiceSession?.session !== session) return;
+    this.voiceSession = undefined;
+    this.send({ type: "voice-stop", session, reason });
+  }
+
   personEvent(surface: string, name: string, payload: unknown, actor: PersonActor = WINDOW): string | null {
     const checked = this.check(surface, name, payload);
     if ("refused" in checked) {
@@ -1039,7 +1341,8 @@ export class PluginProcess {
     const id = crypto.randomUUID();
     const secret = name === "field" ? this.secretField(surface, payload) : null;
     const change = this.changeOf(name, payload, checked.rows);
-    const deliver = (out: unknown) => this.sendEvent(id, surface, PERSON, name, out, actor, change);
+    const tree = this.trees.get(instanceKey(surface));
+    const deliver = (out: unknown) => this.sendEvent(id, surface, PERSON, name, out, actor, change, tree ? { tree } : {});
     if (!secret && !this.eventChain) {
       deliver(payload);
       return id;
@@ -1083,8 +1386,46 @@ export class PluginProcess {
     }
     const id = crypto.randomUUID();
     const change = this.changeOf(name, payload, resolved.rows.map((r) => r.id));
-    this.sendEvent(id, surface, instance, name, payload, actor, change ? { ...change, approval } : undefined);
+    this.sendEvent(id, surface, instance, name, payload, actor, change ? { ...change, approval } : undefined, { tree });
     return { id };
+  }
+
+  /**
+   * A field event ToolBelt sends for the person on an instance of its own (`toolbelt:…`, opened by
+   * the host to revert a record): checked against that instance's tree, never journaled itself (the
+   * revert is), and recorded as a field change. Resolves once it settles, or with why it was refused.
+   */
+  hostFieldEvent(surface: string, instance: string, payload: Record<string, unknown>, actor: PersonActor): Promise<EventSettled> | { refused: string } {
+    if (!instance.startsWith("toolbelt:")) return { refused: "the host acts only in its own instances" };
+    if (this.state !== "running") return { refused: `the plugin is ${this.state}` };
+    const key = instanceKey(surface, instance);
+    const tree = this.renderErrors.has(key) ? undefined : this.trees.get(key);
+    if (!tree) return { refused: "nothing is shown there yet" };
+    const resolved = checkEvent(tree, "field", payload, this.declaredViews[surface]);
+    if (isRefused(resolved)) return resolved;
+    if (payload.secret !== undefined || findSecretField(tree, String(payload.form), String(payload.field), typeof payload.rowId === "string" ? payload.rowId : undefined)) return { refused: "secret fields are never reverted" };
+    const id = crypto.randomUUID();
+    return new Promise<EventSettled>((done) => this.sendEvent(id, surface, instance, "field", payload, actor, undefined, { tree, record: true, done }));
+  }
+
+  /**
+   * Asks the plugin to put back one record of an action declared `revert: true` (`revert`,
+   * answered by a `result`). Resolves once it settles: `ok` (put back, with its records),
+   * `not-handled` (refused, `error` says why), `error` or `no-answer`. Never journaled itself.
+   */
+  revert(record: RevertRecord, actor: PersonActor): Promise<EventSettled> | { refused: string } {
+    if (this.state !== "running") return { refused: `the plugin is ${this.state}` };
+    const declared = Object.hasOwn(this.declaredActions, record.name) ? this.declaredActions[record.name] : undefined;
+    if (declared?.revert !== true) return { refused: `${JSON.stringify(record.name)} isn't declared revertible` };
+    const id = crypto.randomUUID();
+    return new Promise<EventSettled>((done) => {
+      const sent: SentEvent = { surface: record.surface, name: record.name, actor, sentAt: Date.now(), done, settled: false, navigated: false };
+      sent.timer = setTimeout(() => this.settle(id, { outcome: "no-answer", error: NO_ANSWER }), LIMITS.resultMs);
+      this.events.set(id, sent);
+      const message: HostMessage = { type: "revert", id, record, origin: "person" };
+      if (this.holds > 0) this.heldSends.push(() => sent.settled || this.send(message));
+      else this.send(message);
+    });
   }
 
   /**
@@ -1190,6 +1531,7 @@ export class PluginProcess {
   private async exited(proc: ReturnType<typeof Bun.spawn>, code: number | null) {
     if (proc !== this.proc) return; // an older process after a restart
     clearTimeout(this.handshakeTimer);
+    this.loseVoice();
     this.abandonEvents("the plugin stopped before answering");
     this.readyReject?.(
       new Error(
@@ -1263,7 +1605,11 @@ export class PluginHost {
       history?: History;
     },
   ) {
-    opts.history?.attach({ hold: (plugin, work) => this.holdEvents(plugin, work), info: (plugin) => this.historyInfo(plugin) });
+    opts.history?.attach({
+      hold: (plugin, work) => this.holdEvents(plugin, work),
+      info: (plugin) => this.historyInfo(plugin),
+      recordsChanged: (plugin) => this.plugins.get(plugin)?.recordsChanged(),
+    });
   }
 
   /** Runs `work` while the plugin's events wait (`PluginProcess.holdEvents`). */
@@ -1283,6 +1629,15 @@ export class PluginHost {
         schema = record?.dataSchema ?? record?.manifest.data.schema ?? schema;
       } catch {}
     return { version: p.manifest.version, schema, ...(p.declaredHistory ? { history: p.declaredHistory } : {}) };
+  }
+
+  /** What a plugin's person screens, as last rendered, call its actions, fields and rows (empty when it isn't running). */
+  screenNames(plugin: string): ScreenNames {
+    const names: ScreenNames = { actions: new Map(), fields: new Map(), rows: new Map() };
+    const p = this.plugins.get(plugin);
+    if (!p) return names;
+    for (const [key, tree] of p.trees) if (!key.includes("\n") && !p.renderErrors.has(key)) screenNames(tree, names);
+    return names;
   }
 
   /** Deletes a plugin's secrets (removing it with its data). Failures are logged, not thrown. */
@@ -1383,6 +1738,19 @@ export class PluginHost {
     return this.get(plugin).trees.get(surface) ?? null;
   }
 
+  /**
+   * Older records of a row whose `history` node the person's tree of `surface` shows ("Show more"):
+   * `HISTORY_PAGE` records before record `before`, newest first, masked, without `revertible` for a
+   * paired device. Refused for a row the screen shows no `history` node for.
+   */
+  rowHistory(plugin: string, surface: string, row: string, before: number | undefined, device: boolean): { records: HistoryNodeRecord[]; more: boolean } {
+    const tree = this.plugins.get(plugin)?.trees.get(surface);
+    if (!tree || !historyNodes(tree).some((n) => n.row === row)) throw new Error(`${plugin} shows no history for row ${JSON.stringify(row)} on ${surface}`);
+    const page = this.opts.history?.rowRecords(plugin, row, HISTORY_PAGE, before) ?? { records: [], more: false };
+    const records = page.records.map(nodeRecord);
+    return { records: device ? withoutRevert(records) : records, more: page.more };
+  }
+
   /** The latest tree of an instance with when it arrived, and how many viewers have it open. */
   snapshot(plugin: string, surface: string, instance: string = PERSON) {
     const p = this.plugins.get(plugin);
@@ -1413,6 +1781,18 @@ export class PluginHost {
     return this.get(plugin).personEvent(surface, name, payload, actor);
   }
 
+  /** The person tapped a composer's microphone on `actor`'s device (`PluginProcess.voiceStart`). */
+  voiceStart(plugin: string, surface: string, composer: string, actor: PersonActor = WINDOW): { session: string } | { refused: string } {
+    if (typeof surface !== "string" || surface.length > 256 || typeof composer !== "string" || composer.length > 256) throw new Error("Invalid voice metadata");
+    return this.get(plugin).voiceStart(surface, composer, actor);
+  }
+
+  /** The plugin whose voice session this is, if one is on. */
+  voiceOwner(session: string): PluginProcess | undefined {
+    for (const p of this.plugins.values()) if (p.voiceSession?.session === session) return p;
+    return undefined;
+  }
+
   /** An agent's event on one of its own instances (`PluginProcess.agentEvent`). */
   agentEvent(plugin: string, surface: string, instance: string, name: string, payload: unknown, actor: AgentActor, approval: "none" | "grant" | "once"): { id: string } | { refused: string } {
     if (typeof name !== "string" || name.length > 256 || typeof surface !== "string" || surface.length > 256 || typeof instance !== "string" || instance.length > 256)
@@ -1435,6 +1815,41 @@ export class PluginHost {
     const p = this.plugins.get(plugin);
     if (!p) return Promise.resolve({ failed: "the plugin isn't installed" });
     return p.preview(surface, instance, name, payload, actor);
+  }
+
+  /** A field event the host sends for the person on its own instance (`PluginProcess.hostFieldEvent`). */
+  hostFieldEvent(plugin: string, surface: string, instance: string, payload: Record<string, unknown>, actor: PersonActor): Promise<EventSettled> | { refused: string } {
+    const p = this.plugins.get(plugin);
+    if (!p) return { refused: "the plugin isn't running" };
+    validateEventPayload(payload);
+    return p.hostFieldEvent(surface, instance, payload, actor);
+  }
+
+  /** Asks the plugin to put back one record (`PluginProcess.revert`). */
+  revert(plugin: string, record: RevertRecord, actor: PersonActor): Promise<EventSettled> | { refused: string } {
+    const p = this.plugins.get(plugin);
+    if (!p) return { refused: "the plugin isn't running" };
+    return p.revert(record, actor);
+  }
+
+  /** Resolves once an instance renders again (true), or after `ms` (false). */
+  nextTree(plugin: string, surface: string, instance: string, ms: number): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      const listener: Listener = {
+        plugins: () => {},
+        toast: () => {},
+        tree: (p, s, _tree, i) => {
+          if (p === plugin && s === surface && i === instance) finish(true);
+        },
+      };
+      const timer = setTimeout(() => finish(false), ms);
+      const finish = (rendered: boolean) => {
+        clearTimeout(timer);
+        this.listeners.delete(listener);
+        resolve(rendered);
+      };
+      this.listeners.add(listener);
+    });
   }
 
   /** What a plugin declares its actions and forms do (empty until its hello). */
@@ -1524,6 +1939,7 @@ export class PluginHost {
           this.opts.secrets && declares(manifest, "secrets")
             ? this.opts.secrets.forPlugin({ id: manifest.id, name: manifest.name, repo: (manifest as PackageManifest).repo })
             : undefined,
+        records: (row) => this.opts.history?.rowRecords(manifest.id, row, HISTORY_PAGE) ?? { records: [], more: false },
         verify: this.opts.registryRoot
           ? () => {
               const m = parsePackageManifest(manifest),
@@ -1595,6 +2011,12 @@ export class PluginHost {
           this.listeners.forEach((l) => {
             try {
               l.viewRefused?.(plugin, surface, instance, reason, view);
+            } catch {}
+          }),
+        voice: (plugin, message) =>
+          this.listeners.forEach((l) => {
+            try {
+              l.voice?.(plugin, message);
             } catch {}
           }),
         started: (plugin) => this.opts.history?.started(plugin),

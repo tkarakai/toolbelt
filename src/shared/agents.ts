@@ -177,6 +177,8 @@ export type AuditFilter = {
 	since?: number;
 	/** Entries at or before this time (epoch ms). */
 	until?: number;
+	/** Entries that sent this event (an agent's change, as the change journal names it). */
+	event?: string;
 };
 
 /** A page of the audit log, newest first. `next` continues it with `before`; null at the start. */
@@ -189,6 +191,7 @@ export const OPERATION_LABELS: Record<string, string> = {
 	read_screen: "Read a screen",
 	search_screens: "Searched screens",
 	list_plugins: "Listed plugins",
+	read_history: "Read history",
 	show_screen: "Showed you a screen",
 	view_grant: "Asked to change your view",
 	run_action: "Ran an action",
@@ -203,6 +206,7 @@ export function auditMatches(e: AuditEntry, f: AuditFilter = {}): boolean {
 	if (f.modes?.length && !f.modes.includes(e.mode)) return false;
 	if (f.since !== undefined && e.at < f.since) return false;
 	if (f.until !== undefined && e.at > f.until) return false;
+	if (f.event !== undefined && !e.events?.includes(f.event)) return false;
 	const words = (f.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
 	if (!words.length) return true;
 	const text = [e.operation, OPERATION_LABELS[e.operation], e.plugin, e.screen, e.client, e.detail, e.action, e.form, e.effect, e.approval, e.error].filter(Boolean).join(" ").toLowerCase();

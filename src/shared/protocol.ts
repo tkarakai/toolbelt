@@ -95,6 +95,13 @@ export type ActionDeclaration = {
 	 * Hosts without previews ignore it.
 	 */
 	preview?: boolean;
+	/**
+	 * True: the person can revert this action's changes from their history, one record at a time.
+	 * The host sends a `revert` message with the record (its `revert` payload) and the plugin puts
+	 * it back (`onRevert`). Only records that carry `revert` can be reverted. Hosts without
+	 * per-record history ignore it.
+	 */
+	revert?: boolean;
 };
 
 /**
@@ -133,6 +140,79 @@ export type PreviewMark = {
 	to?: string;
 	note?: string;
 };
+
+/**
+ * Per-record history's limits: records per result, characters in `row` and `field`, characters
+ * of `from` and `to` (longer text is cut with …), and bytes of a `revert` payload's JSON.
+ */
+export const RECORD_LIMITS = { records: 200, id: 256, text: 500, revertBytes: 16 * 1024 } as const;
+
+/**
+ * What one change did to one row, as a plugin reports it with an event's result (`ctx.recorded`,
+ * docs/plugins.md, "History"): the row, the field's label as the person reads it, and the display
+ * text before and after. `revert` is JSON the plugin gets back to put the change back (actions
+ * declared `revert: true`). `sensitive`: `from` and `to` are kept and shown as •••••• only.
+ */
+export type RecordChange = {
+	/** The row's id, as the screen names it. */
+	row: string;
+	/** Default `change`; `add` and `remove` are a whole row added or removed (usually without `field`). */
+	kind?: "change" | "add" | "remove";
+	/** The field's label, as the person reads it. */
+	field?: string;
+	/** Display text, at most `RECORD_LIMITS.text` characters each. */
+	from?: string;
+	to?: string;
+	sensitive?: true;
+	/** JSON of at most `RECORD_LIMITS.revertBytes`, only for changes the plugin can revert. */
+	revert?: unknown;
+};
+
+/**
+ * A record the person asked to revert, as the host sends it in `revert`: what the plugin reported,
+ * with the journal entry it belongs to (`seq`), when it was made (`at`), the action (`name`) and
+ * surface it came from. `from` and `to` are absent for sensitive records.
+ */
+export type RevertRecord = {
+	row: string;
+	kind: "change" | "add" | "remove";
+	field?: string;
+	from?: string;
+	to?: string;
+	revert: unknown;
+	at: number;
+	seq: number;
+	name: string;
+	surface: string;
+};
+
+/** Who made a record, as a filled `history` node names them: the person (on the Mac, or a paired device by name) or an agent (by client). */
+export type HistoryNodeActor = { kind: "person"; via: "window" | "popover" | "remote"; device?: string } | { kind: "agent"; client: string };
+
+/**
+ * A record in a filled `history` node (host-filled; a plugin never sends these): its id and journal
+ * entry (`seq`), when and by whom, the field and display text (`••••••` when `sensitive`).
+ * `revertible`: this screen may revert it (the Mac's screens only).
+ */
+export type HistoryNodeRecord = {
+	id: number;
+	seq: number;
+	at: number;
+	by: HistoryNodeActor;
+	kind: "change" | "add" | "remove";
+	field?: string;
+	from?: string;
+	to?: string;
+	sensitive?: true;
+	revertible?: true;
+	/** A later revert put this change back (it can't be reverted again). */
+	reverted?: true;
+	/** This record is a revert's: it put back an earlier change. */
+	reverts?: true;
+};
+
+/** A `history` node as the host fills it: the row's newest records, and whether older ones follow. */
+export type FilledHistory = Extract<Node, { type: "history" }> & { records: HistoryNodeRecord[]; more: boolean };
 
 /** The most folders a `history` declaration may exclude, and the longest path. */
 export const HISTORY_LIMITS = { exclude: 64, path: 256 } as const;
@@ -683,15 +763,22 @@ export type Dialog = {
 
 /** A message in a `conversation`. */
 export type Message = {
-	role: "user" | "assistant" | "tool" | "system";
+	/** `thought`: the agent's reasoning, folded into its work (capability `ui.conversation-steps`). */
+	role: "user" | "assistant" | "tool" | "system" | "thought";
 	/** Who wrote it ("you", "claude"). */
 	author?: string;
-	/** Markdown for user/assistant messages; a one-line summary for tools. */
+	/** Markdown for user/assistant messages and thoughts; a one-line summary for tools. */
 	text: string;
+	/** When it started (epoch ms). Steps with times let the chat say how long the work took. */
 	at?: number;
-	/** Tool calls: the tool's name and, optionally, its input/output (shown on request). */
-	tool?: { name: string; detail?: string };
+	/**
+	 * Tool calls: the tool's name and, optionally, its input/output (shown on request). `status`
+	 * (capability `ui.conversation-steps`): `waiting` is for the person's approval.
+	 */
+	tool?: { name: string; detail?: string; status?: ToolStatus };
 };
+
+export type ToolStatus = "running" | "done" | "failed" | "waiting";
 
 /**
  * A suggestion an ask bar offers while it's empty: clicking it sends the action `id`. Consecutive
@@ -700,6 +787,14 @@ export type Message = {
  * `group`, `meta` and `metaAt` (ToolBelt 0.7.1 or newer shows them).
  */
 export type Suggestion = { id: string; label: string; icon?: string; group?: string; meta?: string; metaAt?: number };
+
+/**
+ * A floating window's ring ("context 38% full"): `value` from 0 to 1 fills it clockwise, `tone`
+ * colors it (amber for `warning`, red for `danger`), and `busy` moves a highlight around it
+ * while something is in progress. `label` (and `detail`, a quieter second line) is its tooltip
+ * and its accessible name. It does nothing when pressed.
+ */
+export type Meter = { value: number; label: string; detail?: string; tone?: "default" | "warning" | "danger"; busy?: boolean };
 
 export type Node =
 	| { type: "stack"; direction?: "row" | "column"; gap?: number; children: Node[] }
@@ -711,7 +806,8 @@ export type Node =
 	 * empty, and other children show above the input. `mode: "panel"` draws the title bar and the
 	 * children below it. Switching mode animates; the size the person gives the panel is kept.
 	 * `busy` spins the sidebar item while the window is minimized, and when it ends while minimized
-	 * the item shows a dot until the window opens.
+	 * the item shows a dot until the window opens. `meter` (capability `ui.floating-meter`; older
+	 * hosts refuse it) draws a small ring before the actions, in both modes.
 	 */
 	| {
 			type: "floating";
@@ -719,6 +815,7 @@ export type Node =
 			subtitle?: string;
 			actions?: Action[];
 			busy?: boolean;
+			meter?: Meter;
 			suggestions?: Suggestion[];
 			children: Node[];
 	  }
@@ -891,8 +988,15 @@ export type Node =
 	 * logical lines, not ones already wrapped. Fills the space it gets; ⌘+ / ⌘- zoom its text.
 	 */
 	| { type: "terminal"; id: string; lines: string[]; follow?: boolean; empty?: string }
-	/** A chat between a person and an agent: messages as bubbles, tool calls as compact rows. */
-	| { type: "conversation"; id: string; messages: Message[]; empty?: string }
+	/**
+	 * A chat between a person and an agent. Each question's work (tool calls, thoughts, what the
+	 * agent said between them) folds under "Worked for 12s" above its answer; it stays open while
+	 * the agent works. `working` (capability `ui.conversation-steps`) says the last question is
+	 * still being worked on; without it the host guesses from the last step.
+	 * `more`: earlier messages the plugin left out; the host draws it as a button above the first
+	 * message, and the list keeps its place when they arrive.
+	 */
+	| { type: "conversation"; id: string; messages: Message[]; empty?: string; more?: Action; working?: boolean }
 	/**
 	 * Dated Markdown notes in the order given, with a rail down the side (capability
 	 * `ui.timeline`). ↑/↓ move between entries and an action's `key` runs it on the focused
@@ -919,7 +1023,17 @@ export type Node =
 	 * an unsent draft is kept while the window is open. Markdown on several lines, sent with ⌘↵;
 	 * with `single`, one line sent with ↵. `key` focuses it from the rest of the surface.
 	 */
-	| { type: "composer"; id: string; action: Action; placeholder?: string; single?: boolean; key?: string }
+	| { type: "composer"; id: string; action: Action; placeholder?: string; single?: boolean; key?: string; voice?: ComposerVoice }
+	/**
+	 * Capability `ui.history`: a row's per-record history (docs/plugins.md, "The history element"),
+	 * meant for a row's details (`pane`). The host fills it before the tree goes anywhere: a
+	 * read-only timeline of the row's records, newest first, 20 at a time, each with when, who, the
+	 * field and `from → to` (sensitive values masked); on the Mac, revertible records get a Revert
+	 * button (a host action, not a plugin event). `row`: the row's id, as records name it; `empty`:
+	 * what it says when the row has no records. Older hosts don't offer `ui.history`: check
+	 * `ctx.capabilities.has("ui.history")` and leave the node out there.
+	 */
+	| { type: "history"; id?: string; row: string; title?: string; empty?: string }
 	/** One choice of a few, as a segmented control; changes arrive as `field` events. */
 	| { type: "segmented"; id: string; value: string; label?: string; options: { value: string; label: string; icon?: string; tooltip?: string }[] }
 	/**
@@ -936,6 +1050,35 @@ export type Node =
 	 * links (opened in the browser). Raw HTML is shown as text, never interpreted.
 	 */
 	| { type: "markdown"; text: string };
+
+/**
+ * Capability `ui.voice`: what a voice conversation on a composer is doing. The host draws it as the
+ * voice strip in place of the text box, on every screen showing the composer.
+ */
+export type VoiceState = "listening" | "holding" | "thinking" | "speaking" | "waiting";
+/**
+ * Capability `ui.voice`: a composer the person can talk to. The host draws a microphone button
+ * beside the box (and ⌘⇧ plus a floating window's shortcut letter starts it); tapping it opens the
+ * microphone on that device and starts a voice session (`voice-start`). Audio streams as
+ * `voice-audio` messages; the plugin decides what was said and answers with its own `voice-audio`.
+ * Only one device holds a plugin's microphone at a time.
+ */
+export type ComposerVoice = {
+  /** The microphone button's tooltip. Default "Talk". */
+  label?: string;
+  /** The conversation's state, while one is on. */
+  state?: VoiceState;
+  /** The strip's second line (default: one per state, such as "Talk to interrupt"). */
+  hint?: string;
+  /** The words heard so far in the person's turn, shown above the strip. */
+  words?: string;
+  /** A short note above the strip, such as "Not answered: “mm-hmm”", with an optional action. */
+  note?: { text: string; action?: Action };
+  /** The strip only, without a text box (say, recording a voice sample in settings). */
+  only?: boolean;
+};
+/** Why a voice session stopped on the host's side: the person ended it, or its device went away. */
+export type VoiceStopReason = "person" | "lost";
 
 export type HostMessage =
 	| { type: "prepare"; requestId: string; reason: string }
@@ -959,10 +1102,38 @@ export type HostMessage =
 	 */
 	| { type: "preview"; id: string; surface: string; instance: string; name: string; payload?: unknown; origin: "agent"; agent: string }
 	/**
+	 * Put back one record of an action declared `revert: true` (the person reverting it from their
+	 * history). Answered by a `result` with the same `id`, like an event: handled when it was put
+	 * back (with records for what changed), not handled with `error` when the plugin refuses
+	 * (it changed again since), handled with `error` when it failed. Toasts and records sent while
+	 * handling it carry its `id`.
+	 */
+	| { type: "revert"; id: string; record: RevertRecord; origin: "person" }
+	/**
 	 * The answer to the plugin's `secret` request (capability `secrets`): `value` for `get` (null
 	 * when there's no such secret), `exists` for `has`, or why it failed.
 	 */
-	| { type: "secret"; requestId: string; ok: boolean; value?: string | null; exists?: boolean; error?: string };
+	| { type: "secret"; requestId: string; ok: boolean; value?: string | null; exists?: boolean; error?: string }
+	/**
+	 * Capability `ui.voice`: the person tapped a composer's microphone on one device (`via`,
+	 * `device`). Its audio follows as `voice-audio`, mono PCM16 at `rate` Hz, until `voice-stop` or
+	 * the plugin's `voice-end`.
+	 */
+	| { type: "voice-start"; session: string; surface: string; instance: string; composer: string; rate: number; via: "window" | "popover" | "remote"; device?: string }
+	/** Microphone audio: base64 of little-endian PCM16 samples at the session's rate. */
+	| { type: "voice-audio"; session: string; pcm: string }
+	/**
+	 * A clip the plugin sent finished playing (`played`) or was cut short (`stopped`, by
+	 * `voice-flush` or the session ending). Times are the host's clock (ms since the epoch).
+	 */
+	| { type: "voice-played"; session: string; clip: string; outcome: "played" | "stopped"; startedAt?: number; endedAt: number }
+	/**
+	 * The person muted the microphone (`on`) or unmuted it. No audio arrives while muted, and the
+	 * session stays on: a plugin that ends quiet conversations shouldn't count the muted time.
+	 */
+	| { type: "voice-mute"; session: string; on: boolean }
+	/** The session ended on the host's side; the microphone is closed. */
+	| { type: "voice-stop"; session: string; reason: VoiceStopReason };
 
 export type PluginMessage =
 	/** `declarations`: its views, actions, forms and history (`Declarations`). */
@@ -980,9 +1151,11 @@ export type PluginMessage =
 	/**
 	 * The answer to an event, once its handler settled. `handled` false: the plugin didn't act on it
 	 * (`error` may say why, such as a refused view change). `handled` with `error`: handling failed.
-	 * `data` (JSON, at most `LIMITS.resultBytes`): such as created ids.
+	 * `data` (JSON, at most `LIMITS.resultBytes`): such as created ids. `records` (at most
+	 * `RECORD_LIMITS.records`): what the change did, row by row (per-record history); hosts
+	 * without it ignore them.
 	 */
-	| { type: "result"; id: string; handled: boolean; error?: string; data?: unknown }
+	| { type: "result"; id: string; handled: boolean; error?: string; data?: unknown; records?: RecordChange[] }
 	/**
 	 * The answer to a host `preview`: light Markdown prose (`text`, at most `PREVIEW_LIMITS.text`
 	 * characters) and `marks` (at most `PREVIEW_LIMITS.marks`), or `unavailable` with a reason, or
@@ -1005,7 +1178,19 @@ export type PluginMessage =
 	 * Read, write or delete one of the plugin's secrets in the Keychain (capability `secrets`,
 	 * declared in the manifest). `value` only for `set`. Answered by a host `secret` message.
 	 */
-	| { type: "secret"; requestId: string; op: "get" | "has" | "set" | "delete"; name: string; value?: string };
+	| { type: "secret"; requestId: string; op: "get" | "has" | "set" | "delete"; name: string; value?: string }
+	/**
+	 * Capability `ui.voice`: play audio on the session's device. A `clip` (such as one sentence) is
+	 * one or more chunks, base64 of mono little-endian PCM16 at `rate` Hz, played back to back;
+	 * `last` on its final chunk, so the host can report it with `voice-played`.
+	 */
+	| { type: "voice-audio"; session: string; clip: string; pcm: string; rate: number; last?: boolean }
+	/** Play quieter (someone is talking over it) or at full volume again. */
+	| { type: "voice-duck"; session: string; on: boolean }
+	/** Stop playing now and drop the audio not played yet. */
+	| { type: "voice-flush"; session: string }
+	/** End the conversation: the host closes the microphone and plays its closing tone. */
+	| { type: "voice-end"; session: string };
 
 /**
  * Events Toolbelt sends, by `name`. The renderer builds every payload with `payloadFor`

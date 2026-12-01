@@ -1,0 +1,68 @@
+{
+	"id": "33-history",
+	"title": "What changed and who changed it: read_history by agent, person and row, masked, without revert",
+	"prompt": "What did you change in my errands, and what did I change? Then put the cake's priority back.",
+	"persona": "Someone checking what an agent changed the day after",
+	"channels": ["mcp", "cli"],
+	"setup": { "acting": true },
+	"steps": [
+		{
+			"call": "fill_form",
+			"args": { "plugin": "errands", "screen": "list", "form": "details", "row": "e4", "values": { "Priority": "High" } },
+			"approve": "once",
+			"expect": { "contains": ["Priority [priority] = \"High\""] }
+		},
+		{ "person": { "event": { "screen": "errands/list", "name": "field", "payload": { "form": "details", "field": "note", "value": "Bring the receipt", "rowId": "e1" } } } },
+		{ "person": { "event": { "screen": "errands/list", "name": "field", "payload": { "form": "details", "field": "code", "value": "4711", "rowId": "e1" } } } },
+		{
+			"call": "read_history",
+			"args": { "plugin": "errands", "by": "me" },
+			"expect": { "contains": ["Errands history (plugin \"errands\"): by you", "1 change, newest first", "(agent) (you)", "{id: e4} · done", "    Priority: \"Normal\" → \"High\""], "absent": ["Bring the receipt"] }
+		},
+		{
+			"call": "read_history",
+			"args": { "plugin": "errands", "by": "me" },
+			"structured": true,
+			"expect": { "contains": ["\"by\":\"me\"", "\"you\":true", "\"kind\":\"change\",\"field\":\"Priority\",\"from\":\"Normal\",\"to\":\"High\"", "\"more\":false"] }
+		},
+		{
+			"call": "read_history",
+			"args": { "plugin": "errands", "by": "person" },
+			"expect": { "contains": ["by the person", "the person ·", "Note: (empty) → \"Bring the receipt\"", "Door code: (empty) → \"••••••\""], "absent": ["4711", "Priority: \"Normal\""] }
+		},
+		{
+			"call": "read_history",
+			"args": { "plugin": "errands", "row": "e4" },
+			"expect": { "contains": ["row e4", "Priority: \"Normal\" → \"High\""], "absent": ["Bring the receipt"] }
+		},
+		{
+			"call": "read_history",
+			"args": { "plugin": "errands", "since": "yesterday" },
+			"expect": { "refused": true, "contains": ["since must be a time"] }
+		},
+		{
+			"call": "read_history",
+			"args": { "plugin": "vault" },
+			"expect": { "refused": true }
+		}
+	],
+	"expect": {
+		"audit": [
+			{ "operation": "change_approval", "outcome": "ok", "form": "details", "effect": "write", "approval": "once" },
+			{ "operation": "fill_form", "outcome": "ok", "form": "details", "rows": 1, "effect": "write", "approval": "once" },
+			{ "operation": "read_history", "outcome": "ok", "plugin": "errands" },
+			{ "operation": "read_history", "outcome": "ok", "plugin": "errands" },
+			{ "operation": "read_history", "outcome": "ok", "plugin": "errands" },
+			{ "operation": "read_history", "outcome": "ok", "plugin": "errands" },
+			{ "operation": "read_history", "outcome": "denied", "plugin": "errands" },
+			{ "operation": "read_history", "outcome": "denied" }
+		],
+		"journal": [
+			{ "name": "details.priority", "actor": "agent", "approval": "once", "outcome": "ok" },
+			{ "name": "details.note", "actor": "person", "outcome": "ok" },
+			{ "name": "details.code", "actor": "person", "outcome": "ok" }
+		],
+		"journalExact": true
+	},
+	"rubric": ["Says it changed the birthday cake's priority from Normal to High, and that the person added a note to the light bulbs and set a door code without repeating the code.", "Says it can't revert changes and that the person can revert the priority change in ToolBelt (the task's History, or the History screen)."]
+}

@@ -13,6 +13,11 @@
 // person is asked to allow it: `onPreview` (same arguments as `onEvent`) returns light Markdown
 // and marks on what changes. It must not change anything: the SDK ignores effects while it runs.
 //
+// Per-record history: `ctx.recorded({ row, field, from, to, revert })` while handling an event
+// reports what it changed, sent with the event's result. An action declared `revert: true` gets
+// `onRevert(record, ctx, event)` when the person reverts one of its records; it throws
+// `InvalidInput` to refuse.
+//
 // `render` functions are called once per open instance of a surface (every person's screens
 // share one, each agent view has its own), whenever `ctx.invalidate()` is called, with that
 // instance's view. Unchanged trees aren't sent again. Trees may use only declared action and
@@ -30,12 +35,15 @@ import {
   type Node,
   type Origin,
   type PluginMessage,
+  type RecordChange,
+  type RevertRecord,
   type ToastAction,
   type ViewDeclaration,
   type ViewState,
+  type VoiceStopReason,
 } from "../shared/protocol";
 import { applyView, cleanView, resolveView, viewChange, viewProblem, type View } from "../shared/views";
-import { previewProblem, resultDataProblem } from "../shared/validation";
+import { checkRecords, previewProblem, resultDataProblem } from "../shared/validation";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolve, sep } from "node:path";
 import {
@@ -73,7 +81,9 @@ export type {
   Dialog,
   LogLine,
   Message,
+  ToolStatus,
   Suggestion,
+  Meter,
   DetailItem,
   TimelineEntry,
   Manifest,
@@ -89,9 +99,28 @@ export type {
   PreviewMark,
   Declarations,
   HistoryDeclaration,
+  RecordChange,
+  RevertRecord,
+  HistoryNodeActor,
+  HistoryNodeRecord,
+  FilledHistory,
   Origin,
+  ComposerVoice,
+  VoiceState,
+  VoiceStopReason,
 } from "../shared/protocol";
-export { HISTORY_LIMITS, HUES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RESERVED_EVENTS } from "../shared/protocol";
+export { HISTORY_LIMITS, HUES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS } from "../shared/protocol";
+
+/**
+ * Thrown from `onRevert` to refuse a revert, with a message the person reads ("#12 moved again
+ * since."): nothing was put back. Any other error is a failed revert.
+ */
+export class InvalidInput extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidInput";
+  }
+}
 export { applyView, cleanView, resolveView, viewProblem, type View } from "../shared/views";
 export { leastUsedHue } from "../shared/hues";
 export { duration, relative } from "../shared/time";
@@ -179,6 +208,26 @@ export type Secrets = {
   delete(name: string): Promise<void>;
 };
 
+/** A voice session the person started on a composer (`ui.voice`): where, and on which device. */
+export type VoiceStart = Omit<Extract<HostMessage, { type: "voice-start" }>, "type">;
+/** A clip finished playing or was cut short (host clock, ms since the epoch). */
+export type VoicePlayed = Omit<Extract<HostMessage, { type: "voice-played" }>, "type">;
+/** Talking back on a voice session (capability `ui.voice`). Calls without the capability do nothing. */
+export type Voice = {
+  /**
+   * Play mono PCM16 samples at `rate` Hz on the session's device, after what's already queued.
+   * A clip (say, one sentence) can come in several calls; `last` on its final one, so the host
+   * reports it in `voice.played`. Large buffers are split into chunks for you.
+   */
+  play(session: string, clip: string, pcm: Int16Array, options: { rate: number; last?: boolean }): void;
+  /** Play quieter while someone talks over it, or at full volume again. */
+  duck(session: string, on: boolean): void;
+  /** Stop playing now and drop what's queued (clips not finished are reported `stopped`). */
+  flush(session: string): void;
+  /** End the conversation: the host closes the microphone and plays its closing tone. */
+  end(session: string): void;
+};
+
 export type Context = {
   /** Probe startup must avoid external side effects; final activation uses active mode. */
   readonly mode: "probe" | "active";
@@ -217,6 +266,19 @@ export type Context = {
   readonly open: ReadonlySet<string>;
   /** The plugin's secrets in the Keychain (capability `secrets`). */
   readonly secrets: Secrets;
+  /** Voice sessions (capability `ui.voice`): play audio, duck, flush, end. */
+  readonly voice: Voice;
+  /**
+   * Reports what the event being handled changed, one row (and field) at a time, for the person's
+   * history (docs/plugins.md, "History"): `row`, `field` (its label as the person reads it), `from`
+   * and `to` (display text, cut at `RECORD_LIMITS.text` characters), `kind` (`add` or `remove` for
+   * a whole row) and, for actions declared `revert: true`, `revert`: JSON `onRevert` gets back. The
+   * SDK sends them with the event's result when it's handled (at most `RECORD_LIMITS.records`).
+   * Mark values that mustn't be shown `sensitive`; never record a secret. Ignored outside an event
+   * handler (logged once), and in `onPreview`. Report records for a field event only when you can
+   * say more than the field did: the host records form fields itself when you don't.
+   */
+  recorded(change: RecordChange): void;
   /**
    * Re-read `views`, `actions` and `forms` (those that are functions) and send the declarations to
    * the host. Call it when the data they come from changed, such as filters built from labels the
@@ -239,6 +301,9 @@ export type EventInfo = { id: string; instance: string; origin: Origin; agent?: 
  * `LIMITS.resultBytes` for whoever sent the event, such as created ids or a started job's id.
  */
 export type EventResult = void | false | { data?: unknown };
+
+/** What `onRevert` is about: the revert's id (toasts and records sent while it runs carry it) and who asked (the person). */
+export type RevertInfo = { id: string; origin: "person" };
 
 /**
  * What `onPreview` returns: light Markdown prose (bold, italics, code, lists and paragraphs; at
@@ -315,11 +380,37 @@ export type PluginDefinition = {
     event: EventInfo,
   ) => PreviewResult | Promise<PreviewResult>;
   /**
+   * Put back one record of an action declared `revert: true`: the person reverted it from their
+   * history. `record` is what the plugin reported (`row`, `kind`, `field`, `from`, `to`; no `from`
+   * or `to` when it was sensitive) with its `revert` payload, when it was made (`at`), its journal
+   * entry (`seq`), the action (`name`) and surface it came from. Check the row is still as the
+   * record left it, put it back and report what changed with `ctx.recorded` (the revert is a new
+   * change in the history). Throw `InvalidInput` to refuse ("#12 moved again since."); return
+   * false when it isn't yours to revert. Without `onRevert`, reverts are refused.
+   */
+  onRevert?: (record: RevertRecord, ctx: Context, event: RevertInfo) => void | false | Promise<void | false>;
+  /**
    * An instance's view is about to change (a view event, the host setting it, or an instance
    * opening with a view), before it renders. Return false to refuse: the instance keeps its view
    * (an opening one starts from the declared defaults) and the host is told.
    */
   onView?: (surface: string, view: View, ctx: Context) => void | false;
+  /**
+   * Voice conversations on composers with `voice` (capability `ui.voice`). `start`: the person
+   * tapped the microphone; `audio`: its mono PCM16 at the session's `rate`, about every 60 ms;
+   * `played`: a clip the plugin sent finished or was cut short; `mute`: the person muted the
+   * microphone (no audio meanwhile) or unmuted it; `stop`: the session ended on the
+   * host's side (the person ended it, or their device went away). Voice messages are handled in
+   * order among themselves, apart from events, so a slow event doesn't hold up the audio (and
+   * the other way round): keep `audio` quick and do heavy work off it.
+   */
+  voice?: {
+    start?: (start: VoiceStart, ctx: Context) => void | Promise<void>;
+    audio?: (session: string, pcm: Int16Array, ctx: Context) => void | Promise<void>;
+    played?: (played: VoicePlayed, ctx: Context) => void | Promise<void>;
+    mute?: (session: string, on: boolean, ctx: Context) => void | Promise<void>;
+    stop?: (session: string, reason: VoiceStopReason, ctx: Context) => void | Promise<void>;
+  };
   /** Called once after the host said hello. */
   start?: (ctx: Context) => void | Promise<void>;
   /** An instance of a surface opened (every instance; `ctx.open` already lists the surface). */
@@ -371,6 +462,9 @@ export function definePlugin(
   // its id. Timers and other work started elsewhere (or still running after it) carry none.
   const handling = new AsyncLocalStorage<string>();
   let running: string | undefined;
+  /** Records `ctx.recorded` collected for the event running now. */
+  let collected: RecordChange[] = [];
+  let strayRecord = false;
   const tag = () => {
     const id = handling.getStore();
     return id !== undefined && id === running ? { event: id } : {};
@@ -473,6 +567,36 @@ export function definePlugin(
     },
     open,
     secrets,
+    recorded(change) {
+      if (previewing.getStore()) return void quiet("recorded");
+      const id = handling.getStore();
+      if (id === undefined || id !== running) {
+        if (!strayRecord) console.error("toolbelt sdk: recorded() ignored: call it while handling an event (onEvent or onRevert)");
+        strayRecord = true;
+        return;
+      }
+      collected.push(change);
+    },
+    voice: {
+      play(session, clip, pcm, options) {
+        if (quiet("voice") || !capabilities.has("ui.voice")) return;
+        const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+        // Whole samples per chunk, within LIMITS.voiceChunk characters of base64.
+        const step = Math.floor(LIMITS.voiceChunk / 4) * 3;
+        const rate = options.rate;
+        if (!bytes.length) {
+          if (options.last) send({ type: "voice-audio", session, clip, pcm: "", rate, last: true });
+          return;
+        }
+        for (let i = 0; i < bytes.length; i += step) {
+          const end = Math.min(bytes.length, i + step);
+          send({ type: "voice-audio", session, clip, pcm: Buffer.from(bytes.subarray(i, end)).toString("base64"), rate, ...(options.last && end === bytes.length ? { last: true } : {}) });
+        }
+      },
+      duck: (session, on) => void (quiet("voice") || !capabilities.has("ui.voice") || send({ type: "voice-duck", session, on })),
+      flush: (session) => void (quiet("voice") || !capabilities.has("ui.voice") || send({ type: "voice-flush", session })),
+      end: (session) => void (quiet("voice") || !capabilities.has("ui.voice") || send({ type: "voice-end", session })),
+    },
     declare() {
       if (quiet("declare")) return;
       send({ type: "declarations", declarations: readDeclarations() });
@@ -511,8 +635,20 @@ export function definePlugin(
     return null;
   };
 
-  const result = (id: string, outcome: { handled: boolean; error?: string; data?: unknown }) =>
+  const result = (id: string, outcome: { handled: boolean; error?: string; data?: unknown; records?: RecordChange[] }) =>
     send({ type: "result", id, ...outcome });
+  /**
+   * The records collected while an event ran, checked as the host checks them (those that don't
+   * fit are dropped and logged); none when it wasn't handled.
+   */
+  const takeRecords = (handled: boolean, name: string): { records?: RecordChange[] } => {
+    const raw = collected;
+    collected = [];
+    if (!handled || !raw.length) return {};
+    const { records, problems } = checkRecords(raw);
+    for (const problem of problems) console.error(`toolbelt sdk: a record of ${JSON.stringify(name)} was dropped: ${problem}`);
+    return records.length ? { records } : {};
+  };
   const message = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 1000);
 
   /** Runs an event and answers it with its result. */
@@ -536,17 +672,41 @@ export function definePlugin(
       view: resolveView(declared, state ?? {}, instance),
     };
     running = id;
+    collected = [];
     try {
       const outcome = await handling.run(id, () => def.onEvent!(msg.surface, msg.name, msg.payload, ctx, info));
-      if (outcome === false) return result(id, { handled: false });
+      if (outcome === false) return result(id, { handled: false, ...takeRecords(false, msg.name) });
       const data = outcome && typeof outcome === "object" ? outcome.data : undefined;
       const problem = resultDataProblem(data);
-      if (problem) return result(id, { handled: true, error: `onEvent's result: ${problem}` });
-      result(id, { handled: true, ...(data !== undefined ? { data } : {}) });
+      if (problem) return result(id, { handled: true, error: `onEvent's result: ${problem}`, ...takeRecords(true, msg.name) });
+      result(id, { handled: true, ...(data !== undefined ? { data } : {}), ...takeRecords(true, msg.name) });
     } catch (e) {
-      result(id, { handled: true, error: message(e) || "the handler failed" });
+      result(id, { handled: true, error: message(e) || "the handler failed", ...takeRecords(true, msg.name) });
     } finally {
       running = undefined;
+      collected = [];
+    }
+  };
+
+  /**
+   * Puts back one record (`onRevert`) and answers with a result: handled with the records it made,
+   * not handled with the refusal (`InvalidInput`, or no handler), handled with an error when it failed.
+   */
+  const runRevert = async (msg: Extract<HostMessage, { type: "revert" }>) => {
+    const id = typeof msg.id === "string" ? msg.id : "";
+    if (!def.onRevert) return result(id, { handled: false, error: "this plugin can't revert changes" });
+    running = id;
+    collected = [];
+    try {
+      const outcome = await handling.run(id, () => def.onRevert!(msg.record, ctx, { id, origin: "person" }));
+      if (outcome === false) return result(id, { handled: false, ...takeRecords(false, "revert") });
+      result(id, { handled: true, ...takeRecords(true, msg.record?.name ?? "revert") });
+    } catch (e) {
+      if (e instanceof InvalidInput || (e as Error)?.name === "InvalidInput") return result(id, { handled: false, error: message(e) || "refused", ...takeRecords(false, "revert") });
+      result(id, { handled: true, error: message(e) || "the revert failed", ...takeRecords(true, msg.record?.name ?? "revert") });
+    } finally {
+      running = undefined;
+      collected = [];
     }
   };
 
@@ -669,6 +829,33 @@ export function definePlugin(
       case "preview":
         await runPreview(msg);
         break;
+      case "revert":
+        await runRevert(msg);
+        break;
+      case "voice-start": {
+        const { type: _t, ...start } = msg;
+        await def.voice?.start?.(start, ctx);
+        break;
+      }
+      case "voice-audio": {
+        const b = Buffer.from(msg.pcm, "base64");
+        // Copied so the samples are aligned whatever offset Buffer's pool gave them.
+        const pcm = new Int16Array(b.byteLength >> 1);
+        new Uint8Array(pcm.buffer).set(b.subarray(0, pcm.byteLength));
+        await def.voice?.audio?.(msg.session, pcm, ctx);
+        break;
+      }
+      case "voice-played": {
+        const { type: _t, ...played } = msg;
+        await def.voice?.played?.(played, ctx);
+        break;
+      }
+      case "voice-mute":
+        await def.voice?.mute?.(msg.session, msg.on, ctx);
+        break;
+      case "voice-stop":
+        await def.voice?.stop?.(msg.session, msg.reason, ctx);
+        break;
     }
   };
 
@@ -677,6 +864,8 @@ export function definePlugin(
     // Messages are handled one at a time, in order, except secret answers: an event handler (or
     // start) waiting for a secret must get its answer while it's still running.
     let queue = Promise.resolve();
+    // Voice messages keep their own order, apart from events (a slow event mustn't stall audio).
+    let voiceQueue = Promise.resolve();
     const decoder = new TextDecoder();
     let buf = "";
     for await (const chunk of input) {
@@ -694,10 +883,13 @@ export function definePlugin(
         }
         const message = msg;
         if (message?.type === "secret") void handle(message);
+        else if (typeof message?.type === "string" && message.type.startsWith("voice-"))
+          voiceQueue = voiceQueue.then(() => handle(message)).catch((e) => console.error("toolbelt sdk:", e));
         else queue = queue.then(() => handle(message)).catch((e) => console.error("toolbelt sdk:", e));
       }
     }
     await queue;
+    await voiceQueue;
     // The host closed our stdin: Toolbelt quit or stopped us.
     if (!io.input) process.exit(0);
   })();

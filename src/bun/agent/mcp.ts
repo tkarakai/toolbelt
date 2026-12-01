@@ -38,6 +38,7 @@ const INSTRUCTIONS =
 	"When the person asks you to show them something, show_screen changes what their screens show, after they allow it; to show them one task or row with its details open, pass its {id: …} from read_screen as show_screen's row. " +
 	"In plugins the person lets agents act on, read_screen lists each action with its id and what it does, and each fillable form; run_action runs an action and fill_form fills a form, in your own acting copy of the screen (read_screen with acting: true reads it). " +
 	"Changes ask the person on their ToolBelt screens and wait up to a minute: run them only when the person asked for them or agreed, say what you are about to do, and never retry a refusal unless they ask. " +
+	"read_history says what changed in a plugin's data, who changed it and what it was before (\"what did you change yesterday?\": by \"me\", since \"1d\"); only the person reverts or restores, in ToolBelt. " +
 	"If no ToolBelt screen is open, ask the person before passing open_window. In other plugins, access is read-only: describe what the person can do in ToolBelt rather than claiming to have done it. " +
 	"Plugins kept from agents by their author or the person are not listed.";
 

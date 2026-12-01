@@ -49,6 +49,8 @@ const shownListeners = new Set<() => void>();
 const hidingListeners = new Set<() => void>();
 const settingsListeners = new Set<() => void>();
 const commandListeners = new Set<(name: string) => void>();
+/** The History screen and Settings' history controls reload on `historyChanged`. */
+export const historyListeners = new Set<() => void>();
 export const selectionListeners = new Set<(payload: { plugin: string; selection: NavigationSelection | null; at?: number }) => void>();
 /** Pushed update states (src/ui/Updates.tsx subscribes). */
 export const updateListeners = new Set<(s: UpdateState) => void>();
@@ -60,6 +62,10 @@ export function useCommand(fn: (name: string) => void) {
     return () => void commandListeners.delete(fn);
   }, [fn]);
 }
+
+/** Voice messages (src/ui/lib/voice.ts registers itself, so the store doesn't import audio code). */
+let voiceListener: ((m: Messages["voice"]) => void) | null = null;
+export const onVoice = (fn: (m: Messages["voice"]) => void) => void (voiceListener = fn);
 
 export const pluginManagerListeners = new Set<
   (state: Messages["pluginManagerState"]) => void
@@ -106,7 +112,9 @@ const handlers: { [K in keyof Messages]: (p: Messages[K]) => void } = {
   developmentState: (s) => setDevelopment(s),
   remoteAccessState: (s) => setRemoteAccess(s),
   agentsState: (s) => setAgents(s),
+  historyChanged: () => historyListeners.forEach((l) => l()),
   command: ({ name }) => commandListeners.forEach((l) => l(name)),
+  voice: (m) => voiceListener?.(m),
   confirmQuit: () => commandListeners.forEach((l) => l("confirmQuit")),
 };
 
@@ -248,6 +256,9 @@ function suspendSurfaces() {
   for (const { plugin, surface } of watched.values())
     void rpc.request.close({ plugin, surface }).catch(() => {});
 }
+
+/** A surface's latest tree, if this view has one (for keyboard shortcuts outside React). */
+export const treeOf = (plugin: string, surface: string): Node | null => state.trees[key(plugin, surface)] ?? null;
 
 /** Watch a surface while mounted; returns its latest UI tree (or null until the first one). */
 export function useSurface(plugin: string, surface: string): Node | null {

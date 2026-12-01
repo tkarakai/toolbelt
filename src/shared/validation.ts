@@ -1,5 +1,5 @@
 import { LIMITS, SECRET_NAME } from "./package";
-import { HISTORY_LIMITS, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RESERVED_EVENTS, type Declarations, type Node, type PluginMessage } from "./protocol";
+import { HISTORY_LIMITS, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, type Declarations, type Node, type PluginMessage, type RecordChange } from "./protocol";
 
 type Schema = (value: unknown, path: string) => void;
 const fail = (path: string): never => {
@@ -523,6 +523,7 @@ const node: Schema = (v, p) => {
       subtitle: optional(text),
       actions,
       busy: optional(bool),
+      meter: optional(object({ value: number, label: text, detail: optional(text), tone: optional(enumeration("default", "warning", "danger")), busy: optional(bool) })),
       suggestions: optional(array(object({ id: text, label: text, icon: optional(text), group: optional(text), meta: optional(text), metaAt: optional(number) }))),
       children,
     }),
@@ -657,14 +658,16 @@ const node: Schema = (v, p) => {
       id: text,
       messages: array(
         object({
-          role: enumeration("user", "assistant", "tool", "system"),
+          role: enumeration("user", "assistant", "tool", "system", "thought"),
           author: optional(text),
           text,
           at: optional(timestamp),
-          tool: optional(object({ name: text, detail: optional(text) })),
+          tool: optional(object({ name: text, detail: optional(text), status: optional(enumeration("running", "done", "failed", "waiting")) })),
         }),
       ),
       empty: optional(text),
+      more: optional(action),
+      working: optional(bool),
     }),
     timeline: (v, p) => {
       object({
@@ -689,6 +692,13 @@ const node: Schema = (v, p) => {
       const ids = (v as any).entries.map((e: { id: string }) => e.id);
       if (new Set(ids).size !== ids.length) fail(`${p}.entries`);
     },
+    history: object({
+      ...base,
+      id: optional(text),
+      row: text,
+      title: optional(text),
+      empty: optional(text),
+    }),
     composer: object({
       ...base,
       id: text,
@@ -699,6 +709,16 @@ const node: Schema = (v, p) => {
         text(v, p);
         if (!/^[a-z0-9]$/.test(v as string)) fail(p);
       }),
+      voice: optional(
+        object({
+          label: optional(text),
+          state: optional(enumeration("listening", "holding", "thinking", "speaking", "waiting")),
+          hint: optional(text),
+          words: optional(text),
+          note: optional(object({ text, action: optional(action) })),
+          only: optional(bool),
+        }),
+      ),
     }),
     segmented,
     choice,
@@ -791,7 +811,7 @@ const historyDeclaration: Schema = object({
 const declarations: Schema = object({
   views: record(viewDeclaration),
   history: optional(historyDeclaration),
-  actions: ids(object({ effect: enumeration("view", "write", "external", "destructive"), agent: optional(bool), describe: optional(shortText), preview: optional(bool) }), RESERVED_EVENTS),
+  actions: ids(object({ effect: enumeration("view", "write", "external", "destructive"), agent: optional(bool), describe: optional(shortText), preview: optional(bool), revert: optional(bool) }), RESERVED_EVENTS),
   forms: ids(object({ effect: enumeration("view", "write"), agent: optional(bool), fields: optional(ids(object({ agent: optional(bool), describe: optional(shortText) }))) })),
 });
 /** A plugin's declarations (`Declarations`), as its hello and `declarations` message carry them. */
@@ -862,6 +882,84 @@ export function previewProblem(answer: unknown): string | null {
   }
   return null;
 }
+/** Text cut to `max` characters, the last one an ellipsis. */
+const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+
+/**
+ * The records a result carries (`RecordChange`, per-record history), as the host keeps them: at
+ * most `RECORD_LIMITS.records`; each needs a `row` (1–256 characters); `kind` is `change`, `add` or
+ * `remove`; `field` is at most 256 characters; `from` and `to` are cut to `RECORD_LIMITS.text`
+ * characters with …; `sensitive` is `true` or absent; `revert` is JSON of at most
+ * `RECORD_LIMITS.revertBytes`. Unknown keys are dropped. A record that doesn't fit is dropped with
+ * a problem saying why; the others are kept. Undefined: none.
+ */
+export function checkRecords(value: unknown): { records: RecordChange[]; problems: string[] } {
+  const records: RecordChange[] = [];
+  const problems: string[] = [];
+  if (value === undefined) return { records, problems };
+  if (!Array.isArray(value)) return { records, problems: ["records isn't a list"] };
+  if (value.length > RECORD_LIMITS.records) problems.push(`more than ${RECORD_LIMITS.records} records: the rest were dropped`);
+  const id = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= RECORD_LIMITS.id;
+  value.slice(0, RECORD_LIMITS.records).forEach((r: unknown, i) => {
+    const o = r as Record<string, unknown>;
+    const why =
+      !o || typeof o !== "object" || Array.isArray(o)
+        ? "isn't an object"
+        : !id(o.row)
+          ? `needs a row of 1–${RECORD_LIMITS.id} characters`
+          : o.kind !== undefined && !["change", "add", "remove"].includes(o.kind as string)
+            ? "has a kind other than change, add or remove"
+            : o.field !== undefined && !id(o.field)
+              ? `has a field that isn't 1–${RECORD_LIMITS.id} characters`
+              : (o.from !== undefined && typeof o.from !== "string") || (o.to !== undefined && typeof o.to !== "string")
+                ? "has a from or to that isn't text"
+                : o.sensitive !== undefined && o.sensitive !== true && o.sensitive !== false
+                  ? "has a sensitive that isn't true"
+                  : null;
+    if (why) return void problems.push(`records[${i}] ${why}`);
+    let revert: unknown;
+    if (o.revert !== undefined) {
+      let json: string | undefined;
+      try {
+        json = JSON.stringify(o.revert);
+      } catch {}
+      if (json === undefined) return void problems.push(`records[${i}].revert isn't JSON`);
+      if (Buffer.byteLength(json) > RECORD_LIMITS.revertBytes) return void problems.push(`records[${i}].revert is larger than ${RECORD_LIMITS.revertBytes / 1024} KiB`);
+      revert = JSON.parse(json);
+    }
+    records.push({
+      row: o.row as string,
+      ...(o.kind !== undefined ? { kind: o.kind as RecordChange["kind"] } : {}),
+      ...(o.field !== undefined ? { field: o.field as string } : {}),
+      ...(o.from !== undefined ? { from: cut(o.from as string, RECORD_LIMITS.text) } : {}),
+      ...(o.to !== undefined ? { to: cut(o.to as string, RECORD_LIMITS.text) } : {}),
+      ...(o.sensitive === true ? { sensitive: true as const } : {}),
+      ...(revert !== undefined ? { revert } : {}),
+    });
+  });
+  return { records, problems };
+}
+
+/** A voice session or clip id: short, plain. */
+const voiceSession: Schema = (v, p) => {
+  text(v, p);
+  if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(v as string)) fail(p);
+};
+/** Base64 audio, at most `LIMITS.voiceChunk` characters. */
+const voicePcm: Schema = (v, p) => {
+  text(v, p);
+  const s = v as string;
+  if (s.length > LIMITS.voiceChunk || s.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(s)) fail(p);
+};
+const voiceRate: Schema = (v, p) => {
+  number(v, p);
+  const r = v as number;
+  if (!Number.isInteger(r) || r < LIMITS.voiceRates[0] || r > LIMITS.voiceRates[1]) fail(p);
+};
+/** Microphone audio from a renderer, checked like the plugin's own (`voice-audio`). */
+export function validateVoicePcm(value: unknown) {
+  voicePcm(value, "pcm");
+}
 export function validateMessage(
   value: unknown,
 ): asserts value is PluginMessage {
@@ -886,7 +984,8 @@ export function validateMessage(
     view: object({ type: literal("view"), surface: text, instance: text, view: viewState, refused: optional(text) }),
     declarations: object({ type: literal("declarations"), declarations }),
     result: (v, p) => {
-      object({ type: literal("result"), id: eventId, handled: bool, error: optional(text), data: any })(v, p);
+      // `records` are checked on their own (`checkRecords`): records that don't fit are dropped, never the result.
+      object({ type: literal("result"), id: eventId, handled: bool, error: optional(text), data: any, records: any })(v, p);
       if (resultDataProblem((v as { data?: unknown }).data)) fail(`${p}.data`);
     },
     preview: (v, p) => {
@@ -934,6 +1033,10 @@ export function validateMessage(
       if ((m.op === "set") !== (m.value !== undefined)) fail(`${p}.value`);
       if (m.value !== undefined && (m.value === "" || Buffer.byteLength(m.value) > LIMITS.secretBytes)) fail(`${p}.value`);
     },
+    "voice-audio": object({ type: literal("voice-audio"), session: voiceSession, clip: voiceSession, pcm: voicePcm, rate: voiceRate, last: optional(bool) }),
+    "voice-duck": object({ type: literal("voice-duck"), session: voiceSession, on: bool }),
+    "voice-flush": object({ type: literal("voice-flush"), session: voiceSession }),
+    "voice-end": object({ type: literal("voice-end"), session: voiceSession }),
   };
   const schema = Object.hasOwn(schemas, v?.type) ? schemas[v?.type] : undefined;
   if (!schema) fail("message.type");

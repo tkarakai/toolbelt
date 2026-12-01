@@ -2,13 +2,18 @@
 // (coalesced), when a plugin starts with files that differ from its newest snapshot, and before
 // upgrades. Each snapshot clones the data folder into staging while that plugin's events wait,
 // then cuts and stores pieces (src/bun/history-store.ts) in the background. A snapshot that fails
-// never holds up or fails an event: it is logged once and reported in `status()`.
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+// never holds up or fails an event: it is logged once and reported in `status()`. Per-record
+// history (`records.sqlite`, src/bun/history-records.ts) lives in the same folder: the journal
+// hands it each entry's events (`keep`), and it's pruned and deleted with the snapshots.
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { HistoryDeclaration } from "../shared/protocol";
 import type { EventSettled } from "./host";
-import { cloneData, differs, prune, PieceStore, type CutStats, type PruneResult, type Snapshot, type SnapshotReason } from "./history-store";
+import type { JournalEntry } from "./journal";
+import { RECORDS_CAP, RECORDS_FILE, RecordStore, recordsOf, type HistoryRecord, type NewRecord } from "./history-records";
+import { cloneData, differs, prune, PieceStore, type CutStats, type PruneResult, type RestoreRecordMark, type Snapshot, type SnapshotReason } from "./history-store";
+import type { RestoreActor, RestoreSource } from "./packages";
 
 /** A change snapshot waits for this long without further changes (ms)… */
 export const QUIET_MS = 10_000;
@@ -28,6 +33,8 @@ export type HistorySource = {
 	hold<T>(plugin: string, work: () => Promise<T>): Promise<T>;
 	/** Null when the plugin isn't known. */
 	info(plugin: string): PluginHistoryInfo | null;
+	/** The plugin's records changed (kept, pruned, deleted): screens with `history` nodes refill. */
+	recordsChanged?(plugin: string): void;
 };
 
 export type PluginHistoryStatus = {
@@ -43,6 +50,10 @@ export type PluginHistoryStatus = {
 	failures: number;
 	/** Snapshot lists that couldn't be read (ignored). */
 	problems: number;
+	/** Per-record history: its database's bytes on disk, and its latest failure until an operation succeeds. */
+	records?: { bytes: number; error?: string; failures: number };
+	/** The latest restore that stood; its `before` snapshot is kept until the next one. */
+	restore?: RestoreRecordMark;
 };
 
 export type HistoryStatus = { root: string; plugins: Record<string, PluginHistoryStatus> };
@@ -58,9 +69,12 @@ type PluginState = { timer?: ReturnType<typeof setTimeout>; first?: number; erro
 export class History {
 	private source?: HistorySource;
 	private stores = new Map<string, PieceStore>();
+	private recordStores = new Map<string, RecordStore>();
 	private states = new Map<string, PluginState>();
 	/** Per plugin: the end of its queued work (snapshots and prunes run one at a time). */
 	private queues = new Map<string, Promise<unknown>>();
+	/** Per plugin: snapshots a restore in progress is using (never pruned meanwhile). */
+	private using = new Map<string, Set<string>>();
 	private stopped = false;
 
 	constructor(
@@ -73,6 +87,8 @@ export class History {
 			seq?: (plugin: string) => number;
 			/** The per-plugin size cap (bytes); `DEFAULT_CAP` without it. */
 			cap?: () => number;
+			/** The per-plugin cap of records (bytes); `RECORDS_CAP` without it. */
+			recordsCap?: () => number;
 			log?: (line: string) => void;
 			quietMs?: number;
 			maxWaitMs?: number;
@@ -89,6 +105,51 @@ export class History {
 		let s = this.stores.get(plugin);
 		if (!s) this.stores.set(plugin, (s = new PieceStore(join(this.root, plugin))));
 		return s;
+	}
+
+	/** The plugin's per-record history (opened on first use). */
+	records(plugin: string): RecordStore {
+		let s = this.recordStores.get(plugin);
+		if (!s) this.recordStores.set(plugin, (s = new RecordStore(join(this.root, plugin), (line) => this.log(line))));
+		return s;
+	}
+
+	/**
+	 * A journal entry was written (`ChangeJournal.written`): keeps the records its events carry, or
+	 * the host's own field record (`recordsOf`), under its seq. Never throws.
+	 */
+	keep(entry: JournalEntry, events: readonly EventSettled[]) {
+		this.keepRecords(entry, recordsOf(entry, events));
+	}
+
+	/** Keeps records under a journal entry's seq (a revert's too). Returns their ids. */
+	keepRecords(entry: Pick<JournalEntry, "plugin" | "seq" | "at" | "actor">, records: NewRecord[]): number[] {
+		if (!records.length) return [];
+		const ids = this.records(entry.plugin).insert(entry.seq, entry.at, entry.actor, records);
+		if (ids.length) this.recordsChanged(entry.plugin);
+		return ids;
+	}
+
+	/** Marks records as put back by the `toolbelt:revert` entry `by`, and redraws the plugin's history nodes. */
+	markReverted(plugin: string, ids: readonly number[], by: number) {
+		if (!ids.length) return;
+		this.records(plugin).markReverted(ids, by);
+		this.recordsChanged(plugin);
+	}
+
+	/** Tells the plugin host the plugin's records changed (never throws). */
+	private recordsChanged(plugin: string) {
+		try {
+			this.source?.recordsChanged?.(plugin);
+		} catch (error) {
+			this.log(`can't redraw ${plugin}'s history: ${error instanceof Error ? error.message : String(error)}`);
+		}
+	}
+
+	/** A row's records, newest first (`history` nodes): none, without opening anything, when the plugin has no records yet. */
+	rowRecords(plugin: string, row: string, limit: number, before?: number): { records: HistoryRecord[]; more: boolean } {
+		if (!this.recordStores.has(plugin) && !existsSync(join(this.root, plugin, RECORDS_FILE))) return { records: [], more: false };
+		return this.records(plugin).byRow(row, { limit, ...(before !== undefined ? { before } : {}) });
 	}
 
 	private state(plugin: string): PluginState {
@@ -119,7 +180,13 @@ export class History {
 	 */
 	changed(e: EventSettled) {
 		if (this.stopped || !e.change || e.outcome === "not-handled") return;
-		const s = this.state(e.plugin);
+		this.schedule(e.plugin);
+	}
+
+	/** Schedules a `change` snapshot of the plugin, as a journaled change does (a revert calls it directly). */
+	schedule(plugin: string) {
+		if (this.stopped) return;
+		const s = this.state(plugin);
 		const now = this.now();
 		s.first ??= now;
 		clearTimeout(s.timer);
@@ -127,7 +194,7 @@ export class History {
 		s.timer = setTimeout(() => {
 			s.timer = undefined;
 			s.first = undefined;
-			void this.run(e.plugin, () => this.take(e.plugin, "change", true)).catch(() => {});
+			void this.run(plugin, () => this.take(plugin, "change", true)).catch(() => {});
 		}, delay);
 		s.timer.unref?.();
 	}
@@ -221,10 +288,20 @@ export class History {
 		s.error = message;
 	}
 
-	/** Prunes one plugin's store now (call inside its queue). */
+	/** What pruning never deletes: the snapshot before the latest restore, and those a restore is using. */
+	protectedSnapshots(plugin: string): Set<string> {
+		const keep = new Set(this.using.get(plugin) ?? []);
+		const mark = this.store(plugin).restoreMark();
+		for (const before of [mark?.latest?.before, mark?.pending?.before]) if (before) keep.add(before);
+		return keep;
+	}
+
+	/** Prunes one plugin's store and its records now (call inside its queue). */
 	private prunePlugin(plugin: string): PruneResult | null {
+		// Records first: they don't depend on the snapshots, and never fail the run (RecordStore catches).
+		if (this.records(plugin).prune(this.now(), this.opts.recordsCap?.() ?? RECORDS_CAP)) this.recordsChanged(plugin);
 		try {
-			const r = prune(this.store(plugin), { now: this.now(), cap: this.opts.cap?.() ?? DEFAULT_CAP });
+			const r = prune(this.store(plugin), { now: this.now(), cap: this.opts.cap?.() ?? DEFAULT_CAP, protect: this.protectedSnapshots(plugin) });
 			this.state(plugin).bytes = r.size;
 			return r;
 		} catch (error) {
@@ -257,10 +334,97 @@ export class History {
 		const s = this.states.get(plugin);
 		if (s) clearTimeout(s.timer);
 		await this.run(plugin, async () => {
+			this.recordStores.get(plugin)?.close();
+			this.recordStores.delete(plugin);
 			rmSync(join(this.root, plugin), { recursive: true, force: true });
 			this.stores.delete(plugin);
 			this.states.delete(plugin);
+			this.recordsChanged(plugin);
 		}).catch((error) => this.log(`can't delete the history of ${plugin}: ${error instanceof Error ? error.message : String(error)}`));
+	}
+
+	/** The folders the plugin leaves out: as it declared them, else as its newest snapshot did. */
+	exclusions(plugin: string): string[] {
+		const info = this.source?.info(plugin);
+		return info?.history?.exclude ?? (info?.history ? [] : (this.store(plugin).newest()?.exclude ?? []));
+	}
+
+	/** Whether the plugin declared `history: { snapshots: false }` (as far as this session knows). */
+	optedOut(plugin: string): boolean {
+		return this.source?.info(plugin)?.history?.snapshots === false;
+	}
+
+	/**
+	 * What restoring one of the plugin's snapshots needs (`PackageManager.restoreData` runs it):
+	 * the whole restore runs in the plugin's queue, so no snapshot or prune overlaps it, and the
+	 * snapshot it restores is never pruned meanwhile. Before the swap it snapshots the current
+	 * data (`restore`) and records it in `restore.json` as pending; `restored` makes it the latest
+	 * once the restore stands. Both are kept across restarts until the next restore replaces them.
+	 * Throws for a snapshot that isn't kept (or whose list can't be read).
+	 */
+	restoreSource(plugin: string, id: string, actor?: RestoreActor): RestoreSource {
+		const snapshot = this.store(plugin).get(id);
+		if (!snapshot) throw new Error(`${plugin} has no snapshot ${id}`);
+		return {
+			snapshot: id,
+			schema: snapshot.schema,
+			version: snapshot.version,
+			...(actor ? { actor } : {}),
+			exclusive: (work) =>
+				this.run(plugin, async () => {
+					// The store as it is now (Delete history may have run before the queue got here).
+					if (!existsSync(join(this.root, plugin)) || !this.store(plugin).get(id)) throw new Error(`${plugin}'s snapshot ${id} is no longer kept`);
+					let using = this.using.get(plugin);
+					if (!using) this.using.set(plugin, (using = new Set()));
+					using.add(id);
+					try {
+						return await work();
+					} finally {
+						using.delete(id);
+						if (!using.size) this.using.delete(plugin);
+					}
+				}),
+			before: async (installed) => {
+				// The installed version and schema: a disabled plugin isn't known to the host this session.
+				const taken = await this.take(plugin, "restore", false, { version: installed.version, schema: installed.dataSchema ?? installed.manifest.data.schema });
+				const store = this.store(plugin);
+				const latest = store.restoreMark()?.latest;
+				store.markRestore({ ...(latest ? { latest } : {}), pending: { at: this.now(), restored: id, before: taken?.snapshot.id ?? null } });
+			},
+			abandoned: () => {
+				// A restore that didn't stand: its pending mark goes; the latest one keeps protecting.
+				const store = this.store(plugin);
+				const mark = store.restoreMark();
+				if (mark?.pending?.restored === id) store.markRestore(mark.latest ? { latest: mark.latest } : {});
+			},
+			rebuild: async (staged, current) => {
+				this.store(plugin).rebuild(id, staged);
+				// Excluded folders aren't in the snapshot: the current ones stay as they are.
+				for (const folder of new Set([...snapshot.exclude, ...this.exclusions(plugin)])) {
+					rmSync(join(staged, folder), { recursive: true, force: true });
+					const from = join(current, folder);
+					if (!existsSync(from)) continue;
+					mkdirSync(dirname(join(staged, folder)), { recursive: true, mode: 0o700 });
+					cpSync(from, join(staged, folder), { recursive: true, preserveTimestamps: true, verbatimSymlinks: true });
+				}
+			},
+		};
+	}
+
+	/**
+	 * A restore of the plugin to `snapshot` stood (also called by startup recovery for one that
+	 * stood before an interruption): its pending mark becomes the latest restore. Idempotent.
+	 */
+	restored(plugin: string, snapshot: string) {
+		try {
+			if (!existsSync(join(this.root, plugin))) return;
+			const store = this.store(plugin);
+			const mark = store.restoreMark();
+			if (mark?.pending?.restored !== snapshot) return;
+			store.markRestore({ latest: mark.pending });
+		} catch (error) {
+			this.log(`can't record the restore of ${plugin}: ${error instanceof Error ? error.message : String(error)}`);
+		}
 	}
 
 	/** The plugin's snapshots, oldest first. */
@@ -283,6 +447,9 @@ export class History {
 			const s = this.states.get(plugin);
 			const list = this.list(plugin);
 			const newest = list.at(-1);
+			const mark = list.length ? this.store(plugin).restoreMark()?.latest : undefined;
+			const records = this.recordStores.get(plugin);
+			const recordBytes = records?.size() ?? (existsSync(join(this.root, plugin, "records.sqlite")) ? this.records(plugin).size() : 0);
 			plugins[plugin] = {
 				snapshots: list.length,
 				...(newest ? { newest: { id: newest.id, at: newest.at, reason: newest.reason } } : {}),
@@ -291,6 +458,8 @@ export class History {
 				...(s?.error ? { error: s.error } : {}),
 				failures: s?.failures ?? 0,
 				problems: this.stores.get(plugin)?.problems.length ?? 0,
+				...(mark ? { restore: mark } : {}),
+				...(recordBytes || records?.failures ? { records: { bytes: recordBytes, ...(records?.error ? { error: records.error } : {}), failures: records?.failures ?? 0 } } : {}),
 			};
 		}
 		return { root: this.root, plugins };
@@ -301,10 +470,16 @@ export class History {
 		while (this.queues.size) await Promise.all([...this.queues.values()]);
 	}
 
-	/** Stops scheduling: pending change snapshots are dropped (the next start's check catches them). */
+	/** Stops scheduling: pending change snapshots are dropped (the next start's check catches them). Records stay open for entries still settling. */
 	stop() {
 		this.stopped = true;
 		for (const s of this.states.values()) clearTimeout(s.timer);
+	}
+
+	/** Closes every records database (tests, quitting after the journal's last write). */
+	closeRecords() {
+		for (const s of this.recordStores.values()) s.close();
+		this.recordStores.clear();
 	}
 
 	private log(line: string) {

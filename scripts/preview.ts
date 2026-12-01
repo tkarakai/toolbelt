@@ -9,7 +9,9 @@ import { join } from "node:path";
 import { PluginHost, configDir } from "../src/bun/host";
 import { ChangeJournal } from "../src/bun/journal";
 import { History, MAINTENANCE_MS, historyRoute } from "../src/bun/history";
+import { HistoryService, recordRestore } from "../src/bun/history-service";
 import { EventRoutes } from "../src/bun/event-routes";
+import { VoiceRoutes } from "../src/bun/voice-routes";
 import { PackageManager } from "../src/bun/packages";
 import { PluginManagerService } from "../src/bun/plugin-manager-service";
 import { pluginAsset } from "../src/bun/plugin-assets";
@@ -30,6 +32,9 @@ import { ViewStore } from "../src/bun/views";
 import { KeychainBackend, MemorySecretBackend, SecretStore, profileKey } from "../src/bun/secrets";
 import { cleanView } from "../src/shared/views";
 import { PERSON } from "../src/shared/protocol";
+import { forDevice } from "../src/bun/history-node";
+import { isDevice, previewActor } from "../src/bun/preview-actor";
+import type { EventSettled, PersonActor } from "../src/bun/host";
 import {
   DEVELOPMENT_ENV,
   DevelopmentController,
@@ -83,6 +88,8 @@ const history = new History(join(root, "history"), {
   seq: (plugin) => journal.commit(plugin),
   cap: () => settings.history.capBytes,
 });
+// Per-record history: each journal entry's records, kept under its seq (history/<id>/records.sqlite).
+journal.written = (entry, events) => history.keep(entry, events);
 // Set once the agent interface exists (below); plugins started before that don't get it.
 let agentCommand: string[] | null = null;
 // Plugin secrets stay in memory unless PREVIEW_KEYCHAIN=1, which uses the login Keychain under
@@ -91,12 +98,14 @@ const secrets = new SecretStore(
   process.env.PREVIEW_KEYCHAIN === "1" ? new KeychainBackend() : new MemorySecretBackend(),
   profileKey(root, configDir(homedir(), {})),
 );
+const sourceDirs = (process.env.PREVIEW_PLUGIN_DIRS ?? "").split(":").filter(Boolean);
 const host = new PluginHost({
   agentCommand: () => agentCommand,
   sandbox,
   secrets,
-  dirs: [],
-  registryRoot: root,
+  // `PREVIEW_PLUGIN_DIRS=/a:/b` runs these plugin folders from source instead of the installed ones.
+  dirs: sourceDirs,
+  registryRoot: sourceDirs.length ? undefined : root,
   bun: process.execPath,
   host: { name: "Toolbelt preview", version: pkg.version },
   data: join(root, "data"),
@@ -116,6 +125,7 @@ const packages = new PackageManager(
     deleteSecrets: (p) => host.deleteSecrets({ id: p.id, name: p.manifest.name, repo: p.repo }),
     snapshot: (p) => history.beforeUpgrade(p.id, { version: p.version, schema: p.dataSchema ?? p.manifest.data.schema }),
     deleteHistory: (id) => history.delete(id),
+    restored: (record) => recordRestore(history, journal, record),
   },
   pkg.version,
   undefined,
@@ -125,9 +135,23 @@ const packages = new PackageManager(
 );
 await packages.recover();
 const manager = new PluginManagerService(packages, host);
+const historyService = new HistoryService({
+  history,
+  journal,
+  packages,
+  cap: () => settings.history.capBytes,
+  setCap: (capBytes) => {
+    settings = { ...settings, history: { ...settings.history, capBytes } };
+  },
+  changed: () => broadcast("historyChanged", {}),
+  names: (plugin) => host.screenNames(plugin),
+  host,
+});
 // The agent interface, as the app has it; its socket lives in the preview's config folder.
 const agents = createAgentInterface({
   host,
+  // read_history reads the journal and per-record history.
+  history: historyService,
   settings: () => settings.agents,
   save: (next) => {
     settings = { ...settings, agents: next };
@@ -169,8 +193,20 @@ agentCommand = agents.command;
 const icons = new FileIcons(join(root, "cache/icons"));
 /** The browser tab that sent each recent plugin event. */
 const eventClients = new EventRoutes<RemoteClient>();
+/** Voice sessions (`ui.voice`) and the tab holding each, as the app routes them. */
+const voice = new VoiceRoutes<RemoteClient>(host, {
+  send: (client, message) => client.send("voice", message),
+  broadcast: (message) => broadcast("voice", message),
+});
+const actorOf = (client: RemoteClient) => ({ kind: "person" as const, via: "remote" as const, ...(client.device ? { device: client.device.name } : {}) });
 // Replaced by the server's broadcast once it listens.
 let broadcast: (name: string, payload: unknown) => void = () => {};
+// The server's connections, once it listens.
+let clients: () => Iterable<RemoteClient> = () => [];
+/** A tree as a connection gets it: a paired device's without Revert in `history` nodes. */
+const treeFor = <T,>(client: RemoteClient, tree: T): T => (isDevice(client) ? forDevice(tree) : tree);
+/** Settled events the `/event` route waits for, by id. */
+const settling = new Map<string, (e: EventSettled) => void>();
 const localArchives = developmentProfile
   ? new LocalArchives(packages, developmentLog, () => development.emit())
   : null;
@@ -192,7 +228,7 @@ const development = new DevelopmentController({
 host.subscribe({
   plugins: (list) => broadcast("plugins", list),
   tree: (plugin, surface, tree, instance) => {
-    if (instance === PERSON) broadcast("tree", { plugin, surface, tree });
+    if (instance === PERSON) for (const client of clients()) client.send("tree", { plugin, surface, tree: treeFor(client, tree) });
   },
   // As the app routes them: an agent's toasts reach the person only for changes, its clipboard
   // text and navigation never.
@@ -212,6 +248,8 @@ host.subscribe({
     const client = eventClients.viewOf(event.id);
     client?.send("navigate", { plugin, screen, selection: select ? { item: select } : undefined });
   },
+  settled: (event) => settling.get(event.id)?.(event),
+  voice: (_plugin, message) => voice.fromPlugin(message),
 });
 host.start();
 manager.start({ scheduledChecks: !developmentProfile });
@@ -347,6 +385,51 @@ const previewPairing = process.env.PREVIEW_REQUIRE_PAIRING === "1"
     }
   : undefined;
 
+/**
+ * POST /event?plugin=<id>&surface=<surface>&name=<event>[&device=<name>], with the event's payload
+ * as a JSON body: sends a person's event as the window (or, with `device`, a paired device by that
+ * name), checked against the person's screen like a click, opening that screen for the event if no
+ * tab has it open; answers when it settles. For scripts that make changes to look at
+ * (test/fixtures/records/tasks/demo.ts).
+ */
+async function eventRoute(req: Request, url: URL): Promise<Response> {
+  if (req.method !== "POST") return new Response("POST", { status: 405 });
+  const plugin = url.searchParams.get("plugin") ?? "";
+  const surface = url.searchParams.get("surface") ?? "";
+  const name = url.searchParams.get("name") ?? "";
+  const device = url.searchParams.get("device");
+  if (!plugin || !surface || !name) return Response.json({ error: "plugin, surface and name required" }, { status: 400 });
+  const body = await req.text();
+  let payload: unknown;
+  try {
+    payload = body ? JSON.parse(body) : undefined;
+  } catch {
+    return Response.json({ error: "the body must be JSON" }, { status: 400 });
+  }
+  const actor: PersonActor = device ? { kind: "person", via: "remote", device } : { kind: "person", via: "window" };
+  const open = !host.snapshot(plugin, surface)?.tree;
+  try {
+    if (open) {
+      host.open(plugin, surface);
+      for (let i = 0; i < 80 && !host.snapshot(plugin, surface)?.tree; i++) await Bun.sleep(50);
+    }
+    let resolve!: (e: EventSettled | null) => void;
+    const done = new Promise<EventSettled | null>((r) => (resolve = r));
+    const id = host.event(plugin, surface, name, payload, actor);
+    if (!id) return Response.json({ error: "the person's screen doesn't offer that event" }, { status: 409 });
+    settling.set(id, resolve);
+    const timer = setTimeout(() => resolve(null), 12_000);
+    const settled = await done;
+    clearTimeout(timer);
+    settling.delete(id);
+    return Response.json({ id, outcome: settled?.outcome ?? "no-answer", ...(settled?.error ? { error: settled.error } : {}) });
+  } catch (error) {
+    return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 });
+  } finally {
+    if (open) host.close(plugin, surface);
+  }
+}
+
 // The update simulation's controls: GET /update?phase=… (see above).
 function updateRoute(url: URL): Response {
   const q = url.searchParams;
@@ -395,18 +478,20 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
   // One viewer count per connection and surface, however often it opens or closes (as the app).
   open: (p, client) => {
     const key = `${p.plugin}\n${p.surface}`;
-    if (client.opened.has(key)) return host.tree(p.plugin, p.surface);
+    if (client.opened.has(key)) return treeFor(client, host.tree(p.plugin, p.surface));
     client.opened.add(key);
-    return host.open(p.plugin, p.surface);
+    return treeFor(client, host.open(p.plugin, p.surface));
   },
   close: (p, client) => {
     if (client.opened.delete(`${p.plugin}\n${p.surface}`)) host.close(p.plugin, p.surface);
     return true;
   },
   event: (p, client) => {
-    eventClients.record(host.event(p.plugin, p.surface, p.name, p.payload, { kind: "person", via: "remote", ...(client.device ? { device: client.device.name } : {}) }), client);
+    // The preview's own tabs are the Mac's window; paired connections are devices (src/bun/preview-actor.ts).
+    eventClients.record(host.event(p.plugin, p.surface, p.name, p.payload, previewActor(client)), client);
     return true;
   },
+  voiceStart: (p, client) => voice.start(client, actorOf(client), p),
   restartPlugin: async (p) => (await host.restart(p.plugin), true),
   settings: () => ({
     ...settings,
@@ -440,6 +525,12 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
     return state;
   },
   agents: (p) => agents.handle(p),
+  // The preview's own browser tabs stand in for the Mac's window; paired devices see history later, as in the app.
+  history: (p, client) => {
+    if (isDevice(client)) throw new Error("History is available on the Mac");
+    return historyService.handle(p, previewActor(client));
+  },
+  rowHistory: (p, client) => host.rowHistory(p.plugin, p.surface, p.row, typeof p.before === "number" ? p.before : undefined, isDevice(client)),
   buildId: () => buildIdOf("dist"),
   updateState: () => update,
   checkForUpdates: () => {
@@ -468,10 +559,12 @@ const server = startRemoteServer({
       ? { ok: true, ip: null }
       : { ok: false, status: 403, reason: "Forbidden origin" },
   route: (req, url) => {
-    if (url.pathname === "/history" || url.pathname.startsWith("/history/")) return historyRoute(history, req, url);
+    if (url.pathname === "/history" || url.pathname.startsWith("/history/")) return historyService.route(req, url).then((r) => r ?? historyRoute(history, req, url));
     if (url.pathname === "/journal") return Response.json({ ...journal.status(), newest: journal.read(Number(url.searchParams.get("limit") ?? 50) || 50) });
     if (url.pathname === "/update") return updateRoute(url);
     if (url.pathname === "/remote") return remoteRoute(url);
+    if (url.pathname === "/development" && req.method === "POST") return req.json().then((body) => development.request(body)).then((r) => Response.json(r), (e) => Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 409 }));
+    if (url.pathname === "/event") return eventRoute(req, url);
     // The app bundle copies the home-screen icons; the preview serves them from assets/.
     const icon = url.pathname.match(/^\/pwa\/icon-(180|192|512)\.png$/)?.[1];
     if (icon) return new Response(Bun.file(`assets/web-app-icon-${icon}.png`), { headers: { "content-type": "image/png" } });
@@ -481,14 +574,17 @@ const server = startRemoteServer({
     if (!handler) throw new Error(`Unknown method ${method}`);
     return handler(params, client);
   },
-  message: (_client, name, payload) => {
+  message: (client, name, payload) => {
     if (name === "selectionChanged") broadcast("selectionChanged", payload);
+    else if (name === "voiceAudio" || name === "voicePlayed" || name === "voiceStop") voice.message(client, name, payload);
   },
   closed: (client) => {
+    voice.viewClosed(client);
     for (const k of client.opened) host.close(...(k.split("\n") as [string, string]));
   },
 });
 broadcast = server.broadcast;
+clients = () => server.clients;
 void agents.start();
 void history.pruneAll();
 setInterval(() => {
