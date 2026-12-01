@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.15.0 — 2026-12-01
 - A plugin can ask how something repeats with a repeat field: type it the way you say it ("every 2nd Tuesday", "every other Friday", "last business day of the month", "Dec 10 yearly"), or build it with controls for how often, which days and when it ends, and see the next dates it falls on before you close it.
 - The active item in the sidebar, tabs, lists and tables is a soft tint of the theme's accent color with normal text, instead of an inverted, high-contrast fill. Every theme keeps AA contrast for text and status colors on it.
 - Hover is a lighter fill than a selection in a list or table that doesn't have focus, so hovering a row no longer looks like selecting it. The sidebar's hover is matched to the sidebar's own color.
