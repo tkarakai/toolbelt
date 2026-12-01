@@ -289,8 +289,8 @@ export class RecordStore {
 	}
 
 	/** Per journal entry among `seqs`: how many records it has, how many can still be reverted, and how many were. */
-	summaries(seqs: readonly number[]): Map<number, { records: number; revertible: number; reverted: number }> {
-		const out = new Map<number, { records: number; revertible: number; reverted: number }>();
+	summaries(seqs: readonly number[]): Map<number, RecordSummary> {
+		const out = new Map<number, RecordSummary>();
 		if (!seqs.length) return out;
 		return this.guard("read", out, (db) => {
 			// One query per 500 seqs, well under SQLite's variable limit.
@@ -301,7 +301,17 @@ export class RecordStore {
 						`SELECT seq, count(*) AS n, sum(revertible AND reverted_by IS NULL) AS r, sum(reverted_by IS NOT NULL) AS d FROM records WHERE seq IN (${chunk.map(() => "?").join(",")}) GROUP BY seq`,
 					)
 					.all(...chunk);
-				for (const row of rows) out.set(row.seq, { records: row.n, revertible: row.r ?? 0, reverted: row.d ?? 0 });
+				for (const row of rows) out.set(row.seq, { records: row.n, revertible: row.r ?? 0, reverted: row.d ?? 0, rows: [] });
+				// The rows each change's records name, in the order they were recorded.
+				const named = db
+					.query<{ seq: number; row: string }, number[]>(
+						`SELECT seq, row FROM records WHERE seq IN (${chunk.map(() => "?").join(",")}) AND row <> '' GROUP BY seq, row ORDER BY seq, min(id)`,
+					)
+					.all(...chunk);
+				for (const { seq, row } of named) {
+					const s = out.get(seq);
+					if (s && s.rows.length < SUMMARY_ROWS) s.rows.push(row);
+				}
 			}
 			return out;
 		});
@@ -357,6 +367,12 @@ export class RecordStore {
 		this.db = null;
 	}
 }
+
+/** At most this many of a change's rows come with its summary. */
+const SUMMARY_ROWS = 200;
+
+/** How many records a change has, how many can still be reverted and have been, and the rows they name. */
+export type RecordSummary = { records: number; revertible: number; reverted: number; rows: string[] };
 
 /**
  * The records a journal entry gets from the events that made it (one, or several coalesced field

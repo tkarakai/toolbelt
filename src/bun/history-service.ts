@@ -13,7 +13,7 @@ import { canonical, type ChangeJournal, type JournalEntry } from "./journal";
 import { offerings, screenNames, type ScreenNames } from "../shared/actions";
 import type { ActionDeclaration, Field, FormDeclaration, Node, RevertRecord, ViewState } from "../shared/protocol";
 import { recordText, WINDOW, type Actor, type EventSettled, type PersonActor } from "./host";
-import { recordsOf, type FieldRevert, type NewRecord, type StoredRecord } from "./history-records";
+import { recordsOf, type FieldRevert, type NewRecord, type RecordSummary, type StoredRecord } from "./history-records";
 import { restoreMigration, type Installed, type PackageManager, type RestoreActor, type RestoreRecord } from "./packages";
 import {
 	actorGroup,
@@ -190,15 +190,18 @@ export class HistoryService {
 	 */
 	private described(found: JournalEntry[]): HistoryEntry[] {
 		const names = new Map<string, ScreenNames>();
-		const counts = new Map<string, Map<number, { records: number; revertible: number; reverted: number }>>();
+		const counts = new Map<string, Map<number, RecordSummary>>();
 		for (const plugin of new Set(found.map((e) => e.plugin)))
 			if (existsSync(join(this.o.history.root, plugin, "records.sqlite")))
 				counts.set(plugin, this.o.history.records(plugin).summaries(found.filter((e) => e.plugin === plugin).map((e) => e.seq)));
 		const reverted = this.revertedOf(found, names);
 		return found.map((e) => {
 			const c = counts.get(e.plugin)?.get(e.seq);
+			const entry = entryOf(e);
+			// A change whose event names no row (a dialog's Save) is named by the rows its records changed.
+			if (!entry.rows?.length && c?.rows.length) entry.rows = c.rows;
 			return {
-				...this.named(entryOf(e), names),
+				...this.named(entry, names),
 				...(e.actor.kind === "agent" ? { event: e.event } : {}),
 				...(c?.records ? { records: c.records } : {}),
 				...(c?.revertible ? { revertible: c.revertible } : {}),

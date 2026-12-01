@@ -212,10 +212,20 @@ function Changes({ plugins, agents }: { plugins: HistoryPlugin[]; agents: string
 		ask<HistoryEntriesPage>({ kind: "entries", limit: PAGE, ...filter })
 			.then((page) => {
 				if (g !== generation.current) return;
-				const top = rowsRef.current[0]?.seq ?? 0;
+				// Against the rows as they are when this lands: two refreshes in flight never add an
+				// entry twice. Entries already shown take the page's (a revert since, its counts).
+				const latest = new Map(page.entries.map((e) => [e.seq, e]));
+				const shown = rowsRef.current;
+				const top = shown[0]?.seq ?? 0;
 				const added = page.entries.filter((e) => e.seq > top);
+				const changed = shown.some((e) => latest.has(e.seq) && JSON.stringify(latest.get(e.seq)) !== JSON.stringify(e));
+				if (!added.length && !changed) return;
+				setRows((r) => {
+					const newest = r[0]?.seq ?? 0;
+					return [...added.filter((e) => e.seq > newest), ...r.map((e) => latest.get(e.seq) ?? e)];
+				});
 				if (!added.length) return;
-				setRows((r) => [...added, ...r]);
+				rowsRef.current = [...added, ...shown];
 				setFresh(new Set(added.map((e) => e.seq)));
 			})
 			.catch(() => {});
