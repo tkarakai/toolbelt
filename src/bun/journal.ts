@@ -20,7 +20,7 @@ export type JournalEntry = {
 	actor: Actor;
 	plugin: string;
 	surface: string;
-	/** The action id, `form.field` for a field event, or `toolbelt:<change>` for ToolBelt's own (`toolbelt:restore`). */
+	/** The action id, `form.field` for a field event, or `toolbelt:<change>` for ToolBelt's own (`toolbelt:restore`, `toolbelt:revert`). */
 	name: string;
 	effect: "write" | "external" | "destructive";
 	/** Ids only, at most 200. */
@@ -31,6 +31,8 @@ export type JournalEntry = {
 	error?: string;
 	/** `toolbelt:restore` only: the snapshot the plugin's data was restored to. */
 	snapshot?: string;
+	/** `toolbelt:revert` only: the entry whose change was reverted, and the ids of its records ToolBelt tried to revert. */
+	revert?: { seq: number; records: number[] };
 	/** sha256 (hex) of the previous entry's hash and this entry's canonical form (`entryHash`). */
 	hash: string;
 };
@@ -283,8 +285,11 @@ export function verifyJournalFiles(dir: string, files = journalFiles(dir)) {
 	return { files, entries, last, breaks, breakCount, plugins };
 }
 
-/** A field entry waiting for more events on the same field. */
-type Held = { key: string; entry: Omit<JournalEntry, "seq" | "hash">; timer: ReturnType<typeof setTimeout> };
+/** A field entry waiting for more events on the same field, with the events it covers so far. */
+type Held = { key: string; entry: Omit<JournalEntry, "seq" | "hash">; events: EventSettled[]; timer: ReturnType<typeof setTimeout> };
+
+/** Called after an entry is written, with the settled events that made it (several for coalesced field events; none for ToolBelt's own). */
+export type JournalWritten = (entry: JournalEntry, events: readonly EventSettled[]) => void;
 
 /**
  * The change journal. `record` takes every settled event; those with a `change` become entries.
@@ -310,6 +315,11 @@ export class ChangeJournal {
 	private dropped = 0;
 	private syncTimer?: ReturnType<typeof setTimeout>;
 	private held?: Held;
+	/**
+	 * Called after each entry is written (per-record history keeps the events' records under its
+	 * seq). Its failures are logged; they never fail the write.
+	 */
+	written?: JournalWritten;
 
 	/**
 	 * `dir`: `journal/` in the profile. Deletes files older than `RETAIN_MONTHS`, then checks the
@@ -434,7 +444,7 @@ export class ChangeJournal {
 			};
 			if (e.name !== "field") {
 				this.release();
-				this.write(entry);
+				this.write(entry, [e]);
 				return;
 			}
 			const key = canonical([e.plugin, e.surface, c.name, c.rows, e.actor]);
@@ -442,12 +452,13 @@ export class ChangeJournal {
 			const window = this.opts.coalesceMs ?? COALESCE_MS;
 			if (held && held.key === key && held.entry.outcome === entry.outcome && entry.at - held.entry.at <= window) {
 				if (entry.error !== undefined) held.entry.error = entry.error;
+				held.events.push(e);
 				return;
 			}
 			this.release();
 			const timer = setTimeout(() => this.release(), Math.max(0, entry.at + window - Date.now()));
 			timer.unref?.();
-			this.held = { key, entry, timer };
+			this.held = { key, entry, events: [e], timer };
 		} catch (error) {
 			this.failed(error);
 		}
@@ -460,7 +471,7 @@ export class ChangeJournal {
 	}
 
 	/**
-	 * Journals a change ToolBelt made itself (`toolbelt:restore`), now and synced, after any held
+	 * Journals a change ToolBelt made itself (`toolbelt:restore`, `toolbelt:revert`), now and synced, after any held
 	 * field entry. Returns the entry, or null when it couldn't be written (counted and reported as
 	 * any failed write is).
 	 */
@@ -527,10 +538,10 @@ export class ChangeJournal {
 		if (!held) return;
 		this.held = undefined;
 		clearTimeout(held.timer);
-		this.write(held.entry);
+		this.write(held.entry, held.events);
 	}
 
-	private write(fields: Omit<JournalEntry, "seq" | "hash">): JournalEntry | null {
+	private write(fields: Omit<JournalEntry, "seq" | "hash">, events: readonly EventSettled[] = []): JournalEntry | null {
 		const unhashed = { seq: this.seq + 1, ...fields };
 		const entry: JournalEntry = { ...unhashed, hash: entryHash(this.previous, unhashed) };
 		let header: JournalHeader | undefined;
@@ -567,6 +578,12 @@ export class ChangeJournal {
 		if (!this.writable) this.log(`writing ${this.file} again`);
 		this.writable = true;
 		this.scheduleSync();
+		if (this.written && events.length)
+			try {
+				this.written(entry, events);
+			} catch (error) {
+				this.log(`after writing entry ${entry.seq}: ${error instanceof Error ? error.message : String(error)}`);
+			}
 		return entry;
 	}
 

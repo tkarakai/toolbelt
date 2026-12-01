@@ -1,13 +1,19 @@
 // What the History screen, Settings and the debug API ask of the history (docs/architecture.md,
 // "History"): the journal's entries, each plugin's snapshots and size, restore points, the restore
-// preview, restoring, deleting a plugin's history and the size cap. Restoring runs through the
-// package manager's transaction (`PackageManager.restoreData`) inside the plugin's history queue.
+// preview, restoring, deleting a plugin's history and the size cap, and per-record history: reading
+// records and reverting them. Restoring runs through the package manager's transaction
+// (`PackageManager.restoreData`) inside the plugin's history queue. Reverting a form field's record
+// sets the field back in an instance of the host's own; reverting an action's asks the plugin
+// (`revert`). Only the person on the Mac reverts.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { History } from "./history";
 import type { Snapshot } from "./history-store";
-import type { ChangeJournal } from "./journal";
-import type { ScreenNames } from "../shared/actions";
+import { canonical, type ChangeJournal, type JournalEntry } from "./journal";
+import { offerings, screenNames, type ScreenNames } from "../shared/actions";
+import type { ActionDeclaration, Field, FormDeclaration, Node, RevertRecord, ViewState } from "../shared/protocol";
+import { recordText, WINDOW, type Actor, type EventSettled, type PersonActor } from "./host";
+import { recordsOf, type FieldRevert, type NewRecord, type StoredRecord } from "./history-records";
 import { restoreMigration, type Installed, type PackageManager, type RestoreActor, type RestoreRecord } from "./packages";
 import {
 	actorGroup,
@@ -19,9 +25,11 @@ import {
 	type HistoryPlugin,
 	type HistoryRequest,
 	type HistoryResponse,
+	type HistoryRecordsPage,
 	type RestorePoint,
 	type RestorePreview,
 	type RestoreResult,
+	type RevertResult,
 } from "../shared/history";
 
 /** The surface a ToolBelt change is journaled under. */
@@ -47,6 +55,28 @@ const wentThrough = (e: { outcome: HistoryEntry["outcome"] }) => e.outcome === "
 /** Row titles kept per plugin, so a row gone from its screens still has the name it had. */
 const REMEMBERED_ROWS = 5000;
 
+/** How long a revert waits for its own instance of a screen to render (ms). */
+export const REVERT_RENDER_MS = 4000;
+
+/** What reverting needs from the plugin host (`PluginHost` has it). */
+export type RevertHost = {
+	open(plugin: string, surface: string, instance?: string, view?: ViewState): unknown;
+	close(plugin: string, surface: string, instance?: string): void;
+	setView(plugin: string, surface: string, instance: string, view: ViewState): void;
+	snapshot(plugin: string, surface: string, instance?: string): { tree: Node | null; error?: string } | null;
+	personView(plugin: string, surface: string): ViewState;
+	nextTree(plugin: string, surface: string, instance: string, ms: number): Promise<boolean>;
+	hostFieldEvent(plugin: string, surface: string, instance: string, payload: Record<string, unknown>, actor: PersonActor): Promise<EventSettled> | { refused: string };
+	revert(plugin: string, record: RevertRecord, actor: PersonActor): Promise<EventSettled> | { refused: string };
+	declarations(plugin: string): { actions: Record<string, ActionDeclaration>; forms: Record<string, FormDeclaration> } | null;
+};
+
+/** A revert refused before anything was sent (who's asking, a missing change, nothing to revert). */
+export class RevertRefusal extends Error {}
+
+/** One record's revert: put back (with the records the revert made), or why not; `sent` when the plugin may have changed something. */
+type Reverted = { record: number; ok: true; records: NewRecord[]; rows: string[] } | { record: number; ok: false; error: string; sent: boolean; rows: string[] };
+
 export class HistoryService {
 	constructor(
 		private readonly o: {
@@ -59,8 +89,14 @@ export class HistoryService {
 			changed?: () => void;
 			/** What a plugin's screens, as last rendered, call its actions, fields and rows. */
 			names?: (plugin: string) => ScreenNames;
+			/** The plugin host, for reverting (without it reverts are refused). */
+			host?: RevertHost;
+			revertRenderMs?: number;
 		},
 	) {}
+
+	/** Per plugin: the end of its queued reverts (one at a time, so two don't race on a field). */
+	private reverting = new Map<string, Promise<unknown>>();
 
 	/** Per plugin: what its screens have called things while ToolBelt ran (the newest name wins). */
 	private remembered = new Map<string, ScreenNames>();
@@ -105,7 +141,7 @@ export class HistoryService {
 			const record = registry[id];
 			const s = status[id];
 			// A removed plugin without history has nothing to show.
-			if ((!record || record.removed) && !s?.snapshots) continue;
+			if ((!record || record.removed) && !s?.snapshots && !s?.records?.bytes) continue;
 			plugins.push({
 				id,
 				name: record?.manifest.name ?? id,
@@ -116,6 +152,7 @@ export class HistoryService {
 				snapshots: s?.snapshots ?? 0,
 				...(s?.newest ? { newest: s.newest.at } : {}),
 				restorable: this.points(id).length,
+				recordBytes: s?.records?.bytes ?? 0,
 				optedOut: this.o.history.optedOut(id),
 				...(s?.error ? { error: s.error } : {}),
 				...(s?.restore ? { restore: { at: s.restore.at, restored: s.restore.restored, before: s.restore.before } } : {}),
@@ -200,6 +237,158 @@ export class HistoryService {
 		}
 	}
 
+	/**
+	 * The plugin's records, newest first: a row's (`row`), a journal entry's (`seq`), or all of them;
+	 * paged by record id (`before`). Sensitive values read masked and revert payloads never leave.
+	 */
+	records(plugin: string, q: { row?: string; seq?: number; before?: number; limit?: number } = {}): HistoryRecordsPage {
+		if (!existsSync(join(this.o.history.root, plugin, "records.sqlite"))) return { records: [], more: false };
+		const store = this.o.history.records(plugin);
+		if (q.seq !== undefined) return { records: store.bySeq(q.seq).reverse(), more: false };
+		return q.row !== undefined ? store.byRow(q.row, q) : store.newest(q);
+	}
+
+	/**
+	 * Reverts a journal entry's records (all of them, as a whole, or only `record`), by the person on
+	 * the Mac: agents and paired devices are refused. Each revertible record is put back, newest
+	 * first: a form field's in an instance of the host's own, set to the value it had, unless it
+	 * changed since; an action's by the plugin (`revert`). When anything was sent, the revert is
+	 * journaled (`toolbelt:revert`, naming the entry and the records tried) with the records it made,
+	 * and the plugin is snapshotted. Throws `RevertRefusal` when nothing could be tried.
+	 */
+	async revert(plugin: string, seq: number, actor: Actor = WINDOW, only?: number): Promise<RevertResult> {
+		if (actor.kind !== "person") throw new RevertRefusal("Only the person reverts changes: agents can read history but not revert it.");
+		if (actor.via === "remote") throw new RevertRefusal("Reverting is on the Mac: paired devices can't revert changes yet.");
+		const host = this.o.host;
+		if (!host) throw new RevertRefusal("Reverting isn't available here.");
+		const previous = this.reverting.get(plugin) ?? Promise.resolve();
+		const work = previous.then(
+			() => this.revertNow(host, plugin, seq, actor, only),
+			() => this.revertNow(host, plugin, seq, actor, only),
+		);
+		const tail = work.catch(() => {});
+		this.reverting.set(plugin, tail);
+		void tail.then(() => this.reverting.get(plugin) === tail && this.reverting.delete(plugin));
+		try {
+			return await work;
+		} finally {
+			this.o.changed?.();
+		}
+	}
+
+	private async revertNow(host: RevertHost, plugin: string, seq: number, actor: PersonActor, only?: number): Promise<RevertResult> {
+		if (!this.installed(plugin)) throw new RevertRefusal(`${plugin} isn't installed.`);
+		const entry = this.o.journal.read(1, { match: (e) => e.seq === seq, stop: (e) => e.seq < seq })[0];
+		if (!entry || entry.plugin !== plugin) throw new RevertRefusal(`${plugin} has no change ${seq}.`);
+		let records = existsSync(join(this.o.history.root, plugin, "records.sqlite")) ? this.o.history.records(plugin).bySeq(seq, true) : [];
+		if (only !== undefined) records = records.filter((r) => r.id === only);
+		if (!records.length) throw new RevertRefusal(only !== undefined ? `Change ${seq} has no record ${only}.` : `Change ${seq} has no records to revert.`);
+		const names = this.namesOf(plugin);
+		const results: Reverted[] = [];
+		// Newest first: two records of one field go back in the order they came.
+		for (const r of [...records].reverse()) results.push(await this.revertOne(host, plugin, entry, r, actor, names));
+		const tried = results.filter((x) => x.ok || x.sent);
+		const failed = results.flatMap((x) => (x.ok ? [] : [{ record: x.record, error: x.error }]));
+		const reverted = results.flatMap((x) => (x.ok ? [x.record] : []));
+		if (!tried.length) return { ok: false, reverted, failed };
+		const rows = [...new Set(tried.flatMap((x) => x.rows).filter(Boolean))].slice(0, 200);
+		const written = this.o.journal.host({
+			at: Date.now(),
+			event: crypto.randomUUID(),
+			actor,
+			plugin,
+			surface: HISTORY_SURFACE,
+			name: "toolbelt:revert",
+			effect: "write",
+			...(rows.length ? { rows } : {}),
+			outcome: failed.length ? "error" : "ok",
+			...(failed.length ? { error: `${failed.length} of ${results.length} not reverted: ${failed.map((f) => f.error).join("; ")}`.slice(0, 500) } : {}),
+			revert: { seq, records: tried.map((x) => x.record) },
+		});
+		if (written) this.o.history.keepRecords(written, tried.flatMap((x) => (x.ok ? x.records : [])));
+		this.o.history.schedule(plugin);
+		return { ok: !failed.length, ...(written ? { seq: written.seq } : {}), reverted, failed };
+	}
+
+	/** Puts back one record, or says why it can't. */
+	private async revertOne(host: RevertHost, plugin: string, entry: JournalEntry, r: StoredRecord, actor: PersonActor, names: ScreenNames): Promise<Reverted> {
+		const rowName = r.row ? (names.rows.get(r.row) ? JSON.stringify(names.rows.get(r.row)) : `#${r.row}`) : "";
+		const what = r.field ? (rowName ? `${rowName}'s ${r.field}` : r.field) : rowName || "It";
+		const refuse = (error: string, sent = false): Reverted => ({ record: r.id, ok: false, error, sent, rows: [r.row] });
+		if (entry.effect === "external") return refuse(`${what} reached outside the plugin and can't be reverted`);
+		if (!r.revertible) return refuse(`${what} can't be reverted: the plugin didn't say how to put it back`);
+		if (r.source === "field") return this.revertField(host, plugin, r, actor, what, refuse);
+		const declared = host.declarations(plugin)?.actions;
+		if (!declared || !Object.hasOwn(declared, r.name) || declared[r.name].revert !== true) return refuse(`${what} can't be reverted: the plugin no longer declares ${JSON.stringify(r.name)} revertible`);
+		const record: RevertRecord = {
+			row: r.row,
+			kind: r.kind,
+			...(r.field !== undefined ? { field: r.field } : {}),
+			...(!r.sensitive && r.from !== undefined ? { from: r.from } : {}),
+			...(!r.sensitive && r.to !== undefined ? { to: r.to } : {}),
+			revert: r.revert,
+			at: r.at,
+			seq: r.seq,
+			name: r.name,
+			surface: r.surface,
+		};
+		const sent = host.revert(plugin, record, actor);
+		if ("refused" in sent) return refuse(`${what} wasn't reverted: ${sent.refused}`);
+		const settled = await sent;
+		if (settled.outcome === "ok") return { record: r.id, ok: true, records: recordsOf({ name: r.name, effect: "write", surface: r.surface }, [settled]), rows: [r.row] };
+		if (settled.outcome === "not-handled") return refuse(settled.error ?? `${what} wasn't reverted: the plugin didn't put it back`);
+		return refuse(settled.outcome === "error" ? `${what}: ${settled.error ?? "the plugin failed"}` : `${what}: ${settled.error ?? "no answer"}`, true);
+	}
+
+	/**
+	 * A form field's record: open its screen in an instance of the host's own (with the person's view,
+	 * then the screen's defaults if that hides the row), check the field still shows the record's
+	 * `to`, and set it to the value before, as the person.
+	 */
+	private async revertField(host: RevertHost, plugin: string, r: StoredRecord, actor: PersonActor, what: string, refuse: (error: string, sent?: boolean) => Reverted): Promise<Reverted> {
+		const rev = r.revert as FieldRevert | undefined;
+		if (!rev || typeof rev.form !== "string" || typeof rev.field !== "string") return refuse(`${what} can't be reverted: its record is incomplete`);
+		const instance = `toolbelt:revert:${crypto.randomUUID()}`;
+		const wait = this.o.revertRenderMs ?? REVERT_RENDER_MS;
+		const person = host.personView(plugin, r.surface);
+		const views = canonical(person) === "{}" ? [{}] : [person, {}];
+		const row = r.row || undefined;
+		let spot: { field: Field } | undefined;
+		let rowShown = false;
+		const rendered = host.nextTree(plugin, r.surface, instance, wait);
+		try {
+			host.open(plugin, r.surface, instance, views[0]);
+		} catch (error) {
+			return refuse(`${what} can't be reverted: ${error instanceof Error ? error.message : String(error)}`);
+		}
+		try {
+			for (let i = 0; i < views.length && !spot; i++) {
+				if (i === 0) await rendered;
+				else {
+					const next = host.nextTree(plugin, r.surface, instance, wait);
+					host.setView(plugin, r.surface, instance, views[i]);
+					await next;
+				}
+				const tree = host.snapshot(plugin, r.surface, instance)?.tree;
+				if (!tree) continue;
+				spot = offerings(tree).fields.find((f) => !f.control && f.form === rev.form && f.field.id === rev.field && f.row === row) as { field: Field } | undefined;
+				rowShown ||= row === undefined || screenNames(tree).rows.has(row);
+			}
+			if (!spot) return refuse(rowShown ? `${what} is no longer there` : `${what} can't be reverted: ${r.row ? `#${r.row}` : "the form"} is gone`);
+			const current = spot.field.value;
+			const same = canonical(current) === canonical(rev.to) || (!r.sensitive && r.to !== undefined && recordText(spot.field, current) === r.to);
+			if (!same) return refuse(`${what} changed again since`);
+			const sent = host.hostFieldEvent(plugin, r.surface, instance, { form: rev.form, field: rev.field, value: rev.from as never, ...(row !== undefined ? { rowId: row } : {}) }, actor);
+			if ("refused" in sent) return refuse(`${what} wasn't reverted: ${sent.refused}`);
+			const settled = await sent;
+			if (settled.outcome === "ok") return { record: r.id, ok: true, records: recordsOf({ name: `${rev.form}.${rev.field}`, effect: "write", surface: r.surface }, [settled]), rows: [r.row] };
+			if (settled.outcome === "not-handled") return refuse(`${what} wasn't reverted: ${settled.error ?? "the plugin didn't handle it"}`);
+			return refuse(`${what}: ${settled.error ?? settled.outcome}`, true);
+		} finally {
+			host.close(plugin, r.surface, instance);
+		}
+	}
+
 	/** Deletes the plugin's snapshots (its journal entries stay). */
 	async delete(plugin: string) {
 		await this.o.history.delete(plugin);
@@ -241,6 +430,18 @@ export class HistoryService {
 			case "delete":
 				await this.delete(named(req.plugin));
 				return { ok: true };
+			case "records":
+				return this.records(named(req.plugin), {
+					...(typeof req.row === "string" ? { row: req.row } : {}),
+					...(typeof req.seq === "number" ? { seq: req.seq } : {}),
+					...(typeof req.before === "number" ? { before: req.before } : {}),
+					...(typeof req.limit === "number" ? { limit: req.limit } : {}),
+				});
+			case "revert":
+				if (typeof req.seq !== "number") throw new Error("seq required");
+				return this.revert(named(req.plugin), req.seq, actor ?? WINDOW, typeof req.record === "number" ? req.record : undefined).catch(
+					(error): RevertResult => ({ ok: false, error: error instanceof Error ? error.message : String(error), reverted: [], failed: [] }),
+				);
 			case "cap":
 				this.setCap(req.bytes);
 				return { ok: true };
@@ -252,10 +453,13 @@ export class HistoryService {
 	 * The debug API's restore routes (the app's debug channel and the browser preview):
 	 * `GET /history/points?plugin=<id>`, `GET /history/preview?plugin=<id>&snapshot=<id>` (or
 	 * `at=<ms>`: the newest restore point at or before it), `POST /history/restore?plugin=<id>&snapshot=<id>`
-	 * (or `at=`) and `POST /history/delete?plugin=<id>`. Undefined for other paths.
+	 * (or `at=`) and `POST /history/delete?plugin=<id>`; per-record history's
+	 * `GET /history/records?plugin=<id>` (with `row=<id>` or `seq=<n>`, and `before=<record id>`,
+	 * `limit=`) and `POST /history/revert?plugin=<id>&seq=<n>` (optionally `record=<id>`), as the
+	 * person in the window. Undefined for other paths.
 	 */
 	async route(req: Request, url: URL): Promise<Response | undefined> {
-		const routes = ["/history/points", "/history/preview", "/history/restore", "/history/delete"];
+		const routes = ["/history/points", "/history/preview", "/history/restore", "/history/delete", "/history/records", "/history/revert"];
 		if (!routes.includes(url.pathname)) return undefined;
 		const plugin = url.searchParams.get("plugin") ?? "";
 		if (!/^[a-z0-9][\w.-]*$/i.test(plugin)) return Response.json({ error: "plugin=<id> required" }, { status: 400 });
@@ -284,6 +488,21 @@ export class HistoryService {
 					if (req.method !== "POST") return new Response("POST", { status: 405 });
 					await this.delete(plugin);
 					return Response.json({ plugin, deleted: true });
+				case "/history/records": {
+					const num = (k: string) => (url.searchParams.has(k) && Number.isSafeInteger(Number(url.searchParams.get(k))) ? Number(url.searchParams.get(k)) : undefined);
+					const row = url.searchParams.get("row");
+					return Response.json({
+						plugin,
+						...this.records(plugin, { ...(row !== null ? { row } : {}), ...(num("seq") !== undefined ? { seq: num("seq") } : {}), ...(num("before") !== undefined ? { before: num("before") } : {}), ...(num("limit") !== undefined ? { limit: num("limit") } : {}) }),
+					});
+				}
+				case "/history/revert": {
+					if (req.method !== "POST") return new Response("POST", { status: 405 });
+					const seq = Number(url.searchParams.get("seq"));
+					if (!Number.isSafeInteger(seq) || seq < 1) throw new Error("seq=<n> required");
+					const record = url.searchParams.get("record");
+					return Response.json({ plugin, ...(await this.revert(plugin, seq, WINDOW, record !== null ? Number(record) : undefined)) });
+				}
 			}
 		} catch (error) {
 			return Response.json({ plugin, error: error instanceof Error ? error.message : String(error) }, { status: 409 });

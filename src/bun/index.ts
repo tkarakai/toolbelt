@@ -154,6 +154,8 @@ const history = new History(join(profileRoot, "history"), {
   seq: (plugin) => journal.commit(plugin),
   cap: () => settings.history.capBytes,
 });
+// Per-record history: each journal entry's records, kept under its seq (history/<id>/records.sqlite).
+journal.written = (entry, events) => history.keep(entry, events);
 // Set once the agent interface exists (below); plugins started before that don't get it.
 let agentCommand: string[] | null = null;
 // Plugin secrets live in the login Keychain; other profiles (ToolBelt Dev, TOOLBELT_CONFIG_DIR,
@@ -215,6 +217,7 @@ const historyService = new HistoryService({
   },
   changed: () => views.forEach((v) => v.send.historyChanged({})),
   names: (plugin) => host.screenNames(plugin),
+  host,
 });
 // ── agent interface (docs/agent-interface.md) ─────────────────────────────────────
 const agents = createAgentInterface({

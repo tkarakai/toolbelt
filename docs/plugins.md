@@ -107,7 +107,7 @@ definePlugin({
   actions: {
     "new-task": { effect: "view" },                 // opens a dialog in this instance
     done: { effect: "write" },
-    snooze: { effect: "write", describe: "Hides the task until the date", preview: true },
+    snooze: { effect: "write", describe: "Hides the task until the date", preview: true, revert: true },
     "open-in-editor": { effect: "external" },
     delete: { effect: "destructive" },
     reveal: { effect: "view", agent: false },       // never offered to agents
@@ -133,6 +133,8 @@ definePlugin({
   line for agents when the label isn't enough (at most 1,000 characters).
 - `preview: true` lets the plugin describe an agent's run of the action before the person is
   asked to allow it ("Approval previews" below).
+- `revert: true` lets the person revert the action's records from their history: ToolBelt hands
+  a record back to `onRevert` ("History" below).
 - `fields` on a form keeps single fields for the person: `{ agent: false, describe? }` per field
   id. Agents read such a field as "person only" with its `describe`, can't fill it (refused before
   anything is sent, with the `describe`), and `list_screens` names it as not fillable. The person's
@@ -235,6 +237,9 @@ itself. `onEvent` returns:
 - `false`: not handled (the plugin doesn't act on this event);
 - `{ data }`: handled, with JSON of at most 64 KiB (`LIMITS.resultBytes`) for whoever sent it,
   such as a created task's id or a started job's id.
+
+Records made with `ctx.recorded` while it runs ride with a handled result (`records`; "History"
+below).
 
 A thrown error becomes the result's `error` (handled, failed); data that isn't JSON or is too
 large becomes an error too, and the host refuses an oversized result the same way. A plugin
@@ -696,6 +701,103 @@ definePlugin({
 - It's additive to protocol 3: hosts without snapshots ignore it. The host refuses a hello whose
   `history` is malformed, as it does other declarations, and `fakeHost().history` shows what the
   plugin declared.
+
+### Records and revert
+
+ToolBelt also keeps what each change did, row by row: per-record history. Each record belongs to
+one change in the journal, and the person can revert it later, a change at a time (Undo stays for
+"oops, not that"; revert is later and chosen). Records are kept 90 days (up to 100 MB per plugin)
+outside your data folder, so restoring a snapshot keeps the history of the changes it undoes, and
+they're deleted with your data or by **Delete history…**.
+
+**Report what changed** with `ctx.recorded` while handling the event, after making the change:
+
+```ts
+definePlugin({
+  actions: { "snooze:tomorrow": { effect: "write", revert: true } },
+  onEvent(surface, name, payload, ctx, event) {
+    const task = tasks.get(payload.rowId);
+    // … make the change and write it, then:
+    ctx.recorded({
+      row: task.id,
+      field: "Snoozed until",              // the field's label, as the person reads it
+      from: "—",                           // display text
+      to: "Tue 9:00",
+      revert: { until: null },             // JSON onRevert gets back
+    });
+  },
+});
+```
+
+`RecordChange` is `{ row, kind?, field?, from?, to?, sensitive?, revert? }`:
+
+- `row`: the row's id as the screen names it (1–256 characters). `kind`: `change` (the default),
+  or `add` and `remove` for a whole row, usually without `field`.
+- `field`: the field's label (at most 256 characters). `from` and `to`: display text, as the person
+  reads it (option labels, not values), cut at 500 characters with … (`RECORD_LIMITS`).
+- `sensitive: true`: `from` and `to` are kept and shown as `••••••` only; only `revert` keeps the
+  value. Never record a secret: ToolBelt refuses records naming a secret field (a Keychain `text`
+  or `environment` field) and never records those fields itself.
+- `revert`: JSON of at most 16 KB, only for changes you can revert, on actions declared
+  `revert: true`. A record is revertible when it carries `revert`, its action is declared
+  `revert: true` and the action isn't `external`.
+- At most 200 records per result. The SDK sends them only when the event is handled (a thrown
+  error still counts: the record says what happened before it failed), and ToolBelt keeps them
+  only for changes it journals (`write`, `external` or `destructive` actions, `write` forms,
+  `reorder`); records of `view` actions are dropped. A record that doesn't fit is dropped and
+  logged by the SDK and the host, never the result. `recorded` outside an event handler, or in
+  `onPreview`, is ignored and logged once.
+
+**Form fields need nothing.** For a field event of a `write` form, ToolBelt records the change
+itself: the drawer row (`""` for a form outside a drawer), the field's label, its value before
+(from the screen the edit was made on) and after as display text, and the raw values to revert
+it. Edits ToolBelt coalesces in the journal (10 s on one field) make one record, from the first
+value to the last. Report records for a field event only when you can say more than the field
+does: yours replace ToolBelt's, and aren't revertible.
+
+**Reverting a form field** is generic: ToolBelt opens the row's details in an instance of its own
+(`toolbelt:revert:…`; your `onOpen` sees it with origin `agent`, since it isn't the person's
+instance) and sets the field back with a normal `field` event from the person. It refuses when the
+field shows something else than the record's `to` ("#12's Title changed again since"), or when the
+field or the row is gone.
+
+**Reverting an action** goes through you:
+
+```ts
+definePlugin({
+  onRevert(record, ctx, event) {
+    // record: { row, kind, field?, from?, to?, revert, at, seq, name, surface }
+    const task = tasks.get(record.row);
+    if (!task || task.snoozedUntil === null) throw new InvalidInput(`#${record.row} moved again since.`);
+    task.snoozedUntil = record.revert.until;
+    save();
+    ctx.recorded({ row: task.id, field: "Snoozed until", from: "Tue 9:00", to: "—", revert: { until: task.snoozedUntil } });
+  },
+});
+```
+
+- `record` is what you reported, with `at` (when), `seq` (its journal entry), `name` (the action
+  id) and `surface`; `from` and `to` are absent for sensitive records. `event` is `{ id, origin:
+  "person" }`.
+- Check the row is still as the record left it, put it back, write it, and report what you put
+  back with `ctx.recorded`: a revert is a new change, journaled as `toolbelt:revert` with its own
+  records, and can itself be reverted.
+- `throw new InvalidInput(message)` refuses: nothing changed, and the person reads the message.
+  Returning `false`, or having no `onRevert`, refuses too. Any other error is a failed revert,
+  which the person sees as such.
+- A change with several records (a bulk snooze of five tasks) is reverted as a whole: ToolBelt
+  sends each record in turn and reports the ones that didn't go back.
+- Only the person on the Mac reverts in this version; agents and paired devices can't.
+- **Protocol.** The host sends `{ type: "revert", id, record, origin: "person" }` and the SDK
+  answers with a `result` for that `id`: handled with `records`, not handled with the refusal in
+  `error`, or handled with `error` when it failed. Toasts and records sent while `onRevert` runs
+  carry its id. Results carry `records?: RecordChange[]`. All of it is additive to protocol 3:
+  hosts without per-record history ignore `records` and `revert: true` (their validators ignore
+  unknown keys) and never send `revert`.
+- **Testing.** `fakeHost(plugin).event(…)` resolves with `records`, checked as the host checks
+  them (one that doesn't fit lands in `invalid`); `fakeHost(plugin).revert({ row, name, revert,
+  … })` sends a revert and resolves the same way; `revertible(action)` says whether the action is
+  declared `revert: true`.
 
 ### Data that snapshots well
 

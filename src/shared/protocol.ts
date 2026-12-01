@@ -95,6 +95,13 @@ export type ActionDeclaration = {
 	 * Hosts without previews ignore it.
 	 */
 	preview?: boolean;
+	/**
+	 * True: the person can revert this action's changes from their history, one record at a time.
+	 * The host sends a `revert` message with the record (its `revert` payload) and the plugin puts
+	 * it back (`onRevert`). Only records that carry `revert` can be reverted. Hosts without
+	 * per-record history ignore it.
+	 */
+	revert?: boolean;
 };
 
 /**
@@ -132,6 +139,51 @@ export type PreviewMark = {
 	from?: string;
 	to?: string;
 	note?: string;
+};
+
+/**
+ * Per-record history's limits: records per result, characters in `row` and `field`, characters
+ * of `from` and `to` (longer text is cut with …), and bytes of a `revert` payload's JSON.
+ */
+export const RECORD_LIMITS = { records: 200, id: 256, text: 500, revertBytes: 16 * 1024 } as const;
+
+/**
+ * What one change did to one row, as a plugin reports it with an event's result (`ctx.recorded`,
+ * docs/plugins.md, "History"): the row, the field's label as the person reads it, and the display
+ * text before and after. `revert` is JSON the plugin gets back to put the change back (actions
+ * declared `revert: true`). `sensitive`: `from` and `to` are kept and shown as •••••• only.
+ */
+export type RecordChange = {
+	/** The row's id, as the screen names it. */
+	row: string;
+	/** Default `change`; `add` and `remove` are a whole row added or removed (usually without `field`). */
+	kind?: "change" | "add" | "remove";
+	/** The field's label, as the person reads it. */
+	field?: string;
+	/** Display text, at most `RECORD_LIMITS.text` characters each. */
+	from?: string;
+	to?: string;
+	sensitive?: true;
+	/** JSON of at most `RECORD_LIMITS.revertBytes`, only for changes the plugin can revert. */
+	revert?: unknown;
+};
+
+/**
+ * A record the person asked to revert, as the host sends it in `revert`: what the plugin reported,
+ * with the journal entry it belongs to (`seq`), when it was made (`at`), the action (`name`) and
+ * surface it came from. `from` and `to` are absent for sensitive records.
+ */
+export type RevertRecord = {
+	row: string;
+	kind: "change" | "add" | "remove";
+	field?: string;
+	from?: string;
+	to?: string;
+	revert: unknown;
+	at: number;
+	seq: number;
+	name: string;
+	surface: string;
 };
 
 /** The most folders a `history` declaration may exclude, and the longest path. */
@@ -1012,6 +1064,14 @@ export type HostMessage =
 	 */
 	| { type: "preview"; id: string; surface: string; instance: string; name: string; payload?: unknown; origin: "agent"; agent: string }
 	/**
+	 * Put back one record of an action declared `revert: true` (the person reverting it from their
+	 * history). Answered by a `result` with the same `id`, like an event: handled when it was put
+	 * back (with records for what changed), not handled with `error` when the plugin refuses
+	 * (it changed again since), handled with `error` when it failed. Toasts and records sent while
+	 * handling it carry its `id`.
+	 */
+	| { type: "revert"; id: string; record: RevertRecord; origin: "person" }
+	/**
 	 * The answer to the plugin's `secret` request (capability `secrets`): `value` for `get` (null
 	 * when there's no such secret), `exists` for `has`, or why it failed.
 	 */
@@ -1053,9 +1113,11 @@ export type PluginMessage =
 	/**
 	 * The answer to an event, once its handler settled. `handled` false: the plugin didn't act on it
 	 * (`error` may say why, such as a refused view change). `handled` with `error`: handling failed.
-	 * `data` (JSON, at most `LIMITS.resultBytes`): such as created ids.
+	 * `data` (JSON, at most `LIMITS.resultBytes`): such as created ids. `records` (at most
+	 * `RECORD_LIMITS.records`): what the change did, row by row (per-record history); hosts
+	 * without it ignore them.
 	 */
-	| { type: "result"; id: string; handled: boolean; error?: string; data?: unknown }
+	| { type: "result"; id: string; handled: boolean; error?: string; data?: unknown; records?: RecordChange[] }
 	/**
 	 * The answer to a host `preview`: light Markdown prose (`text`, at most `PREVIEW_LIMITS.text`
 	 * characters) and `marks` (at most `PREVIEW_LIMITS.marks`), or `unavailable` with a reason, or

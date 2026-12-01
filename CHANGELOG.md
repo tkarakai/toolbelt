@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- ToolBelt now keeps what each change did to each item: which field changed, from what to what, and who changed it. Form fields in drawers and settings are recorded for every plugin (showing option names, and hiding values a plugin marks sensitive; Keychain secrets are never recorded), and plugins can describe their own changes. Records are kept for 90 days (up to 100 MB per plugin), separately from the plugin's data, so restoring a snapshot doesn't lose them; they're deleted with the plugin's data or by **Delete history…**. Showing them on the History screen and in a task's details comes in a later release.
+- A change can be reverted later, a change at a time: a form field is set back to what it was, and plugins that support it put back their own changes. A revert is refused, with why, if the item changed again since or is gone, and a change to several items (a bulk snooze) is reverted as a whole, saying which items couldn't be. Every revert is recorded in the change journal as a change of its own, so it can be reverted too. Only you, on the Mac, can revert; agents and paired devices can't.
 
 ## 0.13.0 — 2026-12-01
 - The bundled SDK Explorer is 0.7.0: its floating window (⌘J) shows this release's additions: **Answer with steps** plays a work log, **Show 4 earlier messages** loads older ones, a context ring fills with each answer, and a microphone starts a fixture voice that plays a tone back. New profiles get it; existing ones update it from its releases.

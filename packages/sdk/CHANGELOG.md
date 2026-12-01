@@ -1,6 +1,9 @@
 # SDK changelog
 
 ## Unreleased
+- Per-record history: `ctx.recorded({ row, kind?, field?, from?, to?, sensitive?, revert? })` while handling an event reports what it changed, row by row; the SDK sends the records with the event's result (`records`, at most 200) when it's handled, checked as the host checks them (`row` and `field` 1–256 characters, `from` and `to` cut at 500 with …, `revert` JSON of at most 16 KB; records that don't fit are dropped and logged). Ignored outside a handler and in `onPreview`. ToolBelt records `write` form fields itself, so report records for field events only when you can say more.
+- Revert: an action declared `revert: true` gets `onRevert(record, ctx, { id, origin })` when the person reverts one of its records (the record as reported, with its `revert` payload, `at`, `seq`, `name` and `surface`). Put it back and report what changed with `ctx.recorded`; throw the new `InvalidInput` to refuse with a message (or return `false`). New protocol message: host `revert`, answered by a `result`.
+- `fakeHost`: `event()` results carry `records`; `revert(record)` sends a revert; `revertible(action)`. New exports: `InvalidInput`, `RecordChange`, `RevertRecord`, `RevertInfo`, `RECORD_LIMITS`. All additive to protocol 3: older hosts ignore `records` and `revert: true` and never send `revert`. See docs/plugins.md, "Records and revert".
 
 ## 0.9.0 — 2026-12-01
 - `HOST_VERSION` is 0.13.0, the ToolBelt release that ships voice, conversation `more` and steps, and the floating window's `meter`: plugin release tooling probes packages as it by default.

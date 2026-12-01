@@ -2,12 +2,16 @@
 // (coalesced), when a plugin starts with files that differ from its newest snapshot, and before
 // upgrades. Each snapshot clones the data folder into staging while that plugin's events wait,
 // then cuts and stores pieces (src/bun/history-store.ts) in the background. A snapshot that fails
-// never holds up or fails an event: it is logged once and reported in `status()`.
+// never holds up or fails an event: it is logged once and reported in `status()`. Per-record
+// history (`records.sqlite`, src/bun/history-records.ts) lives in the same folder: the journal
+// hands it each entry's events (`keep`), and it's pruned and deleted with the snapshots.
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { HistoryDeclaration } from "../shared/protocol";
 import type { EventSettled } from "./host";
+import type { JournalEntry } from "./journal";
+import { RECORDS_CAP, RecordStore, recordsOf, type NewRecord } from "./history-records";
 import { cloneData, differs, prune, PieceStore, type CutStats, type PruneResult, type RestoreRecordMark, type Snapshot, type SnapshotReason } from "./history-store";
 import type { RestoreActor, RestoreSource } from "./packages";
 
@@ -44,6 +48,8 @@ export type PluginHistoryStatus = {
 	failures: number;
 	/** Snapshot lists that couldn't be read (ignored). */
 	problems: number;
+	/** Per-record history: its database's bytes on disk, and its latest failure until an operation succeeds. */
+	records?: { bytes: number; error?: string; failures: number };
 	/** The latest restore that stood; its `before` snapshot is kept until the next one. */
 	restore?: RestoreRecordMark;
 };
@@ -61,6 +67,7 @@ type PluginState = { timer?: ReturnType<typeof setTimeout>; first?: number; erro
 export class History {
 	private source?: HistorySource;
 	private stores = new Map<string, PieceStore>();
+	private recordStores = new Map<string, RecordStore>();
 	private states = new Map<string, PluginState>();
 	/** Per plugin: the end of its queued work (snapshots and prunes run one at a time). */
 	private queues = new Map<string, Promise<unknown>>();
@@ -78,6 +85,8 @@ export class History {
 			seq?: (plugin: string) => number;
 			/** The per-plugin size cap (bytes); `DEFAULT_CAP` without it. */
 			cap?: () => number;
+			/** The per-plugin cap of records (bytes); `RECORDS_CAP` without it. */
+			recordsCap?: () => number;
 			log?: (line: string) => void;
 			quietMs?: number;
 			maxWaitMs?: number;
@@ -94,6 +103,27 @@ export class History {
 		let s = this.stores.get(plugin);
 		if (!s) this.stores.set(plugin, (s = new PieceStore(join(this.root, plugin))));
 		return s;
+	}
+
+	/** The plugin's per-record history (opened on first use). */
+	records(plugin: string): RecordStore {
+		let s = this.recordStores.get(plugin);
+		if (!s) this.recordStores.set(plugin, (s = new RecordStore(join(this.root, plugin), (line) => this.log(line))));
+		return s;
+	}
+
+	/**
+	 * A journal entry was written (`ChangeJournal.written`): keeps the records its events carry, or
+	 * the host's own field record (`recordsOf`), under its seq. Never throws.
+	 */
+	keep(entry: JournalEntry, events: readonly EventSettled[]) {
+		this.keepRecords(entry, recordsOf(entry, events));
+	}
+
+	/** Keeps records under a journal entry's seq (a revert's too). Returns their ids. */
+	keepRecords(entry: Pick<JournalEntry, "plugin" | "seq" | "at" | "actor">, records: NewRecord[]): number[] {
+		if (!records.length) return [];
+		return this.records(entry.plugin).insert(entry.seq, entry.at, entry.actor, records);
 	}
 
 	private state(plugin: string): PluginState {
@@ -124,7 +154,13 @@ export class History {
 	 */
 	changed(e: EventSettled) {
 		if (this.stopped || !e.change || e.outcome === "not-handled") return;
-		const s = this.state(e.plugin);
+		this.schedule(e.plugin);
+	}
+
+	/** Schedules a `change` snapshot of the plugin, as a journaled change does (a revert calls it directly). */
+	schedule(plugin: string) {
+		if (this.stopped) return;
+		const s = this.state(plugin);
 		const now = this.now();
 		s.first ??= now;
 		clearTimeout(s.timer);
@@ -132,7 +168,7 @@ export class History {
 		s.timer = setTimeout(() => {
 			s.timer = undefined;
 			s.first = undefined;
-			void this.run(e.plugin, () => this.take(e.plugin, "change", true)).catch(() => {});
+			void this.run(plugin, () => this.take(plugin, "change", true)).catch(() => {});
 		}, delay);
 		s.timer.unref?.();
 	}
@@ -234,8 +270,10 @@ export class History {
 		return keep;
 	}
 
-	/** Prunes one plugin's store now (call inside its queue). */
+	/** Prunes one plugin's store and its records now (call inside its queue). */
 	private prunePlugin(plugin: string): PruneResult | null {
+		// Records first: they don't depend on the snapshots, and never fail the run (RecordStore catches).
+		this.records(plugin).prune(this.now(), this.opts.recordsCap?.() ?? RECORDS_CAP);
 		try {
 			const r = prune(this.store(plugin), { now: this.now(), cap: this.opts.cap?.() ?? DEFAULT_CAP, protect: this.protectedSnapshots(plugin) });
 			this.state(plugin).bytes = r.size;
@@ -270,6 +308,8 @@ export class History {
 		const s = this.states.get(plugin);
 		if (s) clearTimeout(s.timer);
 		await this.run(plugin, async () => {
+			this.recordStores.get(plugin)?.close();
+			this.recordStores.delete(plugin);
 			rmSync(join(this.root, plugin), { recursive: true, force: true });
 			this.stores.delete(plugin);
 			this.states.delete(plugin);
@@ -381,6 +421,8 @@ export class History {
 			const list = this.list(plugin);
 			const newest = list.at(-1);
 			const mark = list.length ? this.store(plugin).restoreMark()?.latest : undefined;
+			const records = this.recordStores.get(plugin);
+			const recordBytes = records?.size() ?? (existsSync(join(this.root, plugin, "records.sqlite")) ? this.records(plugin).size() : 0);
 			plugins[plugin] = {
 				snapshots: list.length,
 				...(newest ? { newest: { id: newest.id, at: newest.at, reason: newest.reason } } : {}),
@@ -390,6 +432,7 @@ export class History {
 				failures: s?.failures ?? 0,
 				problems: this.stores.get(plugin)?.problems.length ?? 0,
 				...(mark ? { restore: mark } : {}),
+				...(recordBytes || records?.failures ? { records: { bytes: recordBytes, ...(records?.error ? { error: records.error } : {}), failures: records?.failures ?? 0 } } : {}),
 			};
 		}
 		return { root: this.root, plugins };
@@ -400,10 +443,16 @@ export class History {
 		while (this.queues.size) await Promise.all([...this.queues.values()]);
 	}
 
-	/** Stops scheduling: pending change snapshots are dropped (the next start's check catches them). */
+	/** Stops scheduling: pending change snapshots are dropped (the next start's check catches them). Records stay open for entries still settling. */
 	stop() {
 		this.stopped = true;
 		for (const s of this.states.values()) clearTimeout(s.timer);
+	}
+
+	/** Closes every records database (tests, quitting after the journal's last write). */
+	closeRecords() {
+		for (const s of this.recordStores.values()) s.close();
+		this.recordStores.clear();
 	}
 
 	private log(line: string) {
