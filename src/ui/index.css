@@ -303,12 +303,18 @@ tr[data-mark], td[data-mark] { outline-offset: -2px; }
 .tb-terminal .xterm-viewport {
   background-color: transparent !important;
 }
-.tb-terminal .xterm-viewport::-webkit-scrollbar {
-  width: 8px;
+/* xterm.js draws its own overlay scrollbar; keep it thin and rounded. */
+.tb-terminal .xterm .scrollbar.vertical,
+.tb-terminal .xterm .scrollbar.vertical .slider {
+  width: 8px !important;
 }
-.tb-terminal .xterm-viewport::-webkit-scrollbar-thumb {
-  background: color-mix(in oklab, var(--foreground) 20%, transparent);
+.tb-terminal .xterm .scrollbar.vertical .slider {
+  background: color-mix(in oklab, var(--foreground) 20%, transparent) !important;
   border-radius: 4px;
+}
+.tb-terminal .xterm .scrollbar.vertical .slider:hover,
+.tb-terminal .xterm .scrollbar.vertical .slider.active {
+  background: color-mix(in oklab, var(--foreground) 35%, transparent) !important;
 }
 
 /* Semantic colors are calculated against each theme's selection, including tinted pills. */
