@@ -103,7 +103,7 @@ export function VoiceStrip({ node, here, emit, mobile, onType, compact }: { node
 	const state = here.mine ? (here.starting ? undefined : (v.state ?? "listening")) : v.state;
 	const [defaultLabel, defaultHint] = here.muted ? ["Muted", "Unmute to talk"] : state ? LABELS[state] : here.starting ? ["Starting…", ""] : ["", ""];
 	const label = here.mine ? defaultLabel : `Listening on ${here.elsewhere}`;
-	const hint = here.mine ? (here.muted ? defaultHint : (v.hint ?? (state === "listening" && !mobile ? "Talk any time · esc ends" : defaultHint))) : state ? defaultLabel : "";
+	const hint = here.mine ? (here.muted ? defaultHint : (v.hint ?? defaultHint)) : state ? defaultLabel : "";
 	return (
 		<div className="flex flex-col gap-1.5" data-voice-strip>
 			{v.words && <p className="px-1 text-sm text-muted-foreground" aria-live="polite">{v.words}</p>}

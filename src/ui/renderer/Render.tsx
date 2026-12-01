@@ -944,6 +944,8 @@ const FIRST_FIELD = "input:not([type=hidden]):not(:disabled), textarea:not(:disa
 const FILLS = new Set(["terminal", "conversation"]);
 
 function DialogBody({ d, emit, close, className, style, header, children }: { d: DialogNode; emit: Emit; close: () => void; className?: string; style?: React.CSSProperties; header?: ReactNode; children?: ReactNode }) {
+	// A plugin's floating window shows no "esc" hints.
+	const floating = useContext(FloatingSurface);
 	const fills = d.children.some((c) => FILLS.has(c.type));
 	// The main action runs on ⌘↵ from anywhere; plain ↵ gets into the focused control (opens a
 	// picker, flips a toggle, presses a button). See `useDefaultAction`. Esc is Cancel / Close.
@@ -981,7 +983,7 @@ function DialogBody({ d, emit, close, className, style, header, children }: { d:
 			<DialogFooter className="mx-0 mb-0 flex-wrap gap-y-2 px-6 py-4">
 				<Button variant="outline" aria-keyshortcuts="Escape" onClick={close}>
 					{d.actions?.some((a) => a.primary) ? "Cancel" : "Close"}
-					<KeyHint keys="esc" />
+					{!floating && <KeyHint keys="esc" />}
 				</Button>
 				<ActionButtons size="default" actions={d.actions ?? []} enter={main} enterKeys={defaultAction} onRun={(a) => emit(a.id, payloadFor({ kind: "action", action: a.id, dialog: d.id }))} />
 			</DialogFooter>
@@ -1147,6 +1149,7 @@ type Confirm = { action: Action; at: ActionAt } | null;
 const actionPayload = (action: Action, at: ActionAt) => payloadFor({ kind: "action", action: action.id, ...at });
 
 export function useConfirm(emit: Emit) {
+	const floating = useContext(FloatingSurface);
 	const [pending, setPending] = useState<Confirm>(null);
 	const run = useCallback(
 		(action: Action, at: ActionAt = {}) => {
@@ -1178,7 +1181,7 @@ export function useConfirm(emit: Emit) {
 				<DialogFooter>
 					<Button variant="outline" aria-keyshortcuts="Escape" onClick={() => (setAsking(null), setText(""))}>
 						Cancel
-						<KeyHint keys="esc" />
+						{!floating && <KeyHint keys="esc" />}
 					</Button>
 					<Button disabled={!text.trim()} aria-keyshortcuts="Meta+Enter" onClick={() => sendAsked(text)}>
 						{asking?.action.label}
@@ -1207,7 +1210,7 @@ export function useConfirm(emit: Emit) {
 				<DialogFooter>
 					<Button variant="outline" aria-keyshortcuts="Escape" onClick={() => setPending(null)}>
 						Cancel
-						<KeyHint keys="esc" />
+						{!floating && <KeyHint keys="esc" />}
 					</Button>
 					<Button
 						ref={confirmButton}

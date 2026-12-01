@@ -524,7 +524,7 @@ function TitleBar({ info, node, emit, focused, onDrag, onMinimize, onSwitch, mob
 						</Button>
 					</ShortcutTooltip>
 				))}
-				<ShortcutTooltip label={mobile ? "Close" : "Minimize to the sidebar"} keys="esc">
+				<ShortcutTooltip label={mobile ? "Close" : "Minimize to the sidebar"}>
 					<Button variant="ghost" size="icon-sm" aria-label={mobile ? "Close" : "Minimize"} onClick={onMinimize} className="text-muted-foreground">
 						{mobile ? <X /> : <Minus />}
 					</Button>
@@ -642,7 +642,7 @@ function AskBar({ info, node, emit, focused, onDrag, onMinimize, mobile }: { inf
 				</ShortcutTooltip>
 			))}
 			{!mobile && (
-				<ShortcutTooltip label="Minimize to the sidebar" keys="esc">
+				<ShortcutTooltip label="Minimize to the sidebar">
 					<Button variant="ghost" size="icon-sm" aria-label="Minimize" onClick={onMinimize} className="text-muted-foreground">
 						<Minus />
 					</Button>
@@ -738,7 +738,8 @@ function AskBar({ info, node, emit, focused, onDrag, onMinimize, mobile }: { inf
 				) : (
 					<span className="flex-1 truncate text-sm text-muted-foreground">{info.manifest.name}</span>
 				)}
-				{!mobile && <Kbd className="shrink-0">{focused ? "esc" : (keys ?? "esc")}</Kbd>}
+				{/* The shortcut that brings the window up, while it isn't in front. */}
+				{!mobile && !focused && keys && <Kbd className="shrink-0">{keys}</Kbd>}
 				{composer?.voice && (voice?.mine ? <BackToTalking onClick={() => setTyping(false)} /> : <MicButton node={composer} keys={mobile ? undefined : voiceKeysOf(info)} />)}
 				{/* A phone gets the panel composer's send button. */}
 				{mobile && composer && (

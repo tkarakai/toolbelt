@@ -175,34 +175,39 @@ function CompactBubble({ m, stamped }: { m: Message; stamped: boolean }) {
 function ToolCalls({ items, compact }: { items: Message[]; compact?: boolean }) {
 	const [open, setOpen] = useState(false);
 	const names = [...new Set(items.map((m) => m.tool?.name ?? "tool"))];
+	// The wrench sits where the agent's icon does, the same size; only the row after it highlights.
 	return (
-		<div className={cn("max-w-[85%] self-start", compact ? "ml-7.5 max-w-[calc(100%-1.875rem)]" : "ml-9")}>
-			<button
-				onClick={() => setOpen((o) => !o)}
-				className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors duration-200 hover:bg-accent hover:text-foreground"
-			>
-				<ChevronRight className={cn("size-3.5 transition-transform duration-200", open && "rotate-90")} />
+		<div className={cn("flex max-w-[85%] items-start self-start", compact ? "gap-2" : "gap-2.5")}>
+			<div data-tool-icon className={cn("flex shrink-0 items-center justify-center border bg-muted text-muted-foreground", compact ? "size-5.5 rounded-md" : "mt-0.5 size-7 rounded-full")}>
 				<Wrench className="size-3.5" />
-				{items.length === 1 ? (
-					<span className="truncate font-mono">
-						{items[0].tool?.name} <span className="opacity-70">{items[0].text}</span>
-					</span>
-				) : (
-					<span>
-						{items.length} tool calls · <span className="font-mono">{names.slice(0, 4).join(", ")}{names.length > 4 ? "…" : ""}</span>
-					</span>
+			</div>
+			<div className="min-w-0 flex-1">
+				<button
+					onClick={() => setOpen((o) => !o)}
+					className={cn("-ml-1 flex max-w-full items-center gap-1.5 rounded-md px-1 text-xs text-muted-foreground transition-colors duration-200 hover:bg-accent hover:text-foreground", compact ? "h-5.5" : "mt-0.5 h-7")}
+				>
+					<ChevronRight className={cn("size-3.5 shrink-0 transition-transform duration-200", open && "rotate-90")} />
+					{items.length === 1 ? (
+						<span className="truncate font-mono">
+							{items[0].tool?.name} <span className="opacity-70">{items[0].text}</span>
+						</span>
+					) : (
+						<span className="truncate">
+							{items.length} tool calls · <span className="font-mono">{names.slice(0, 4).join(", ")}{names.length > 4 ? "…" : ""}</span>
+						</span>
+					)}
+				</button>
+				{open && (
+					<div className="mt-1 space-y-1 border-l pl-3 animate-in fade-in-0 slide-in-from-top-1 duration-200">
+						{items.map((m, i) => (
+							<div key={i} className="font-mono text-xs">
+								<span className="font-medium">{m.tool?.name}</span> <span className="break-all text-muted-foreground">{m.text}</span>
+								{m.tool?.detail && <pre className="mt-1 max-h-48 overflow-auto rounded bg-muted px-2 py-1 whitespace-pre-wrap">{m.tool.detail}</pre>}
+							</div>
+						))}
+					</div>
 				)}
-			</button>
-			{open && (
-				<div className="mt-1 space-y-1 border-l pl-3 animate-in fade-in-0 slide-in-from-top-1 duration-200">
-					{items.map((m, i) => (
-						<div key={i} className="font-mono text-xs">
-							<span className="font-medium">{m.tool?.name}</span> <span className="break-all text-muted-foreground">{m.text}</span>
-							{m.tool?.detail && <pre className="mt-1 max-h-48 overflow-auto rounded bg-muted px-2 py-1 whitespace-pre-wrap">{m.tool.detail}</pre>}
-						</div>
-					))}
-				</div>
-			)}
+			</div>
 		</div>
 	);
 }
