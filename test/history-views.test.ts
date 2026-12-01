@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChangeJournal } from "../src/bun/journal";
-import { PluginHost, type Actor, type EventSettled } from "../src/bun/host";
+import { fieldChangeOf, PluginHost, type Actor, type EventSettled } from "../src/bun/host";
 import { History } from "../src/bun/history";
 import { HistoryService } from "../src/bun/history-service";
 import { fillHistory, forDevice, hasHistory, historyNodes, HISTORY_PAGE, nodeRecord } from "../src/bun/history-node";
@@ -257,6 +257,17 @@ describe("the History screen's entries", () => {
 		expect(entry.titles?.["13"]).toBeString();
 	});
 
+	test("an event the plugin didn't handle isn't listed as a change", async () => {
+		const t = await start();
+		await t.send("snooze", { rowId: "13" });
+		const settled = await t.send("noop", {});
+		expect(settled.outcome).toBe("not-handled");
+		const noop = t.newest();
+		expect(noop.name).toBe("noop");
+		expect(t.service.entries({ plugins: ["tasks"] }).entries.map((e) => e.name)).toEqual(["snooze"]);
+		expect(t.service.agentEntries("tasks").entries.map((e) => e.name)).toEqual(["snooze"]);
+	});
+
 	test("a partly put back entry reverts only what's left", async () => {
 		const t = await start();
 		await t.send("snooze-all", { rowIds: ["12", "13"] });
@@ -305,6 +316,13 @@ describe("the preview's actor", () => {
 });
 
 describe("naming helpers", () => {
+	test("a field without a label is recorded under its id as words", () => {
+		const tree = { type: "form", id: "task", effect: "write", fields: [{ type: "textarea", id: "description", label: "", value: "Old" }, { type: "text", id: "dueDate", label: "", value: "" }] } as unknown as Node;
+		expect(fieldChangeOf(tree, { form: "task", field: "description", value: "New" })?.label).toBe("Description");
+		expect(fieldChangeOf(tree, { form: "task", field: "dueDate", value: "Friday" })?.label).toBe("Due date");
+	});
+
+
 	test("reverts, records, who and outcomes", () => {
 		expect(what({ name: "toolbelt:revert", reverted: { seq: 3, name: "snooze", label: "Snooze" } })).toBe("Reverted “Snooze”");
 		expect(what({ name: "toolbelt:revert", reverted: { seq: 3, name: "task.title", field: "Title" } })).toBe("Reverted “Edited Title”");

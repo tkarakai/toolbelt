@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- The History screen lists only changes: a pick a plugin didn't act on, such as choosing Snoozed in OnTrack's Workflow field (which only opens its dialog), no longer shows as a “Not handled” change. Agents reading history don't see them either.
+- A form field without a label is recorded under its id in words, such as “Due date” for `dueDate`, instead of the raw id.
 
 ## 0.15.0 — 2026-12-01
 - A plugin can ask how something repeats with a repeat field: type it the way you say it ("every 2nd Tuesday", "every other Friday", "last business day of the month", "Dec 10 yearly"), or build it with controls for how often, which days and when it ends, and see the next dates it falls on before you close it.
