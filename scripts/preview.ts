@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { PluginHost, configDir } from "../src/bun/host";
 import { ChangeJournal } from "../src/bun/journal";
 import { History, MAINTENANCE_MS, historyRoute } from "../src/bun/history";
+import { HistoryService, recordRestore } from "../src/bun/history-service";
 import { EventRoutes } from "../src/bun/event-routes";
 import { PackageManager } from "../src/bun/packages";
 import { PluginManagerService } from "../src/bun/plugin-manager-service";
@@ -116,6 +117,7 @@ const packages = new PackageManager(
     deleteSecrets: (p) => host.deleteSecrets({ id: p.id, name: p.manifest.name, repo: p.repo }),
     snapshot: (p) => history.beforeUpgrade(p.id, { version: p.version, schema: p.dataSchema ?? p.manifest.data.schema }),
     deleteHistory: (id) => history.delete(id),
+    restored: (record) => recordRestore(history, journal, record),
   },
   pkg.version,
   undefined,
@@ -125,6 +127,17 @@ const packages = new PackageManager(
 );
 await packages.recover();
 const manager = new PluginManagerService(packages, host);
+const historyService = new HistoryService({
+  history,
+  journal,
+  packages,
+  cap: () => settings.history.capBytes,
+  setCap: (capBytes) => {
+    settings = { ...settings, history: { ...settings.history, capBytes } };
+  },
+  changed: () => broadcast("historyChanged", {}),
+  names: (plugin) => host.screenNames(plugin),
+});
 // The agent interface, as the app has it; its socket lives in the preview's config folder.
 const agents = createAgentInterface({
   host,
@@ -440,6 +453,8 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
     return state;
   },
   agents: (p) => agents.handle(p),
+  // The preview's browser tabs stand in for the Mac's window.
+  history: (p) => historyService.handle(p),
   buildId: () => buildIdOf("dist"),
   updateState: () => update,
   checkForUpdates: () => {
@@ -468,7 +483,7 @@ const server = startRemoteServer({
       ? { ok: true, ip: null }
       : { ok: false, status: 403, reason: "Forbidden origin" },
   route: (req, url) => {
-    if (url.pathname === "/history" || url.pathname.startsWith("/history/")) return historyRoute(history, req, url);
+    if (url.pathname === "/history" || url.pathname.startsWith("/history/")) return historyService.route(req, url).then((r) => r ?? historyRoute(history, req, url));
     if (url.pathname === "/journal") return Response.json({ ...journal.status(), newest: journal.read(Number(url.searchParams.get("limit") ?? 50) || 50) });
     if (url.pathname === "/update") return updateRoute(url);
     if (url.pathname === "/remote") return remoteRoute(url);

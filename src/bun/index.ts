@@ -30,6 +30,7 @@ import type { DevelopmentRequest } from "../shared/development";
 import { PluginHost, configDir, type PersonActor } from "./host";
 import { ChangeJournal } from "./journal";
 import { History, MAINTENANCE_MS, historyRoute } from "./history";
+import { HistoryService, recordRestore } from "./history-service";
 import { EventRoutes } from "./event-routes";
 import { PATHS } from "electrobun/main";
 import { PackageManager, type Installed } from "./packages";
@@ -187,6 +188,7 @@ const packages = new PackageManager(
     deleteSecrets: (p) => host.deleteSecrets({ id: p.id, name: p.manifest.name, repo: p.repo }),
     snapshot: (p) => history.beforeUpgrade(p.id, { version: p.version, schema: p.dataSchema ?? p.manifest.data.schema }),
     deleteHistory: (id) => history.delete(id),
+    restored: (record) => recordRestore(history, journal, record),
   },
   pkg.version,
   undefined,
@@ -200,6 +202,19 @@ await packages.recover().catch((error) => {
   packages.recoveryWarnings.push(`Plugin recovery stopped: ${error instanceof Error ? error.message : String(error)}`);
 });
 const manager = new PluginManagerService(packages, host);
+// The History screen, Settings' history controls and the debug API's restore routes.
+const historyService = new HistoryService({
+  history,
+  journal,
+  packages,
+  cap: () => settings.history.capBytes,
+  setCap: (capBytes) => {
+    settings = { ...settings, history: { ...settings.history, capBytes } };
+    saveSettings(settings);
+  },
+  changed: () => views.forEach((v) => v.send.historyChanged({})),
+  names: (plugin) => host.screenNames(plugin),
+});
 // ── agent interface (docs/agent-interface.md) ─────────────────────────────────────
 const agents = createAgentInterface({
   host,
@@ -377,6 +392,11 @@ function requestHandlers(view: () => View): RequestHandlers {
         }),
         remoteAccess: (request) => remoteAccess.handle(request),
         agents: (request) => agents.handle(request),
+        // Paired devices see history later (plans/history.md): the Mac's window only for now.
+        history: (request) => {
+          if (remoteViews.has(view())) throw new Error("History is available on the Mac");
+          return historyService.handle(request, actorOf(view()));
+        },
         buildId: () => (remoteViews.has(view()) ? buildIdOf(remoteRoot) : null),
         setAppearance: ({ theme, mode }) => {
           settings = {
@@ -958,7 +978,7 @@ if (
       // Reading only: nothing edits or deletes journal entries.
       if (url.pathname === "/journal")
         return Response.json({ ...journal.status(), newest: journal.read(Number(q.get("limit") ?? 50) || 50) });
-      const historyResponse = await historyRoute(history, req, url);
+      const historyResponse = (await historyService.route(req, url)) ?? (await historyRoute(history, req, url));
       if (historyResponse) return historyResponse;
       switch (url.pathname) {
         case "/popover":

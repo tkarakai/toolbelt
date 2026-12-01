@@ -42,7 +42,7 @@ import type { PluginInfo, PluginState } from "../shared/plugin-state";
 import type { AgentMode } from "../shared/agents";
 import type { ChangeJournal } from "./journal";
 import type { History } from "./history";
-import { checkEvent, isRefused, undeclared } from "../shared/actions";
+import { checkEvent, isRefused, screenNames, undeclared, type ScreenNames } from "../shared/actions";
 import {
   annotateSecrets,
   entrySecret,
@@ -1283,6 +1283,15 @@ export class PluginHost {
         schema = record?.dataSchema ?? record?.manifest.data.schema ?? schema;
       } catch {}
     return { version: p.manifest.version, schema, ...(p.declaredHistory ? { history: p.declaredHistory } : {}) };
+  }
+
+  /** What a plugin's person screens, as last rendered, call its actions, fields and rows (empty when it isn't running). */
+  screenNames(plugin: string): ScreenNames {
+    const names: ScreenNames = { actions: new Map(), fields: new Map(), rows: new Map() };
+    const p = this.plugins.get(plugin);
+    if (!p) return names;
+    for (const [key, tree] of p.trees) if (!key.includes("\n") && !p.renderErrors.has(key)) screenNames(tree, names);
+    return names;
   }
 
   /** Deletes a plugin's secrets (removing it with its data). Failures are logged, not thrown. */

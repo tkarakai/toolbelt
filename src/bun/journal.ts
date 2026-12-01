@@ -20,7 +20,7 @@ export type JournalEntry = {
 	actor: Actor;
 	plugin: string;
 	surface: string;
-	/** The action id, or `form.field` for a field event. */
+	/** The action id, `form.field` for a field event, or `toolbelt:<change>` for ToolBelt's own (`toolbelt:restore`). */
 	name: string;
 	effect: "write" | "external" | "destructive";
 	/** Ids only, at most 200. */
@@ -29,6 +29,8 @@ export type JournalEntry = {
 	approval?: "none" | "grant" | "once";
 	outcome: EventSettled["outcome"];
 	error?: string;
+	/** `toolbelt:restore` only: the snapshot the plugin's data was restored to. */
+	snapshot?: string;
 	/** sha256 (hex) of the previous entry's hash and this entry's canonical form (`entryHash`). */
 	hash: string;
 };
@@ -457,15 +459,60 @@ export class ChangeJournal {
 		this.sync();
 	}
 
-	/** The newest entries, newest first (readable lines only; at most `limit`, up to 1,000), from every file. */
-	read(limit = 50): JournalEntry[] {
+	/**
+	 * Journals a change ToolBelt made itself (`toolbelt:restore`), now and synced, after any held
+	 * field entry. Returns the entry, or null when it couldn't be written (counted and reported as
+	 * any failed write is).
+	 */
+	host(fields: Omit<JournalEntry, "seq" | "hash">): JournalEntry | null {
+		this.release();
+		const entry = this.write(fields);
+		this.sync();
+		return entry;
+	}
+
+	/**
+	 * The newest entries, newest first (readable lines only; at most `limit`, up to 1,000), from every
+	 * file. `match` keeps only the entries it accepts; `before` only those with a lower seq. `stop`
+	 * ends the read at the first entry it accepts (that entry isn't returned).
+	 */
+	read(limit = 50, opts: { match?: (e: JournalEntry) => boolean; before?: number; stop?: (e: JournalEntry) => boolean } = {}): JournalEntry[] {
 		const want = Math.max(1, Math.min(1000, Math.floor(limit)));
 		const out: JournalEntry[] = [];
+		const state = { done: false };
+		const keep = (e: JournalEntry) => {
+			if (opts.stop?.(e)) return (state.done = true), false;
+			return (opts.before === undefined || e.seq < opts.before) && (opts.match?.(e) ?? true);
+		};
 		for (const name of journalFiles(this.dir).reverse()) {
-			if (out.length >= want) break;
-			readBackwards(join(this.dir, name), want, out);
+			if (out.length >= want || state.done) break;
+			readBackwards(join(this.dir, name), want, out, keep, state);
 		}
 		return out;
+	}
+
+	/**
+	 * The plugin's entries after `seq`, oldest first (what restoring a snapshot taken at `seq`
+	 * would lose), writing a held field entry of the plugin's first. At most `limit`.
+	 */
+	since(plugin: string, seq: number, limit = Number.MAX_SAFE_INTEGER): JournalEntry[] {
+		this.commit(plugin);
+		const out: JournalEntry[] = [];
+		const state = { done: false };
+		const keep = (e: JournalEntry) => {
+			if (e.seq <= seq) return (state.done = true), false;
+			return e.plugin === plugin;
+		};
+		for (const name of journalFiles(this.dir).reverse()) {
+			if (out.length >= limit || state.done) break;
+			readBackwards(join(this.dir, name), limit, out, keep, state);
+		}
+		return out.reverse();
+	}
+
+	/** The newest entry for an event, searching every file. */
+	find(event: string): JournalEntry | undefined {
+		return this.read(1, { match: (e) => e.event === event })[0];
 	}
 
 	close() {
@@ -483,7 +530,7 @@ export class ChangeJournal {
 		this.write(held.entry);
 	}
 
-	private write(fields: Omit<JournalEntry, "seq" | "hash">) {
+	private write(fields: Omit<JournalEntry, "seq" | "hash">): JournalEntry | null {
 		const unhashed = { seq: this.seq + 1, ...fields };
 		const entry: JournalEntry = { ...unhashed, hash: entryHash(this.previous, unhashed) };
 		let header: JournalHeader | undefined;
@@ -505,7 +552,7 @@ export class ChangeJournal {
 		} catch (error) {
 			this.dropped++;
 			this.failed(error);
-			return;
+			return null;
 		}
 		if (header)
 			try {
@@ -520,6 +567,7 @@ export class ChangeJournal {
 		if (!this.writable) this.log(`writing ${this.file} again`);
 		this.writable = true;
 		this.scheduleSync();
+		return entry;
 	}
 
 	/**
@@ -591,8 +639,11 @@ export class ChangeJournal {
 	}
 }
 
-/** Adds a file's entries, newest first, to `out` until it holds `want` (a torn last line isn't one). */
-function readBackwards(file: string, want: number, out: JournalEntry[]) {
+/**
+ * Adds a file's entries, newest first, to `out` until it holds `want` (a torn last line isn't one).
+ * `keep` filters them, and may set `state.done` to end the read.
+ */
+function readBackwards(file: string, want: number, out: JournalEntry[], keep: (e: JournalEntry) => boolean = () => true, state = { done: false }) {
 	let fd: number;
 	try {
 		fd = openSync(file, "r");
@@ -603,7 +654,7 @@ function readBackwards(file: string, want: number, out: JournalEntry[]) {
 		let pos = fstatSync(fd).size;
 		let tail = Buffer.alloc(0);
 		let first = true;
-		while (pos > 0 && out.length < want) {
+		while (pos > 0 && out.length < want && !state.done) {
 			const start = Math.max(0, pos - CHUNK);
 			const chunk = Buffer.alloc(pos - start);
 			readSync(fd, chunk, 0, chunk.length, start);
@@ -618,11 +669,14 @@ function readBackwards(file: string, want: number, out: JournalEntry[]) {
 			// A torn last line (no newline) isn't an entry.
 			if (first) parts.pop();
 			first = false;
-			for (let i = parts.length - 1; i >= 0 && out.length < want; i--) {
+			for (let i = parts.length - 1; i >= 0 && out.length < want && !state.done; i--) {
+				let entry: unknown;
 				try {
-					const entry = JSON.parse(parts[i]);
-					if (isEntry(entry)) out.push(entry);
-				} catch {}
+					entry = JSON.parse(parts[i]);
+				} catch {
+					continue;
+				}
+				if (isEntry(entry) && keep(entry)) out.push(entry);
 			}
 			tail = buf.subarray(0, cut + 1);
 			pos = start;
