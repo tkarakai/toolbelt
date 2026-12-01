@@ -598,9 +598,15 @@ views, the journal or the history itself.
 `#/_history`) is the Mac window's only: the `history` request is refused for paired devices. It
 shows journal breaks from the start check, each plugin's snapshots with **Restore…**, and the
 journal newest first with filters by plugin and by who (you, paired devices, any agent or one
-agent). **Restore…** picks a time with the date-time field and offers the newest restore point at
+agent). The journal holds ids only, so `HistoryService.entries` adds what the plugin's person
+screens, as last rendered, call the action (`label`), the form field (`field`) and the rows
+(`titles`): `PluginHost.screenNames` reads them with `screenNames` (`src/shared/actions.ts`), and the
+service remembers them while ToolBelt runs (up to 5,000 per kind and plugin), so a row deleted or
+filtered out keeps the title it had. Unnamed ids read as words (`src/ui/lib/history-names.ts`).
+**Restore…** picks a time with the date-time field and offers the newest restore point at
 or before it, with the others in that minute selectable; its preview (`HistoryService.preview`)
-counts the plugin's journal entries after the snapshot's `seq` (outcome other than `not-handled`)
+counts the plugin's journal entries after the snapshot's `seq` that went through (outcome `ok` or
+`no-answer`; a failed or unhandled event reported no change)
 by you, paired devices and each agent, and lists the `external` ones as not undone. Settings →
 Plugins → History has the size cap (`history.capBytes`), each plugin's size and **Delete
 history…** (`History.delete`: the whole `history/<id>/`, never the journal). A `historyChanged`

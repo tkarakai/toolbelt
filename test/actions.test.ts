@@ -1,7 +1,7 @@
 // The action resolver (src/shared/actions.ts): every place a tree offers an event, the payloads
 // the renderer builds for them, and the refusals for events the tree doesn't offer.
 import { describe, expect, test } from "bun:test";
-import { checkEvent, inPane, isRefused, payloadFor, resolve, undeclared, type Address, type Resolved } from "../src/shared/actions";
+import { checkEvent, inPane, isRefused, payloadFor, resolve, screenNames, undeclared, type Address, type Resolved } from "../src/shared/actions";
 import type { Node, Row } from "../src/shared/protocol";
 
 const ok = (r: ReturnType<typeof checkEvent>) => {
@@ -424,5 +424,28 @@ describe("sort: a table can return to unsorted", () => {
 		ok(checkEvent(tree, "sort", { table: "tasks", key: null, desc: false }));
 		expect(refused(checkEvent(tree, "sort", { table: "nope", key: null, desc: false }))).toBe(`table "nope" can't be sorted`);
 		expect(refused(checkEvent(tree, "sort", { table: "tasks", key: 3, desc: false }))).toBe("its key must be text (or null: unsorted) and desc true or false");
+	});
+});
+
+describe("screenNames: what a tree calls its actions, fields and rows", () => {
+	test("labels by action id and by form.field, titles by row id, wherever the tree offers them", () => {
+		const names = screenNames(tree);
+		expect(names.actions.get("done")).toBe("Done");
+		expect(names.actions.get("update-review")).toBe("Review first"); // a split button's alternative
+		expect(names.actions.get("delete-all")).toBe("Delete"); // a bulk action's alternative
+		expect(names.actions.get("star")).toBe("Star"); // a list item's
+		expect(names.actions.get("save-close")).toBe("Save and close"); // a dialog's
+		expect(names.fields.get("task.title")).toBe("Title");
+		expect(names.fields.get("draft.due")).toBe("Due");
+		expect(names.fields.has("mode.mode")).toBe(false); // controls aren't form fields
+		expect(names.rows.get("1")).toBe("Fix login");
+		expect(names.rows.get("1a")).toBe("Write test"); // a subtask
+		expect(names.rows.get("4")).toBe("Plan offsite");
+		expect(names.rows.get("m1")).toBe("Welcome");
+		// Names already found stay: a later tree adds only what's new.
+		const more = screenNames({ type: "page", children: [{ type: "list", id: "l", items: [{ id: "1", title: "Other" }, { id: "9", title: "New" }], open: { id: "open-item", label: "Peek" } }] }, names);
+		expect(more.rows.get("1")).toBe("Fix login");
+		expect(more.rows.get("9")).toBe("New");
+		expect(more.actions.get("open-item")).toBe("Open");
 	});
 });

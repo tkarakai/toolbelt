@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { History } from "./history";
 import type { Snapshot } from "./history-store";
 import type { ChangeJournal } from "./journal";
+import type { ScreenNames } from "../shared/actions";
 import { restoreMigration, type Installed, type PackageManager, type RestoreActor, type RestoreRecord } from "./packages";
 import {
 	actorGroup,
@@ -40,6 +41,12 @@ export function recordRestore(history: History, journal: ChangeJournal, r: Resto
 
 const entryOf = ({ hash: _h, event: _e, ...rest }: HistoryEntry & { hash?: string; event?: string }): HistoryEntry => rest;
 
+/** Changes a restore loses: those that went through (a failed or unhandled event changed nothing it reported). */
+const wentThrough = (e: { outcome: HistoryEntry["outcome"] }) => e.outcome === "ok" || e.outcome === "no-answer";
+
+/** Row titles kept per plugin, so a row gone from its screens still has the name it had. */
+const REMEMBERED_ROWS = 5000;
+
 export class HistoryService {
 	constructor(
 		private readonly o: {
@@ -50,8 +57,39 @@ export class HistoryService {
 			setCap: (bytes: number) => void;
 			/** Something the History screen shows changed (a restore, a deletion, the cap). */
 			changed?: () => void;
+			/** What a plugin's screens, as last rendered, call its actions, fields and rows. */
+			names?: (plugin: string) => ScreenNames;
 		},
 	) {}
+
+	/** Per plugin: what its screens have called things while ToolBelt ran (the newest name wins). */
+	private remembered = new Map<string, ScreenNames>();
+
+	/** What a plugin's screens call things now, over what they called them earlier. */
+	private namesOf(plugin: string): ScreenNames {
+		const now = this.o.names?.(plugin);
+		let kept = this.remembered.get(plugin);
+		if (!kept) this.remembered.set(plugin, (kept = { actions: new Map(), fields: new Map(), rows: new Map() }));
+		if (now)
+			for (const k of ["actions", "fields", "rows"] as const)
+				for (const [id, name] of now[k]) {
+					kept[k].delete(id);
+					kept[k].set(id, name);
+				}
+		for (const k of ["actions", "fields", "rows"] as const) for (const id of kept[k].keys()) if (kept[k].size > REMEMBERED_ROWS) kept[k].delete(id); else break;
+		return kept;
+	}
+
+	/** An entry with its action's or field's label and its rows' titles, where the screens name them. */
+	private named(e: HistoryEntry, names: Map<string, ScreenNames>): HistoryEntry {
+		if (e.name.startsWith("toolbelt:")) return e;
+		let n = names.get(e.plugin);
+		if (!n) names.set(e.plugin, (n = this.namesOf(e.plugin)));
+		const label = n.actions.get(e.name);
+		const field = label ? undefined : n.fields.get(e.name);
+		const titles = Object.fromEntries((e.rows ?? []).flatMap((id) => (n.rows.has(id) ? [[id, n.rows.get(id)!]] : [])));
+		return { ...e, ...(label ? { label } : {}), ...(field ? { field } : {}), ...(Object.keys(titles).length ? { titles } : {}) };
+	}
 
 	private installed(plugin: string): Installed | undefined {
 		const p = this.o.packages.registry().plugins[plugin];
@@ -102,7 +140,8 @@ export class HistoryService {
 			before: q.before,
 			match: (e) => (!plugins || plugins.has(e.plugin)) && matchesActors(e.actor, q.actors),
 		});
-		return { entries: found.slice(0, limit).map(entryOf), more: found.length > limit };
+		const names = new Map<string, ScreenNames>();
+		return { entries: found.slice(0, limit).map((e) => this.named(entryOf(e), names)), more: found.length > limit };
 	}
 
 	/**
@@ -129,7 +168,7 @@ export class HistoryService {
 	/** What restoring the snapshot loses: the plugin's journaled changes since it, by who, and what reached outside. */
 	preview(plugin: string, snapshot: string): RestorePreview {
 		const point = this.point(plugin, snapshot);
-		const lost = this.o.journal.since(plugin, point.seq).filter((e) => e.outcome !== "not-handled");
+		const lost = this.o.journal.since(plugin, point.seq).filter(wentThrough);
 		const counts = { total: lost.length, you: 0, devices: 0, agents: [] as { name: string; count: number }[] };
 		const agents = new Map<string, number>();
 		for (const e of lost) {
@@ -139,12 +178,15 @@ export class HistoryService {
 			else agents.set(g.slice(6), (agents.get(g.slice(6)) ?? 0) + 1);
 		}
 		counts.agents = [...agents].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+		const names = this.namesOf(plugin);
 		return {
 			plugin,
 			name: this.installed(plugin)?.manifest.name ?? plugin,
 			point,
 			lost: counts,
-			external: lost.filter((e) => e.effect === "external").map((e) => ({ name: e.name, at: e.at, surface: e.surface })),
+			external: lost
+				.filter((e) => e.effect === "external")
+				.map((e) => ({ name: e.name, ...(names.actions.has(e.name) ? { label: names.actions.get(e.name)! } : {}), at: e.at, surface: e.surface })),
 		};
 	}
 

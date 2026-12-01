@@ -3,8 +3,12 @@
 import type { JournalBreak, JournalEntry } from "../bun/journal";
 import type { SnapshotReason } from "../bun/history-store";
 
-/** A journal entry as the History screen shows it. */
-export type HistoryEntry = Omit<JournalEntry, "hash" | "event">;
+/**
+ * A journal entry as the History screen shows it. The journal holds ids only; `label` (an action's),
+ * `field` (a form field's label) and `titles` (row id → title) are what the plugin's screens call
+ * them now, or called them earlier while ToolBelt ran, when they're known.
+ */
+export type HistoryEntry = Omit<JournalEntry, "hash" | "event"> & { label?: string; field?: string; titles?: Record<string, string> };
 
 /** Whose changes: everyone, the person on the Mac, paired devices, any agent, or one agent (by client name). */
 export type HistoryActorFilter = "anyone" | "you" | "devices" | "agents" | `agent:${string}`;
@@ -58,10 +62,10 @@ export type RestorePreview = {
 	plugin: string;
 	name: string;
 	point: RestorePoint;
-	/** The plugin's journaled changes since the snapshot, which the restore loses (not-handled ones aside). */
+	/** The plugin's journaled changes since the snapshot that went through, which the restore loses (failed and not-handled ones aside). */
 	lost: { total: number; you: number; devices: number; agents: { name: string; count: number }[] };
 	/** Changes since the snapshot that reached outside the plugin (effect `external`): a restore can't undo them. */
-	external: { name: string; at: number; surface: string }[];
+	external: { name: string; label?: string; at: number; surface: string }[];
 };
 
 export type RestoreResult = { ok: true; tx: string; migrated: boolean } | { ok: false; error: string };

@@ -213,6 +213,7 @@ const historyService = new HistoryService({
     saveSettings(settings);
   },
   changed: () => views.forEach((v) => v.send.historyChanged({})),
+  names: (plugin) => host.screenNames(plugin),
 });
 // ── agent interface (docs/agent-interface.md) ─────────────────────────────────────
 const agents = createAgentInterface({

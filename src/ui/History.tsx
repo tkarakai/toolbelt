@@ -14,6 +14,7 @@ import { Icon } from "./lib/icon";
 import { cn } from "./lib/utils";
 import { historyListeners, rpc } from "./lib/store";
 import { relative, useNow } from "./lib/time";
+import { humanize, rowsText, what } from "./lib/history-names";
 import { pillClass } from "./renderer/colors";
 import { ENTERING, enterStyle } from "./renderer/row-motion";
 import { FilterMenu } from "./renderer/Render";
@@ -58,12 +59,6 @@ function who(actor: HistoryEntry["actor"]) {
 	if (actor.kind === "agent") return actor.client;
 	if (actor.via === "remote") return actor.device ?? "A paired device";
 	return actor.via === "popover" ? "You (menu bar)" : "You";
-}
-
-/** What changed, in words: the action or form field, and how many rows. */
-function what(e: HistoryEntry) {
-	if (e.name === "toolbelt:restore") return "Restored a snapshot";
-	return e.name;
 }
 
 /** The overview, reloaded when the history changes and every 15 s while shown. */
@@ -300,7 +295,7 @@ function Changes({ plugins, agents }: { plugins: HistoryPlugin[]; agents: string
 												<div className="truncate text-xs text-muted-foreground @xl:hidden">{[plugin, who(e.actor)].join(" · ")}</div>
 												<div className="mt-0.5 text-xs break-words text-muted-foreground">
 													{[
-														e.rows?.length ? `${e.rows.length === 1 ? "Row" : "Rows"} ${e.rows.slice(0, 5).join(", ")}${e.rows.length > 5 ? ` and ${e.rows.length - 5} more` : ""}` : "",
+														rowsText(e),
 														e.effect !== "write" ? e.effect : "",
 														e.approval === "once" ? "you allowed it" : e.approval === "grant" ? "allowed by a grant" : "",
 														e.snapshot ? `to the snapshot of ${when(snapshotTime(e.snapshot))}` : "",
@@ -569,7 +564,7 @@ function PreviewText({ plugin, point, preview }: { plugin: HistoryPlugin; point:
 					<ul className="mt-1 space-y-0.5 text-muted-foreground">
 						{external.slice(0, 5).map((e, i) => (
 							<li key={i} className="flex min-w-0 gap-2">
-								<span className="min-w-0 truncate">{e.name}</span>
+								<span className="min-w-0 truncate">{e.label ?? humanize(e.name)}</span>
 								<span className="shrink-0 tabular-nums">{when(e.at)}</span>
 							</li>
 						))}

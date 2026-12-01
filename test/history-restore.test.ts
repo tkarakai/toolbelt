@@ -10,6 +10,7 @@ import { ChangeJournal, verifyJournalFiles } from "../src/bun/journal";
 import type { Actor, EventSettled } from "../src/bun/host";
 import { History } from "../src/bun/history";
 import { HISTORY_SURFACE } from "../src/bun/history-service";
+import type { ScreenNames } from "../src/shared/actions";
 import { packaged, PLUGIN, PREFIXING_MIGRATION, rig, type Rig } from "./fixtures/restore/rig";
 
 const temps: string[] = [];
@@ -347,8 +348,10 @@ describe("the restore preview", () => {
 			settledEvent(6, claude, { effect: "external", name: "send-invoice" }),
 			settledEvent(7, codex),
 			settledEvent(8, YOU, { outcome: "not-handled" }), // changed nothing
-			settledEvent(9, YOU, { outcome: "error" }), // may have changed something
+			settledEvent(9, YOU, { outcome: "error" }), // failed: changed nothing it reported
 			settledEvent(10, YOU, { plugin: "other" }), // another plugin's
+			settledEvent(11, codex, { effect: "external", name: "send-reminder", outcome: "error" }), // failed: didn't reach outside
+			settledEvent(12, YOU, { outcome: "no-answer" }), // may have changed something
 		];
 		for (const e of events) r.journal.record(e);
 		const preview = r.service.preview(PLUGIN, first.id);
@@ -411,5 +414,34 @@ describe("the restore preview", () => {
 		expect(r.service.overview().agents).toEqual(["Claude Code"]);
 		// No hash or event id goes to the screen.
 		expect(Object.keys(page.entries[0]!)).not.toContain("hash");
+	});
+
+	test("entries carry the labels and row titles the plugin's screens give them, remembered after they're gone", async () => {
+		let shown: ScreenNames = {
+			actions: new Map([["add-update", "Add update"]]),
+			fields: new Map([["task.title", "Name"]]),
+			rows: new Map([["r1", "Write report"]]),
+		};
+		const r = await installed({ names: () => shown });
+		const record = (n: number, name: string, rows: string[], plugin = PLUGIN) =>
+			r.journal.record({ ...settledEvent(n, YOU, { name, plugin }), change: { name, effect: "write", rows, at: Date.now() } });
+		record(1, "add-update", ["r1", "r2"]);
+		record(2, "task.title", ["r1"]);
+		record(3, "archive", []);
+		const [archive, field, update] = r.service.entries().entries;
+		expect(update).toMatchObject({ label: "Add update", titles: { r1: "Write report" } });
+		expect(update!.titles).not.toHaveProperty("r2");
+		expect(field).toMatchObject({ field: "Name", titles: { r1: "Write report" } });
+		expect(field).not.toHaveProperty("label");
+		expect(archive).not.toHaveProperty("label");
+		expect(archive).not.toHaveProperty("titles");
+		// The row and action leave the screens (deleted, filtered out): their names stay; new names win.
+		shown = { actions: new Map(), fields: new Map(), rows: new Map([["r2", "Plan launch"]]) };
+		expect(r.service.entries().entries.at(-1)).toMatchObject({ label: "Add update", titles: { r1: "Write report", r2: "Plan launch" } });
+		shown = { actions: new Map(), fields: new Map(), rows: new Map([["r1", "Write the report"]]) };
+		expect(r.service.entries().entries.at(-1)!.titles!.r1).toBe("Write the report");
+		// ToolBelt's own entries are named by the screen.
+		r.journal.host({ at: Date.now(), event: "tx", actor: YOU, plugin: PLUGIN, surface: HISTORY_SURFACE, name: "toolbelt:restore", effect: "write", outcome: "ok", rows: ["r1"] });
+		expect(r.service.entries({ limit: 1 }).entries[0]).not.toHaveProperty("titles");
 	});
 });

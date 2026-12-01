@@ -136,6 +136,7 @@ const historyService = new HistoryService({
     settings = { ...settings, history: { ...settings.history, capBytes } };
   },
   changed: () => broadcast("historyChanged", {}),
+  names: (plugin) => host.screenNames(plugin),
 });
 // The agent interface, as the app has it; its socket lives in the preview's config folder.
 const agents = createAgentInterface({

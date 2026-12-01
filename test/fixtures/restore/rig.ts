@@ -1,6 +1,7 @@
 // A package manager, history and change journal on one scratch profile, wired as the app wires
 // them, with recorded runtime hooks: for restore tests (test/history-restore.test.ts) and the
 // process that crash tests kill mid-restore (crash.ts beside this file).
+import type { ScreenNames } from "../../../src/shared/actions";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,7 +45,7 @@ export type Rig = ReturnType<typeof rig>;
  * `calls`: the runtime hooks in order; `fail`: a hook to fail (`prepare` refuses as a busy plugin
  * does). `fault` kills or fails the transaction at a boundary.
  */
-export function rig(root = mkdtempSync(join(tmpdir(), "toolbelt-restore-")), opts: { fault?: (point: string) => void; cap?: number; now?: () => number; hostVersion?: string } = {}) {
+export function rig(root = mkdtempSync(join(tmpdir(), "toolbelt-restore-")), opts: { fault?: (point: string) => void; cap?: number; now?: () => number; hostVersion?: string; names?: (plugin: string) => ScreenNames } = {}) {
 	const journal = new ChangeJournal(join(root, "journal"), { log: () => {} });
 	const logs: string[] = [];
 	const history = new History(join(root, "history"), { data: join(root, "data"), seq: (p) => journal.commit(p), log: (l) => logs.push(l), ...(opts.cap ? { cap: () => opts.cap! } : {}), ...(opts.now ? { now: opts.now } : {}) });
@@ -75,6 +76,6 @@ export function rig(root = mkdtempSync(join(tmpdir(), "toolbelt-restore-")), opt
 	};
 	const manager = new PackageManager(root, hooks, opts.hostVersion ?? "0.1.0", opts.fault);
 	let cap = opts.cap ?? 1024 ** 3;
-	const service = new HistoryService({ history, journal, packages: manager, cap: () => cap, setCap: (b) => void (cap = b) });
+	const service = new HistoryService({ history, journal, packages: manager, cap: () => cap, setCap: (b) => void (cap = b), ...(opts.names ? { names: opts.names } : {}) });
 	return { root, data: join(root, "data", PLUGIN), journal, history, info, host, calls, fail, manager, service, logs };
 }
