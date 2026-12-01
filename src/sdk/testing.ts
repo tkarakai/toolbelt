@@ -31,6 +31,9 @@ export type FakeResult = Result & {
 	navigations: { screen: string; select?: string }[];
 };
 
+/** What a plugin sent a voice session (`fakeHost().voice(session)`). */
+export type FakeVoice = { type: "audio"; clip: string; rate: number; last: boolean; pcm: Int16Array } | { type: "duck"; on: boolean } | { type: "flush" } | { type: "end" };
+
 /** A view change the plugin refused (`view` with `refused`): the instance kept `view`. */
 export type FakeRefusal = { surface: string; instance: string; view: ViewState; reason: string };
 
@@ -200,6 +203,49 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 			if (other.length) throw new Error(`the plugin sent ${other.map((m) => m.type).join(", ")} while describing ${name}: previews must not change anything`);
 			const { type: _t, id: _i, ...rest } = p;
 			return rest;
+		},
+		/**
+		 * Starts a voice session on a composer (`ui.voice`), as the host does when the person taps its
+		 * microphone, and returns its id. The plugin's voice messages are in `voice(session)`.
+		 */
+		async voiceStart(surface: string, composer: string, options: { instance?: string; via?: "window" | "popover" | "remote"; device?: string; rate?: number } = {}): Promise<string> {
+			const session = `v${++ids}`;
+			send({ type: "voice-start", session, surface, instance: options.instance ?? PERSON, composer, rate: options.rate ?? 16000, via: options.via ?? "window", ...(options.device ? { device: options.device } : {}) });
+			await host.idle();
+			return session;
+		},
+		/** Sends microphone audio (mono PCM16) to a session. */
+		voiceAudio(session: string, pcm: Int16Array) {
+			send({ type: "voice-audio", session, pcm: Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString("base64") });
+		},
+		/** Reports a clip as played or cut short, as the host does once the device has. */
+		voicePlayed(session: string, clip: string, outcome: "played" | "stopped" = "played", times: { startedAt?: number; endedAt?: number } = {}) {
+			send({ type: "voice-played", session, clip, outcome, ...(times.startedAt !== undefined ? { startedAt: times.startedAt } : {}), endedAt: times.endedAt ?? Date.now() });
+		},
+		/** Mutes or unmutes a session's microphone, as the person's Mute button does. */
+		async voiceMute(session: string, on: boolean) {
+			send({ type: "voice-mute", session, on });
+			await host.idle();
+		},
+		/** Ends a session on the host's side (the person tapped End, or their device went away). */
+		async voiceStop(session: string, reason: "person" | "lost" = "person") {
+			send({ type: "voice-stop", session, reason });
+			await host.idle();
+		},
+		/** What the plugin sent a voice session: audio (decoded), ducking, flushes and its end. */
+		voice(session: string): FakeVoice[] {
+			return messages.flatMap((m): FakeVoice[] => {
+				if (m.type === "voice-audio" && m.session === session) {
+					const b = Buffer.from(m.pcm, "base64");
+					const pcm = new Int16Array(b.byteLength >> 1);
+					new Uint8Array(pcm.buffer).set(b.subarray(0, pcm.byteLength));
+					return [{ type: "audio" as const, clip: m.clip, rate: m.rate, last: !!m.last, pcm }];
+				}
+				if (m.type === "voice-duck" && m.session === session) return [{ type: "duck" as const, on: m.on }];
+				if (m.type === "voice-flush" && m.session === session) return [{ type: "flush" as const }];
+				if (m.type === "voice-end" && m.session === session) return [{ type: "end" as const }];
+				return [];
+			});
 		},
 		/** Waits until the plugin has handled what was sent and rendered. */
 		async idle() {

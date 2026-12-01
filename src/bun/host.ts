@@ -22,6 +22,7 @@ import {
   type ToastAction,
   type ViewDeclaration,
   type ViewState,
+  type VoiceStopReason,
 } from "../shared/protocol";
 import {
   LIMITS,
@@ -29,7 +30,7 @@ import {
   parsePackageManifest,
   type PackageManifest,
 } from "../shared/package";
-import { protocolReason, validateMessage, validateEventPayload } from "../shared/validation";
+import { protocolReason, validateMessage, validateEventPayload, validateVoicePcm } from "../shared/validation";
 import {
   runtimeEnv,
   verifyPackageBytes,
@@ -178,9 +179,46 @@ type Listener = {
   settled?(event: EventSettled): void;
   /** The plugin refused a view change; the instance keeps `view`. */
   viewRefused?(plugin: string, surface: string, instance: string, reason: string, view: ViewState): void;
+  /**
+   * Capability `ui.voice`: audio to play, ducking, flushing, or the session's end, for the device
+   * holding the session. A session the plugin's process loses (a crash, a stop) ends with
+   * `voice-end` too.
+   */
+  voice?(plugin: string, message: VoiceOut): void;
   /** The plugin became ready in active mode (not a probe). */
   started?(plugin: string): void;
 };
+
+/** What a plugin sends a voice session's device (`ui.voice`). */
+export type VoiceOut = Extract<PluginMessage, { type: "voice-audio" | "voice-duck" | "voice-flush" | "voice-end" }>;
+/** A voice session the host opened for a plugin. */
+export type VoiceSession = { session: string; surface: string; instance: string; composer: string; actor: PersonActor };
+/** Microphone audio's sample rate (`voice-start`). */
+export const VOICE_RATE = 16000;
+
+/** The composer `id` in a tree, when it takes voice (`ui.voice`). */
+export function voiceComposer(tree: Node | undefined, id: string): Extract<Node, { type: "composer" }> | null {
+  const seen = (v: unknown): Extract<Node, { type: "composer" }> | null => {
+    if (!v || typeof v !== "object") return null;
+    if (Array.isArray(v)) {
+      for (const x of v) {
+        const hit = seen(x);
+        if (hit) return hit;
+      }
+      return null;
+    }
+    const n = v as { type?: unknown; id?: unknown; voice?: unknown };
+    if (n.type === "composer" && n.id === id && n.voice && typeof n.voice === "object") return n as Extract<Node, { type: "composer" }>;
+    for (const x of Object.values(n)) {
+      if (x && typeof x === "object") {
+        const hit = seen(x);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
+  return seen(tree);
+}
 
 /** How long after the host sent an event the plugin may still navigate the view that sent it. */
 export const NAVIGATE_GRACE_MS = 10_000;
@@ -292,6 +330,10 @@ export class PluginProcess {
   private events = new Map<string, { surface: string; name: string; actor: Actor; sentAt: number; change?: EventChange; timer?: ReturnType<typeof setTimeout>; settled: boolean; navigated: boolean }>();
   /** Approval previews waiting for the plugin's answer. */
   private previews = new Map<string, (answer: PreviewAnswer) => void>();
+  /** The voice session on, if any (`ui.voice`): one device holds a plugin's microphone at a time. */
+  voiceSession?: VoiceSession;
+  private voiceWindow = 0;
+  private voiceCount = 0;
   private proc?: ReturnType<typeof Bun.spawn>;
   private stderrTail: string[] = [];
   private restarts = 0;
@@ -432,7 +474,16 @@ export class PluginProcess {
     void proc.exited.then((code) => this.exited(proc, code));
   }
 
+  /** The process is gone or going: its voice session ends for the device holding it. */
+  private loseVoice() {
+    const v = this.voiceSession;
+    if (!v) return;
+    this.voiceSession = undefined;
+    this.listener.voice?.(this.manifest.id, { type: "voice-end", session: v.session });
+  }
+
   stop() {
+    this.loseVoice();
     this.stopping = true;
     clearTimeout(this.handshakeTimer);
     this.send({ type: "shutdown" });
@@ -530,20 +581,33 @@ export class PluginProcess {
           this.fail("Protocol frame exceeds limit");
           return;
         }
-        if (Date.now() - this.messageWindow >= 1000) {
-          this.messageWindow = Date.now();
-          this.messageCount = 0;
-        }
-        if (++this.messageCount > LIMITS.messagesPerSecond) {
-          this.fail("Protocol message rate exceeds limit");
-          return;
-        }
         let msg: PluginMessage;
         try {
           msg = JSON.parse(line);
         } catch {
           this.fail("Invalid protocol message: not JSON");
           return;
+        }
+        // Voice messages stream audio and have their own budget (`ui.voice`).
+        const voice = typeof (msg as { type?: unknown } | null)?.type === "string" && (msg as { type: string }).type.startsWith("voice-");
+        if (voice) {
+          if (Date.now() - this.voiceWindow >= 1000) {
+            this.voiceWindow = Date.now();
+            this.voiceCount = 0;
+          }
+          if (++this.voiceCount > LIMITS.voiceMessagesPerSecond) {
+            this.fail("Voice message rate exceeds limit");
+            return;
+          }
+        } else {
+          if (Date.now() - this.messageWindow >= 1000) {
+            this.messageWindow = Date.now();
+            this.messageCount = 0;
+          }
+          if (++this.messageCount > LIMITS.messagesPerSecond) {
+            this.fail("Protocol message rate exceeds limit");
+            return;
+          }
         }
         try {
           validateMessage(msg);
@@ -572,7 +636,7 @@ export class PluginProcess {
         this.opts.diagnostic?.(
           this.manifest.id,
           "plugin-message",
-          msg.type === "secret" ? JSON.stringify(redacted(msg)) : line.slice(0, 16000),
+          msg.type === "secret" ? JSON.stringify(redacted(msg)) : msg.type === "voice-audio" ? JSON.stringify({ ...msg, pcm: `[${msg.pcm.length} characters]` }) : line.slice(0, 16000),
         );
         this.handle(msg);
       }
@@ -605,6 +669,7 @@ export class PluginProcess {
   }
 
   private fail(error: string) {
+    this.loseVoice();
     this.abandonEvents("the plugin stopped before answering");
     this.readyReject?.(new Error(error));
     this.readyReject = undefined;
@@ -717,6 +782,17 @@ export class PluginProcess {
         return;
       }
       this.secretRequest(msg);
+      return;
+    }
+    if (msg.type === "voice-audio" || msg.type === "voice-duck" || msg.type === "voice-flush" || msg.type === "voice-end") {
+      if (!declares(this.manifest, "ui.voice")) {
+        this.fail("Voice message without the ui.voice capability");
+        return;
+      }
+      // A session that already ended (the person tapped End as the plugin answered) drops it.
+      if (this.state !== "running" || this.voiceSession?.session !== msg.session) return;
+      if (msg.type === "voice-end") this.voiceSession = undefined;
+      this.listener.voice?.(this.manifest.id, msg);
       return;
     }
     if (this.state !== "running") {
@@ -1026,6 +1102,47 @@ export class PluginProcess {
    * which they didn't ask to happen. A secret field's value goes to the Keychain; the plugin
    * hears only the outcome. Returns the event's id, or null when it was refused.
    */
+  /**
+   * The person tapped a composer's microphone (`ui.voice`): opens a voice session when the plugin
+   * declares the capability, is running, and the person's tree shows that composer with `voice`,
+   * and no other device holds its microphone.
+   */
+  voiceStart(surface: string, composer: string, actor: PersonActor): { session: string } | { refused: string } {
+    if (!declares(this.manifest, "ui.voice")) return { refused: `${this.manifest.name} doesn't take voice` };
+    if (this.state !== "running") return { refused: `${this.manifest.name} isn't running` };
+    if (!voiceComposer(this.trees.get(instanceKey(surface, PERSON)), composer)) return { refused: "that composer doesn't take voice" };
+    if (this.voiceSession) return { refused: this.voiceSession.actor.device ? `already talking on ${this.voiceSession.actor.device}` : "already talking on another screen" };
+    const session = `v${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    this.voiceSession = { session, surface, instance: PERSON, composer, actor };
+    this.send({ type: "voice-start", session, surface, instance: PERSON, composer, rate: VOICE_RATE, via: actor.via, ...(actor.device ? { device: actor.device } : {}) });
+    return { session };
+  }
+
+  /** Microphone audio for the session on (dropped for any other). */
+  voiceAudio(session: string, pcm: string) {
+    if (this.voiceSession?.session !== session) return;
+    validateVoicePcm(pcm);
+    this.send({ type: "voice-audio", session, pcm });
+  }
+
+  voicePlayed(session: string, clip: string, outcome: "played" | "stopped", startedAt: number | undefined, endedAt: number) {
+    if (this.voiceSession?.session !== session || typeof clip !== "string" || clip.length > 64) return;
+    this.send({ type: "voice-played", session, clip, outcome, ...(startedAt !== undefined ? { startedAt } : {}), endedAt });
+  }
+
+  /** The person muted the session's microphone, or unmuted it. */
+  voiceMute(session: string, on: boolean) {
+    if (this.voiceSession?.session !== session) return;
+    this.send({ type: "voice-mute", session, on });
+  }
+
+  /** The session ends on the host's side: the person ended it, or its device went away. */
+  voiceStop(session: string, reason: VoiceStopReason) {
+    if (this.voiceSession?.session !== session) return;
+    this.voiceSession = undefined;
+    this.send({ type: "voice-stop", session, reason });
+  }
+
   personEvent(surface: string, name: string, payload: unknown, actor: PersonActor = WINDOW): string | null {
     const checked = this.check(surface, name, payload);
     if ("refused" in checked) {
@@ -1190,6 +1307,7 @@ export class PluginProcess {
   private async exited(proc: ReturnType<typeof Bun.spawn>, code: number | null) {
     if (proc !== this.proc) return; // an older process after a restart
     clearTimeout(this.handshakeTimer);
+    this.loseVoice();
     this.abandonEvents("the plugin stopped before answering");
     this.readyReject?.(
       new Error(
@@ -1422,6 +1540,18 @@ export class PluginHost {
     return this.get(plugin).personEvent(surface, name, payload, actor);
   }
 
+  /** The person tapped a composer's microphone on `actor`'s device (`PluginProcess.voiceStart`). */
+  voiceStart(plugin: string, surface: string, composer: string, actor: PersonActor = WINDOW): { session: string } | { refused: string } {
+    if (typeof surface !== "string" || surface.length > 256 || typeof composer !== "string" || composer.length > 256) throw new Error("Invalid voice metadata");
+    return this.get(plugin).voiceStart(surface, composer, actor);
+  }
+
+  /** The plugin whose voice session this is, if one is on. */
+  voiceOwner(session: string): PluginProcess | undefined {
+    for (const p of this.plugins.values()) if (p.voiceSession?.session === session) return p;
+    return undefined;
+  }
+
   /** An agent's event on one of its own instances (`PluginProcess.agentEvent`). */
   agentEvent(plugin: string, surface: string, instance: string, name: string, payload: unknown, actor: AgentActor, approval: "none" | "grant" | "once"): { id: string } | { refused: string } {
     if (typeof name !== "string" || name.length > 256 || typeof surface !== "string" || surface.length > 256 || typeof instance !== "string" || instance.length > 256)
@@ -1604,6 +1734,12 @@ export class PluginHost {
           this.listeners.forEach((l) => {
             try {
               l.viewRefused?.(plugin, surface, instance, reason, view);
+            } catch {}
+          }),
+        voice: (plugin, message) =>
+          this.listeners.forEach((l) => {
+            try {
+              l.voice?.(plugin, message);
             } catch {}
           }),
         started: (plugin) => this.opts.history?.started(plugin),

@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Chats read like a work log: under each question, the agent's tool calls, thoughts and what it said between them fold into one line, "Worked for 1m 28s", above the answer, which is plain text without a bubble or avatar, with the time it came above it. Every step opens and closes with a short animation. While it works the line shimmers and its steps show as they happen, in plain words ("Read 3 screens", "Thought for 4s"), and waiting for your approval stands out in amber. Plugins can send thoughts, a tool call's status and whether they're still working (`ui.conversation-steps`).
+- Floating windows no longer show "esc" hints (in the box, on the minimize button's tooltip, under the voice strip and on their dialogs' Cancel). Esc works as before.
+- Floating plugins can show a small ring in their title bar (`meter`, capability `ui.floating-meter`): filled to a value, amber or red as it nears a limit, with a moving highlight while busy and a tooltip saying what it measures. The Assistant plugin uses it for how full the chat's context is.
+- An agent that asks to show you a screen now tells its app it's waiting for you, as it already did for changes, so a chat (or a voice) can say so.
+- You can talk to plugins that take voice, such as asking the Assistant a question out loud: tap the microphone beside its box, or press ⌘⇧ and its shortcut letter (⌘⇧K). While you talk, the box becomes a strip that shows what the plugin is doing (listening, still listening through a pause, thinking, speaking), what it heard, and End; Esc ends the conversation too. Its answers play through your speaker, and it can stop talking when you talk over it. It works on your phone through remote access as well; one screen holds the microphone at a time, and the others show where you're listening. macOS asks for the microphone the first time. Mute pauses the microphone without ending the conversation, and in a minimized window the window's buttons stay beside the strip.
+- Long chats can show their earlier messages on request: a "Show earlier messages" button above the first message loads more, and the chat keeps its place.
+- A card without a title or buttons no longer shows a stray "0" above its content, and a warning under a floating window's chat (such as an agent that can't reach ToolBelt) is no longer hidden behind the box.
+- The sidebar marks an open floating window with a small dot instead of a line (brighter for the one in front).
 
 ## 0.12.0 — 2026-12-01
 - A History screen (History in the sidebar, on the Mac) lists every change made through plugins' screens, newest first, named as the plugin's screens name the action and the tasks or rows it touched, with who made it (you, a paired device or an agent) and how it went, filtered by plugin and by who. It also shows problems ToolBelt's start check found in the change journal.
