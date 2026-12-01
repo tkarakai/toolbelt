@@ -670,15 +670,22 @@ export type Dialog = {
 
 /** A message in a `conversation`. */
 export type Message = {
-	role: "user" | "assistant" | "tool" | "system";
+	/** `thought`: the agent's reasoning, folded into its work (capability `ui.conversation-steps`). */
+	role: "user" | "assistant" | "tool" | "system" | "thought";
 	/** Who wrote it ("you", "claude"). */
 	author?: string;
-	/** Markdown for user/assistant messages; a one-line summary for tools. */
+	/** Markdown for user/assistant messages and thoughts; a one-line summary for tools. */
 	text: string;
+	/** When it started (epoch ms). Steps with times let the chat say how long the work took. */
 	at?: number;
-	/** Tool calls: the tool's name and, optionally, its input/output (shown on request). */
-	tool?: { name: string; detail?: string };
+	/**
+	 * Tool calls: the tool's name and, optionally, its input/output (shown on request). `status`
+	 * (capability `ui.conversation-steps`): `waiting` is for the person's approval.
+	 */
+	tool?: { name: string; detail?: string; status?: ToolStatus };
 };
+
+export type ToolStatus = "running" | "done" | "failed" | "waiting";
 
 /**
  * A suggestion an ask bar offers while it's empty: clicking it sends the action `id`. Consecutive
@@ -889,11 +896,14 @@ export type Node =
 	 */
 	| { type: "terminal"; id: string; lines: string[]; follow?: boolean; empty?: string }
 	/**
-	 * A chat between a person and an agent: messages as bubbles, tool calls as compact rows.
+	 * A chat between a person and an agent. Each question's work (tool calls, thoughts, what the
+	 * agent said between them) folds under "Worked for 12s" above its answer; it stays open while
+	 * the agent works. `working` (capability `ui.conversation-steps`) says the last question is
+	 * still being worked on; without it the host guesses from the last step.
 	 * `more`: earlier messages the plugin left out; the host draws it as a button above the first
 	 * message, and the list keeps its place when they arrive.
 	 */
-	| { type: "conversation"; id: string; messages: Message[]; empty?: string; more?: Action }
+	| { type: "conversation"; id: string; messages: Message[]; empty?: string; more?: Action; working?: boolean }
 	/**
 	 * Dated Markdown notes in the order given, with a rail down the side (capability
 	 * `ui.timeline`). ↑/↓ move between entries and an action's `key` runs it on the focused

@@ -433,8 +433,16 @@ render: {
   `conversation`, `log` or `terminal` child takes the space that's left; otherwise the children
   scroll like a page (settings, lists, cards). A last `composer` child floats over the bottom
   either way, as a raised tray with a send button, and the content scrolls under it. A
-  conversation's messages show their `at` as a compact time ("14:03", "Mon 14:03", "Nov 20,
-  14:03"; the full date on hover), on the first message of each run from one side. A plugin that
+  conversation's questions show their `at` as a compact time ("14:03", "Mon 14:03", "Nov 20,
+  14:03"; the full date on hover), on the first of a run. Under each question, everything up to
+  the last tool call or thought (tool calls, thoughts, what the agent said between them) folds
+  into one line, "Worked for 1m 28s" (from the question's `at` to the answer's), with the answer
+  below as plain text; it stays open, shimmering, while the agent works. Consecutive calls to one
+  tool are one step in plain words ("Read 3 screens") that opens to each call's line and
+  `detail`. With capability `ui.conversation-steps` (older hosts refuse these, so test for it) a
+  conversation can say `working`, messages can be `thought`s (their `at` gives "Thought for 4s"),
+  and a tool's `status` is `running`, `done`, `failed` or `waiting` (for the person's approval,
+  shown in amber); without them the host reads the state from the tool's line. A plugin that
   leaves out older messages gives the conversation `more` (capability `ui.conversation-more`;
   older hosts refuse it, so test for it), an action drawn as a button above the
   first message ("Show 40 earlier messages"); when the earlier messages arrive the list keeps its
@@ -575,7 +583,7 @@ explicit targets such as `darwin-arm64` or `darwin-x64`; ship every required bin
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards` ([collapsible cards](#collapsible-cards)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)) `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)) and `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)). Require what cannot be omitted. For optional features, test
+`ui.collapsible-cards` ([collapsible cards](#collapsible-cards)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)) `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)) and `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
 `handoffActions` lists plugin action IDs needing host foreground ordering before focusing

@@ -73,6 +73,7 @@ export type {
   Dialog,
   LogLine,
   Message,
+  ToolStatus,
   Suggestion,
   Meter,
   DetailItem,

@@ -658,15 +658,16 @@ const node: Schema = (v, p) => {
       id: text,
       messages: array(
         object({
-          role: enumeration("user", "assistant", "tool", "system"),
+          role: enumeration("user", "assistant", "tool", "system", "thought"),
           author: optional(text),
           text,
           at: optional(timestamp),
-          tool: optional(object({ name: text, detail: optional(text) })),
+          tool: optional(object({ name: text, detail: optional(text), status: optional(enumeration("running", "done", "failed", "waiting")) })),
         }),
       ),
       empty: optional(text),
       more: optional(action),
+      working: optional(bool),
     }),
     timeline: (v, p) => {
       object({

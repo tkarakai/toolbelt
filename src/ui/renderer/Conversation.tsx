@@ -1,35 +1,22 @@
-// The `conversation` node: an agent session the way a chat app shows it — the person's messages
-// on the right, the agent's on the left (markdown), and tool calls as compact rows that open to
-// show their details. Follows new messages unless the person scrolled up. ⌘+ / ⌘- zoom it.
-// Message times are compact stamps ("Mon 14:03"); hovering or focusing one shows the full date.
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+// The `conversation` node: an agent session the way a chat app shows it. The person's questions
+// sit on the right in a quiet bubble; under each one, the agent's work (tool calls, thoughts, what
+// it said between them) folds into one line, "Worked for 12s", with the answer below it as plain
+// text. The work stays open, its line shimmering, while the agent is still on it. Follows new
+// messages unless the person scrolled up. ⌘+ / ⌘- zoom it. Message times are compact stamps
+// ("Mon 14:03"); hovering or focusing one shows the full date.
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { FloatingSurface } from "./floating-context";
-import { Bot, ChevronRight, User, Wrench } from "lucide-react";
+import { Activity, AppWindow, Brain, ChevronDown, ChevronRight, CircleAlert, Eye, Hand, LayoutGrid, MousePointerClick, Search, TextCursorInput, Wrench, type LucideIcon } from "lucide-react";
 import type { Message, Node } from "../../shared/protocol";
 import { payloadFor } from "../../shared/actions";
 import { cn } from "@/lib/utils";
 import { useZoomLevel, useZoomTarget, ZoomIndicator } from "@/lib/zoom";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { fullStamp, stamp, stampRefresh } from "../../shared/time";
-import { showsStamp } from "./pure";
+import { guessWorking, showsStamp, toolLabel, turnsOf, workDuration, type Step, type Turn } from "./pure";
 import { Markdown } from "./Render";
 
 type ConversationNode = Extract<Node, { type: "conversation" }>;
-
-/** Consecutive tool calls are shown as one block. */
-type Block = { kind: "message"; m: Message; i: number } | { kind: "tools"; items: { m: Message; i: number }[] };
-
-function blocks(messages: Message[]): Block[] {
-	const out: Block[] = [];
-	messages.forEach((m, i) => {
-		const last = out[out.length - 1];
-		if (m.role === "tool") {
-			if (last?.kind === "tools") last.items.push({ m, i });
-			else out.push({ kind: "tools", items: [{ m, i }] });
-		} else out.push({ kind: "message", m, i });
-	});
-	return out;
-}
 
 export function ConversationView({ node, emit }: { node: ConversationNode; emit?: (name: string, payload?: unknown) => void }) {
 	const box = useRef<HTMLDivElement>(null);
@@ -77,9 +64,9 @@ export function ConversationView({ node, emit }: { node: ConversationNode; emit?
 					pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
 				}}
 				// In a floating window the composer floats over the bottom (Floating.tsx sets its height).
-				className={cn("min-h-0 flex-1 overflow-auto", compact ? "px-1 pt-1 pb-[calc(var(--floating-composer-height,0px)+0.75rem)] [scroll-padding-bottom:var(--floating-composer-height,0px)]" : "px-4 py-4")}
+				className={cn("min-h-0 flex-1 overflow-auto", compact ? "px-2.5 pt-2 pb-[calc(var(--floating-composer-height,0px)+0.75rem)] [scroll-padding-bottom:var(--floating-composer-height,0px)]" : "px-4 py-4")}
 			>
-				<div className={cn("mx-auto flex max-w-3xl flex-col", compact ? "gap-3" : "gap-4")} style={{ zoom }}>
+				<div className={cn("mx-auto flex max-w-3xl flex-col", compact ? "gap-5" : "gap-6")} style={{ zoom }}>
 					{more && emit && (
 						<button
 							type="button"
@@ -95,32 +82,12 @@ export function ConversationView({ node, emit }: { node: ConversationNode; emit?
 						</button>
 					)}
 					{!node.messages.length && <p className="py-12 text-center text-sm text-muted-foreground">{node.empty ?? "No messages yet."}</p>}
-					{blocks(node.messages).map((b) => (b.kind === "tools" ? <ToolCalls key={`t${b.items[0].i}`} items={b.items.map((x) => x.m)} compact={compact} /> : compact ? <CompactBubble key={`m${b.i}`} m={b.m} stamped={showsStamp(node.messages, b.i)} /> : <Bubble key={`m${b.i}`} m={b.m} />))}
+					{turnsOf(node.messages, node.working ?? guessWorking(node.messages)).map((item) =>
+						item.kind === "note" ? <Note key={item.key} m={item.m} /> : <TurnView key={item.key} turn={item} stamped={!!item.question && showsStamp(node.messages, item.index)} compact={compact} />,
+					)}
 				</div>
 			</div>
 			<ZoomIndicator zoom={zoom} shownAt={zoomShownAt} className="absolute top-2 right-3 z-10" />
-		</div>
-	);
-}
-
-function Bubble({ m }: { m: Message }) {
-	const mine = m.role === "user";
-	if (m.role === "system")
-		return <div className="self-center rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">{m.text}</div>;
-	return (
-		<div className={cn("flex items-start gap-2.5 animate-in fade-in-0 slide-in-from-bottom-1 duration-200", mine && "flex-row-reverse")}>
-			<div className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border", mine ? "bg-background" : "bg-primary text-primary-foreground")}>
-				{mine ? <User className="size-3.5" /> : <Bot className="size-3.5" />}
-			</div>
-			<div className={cn("flex min-w-0 max-w-[85%] flex-col gap-1", mine && "items-end")}>
-				<div className="px-1 text-xs text-muted-foreground">
-					{m.author ?? (mine ? "You" : "Agent")}
-					{m.at !== undefined && <MessageTime at={m.at} className="ml-2" />}
-				</div>
-				<div className={cn("rounded-2xl px-3.5 py-2.5 shadow-xs", mine ? "rounded-tr-sm bg-primary text-primary-foreground [&_code]:bg-primary-foreground/15 [&_pre]:bg-primary-foreground/10" : "rounded-tl-sm border bg-card text-card-foreground")}>
-					<Markdown text={m.text} />
-				</div>
-			</div>
 		</div>
 	);
 }
@@ -146,68 +113,150 @@ export function MessageTime({ at, className }: { at: number; className?: string 
 	);
 }
 
-/** A floating window's message: the person's in a quiet bubble on the right, the agent's as text.
- *  The first of a run from one side carries its time. */
-function CompactBubble({ m, stamped }: { m: Message; stamped: boolean }) {
-	if (m.role === "system")
-		return <div className="self-center rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">{m.text}</div>;
-	const time = stamped && m.at !== undefined && <MessageTime at={m.at} className="text-[11px] text-muted-foreground" />;
-	if (m.role === "user")
-		return (
-			<div className="flex max-w-[85%] flex-col items-end gap-1 self-end animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
-				{time && <div className="px-1">{time}</div>}
-				<div className="rounded-xl rounded-br-sm bg-muted px-3 py-1.5 text-[13px] [&_p]:my-0"><Markdown text={m.text} /></div>
-			</div>
-		);
+/** A notice from the plugin ("Continued in a new session"): a small pill in the middle. */
+function Note({ m }: { m: Message }) {
+	return <div className="self-center rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">{m.text}</div>;
+}
+
+/** One question, its work folded into a line, and the answer. */
+function TurnView({ turn, stamped, compact }: { turn: Turn; stamped: boolean; compact: boolean }) {
+	const q = turn.question;
 	return (
-		<div className="flex items-start gap-2 animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
-			<div className="mt-0.5 flex size-5.5 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-				<Bot className="size-3.5" />
-			</div>
-			<div className="min-w-0 flex-1">
-				{time && <div className="mb-0.5 leading-none">{time}</div>}
-				<div className="text-[13px] [&_p]:my-0 [&_p+p]:mt-1.5"><Markdown text={m.text} /></div>
-			</div>
+		<section className="flex flex-col gap-2.5" aria-label={q ? `Question: ${q.text.slice(0, 80)}` : undefined}>
+			{q && (
+				<div className="flex max-w-[85%] flex-col items-end gap-1 self-end">
+					{stamped && q.at !== undefined && <MessageTime at={q.at} className="px-1 text-[11px] text-muted-foreground" />}
+					<div className={cn("rounded-2xl rounded-br-md bg-muted px-3.5 py-2 text-foreground [&_p]:my-0", compact ? "text-[13px]" : "text-sm")}>
+						<Markdown text={q.text} className="text-[length:inherit]" />
+					</div>
+				</div>
+			)}
+			{turn.steps.length > 0 && <Work turn={turn} compact={compact} />}
+			{turn.answer.map((m, i) =>
+				m.role === "system" ? (
+					<Note key={i} m={m} />
+				) : (
+					<Markdown key={i} text={m.text} className={cn("text-foreground [&_p+p]:mt-2", compact ? "text-[13.5px] leading-[1.6]" : "text-[15px] leading-[1.65]")} />
+				),
+			)}
+		</section>
+	);
+}
+
+/**
+ * "Worked for 1m 28s ⌄" and, opened, the steps under it. Open while the agent works, unless the
+ * person closed it; folded once the answer comes, unless they opened it.
+ */
+function Work({ turn, compact }: { turn: Turn; compact: boolean }) {
+	const [chosen, setChosen] = useState<boolean | null>(null);
+	const open = chosen ?? turn.working;
+	const now = useNow(turn.working);
+	const waiting = turn.steps.some((s) => s.kind === "tools" && s.status === "waiting");
+	const end = turn.end ?? (turn.working ? now : undefined);
+	const took = turn.start !== undefined && end !== undefined ? workDuration(end - turn.start) : null;
+	const count = turn.steps.filter((s) => s.kind !== "text" && s.kind !== "note").length;
+	const label = turn.working ? (took ? `Working for ${took}` : "Working") : took ? `Worked for ${took}` : `${count} step${count === 1 ? "" : "s"}`;
+	return (
+		<div className="flex flex-col">
+			<button
+				type="button"
+				aria-expanded={open}
+				onClick={() => setChosen(!open)}
+				className="group -mx-1 flex items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[12.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+			>
+				<span className={cn("tabular-nums", turn.working && !waiting && "tb-shimmer")}>{label}</span>
+				<ChevronDown className={cn("size-3.5 shrink-0 transition-transform duration-200", !open && "-rotate-90")} />
+				<span aria-hidden className="ml-1.5 h-px flex-1 bg-border" />
+			</button>
+			{open && (
+				<ol className={cn("mt-2 flex flex-col animate-in fade-in-0 duration-200", compact ? "gap-2" : "gap-2.5")}>
+					{turn.steps.map((s) => (
+						<li key={s.key}>
+							<StepView step={s} compact={compact} />
+						</li>
+					))}
+				</ol>
+			)}
 		</div>
 	);
 }
 
-function ToolCalls({ items, compact }: { items: Message[]; compact?: boolean }) {
+/** The current time, every second while `live`. */
+function useNow(live: boolean): number {
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		if (!live) return;
+		setNow(Date.now());
+		const t = setInterval(() => setNow(Date.now()), 1000);
+		return () => clearInterval(t);
+	}, [live]);
+	return now;
+}
+
+const TOOL_ICONS: Record<string, LucideIcon> = {
+	read_screen: Eye,
+	search_screens: Search,
+	show_screen: AppWindow,
+	run_action: MousePointerClick,
+	fill_form: TextCursorInput,
+	list_plugins: LayoutGrid,
+	list_screens: LayoutGrid,
+	toolbelt_status: Activity,
+};
+
+function StepView({ step, compact }: { step: Step; compact: boolean }) {
 	const [open, setOpen] = useState(false);
-	const names = [...new Set(items.map((m) => m.tool?.name ?? "tool"))];
-	// The wrench sits where the agent's icon does, the same size; only the row after it highlights.
+	if (step.kind === "text")
+		return <Markdown text={step.m.text} className={cn("text-foreground/85 [&_p+p]:mt-1.5", compact ? "text-[13px] leading-[1.55]" : "text-sm")} />;
+	if (step.kind === "note") return <p className="text-[12.5px] text-muted-foreground">{step.m.text}</p>;
+	if (step.kind === "thought") {
+		const label = step.ms !== undefined ? `Thought for ${workDuration(step.ms)}` : "Thinking…";
+		return (
+			<StepRow icon={Brain} label={label} open={open} onToggle={step.m.text.trim() ? () => setOpen((o) => !o) : undefined}>
+				<Markdown text={step.m.text} className="text-xs leading-relaxed text-muted-foreground [&_p+p]:mt-1.5" />
+			</StepRow>
+		);
+	}
+	const { calls, status, name } = step;
+	const failed = calls.filter((m) => m.tool?.status === "failed" || (!m.tool?.status && /\bfailed\b/i.test(m.text))).length;
+	const label = status === "waiting" ? "Waiting for your approval in ToolBelt" : toolLabel(name, calls.length, status);
+	const icon = status === "waiting" ? Hand : status === "failed" ? CircleAlert : (TOOL_ICONS[name] ?? Wrench);
 	return (
-		<div className={cn("flex max-w-[85%] items-start self-start", compact ? "gap-2" : "gap-2.5")}>
-			<div data-tool-icon className={cn("flex shrink-0 items-center justify-center border bg-muted text-muted-foreground", compact ? "size-5.5 rounded-md" : "mt-0.5 size-7 rounded-full")}>
-				<Wrench className="size-3.5" />
-			</div>
-			<div className="min-w-0 flex-1">
-				<button
-					onClick={() => setOpen((o) => !o)}
-					className={cn("-ml-1 flex max-w-full items-center gap-1.5 rounded-md px-1 text-xs text-muted-foreground transition-colors duration-200 hover:bg-accent hover:text-foreground", compact ? "h-5.5" : "mt-0.5 h-7")}
-				>
-					<ChevronRight className={cn("size-3.5 shrink-0 transition-transform duration-200", open && "rotate-90")} />
-					{items.length === 1 ? (
-						<span className="truncate font-mono">
-							{items[0].tool?.name} <span className="opacity-70">{items[0].text}</span>
-						</span>
-					) : (
-						<span className="truncate">
-							{items.length} tool calls · <span className="font-mono">{names.slice(0, 4).join(", ")}{names.length > 4 ? "…" : ""}</span>
-						</span>
-					)}
+		<StepRow icon={icon} label={label} extra={failed && status !== "waiting" ? (failed === calls.length ? "failed" : `${failed} failed`) : undefined} tone={status === "waiting" ? "waiting" : failed ? "failed" : undefined} running={status === "running" || status === "waiting"} open={open} onToggle={() => setOpen((o) => !o)}>
+			<ul className="flex flex-col gap-1.5">
+				{calls.map((m, i) => (
+					<li key={i} className="min-w-0 font-mono text-[11px] leading-relaxed">
+						<span className="text-foreground/80">{m.tool?.name}</span> <span className="break-all text-muted-foreground">{m.text}</span>
+						{m.tool?.detail && <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-muted/70 px-2 py-1.5 whitespace-pre-wrap text-muted-foreground">{m.tool.detail}</pre>}
+					</li>
+				))}
+			</ul>
+		</StepRow>
+	);
+}
+
+/** A step's line: its icon, what it did, and (when it has details) a chevron that opens them. */
+function StepRow({ icon: Icon, label, extra, tone, running, open, onToggle, children }: { icon: LucideIcon; label: string; extra?: string; tone?: "waiting" | "failed"; running?: boolean; open: boolean; onToggle?: () => void; children: ReactNode }) {
+	// Waiting for the person is the one step that asks something of them: a tinted row of its own.
+	const color = tone === "waiting" ? "rounded-md bg-amber-500/10 px-2 py-1 text-amber-800 dark:bg-amber-400/10 dark:text-amber-300" : tone === "failed" ? "text-destructive" : "text-muted-foreground";
+	const line = (
+		<>
+			<Icon aria-hidden className={cn("size-3.5 shrink-0", running && "tb-pulse")} />
+			<span className="truncate">{label}</span>
+			{extra && <span className="shrink-0 text-destructive">· {extra}</span>}
+			{onToggle && <ChevronRight aria-hidden className={cn("size-3 shrink-0 opacity-0 transition duration-200 group-hover:opacity-100 group-focus-visible:opacity-100", open && "rotate-90 opacity-100")} />}
+		</>
+	);
+	return (
+		<div className="flex min-w-0 flex-col">
+			{onToggle ? (
+				<button type="button" aria-expanded={open} onClick={onToggle} className={cn("group -mx-1 flex max-w-full items-center gap-2 self-start rounded-md px-1 py-0.5 text-left text-[12.5px] outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", color)}>
+					{line}
 				</button>
-				{open && (
-					<div className="mt-1 space-y-1 border-l pl-3 animate-in fade-in-0 slide-in-from-top-1 duration-200">
-						{items.map((m, i) => (
-							<div key={i} className="font-mono text-xs">
-								<span className="font-medium">{m.tool?.name}</span> <span className="break-all text-muted-foreground">{m.text}</span>
-								{m.tool?.detail && <pre className="mt-1 max-h-48 overflow-auto rounded bg-muted px-2 py-1 whitespace-pre-wrap">{m.tool.detail}</pre>}
-							</div>
-						))}
-					</div>
-				)}
-			</div>
+			) : (
+				<div className={cn("flex items-center gap-2 py-0.5 text-[12.5px]", color)}>{line}</div>
+			)}
+			{open && <div className="mt-1.5 mb-0.5 ml-[7px] border-l pl-[15px] animate-in fade-in-0 slide-in-from-top-1 duration-200">{children}</div>}
 		</div>
 	);
 }
