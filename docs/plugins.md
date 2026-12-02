@@ -1548,9 +1548,10 @@ details drawer, so the row can be edited where it's shown instead of in a dialog
 slim bar shows the row's first action group as icon buttons (with their keys in the tooltips)
 and every action in a ⋯ menu. Events from nodes in the pane carry the row's id as `rowId`,
 including `field` events, so a form can keep a stable id. A `card` in a pane is drawn as a
-titled section without a box, its content set in beside a dim vertical line where a `history`
-or `timeline` draws its own (a section holding one of those keeps that line instead); its
-actions also carry the row's id. Key nodes by `id`: a node
+titled section without a box, its content on a timeline's rail, as History draws its records: a
+dim vertical line from the first entry's dot to the last's, each node an entry with a dot, and a
+`list` putting each of its items there instead (a `current` item's dot is filled). A section
+holding a `history` or `timeline` keeps that one's own line. Its actions also carry the row's id. Key nodes by `id`: a node
 that keeps its id keeps its state (and focus) across renders even when nodes before it come
 and go.
 

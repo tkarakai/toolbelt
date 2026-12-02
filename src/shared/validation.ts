@@ -596,6 +596,7 @@ const node: Schema = (v, p) => {
           unread: optional(bool),
           prefix: optional(tag),
           tags: optional(array(tag)),
+          current: optional(bool),
         }),
       ),
       empty: optional(empty),

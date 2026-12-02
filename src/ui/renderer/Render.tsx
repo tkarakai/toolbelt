@@ -67,6 +67,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { RailContext, RailMarks, type RailPlace } from "./Rail";
 
 // xterm.js is large and few surfaces show a terminal: Terminal.tsx is its own chunk, loaded on first use.
 const TerminalView = lazy(() => import("./Terminal").then((m) => ({ default: m.TerminalView })));
@@ -3299,6 +3300,8 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
     const handoff = useContext(SelectionHandoffContext);
     const appliedHandoff = useRef<number | null>(null);
 	const motion = useRowMotion(node.items, { container: self, attr: "data-item-id", context: node.id });
+	// In a drawer section, each item is an entry on the section's rail.
+	const rail = useContext(RailContext);
     useLayoutEffect(() => {
         if (!handoff || handoff.collection !== `list:${node.id}` || appliedHandoff.current === handoff.token) return;
         appliedHandoff.current = handoff.token;
@@ -3315,9 +3318,10 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 		role={keyboard ? "listbox" : "list"} aria-label={`${node.items.length} ${node.items.length === 1 ? "item" : "items"}`}
 		aria-activedescendant={keyboard && node.items.some((it) => it.id === active) ? itemDomId(domPrefix, active!) : undefined}
 		onFocusCapture={restoreSelection} className="flex flex-col outline-none">
-			{motion.rows.map((it) => (
+			{motion.rows.map((it, i) => (
 				<Fragment key={it.id}>
-				<div id={itemDomId(domPrefix, it.id)} role={keyboard ? "option" : "listitem"} aria-selected={keyboard ? it.id === active : undefined} data-item-id={it.id} data-active={it.id === active} data-mark={markOf(it.id)?.kind} {...(it.leaving ? leavingProps : motion.entering.has(it.id) ? { style: enterStyle } : {})} onMouseEnter={(e) => { if (canHoverNavigate(self.current) && pointerMoved(e)) { focusPopoverCollection(self.current); setActive(it.id); } }}
+				<OnRail rail={rail} first={i === 0} last={i === motion.rows.length - 1} current={it.current}>
+				<div id={itemDomId(domPrefix, it.id)} aria-current={it.current || undefined} role={keyboard ? "option" : "listitem"} aria-selected={keyboard ? it.id === active : undefined} data-item-id={it.id} data-active={it.id === active} data-mark={markOf(it.id)?.kind} {...(it.leaving ? leavingProps : motion.entering.has(it.id) ? { style: enterStyle } : {})} onMouseEnter={(e) => { if (canHoverNavigate(self.current) && pointerMoved(e)) { focusPopoverCollection(self.current); setActive(it.id); } }}
                     onMouseMove={(e) => { if (canHoverNavigate(self.current) && pointerMoved(e) && (active !== it.id || !self.current?.contains(document.activeElement))) { focusPopoverCollection(self.current); setActive(it.id); } }}
                     onPointerDown={() => { focusPopoverCollection(self.current); setActive(it.id); }}
                     // `open`: the item is a link; its action buttons stop the click themselves.
@@ -3365,6 +3369,7 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 						</div>
 					)}
 				</div>
+				</OnRail>
 				{asking?.item === it.id && (
 					<ItemInput
 						action={asking.action}
@@ -3382,6 +3387,17 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 				</Fragment>
 			))}
 			{dialog}
+		</div>
+	);
+}
+
+/** A list item on its drawer section's rail (the line through it and its dot), or as it is. */
+function OnRail({ rail, first, last, current, children }: { rail: RailPlace | null; first: boolean; last: boolean; current?: boolean; children: ReactNode }) {
+	if (!rail) return <>{children}</>;
+	return (
+		<div role="none" className="relative pl-7">
+			<RailMarks first={rail.first && first} last={rail.last && last} current={current} />
+			{children}
 		</div>
 	);
 }
@@ -3797,10 +3813,23 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 	// where History's and Updates' timelines draw theirs (they keep their own).
 	if (paneRow !== undefined) {
 		const ruled = !node.children.some((c) => c.type === "history" || c.type === "timeline");
+		// Each node is an entry on the rail; a list puts each of its items there instead.
 		const body = ruled ? (
-			<div data-section-body className="relative space-y-2 pl-7">
-				<span aria-hidden className="absolute top-0 bottom-0 left-[0.6875rem] w-px bg-border" />
-				{children}
+			<div data-section-body className="flex flex-col">
+				{node.children.map((c, i) => {
+					const place = { first: i === 0, last: i === node.children.length - 1 };
+					const key = (c as { id?: string }).id ?? `${c.type}${i}`;
+					return c.type === "list" ? (
+						<RailContext.Provider key={key} value={place}>
+							<Render node={c} emit={emit} />
+						</RailContext.Provider>
+					) : (
+						<div key={key} className="relative py-1 pl-7">
+							<RailMarks {...place} />
+							<Render node={c} emit={emit} />
+						</div>
+					);
+				})}
 			</div>
 		) : (
 			children

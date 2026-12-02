@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- Sections in a details drawer (OnTrack's Series, Parent, Children…) set their content in beside a dim vertical line, like the History and Updates timelines, so it reads as belonging to its heading.
+- Sections in a details drawer (OnTrack's Series, Parent, Children…) put their content on a timeline's line, exactly as History does: a dot for each item, the line running from the first dot to the last. A plugin can mark one list item as `current` (OnTrack: the occurrence you're looking at), and its dot is filled.
 - A plugin can mark a form field as a sub-field of the one before it: its label is indented beside a dim guide line, in the drawer and in dialogs (OnTrack: "Counts from" and "Appears" under "Repeats").
 - In a drawer's property sheet, a field's description shows when you point at its label.
 - A highlighted list item without buttons of its own keeps showing its date or other detail on the right, instead of a blank space.
