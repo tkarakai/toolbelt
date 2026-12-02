@@ -3344,7 +3344,8 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 						)}
 						{markOf(it.id) && <MarkNote mark={markOf(it.id)!} />}
 					</div>
-					{(it.meta || it.metaAt !== undefined) && <span className="text-xs text-muted-foreground tabular-nums group-data-[active=true]/row:hidden">{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</span>}
+					{/* The meta gives way to the item's actions when it's highlighted; with none, it stays. */}
+					{(it.meta || it.metaAt !== undefined) && <span className={cn("text-xs text-muted-foreground tabular-nums group-data-[active=true]/row:text-selected-foreground/70", it.actions?.length && "group-data-[active=true]/row:hidden")}>{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</span>}
 					{it.actions && it.actions.length > 0 && (
 						<div className="hidden items-center gap-0.5 group-data-[active=true]/row:flex">
 							{withAlternatives(it.actions).map((a, i) => (
