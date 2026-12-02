@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { HIDE_AFTER, keepsEnd, nextChrome, REVEAL_TOP, SHOW_AFTER, type Chrome } from "../src/ui/lib/hide-on-scroll";
+import { HIDE_AFTER, KEEP_END, nextChrome, REVEAL_TOP, SHOW_AFTER, type Chrome } from "../src/ui/lib/hide-on-scroll";
 
 const shown: Chrome = { hidden: false, travel: 0 };
 const hidden: Chrome = { hidden: true, travel: 0 };
@@ -36,17 +36,24 @@ describe("bars that slide away while scrolling", () => {
 	});
 });
 
-describe("bars coming back near the end of the content", () => {
-	test("keep the end in view when it is within the bars' height", () => {
-		expect(keepsEnd(0, BARS)).toBe(true);
-		expect(keepsEnd(SHOW_AFTER, BARS)).toBe(true);
-		expect(keepsEnd(BARS - 1, BARS)).toBe(true);
+describe("bars near the end of the content", () => {
+	test("scrolling up within the bars' height of the end doesn't bring them back", () => {
+		// iOS's bounce at the end scrolls back up by itself.
+		expect(nextChrome(hidden, ROOM, -40, ROOM, BARS)).toEqual(hidden);
+		expect(nextChrome(hidden, ROOM - BARS + 1, -SHOW_AFTER * 4, ROOM, BARS)).toEqual(hidden);
 	});
-	test("further up, the content keeps its top", () => {
-		expect(keepsEnd(BARS, BARS)).toBe(false);
-		expect(keepsEnd(1000, BARS)).toBe(false);
+	test("an overscroll past the end counts as the end", () => {
+		expect(nextChrome(hidden, ROOM + 60, -30, ROOM, BARS)).toEqual(hidden);
 	});
-	test("unmeasured bars still keep content at its very end", () => {
-		expect(keepsEnd(0, 0)).toBe(true);
+	test("scrolling up away from the end brings them back", () => {
+		let s = nextChrome(hidden, ROOM - 60, -60, ROOM, BARS);
+		s = nextChrome(s, ROOM - BARS - SHOW_AFTER, -(BARS + SHOW_AFTER - 60), ROOM, BARS);
+		expect(s.hidden).toBe(false);
+	});
+	test("hiding still works near the end", () => {
+		expect(nextChrome(shown, ROOM - 4, HIDE_AFTER, ROOM, BARS).hidden).toBe(true);
+	});
+	test("unmeasured bars still keep the very end", () => {
+		expect(nextChrome(hidden, ROOM - KEEP_END + 1, -SHOW_AFTER, ROOM, 0)).toEqual(hidden);
 	});
 });

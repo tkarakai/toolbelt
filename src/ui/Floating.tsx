@@ -257,19 +257,19 @@ function focusWindow(id: string) {
 
 // ── sidebar ──────────────────────────────────────────────────────────────
 /** Floating plugins at the bottom of the sidebar, above Settings. */
-export function FloatingSidebarItems({ row, active }: { row: string; active: string }) {
+export function FloatingSidebarItems({ row, active, hints = false }: { row: string; active: string; /** ⌘ is held: show each item's shortcut, like the tools above */ hints?: boolean }) {
 	const f = useFloating();
 	if (!f?.plugins.length) return null;
 	return (
 		<SidebarMenu data-floating-items aria-label="Floating tools" className="border-t border-sidebar-border pt-2">
 			{f.plugins.map((p) => (
-				<FloatingItem key={p.manifest.id} info={p} row={row} active={active} />
+				<FloatingItem key={p.manifest.id} info={p} row={row} active={active} hints={hints} />
 			))}
 		</SidebarMenu>
 	);
 }
 
-function FloatingItem({ info, row, active }: { info: PluginInfo; row: string; active: string }) {
+function FloatingItem({ info, row, active, hints }: { info: PluginInfo; row: string; active: string; hints: boolean }) {
 	const f = useFloating()!;
 	const { state, isMobile } = useSidebar();
 	const id = info.manifest.id;
@@ -280,7 +280,8 @@ function FloatingItem({ info, row, active }: { info: PluginInfo; row: string; ac
 	const keys = keysOf(info);
 	const talking = useVoiceOn(id);
 	let right: ReactNode = null;
-	if (talking) right = <span className="flex size-5 items-center justify-center rounded-full bg-violet-500/15 text-violet-600 motion-safe:animate-pulse dark:text-violet-300" aria-label="Listening"><Mic className="size-3" /></span>;
+	if (hints && keys) right = <Kbd>{keys}</Kbd>;
+	else if (talking) right = <span className="flex size-5 items-center justify-center rounded-full bg-violet-500/15 text-violet-600 motion-safe:animate-pulse dark:text-violet-300" aria-label="Listening"><Mic className="size-3" /></span>;
 	else if (busy && !open) right = <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label="Working" />;
 	else if (f.unread[id]) right = <span className="size-2 rounded-full bg-violet-500" aria-label="New reply" />;
 	else if (info.badge !== null && info.badge !== undefined) right = <span className="tabular-nums">{info.badge}</span>;
@@ -301,6 +302,7 @@ function FloatingItem({ info, row, active }: { info: PluginInfo; row: string; ac
 				</SidebarMenuButton>
 			</ShortcutTooltip>
 			{right && <SidebarMenuBadge className={cn("text-muted-foreground", isMobile && "top-1/2! -translate-y-1/2")}>{right}</SidebarMenuBadge>}
+			{hints && keys && <Kbd className="pointer-events-none absolute -top-1 -right-1 hidden h-4 min-w-4 px-1 text-[10px] group-data-[collapsible=icon]:inline-flex">{shortcutOf(info)!.toUpperCase()}</Kbd>}
 		</SidebarMenuItem>
 	);
 }

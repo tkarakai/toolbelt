@@ -296,7 +296,7 @@ function AppSidebar({ plugins, current, go: navigate, width, onResize }: { plugi
 				</SidebarGroup>
 			</SidebarContent>
 			<SidebarFooter className={cn(isMobile && "pb-[max(env(safe-area-inset-bottom),0.5rem)]")}>
-				<FloatingSidebarItems row={row} active={isMobile ? "" : "bg-sidebar-accent"} />
+				<FloatingSidebarItems row={row} active={isMobile ? "" : "bg-sidebar-accent"} hints={hints} />
 				<SidebarMenu>
 					{development?.active ? <SidebarMenuItem>
 						<SidebarMenuButton tooltip={`Plugin development: ${development.profile}${development.sandbox ? " (sandbox)" : ""}`} onClick={() => go(TOOLBELT, "plugins")}className={cn(row, pillClass("warning"), "hover:bg-amber-500/25")}>
@@ -317,14 +317,18 @@ function AppSidebar({ plugins, current, go: navigate, width, onResize }: { plugi
 						</SidebarMenuButton>
 					</SidebarMenuItem>}
 					<SidebarMenuItem>
-						{/* ToolBelt's settings: just the cog and its shortcut. */}
+						{/* ToolBelt's settings: the cog, its name and its shortcut. */}
 						<ShortcutTooltip label={current === TOOLBELT ? "Settings" : "Open settings"} detail={update ? "Updates available" : undefined} keys="⌘," side={state === "collapsed" ? "right" : "top"} align={state === "collapsed" ? "center" : "start"}>
-							<SidebarMenuButton isActive={current === TOOLBELT} aria-label={update ? "ToolBelt settings, updates available" : "ToolBelt settings"} aria-keyshortcuts="Meta+,"onClick={() => go(TOOLBELT)} className={cn("relative w-full", isMobile && row, ACTIVE)}>
+							<SidebarMenuButton isActive={current === TOOLBELT} aria-label={update ? "ToolBelt settings, updates available" : "ToolBelt settings"} aria-keyshortcuts="Meta+,"onClick={() => go(TOOLBELT)} className={cn("relative w-full", row, ACTIVE)}>
 								{/* The menu button truncates its last span; keep the badge from being clipped. */}
-								<span className={cn("relative inline-flex shrink-0 overflow-visible!", isMobile ? "size-5" : "size-4")}><Settings className={isMobile ? "size-5" : "size-4"}/>{update && <UpdateIndicator className="absolute -right-1 -top-1" />}</span>
-								{isMobile && <span>Settings</span>}
+								<span className={cn("relative inline-flex shrink-0 overflow-visible!", isMobile ? "size-5" : "size-4")}><Settings className={isMobile ? "size-5" : "size-4"}/>{update && <UpdateIndicator className={cn("absolute -right-1 -top-1", hints && "group-data-[collapsible=icon]:hidden")} />}</span>
+								<span className="truncate">Settings</span>
 							</SidebarMenuButton>
 						</ShortcutTooltip>
+						{hints && <>
+							<SidebarMenuBadge className="group-has-[[data-active=true]]/menu-item:text-selected-foreground"><Kbd>⌘,</Kbd></SidebarMenuBadge>
+							<Kbd className="pointer-events-none absolute -top-1 -right-1 hidden h-4 min-w-4 px-1 text-[10px] group-data-[collapsible=icon]:inline-flex">,</Kbd>
+						</>}
 					</SidebarMenuItem>
 				</SidebarMenu>
 			</SidebarFooter>
@@ -387,8 +391,9 @@ function SidebarResize({ width, onResize, onCollapse, onExpand, collapsed }: { w
 }
 
 // ── plugin pane ──────────────────────────────────────────────────────────
-/** The bars that slide away on a phone: their combined natural height. */
-const barsHeight = (root: HTMLElement | null) => [...(root?.querySelectorAll<HTMLElement>("[data-hide-on-scroll] > div") ?? [])].reduce((sum, el) => sum + el.scrollHeight, 0);
+/** The bars that slide away on a phone: their combined natural height, also while hidden (a
+ *  hidden top bar is clipped from its top, so its row's own scrollHeight reads 0). */
+const barsHeight = (root: HTMLElement | null) => [...(root?.querySelectorAll<HTMLElement>("[data-hide-on-scroll] > div > *") ?? [])].reduce((sum, el) => sum + el.offsetHeight, 0);
 
 /** On a phone, the header slides away with scrolling; elsewhere it's just the header. */
 function MobileBar({ mobile, edge, hidden, onFocus, children }: { mobile: boolean; edge: "top" | "bottom"; hidden: boolean; onFocus: () => void; children: ReactNode }) {
