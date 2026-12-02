@@ -3348,10 +3348,12 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 						) : (
 							it.subtitle && <div className="truncate font-mono text-xs text-muted-foreground">{it.subtitle}</div>
 						)}
+						{/* A planned item's meta is its second line, leaving the right side to its buttons. */}
+						{it.planned && (it.meta || it.metaAt !== undefined) && <div className="mt-0.5 text-xs break-words text-muted-foreground tabular-nums">{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</div>}
 						{markOf(it.id) && <MarkNote mark={markOf(it.id)!} />}
 					</div>
 					{/* The meta gives way to the item's actions when it's highlighted; with none, it stays. */}
-					{(it.meta || it.metaAt !== undefined) && <span className={cn("text-xs text-muted-foreground tabular-nums group-data-[active=true]/row:text-selected-foreground/70", it.actions?.length && !it.planned && "group-data-[active=true]/row:hidden")}>{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</span>}
+					{!it.planned && (it.meta || it.metaAt !== undefined) && <span className={cn("text-xs text-muted-foreground tabular-nums group-data-[active=true]/row:text-selected-foreground/70", it.actions?.length && "group-data-[active=true]/row:hidden")}>{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</span>}
 					{/* A planned item's actions are labeled buttons that always show. */}
 					{it.planned && it.actions?.map((a) => (
 						<Button key={a.id} type="button" size="xs" tabIndex={-1} className="shrink-0" disabled={a.disabled} onClick={() => runItem(a, it.id)}>

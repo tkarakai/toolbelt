@@ -954,8 +954,9 @@ export type Node =
 			 * in a drawer section, whose items sit on a timeline's rail, its dot is filled (older
 			 * hosts ignore it). `number` is a muted label before everything else on the title line,
 			 * such as an item's place in a sequence ("3."). `planned` draws an item that isn't there
-			 * yet (the next of a series): dashed, its title muted and italic, a hollow dot and dashed
-			 * line in a drawer section, and its actions as labeled buttons that always show (older
+			 * yet (the next of a series): dashed, its title muted and italic, its meta on a second
+			 * line, a hollow dot and dashed line in a drawer section, and its actions as labeled
+			 * buttons that always show, on the right (older
 			 * hosts ignore both).
 			 */
 			items: { id: string; title: string; titleStyle?: TextStyle; subtitle?: string; icon?: string; dot?: Dot; meta?: string; metaAt?: number; actions?: Action[]; unread?: boolean; prefix?: Tag; tags?: Tag[]; current?: boolean; number?: string; planned?: boolean }[];
