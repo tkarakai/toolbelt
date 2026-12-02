@@ -19,12 +19,25 @@ export const RailContext = createContext<RailPlace | null>(null);
  * An entry's piece of the rail, inside a `relative` entry padded `pl-7`: the line through it and
  * its dot (filled for the `current` entry: what the drawer shows).
  */
-export function RailMarks({ first, last, current, gap }: RailPlace & { current?: boolean; gap?: string }) {
+export function RailMarks({ first, last, current, gap, planned, plannedNext }: RailPlace & { current?: boolean; gap?: string; planned?: boolean; plannedNext?: boolean }) {
+	const solid = "w-px bg-border";
+	const dashed = "w-0 border-l border-dashed border-muted-foreground/50";
 	return (
 		<>
-			{/* `gap`: how far the line reaches past the entry, across the space before the next. */}
-			<span aria-hidden className={cn("absolute top-0 bottom-0 left-[0.6875rem] w-px bg-border", !last && gap, first && "top-3.5", last && "bottom-auto h-3.5")} />
-			<span aria-hidden className={cn("absolute top-[0.8rem] left-2 size-2 rounded-full ring-4 ring-background", current ? "bg-foreground" : "bg-muted-foreground/50")} />
+			{/* `gap`: how far the line reaches past the entry, across the space before the next. A
+			    planned entry (not there yet) has a dashed line, and so has the stretch leading to it. */}
+			{plannedNext && !last && !planned ? (
+				<>
+					<span aria-hidden className={cn("absolute top-0 left-[0.6875rem] h-[1.05rem]", solid, first && "top-3.5 h-0")} />
+					<span aria-hidden className={cn("absolute top-[1.05rem] bottom-0 left-[0.6875rem]", dashed, gap)} />
+				</>
+			) : (
+				<span aria-hidden className={cn("absolute top-0 bottom-0 left-[0.6875rem]", planned ? dashed : solid, !last && gap, first && "top-3.5", last && "bottom-auto h-3.5")} />
+			)}
+			<span
+				aria-hidden
+				className={cn("absolute top-[0.8rem] left-2 size-2 rounded-full ring-4 ring-background", planned ? "border border-dashed border-muted-foreground bg-background" : current ? "bg-foreground" : "bg-muted-foreground/50")}
+			/>
 		</>
 	);
 }

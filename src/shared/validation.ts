@@ -597,6 +597,8 @@ const node: Schema = (v, p) => {
           prefix: optional(tag),
           tags: optional(array(tag)),
           current: optional(bool),
+          number: optional(text),
+          planned: optional(bool),
         }),
       ),
       empty: optional(empty),

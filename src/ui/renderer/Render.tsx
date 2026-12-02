@@ -3320,18 +3320,20 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 		onFocusCapture={restoreSelection} className="flex flex-col outline-none">
 			{motion.rows.map((it, i) => (
 				<Fragment key={it.id}>
-				<OnRail rail={rail} first={i === 0} last={i === motion.rows.length - 1} current={it.current}>
+				<OnRail rail={rail} first={i === 0} last={i === motion.rows.length - 1} current={it.current} planned={it.planned} plannedNext={motion.rows[i + 1]?.planned}>
 				<div id={itemDomId(domPrefix, it.id)} aria-current={it.current || undefined} role={keyboard ? "option" : "listitem"} aria-selected={keyboard ? it.id === active : undefined} data-item-id={it.id} data-active={it.id === active} data-mark={markOf(it.id)?.kind} {...(it.leaving ? leavingProps : motion.entering.has(it.id) ? { style: enterStyle } : {})} onMouseEnter={(e) => { if (canHoverNavigate(self.current) && pointerMoved(e)) { focusPopoverCollection(self.current); setActive(it.id); } }}
                     onMouseMove={(e) => { if (canHoverNavigate(self.current) && pointerMoved(e) && (active !== it.id || !self.current?.contains(document.activeElement))) { focusPopoverCollection(self.current); setActive(it.id); } }}
                     onPointerDown={() => { focusPopoverCollection(self.current); setActive(it.id); }}
                     // `open`: the item is a link; its action buttons stop the click themselves.
-                    onClick={node.open && !node.open.disabled ? (e) => { if (!(e.target as HTMLElement).closest("button")) emit(node.open!.id, payloadFor({ kind: "action", action: node.open!.id, list: node.id, item: it.id })); } : undefined}
-                    title={node.open?.label}
-                    className={cn("group/row flex items-center gap-3 rounded-lg px-2.5 py-2 data-[active=true]:bg-selected data-[active=true]:text-selected-foreground", node.open && "cursor-pointer hover:bg-accent", it.leaving ? LEAVING : motion.entering.has(it.id) && ENTERING)}>
+                    // A planned item isn't there yet: nothing to open.
+                    onClick={node.open && !node.open.disabled && !it.planned ? (e) => { if (!(e.target as HTMLElement).closest("button")) emit(node.open!.id, payloadFor({ kind: "action", action: node.open!.id, list: node.id, item: it.id })); } : undefined}
+                    title={it.planned ? undefined : node.open?.label}
+                    className={cn("group/row flex items-center gap-3 rounded-lg px-2.5 py-2 data-[active=true]:bg-selected data-[active=true]:text-selected-foreground", it.planned && "border border-dashed border-muted-foreground/40", node.open && !it.planned && "cursor-pointer hover:bg-accent", it.leaving ? LEAVING : motion.entering.has(it.id) && ENTERING)}>
                     {it.icon ? <Icon name={it.icon} className="size-4 shrink-0" /> : node.inset && <span aria-hidden className="size-4 shrink-0" />}
 					<div className="min-w-0 flex-1">
 						{/* Every dot sits before the title, the unread one nearest it, as in tables. */}
-						<div className={cn("flex items-center gap-1.5 text-sm", it.unread ? "font-semibold" : "font-medium")}>
+						<div className={cn("flex items-center gap-1.5 text-sm", it.unread ? "font-semibold" : it.planned ? "font-normal text-muted-foreground italic" : "font-medium")}>
+							{it.number && <span className="shrink-0 text-muted-foreground tabular-nums not-italic">{it.number}</span>}
 							{it.dot && <Dot dot={it.dot} />}
 							{it.unread && <UnreadDot />}
 							{it.prefix && <TagPill tag={it.prefix} />}
@@ -3349,8 +3351,15 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 						{markOf(it.id) && <MarkNote mark={markOf(it.id)!} />}
 					</div>
 					{/* The meta gives way to the item's actions when it's highlighted; with none, it stays. */}
-					{(it.meta || it.metaAt !== undefined) && <span className={cn("text-xs text-muted-foreground tabular-nums group-data-[active=true]/row:text-selected-foreground/70", it.actions?.length && "group-data-[active=true]/row:hidden")}>{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</span>}
-					{it.actions && it.actions.length > 0 && (
+					{(it.meta || it.metaAt !== undefined) && <span className={cn("text-xs text-muted-foreground tabular-nums group-data-[active=true]/row:text-selected-foreground/70", it.actions?.length && !it.planned && "group-data-[active=true]/row:hidden")}>{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</span>}
+					{/* A planned item's actions are labeled buttons that always show. */}
+					{it.planned && it.actions?.map((a) => (
+						<Button key={a.id} type="button" size="xs" tabIndex={-1} className="shrink-0" disabled={a.disabled} onClick={() => runItem(a, it.id)}>
+							{a.icon && <Icon name={a.icon} />}
+							{a.label}
+						</Button>
+					))}
+					{!it.planned && it.actions && it.actions.length > 0 && (
 						<div className="hidden items-center gap-0.5 group-data-[active=true]/row:flex">
 							{withAlternatives(it.actions).map((a, i) => (
 								<Tooltip key={a.id}>
@@ -3392,11 +3401,11 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 }
 
 /** A list item on its drawer section's rail (the line through it and its dot), or as it is. */
-function OnRail({ rail, first, last, current, children }: { rail: RailPlace | null; first: boolean; last: boolean; current?: boolean; children: ReactNode }) {
+function OnRail({ rail, first, last, current, planned, plannedNext, children }: { rail: RailPlace | null; first: boolean; last: boolean; current?: boolean; planned?: boolean; plannedNext?: boolean; children: ReactNode }) {
 	if (!rail) return <>{children}</>;
 	return (
 		<div role="none" className="relative pl-7">
-			<RailMarks first={rail.first && first} last={rail.last && last} current={current} />
+			<RailMarks first={rail.first && first} last={rail.last && last} current={current} planned={planned} plannedNext={plannedNext} />
 			{children}
 		</div>
 	);

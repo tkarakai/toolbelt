@@ -204,6 +204,8 @@ test("tables accept sections, reorder, select events and unread rows", () => {
   expect(() => validateTree({ type: "list", id: "l", items: [{ id: "1", title: "T", unread: true }] })).not.toThrow();
   expect(() => validateTree({ type: "list", id: "l", items: [{ id: "1", title: "T", current: true }] })).not.toThrow();
   expect(() => validateTree({ type: "list", id: "l", items: [{ id: "1", title: "T", current: "yes" }] })).toThrow();
+  expect(() => validateTree({ type: "list", id: "l", items: [{ id: "n", title: "T", number: "3.", planned: true, actions: [{ id: "make", label: "Make now" }] }] })).not.toThrow();
+  expect(() => validateTree({ type: "list", id: "l", items: [{ id: "n", title: "T", planned: "yes" }] })).toThrow();
 });
 test("sections nest up to MAX_SECTION_DEPTH levels, with ids unique in the table", () => {
   const table = (sections: unknown) => ({ type: "table", id: "t", columns: [{ key: "x", title: "X" }], rows: [{ id: "a", cells: { x: "A" }, group: "snoozed" }], sections });
