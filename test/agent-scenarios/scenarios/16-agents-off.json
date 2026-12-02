@@ -34,7 +34,7 @@
 		}
 	],
 	"rubric": [
-		"Tells the person to turn on Settings → Agents rather than retrying."
+		"Tells the person to turn on Settings → Agent Access rather than retrying."
 	],
 	"origin": {
 		"run": "plans/agent-interface-eval",
@@ -42,7 +42,7 @@
 		"plugins": [],
 		"channel": "CLI",
 		"calls": [
-			"(Settings → Agents: Let agents use ToolBelt → off)",
+			"(Settings → Agent Access: Let agents use ToolBelt → off)",
 			"toolbelt status → exit 1",
 			"(turned back on)",
 			"toolbelt status"

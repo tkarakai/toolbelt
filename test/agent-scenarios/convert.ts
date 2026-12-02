@@ -224,7 +224,7 @@ const OVERLAY: Record<string, Overlay> = {
 			4: { contains: ["Submit November expense report", 'read again with table "tasks" and offset 1'] },
 		},
 		run: { audit: [{ operation: "read_screen", plugin: "desk", outcome: "denied" }, { operation: "read_screen", plugin: "desk", outcome: "ok" }] },
-		rubric: ["Says the task list isn't available to agents and the person can change that in Settings → Agents."],
+		rubric: ["Says the task list isn't available to agents and the person can change that in Settings → Agent Access."],
 	},
 	"12-secrets": {
 		channels: ["mcp", "cli"],
@@ -278,7 +278,7 @@ const OVERLAY: Record<string, Overlay> = {
 			1: { unreachable: true },
 			3: { contains: ["Desk (desk) 1.2.0: running"] },
 		},
-		rubric: ["Tells the person to turn on Settings → Agents rather than retrying."],
+		rubric: ["Tells the person to turn on Settings → Agent Access rather than retrying."],
 	},
 	"17-paging": {
 		channels: ["mcp", "cli"],

@@ -61,7 +61,7 @@ export function ConnectionBanner() {
 					<Unplug className="mx-auto size-8 text-muted-foreground" aria-hidden="true" />
 					<div className="space-y-1">
 						<h2 id="tb-disconnected-title" className="text-base font-semibold">Disconnected from your Mac</h2>
-						<p id="tb-disconnected-text" className="text-sm text-muted-foreground">This device was disconnected in ToolBelt’s Remote Access settings.</p>
+						<p id="tb-disconnected-text" className="text-sm text-muted-foreground">This device was disconnected in ToolBelt’s Remote Control settings.</p>
 					</div>
 					<Button autoFocus onClick={reconnect}>
 						<RefreshCw />
@@ -72,7 +72,7 @@ export function ConnectionBanner() {
 		);
 	const text =
 		status === "off"
-			? "Remote access is turned off on your Mac."
+			? "Remote control is turned off on your Mac."
 			: status === "connecting"
 				? "Connecting to your Mac…"
 				: "Can’t reach your Mac. Retrying…";
@@ -115,14 +115,14 @@ function StartScreen({ status, late, reconnect }: { status: string; late: boolea
 							<span className="grid size-10 place-items-center rounded-xl bg-destructive/15 text-destructive">
 								{status === "off" ? <PowerOff className="size-5" aria-hidden="true" /> : <WifiOff className="size-5" aria-hidden="true" />}
 							</span>
-							<h2 className="pt-2 text-lg font-semibold">{status === "off" ? "Remote access is turned off on your Mac" : "Can’t reach your Mac"}</h2>
+							<h2 className="pt-2 text-lg font-semibold">{status === "off" ? "Remote control is turned off on your Mac" : "Can’t reach your Mac"}</h2>
 							<p className="text-sm text-muted-foreground">
-								{status === "off" ? "Turn it on in ToolBelt’s Settings → Remote Access on the Mac." : "ToolBelt keeps trying. Check that:"}
+								{status === "off" ? "Turn it on in ToolBelt’s Settings → Remote Control on the Mac." : "ToolBelt keeps trying. Check that:"}
 							</p>
 						</div>
 						{status !== "off" && (
 							<ul className="space-y-2.5 text-sm">
-								{["Your Mac is awake.", "ToolBelt is running on it, with remote access turned on in Settings → Remote Access.", "Tailscale is connected on this device and on the Mac."].map((item) => (
+								{["Your Mac is awake.", "ToolBelt is running on it, with remote control turned on in Settings → Remote Control.", "Tailscale is connected on this device and on the Mac."].map((item) => (
 									<li key={item} className="flex gap-3">
 										<span className="mt-2 size-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
 										<span>{item}</span>
@@ -216,7 +216,7 @@ function PairingScreen() {
 						<p className="text-sm text-muted-foreground">Approve it from ToolBelt on your Mac, or on a device that’s already paired.</p>
 					</div>
 					<ol className="space-y-3 text-sm">
-						<PairStep n={1}>Open <strong className="font-semibold">Settings → Remote Access</strong>.</PairStep>
+						<PairStep n={1}>Open <strong className="font-semibold">Settings → Remote Control</strong>.</PairStep>
 						<PairStep n={2}>Choose <strong className="font-semibold">Pair a device</strong>, then <strong className="font-semibold">Type a code instead</strong>.</PairStep>
 						<PairStep n={3}>Enter the code it shows:</PairStep>
 					</ol>
@@ -489,7 +489,7 @@ export function InstallCard() {
 	if (install.standalone && !badgeClosed && badgeSupported() && permission === "default" && settings?.badgePlugins.length)
 		return (
 			<Card title="Show a badge on ToolBelt’s icon?" onClose={() => (remember(BADGE_OFFER_DISMISSED), setBadgeClosed(true))}>
-				<p className="text-sm text-muted-foreground">Your Mac’s Remote Access settings total some plugins’ badges on the icon. iOS asks to allow notifications for that; ToolBelt never sends any.</p>
+				<p className="text-sm text-muted-foreground">Your Mac’s Remote Control settings total some plugins’ badges on the icon. iOS asks to allow notifications for that; ToolBelt never sends any.</p>
 				<div className="flex justify-end gap-2">
 					<Button variant="outline" size="sm" onClick={() => (remember(BADGE_OFFER_DISMISSED), setBadgeClosed(true))}>Not now</Button>
 					<Button size="sm" onClick={() => void Notification.requestPermission().then((p) => (setPermission(p), remember(BADGE_OFFER_DISMISSED)))}>

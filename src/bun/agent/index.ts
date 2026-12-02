@@ -42,7 +42,7 @@ export type AgentInterfaceOptions = Omit<AgentCoreOptions, "auditFile" | "socket
 	configRoot: string;
 	/** The plugin profile: the audit log lives here. */
 	profileRoot: string;
-	/** The CLI script to show in Settings → Agents, if it exists. */
+	/** The CLI script to show in Settings → Agent Access, if it exists. */
 	cliScript?: string;
 	/** The Bun that runs it. */
 	bun: string;

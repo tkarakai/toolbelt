@@ -105,6 +105,6 @@ request was refused or failed (unknown plugin, screen, table or option, plugin n
 ## Limits
 
 - Some plugins are not available to agents (the plugin opted out, or the person turned access
-  off in Settings → Agents). `status` says how many; don't guess their contents.
-- If ToolBelt isn't reachable, ask the person to open ToolBelt and turn on Settings → Agents →
+  off in Settings → Agent Access). `status` says how many; don't guess their contents.
+- If ToolBelt isn't reachable, ask the person to open ToolBelt and turn on Settings → Agent Access →
   "Let agents use ToolBelt".

@@ -1,4 +1,4 @@
-// Settings → Agents → Activity (docs/agent-interface.md): the agent audit log as a table, newest
+// Settings → Agent Access → Activity (docs/agent-interface.md): the agent audit log as a table, newest
 // first. The host filters and pages it (search, plugin, result, agent mode, time range); new
 // entries are added at the top as they happen, and "Display more" adds older ones at the end.
 import { useEffect, useMemo, useRef, useState } from "react";

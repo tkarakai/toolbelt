@@ -563,9 +563,9 @@ function HistoryPage({ onClose }: { onClose: () => void }) {
 const SETTINGS_TABS: { id: string; label: string; short?: string; shortcut: string; icon: string }[] = [
     {id: "appearance", label: "Appearance", shortcut: "a", icon: "palette"},
     {id: "keyboard", label: "Keyboard", shortcut: "k", icon: "keyboard"},
-    {id: "remote", label: "Remote Access", short: "Remote", shortcut: "r", icon: "smartphone"},
     {id: "plugins", label: "Plugins", shortcut: "p", icon: "puzzle"},
-    {id: "agents", label: "Agents", shortcut: "g", icon: "bot"},
+    {id: "remote", label: "Remote Control", short: "Remote", shortcut: "r", icon: "smartphone"},
+    {id: "agents", label: "Agent Access", short: "Agents", shortcut: "g", icon: "bot"},
     {id: "about", label: "About", shortcut: "i", icon: "info"},
 ];
 function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: () => void; section?: string }) {

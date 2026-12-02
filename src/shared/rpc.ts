@@ -43,7 +43,7 @@ export type ToolbeltRPC = {
 			settings: { params: {}; response: { shortcut: string; shortcutLabel: string; shortcutError: string | null; theme: string; mode: "system" | "light" | "dark"; badgePlugins: string[] } };
 			/** Remote access (docs/remote-access.md); changes arrive as `remoteAccessState`. */
 			remoteAccess: { params: import("./remote").RemoteAccessRequest; response: import("./remote").RemoteAccessState };
-			/** Settings → Agents (docs/agent-interface.md); changes arrive as `agentsState`. */
+			/** Settings → Agent Access (docs/agent-interface.md); changes arrive as `agentsState`. */
 			agents: { params: import("./agents").AgentsRequest; response: import("./agents").AgentsState | import("./agents").AuditPage | import("./agents").ApprovalDetails | null };
 			/** The History screen and Settings' history controls (docs/architecture.md, "History"); the Mac's window only. Changes arrive as `historyChanged`. */
 			history: { params: import("./history").HistoryRequest; response: import("./history").HistoryResponse };

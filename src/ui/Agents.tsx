@@ -1,4 +1,4 @@
-// Settings → Agents (docs/agent-interface.md), in sub-tabs: Access (the switch, a status summary
+// Settings → Agent Access (docs/agent-interface.md), in sub-tabs: Access (the switch, a status summary
 // and per-plugin access), Connect (the setup commands) and Activity (active sessions and the log).
 import { useEffect, useState } from "react";
 import { toast } from "sonner";

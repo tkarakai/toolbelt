@@ -1,4 +1,4 @@
-// The commands Settings → Agents offers to paste (docs/agent-interface.md): adding ToolBelt to
+// The commands Settings → Agent Access offers to paste (docs/agent-interface.md): adding ToolBelt to
 // agents, and removing it again. Pure, so tests can check them.
 
 export type CommandTab = { id: string; label: string; text: string; note: string };

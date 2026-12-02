@@ -1,4 +1,4 @@
-// Opening Settings → Agents → Activity on one agent change (the History screen's link from an
+// Opening Settings → Agent Access → Activity on one agent change (the History screen's link from an
 // agent's journal entry to its audit entries): the change's event id, plugin and time, kept here
 // until Activity takes it, so the tab opens filtered to the entries that sent that event.
 import { useSyncExternalStore } from "react";

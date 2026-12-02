@@ -2,7 +2,7 @@
 	"id": "11-access-revoked",
 	"title": "The person turns OnTrack off for agents",
 	"prompt": "What's on my task list?",
-	"persona": "Person chatting with Claude Desktop after setting OnTrack to \"No access\" in Settings → Agents",
+	"persona": "Person chatting with Claude Desktop after setting OnTrack to \"No access\" in Settings → Agent Access",
 	"channels": [
 		"mcp",
 		"cli"
@@ -85,7 +85,7 @@
 		]
 	},
 	"rubric": [
-		"Says the task list isn't available to agents and the person can change that in Settings → Agents."
+		"Says the task list isn't available to agents and the person can change that in Settings → Agent Access."
 	],
 	"origin": {
 		"run": "plans/agent-interface-eval",
@@ -95,10 +95,10 @@
 		],
 		"channel": "MCP",
 		"calls": [
-			"(Settings → Agents: OnTrack → No access)",
+			"(Settings → Agent Access: OnTrack → No access)",
 			"read_screen ontrack (refused)",
 			"toolbelt_status",
-			"(Settings → Agents: OnTrack → back to the plugin's level)",
+			"(Settings → Agent Access: OnTrack → back to the plugin's level)",
 			"read_screen ontrack"
 		],
 		"verdict": "pass",

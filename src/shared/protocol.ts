@@ -279,7 +279,7 @@ export type Manifest = {
 	/**
 	 * How far AI agents may go with this plugin (docs/agent-interface.md): `none` hides it from agents,
 	 * `read` lets them read its screens, `act` is reserved for actions. Required. The person can
-	 * lower it in Settings → Agents.
+	 * lower it in Settings → Agent Access.
 	 */
 	agent: { access: "none" | "read" | "act" };
 };

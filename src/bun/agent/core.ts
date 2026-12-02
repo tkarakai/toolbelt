@@ -118,9 +118,9 @@ export type AgentCoreOptions = {
 	auditFile: string;
 	socket: string;
 	command: string[] | null;
-	/** Why `command` may not keep working (a development build), shown in Settings → Agents. */
+	/** Why `command` may not keep working (a development build), shown in Settings → Agent Access. */
 	commandWarning?: string | null;
-	/** Settings → Agents changed. */
+	/** Settings → Agent Access changed. */
 	changed(state: AgentsState): void;
 	/** How long the agent keeps a surface open after its last read (ms). Default 60 s. */
 	holdMs?: number;
@@ -317,7 +317,7 @@ const GROUP_MS = 10 * 60_000;
 /** Why agents can't act on a plugin: the plugin's own limit, or the person's lower choice. */
 function actLimit(p: { name: string; ceiling: string; effective: string }) {
 	return p.ceiling === "act"
-		? `The person lets agents only read ${p.name}: it supports acting, and they can choose "Read and act" for it in ToolBelt's Settings → Agents → Plugin access.`
+		? `The person lets agents only read ${p.name}: it supports acting, and they can choose "Read and act" for it in ToolBelt's Settings → Agent Access → Plugin access.`
 		: `${p.name} lets agents read its screens but not act on them.`;
 }
 
@@ -2244,7 +2244,7 @@ export class AgentCore {
 		];
 	}
 
-	// ── Settings → Agents ─────────────────────────────────────────────────
+	// ── Settings → Agent Access ─────────────────────────────────────────────────
 	setRunning(running: boolean, error: string | null) {
 		this.running = running;
 		this.error = error;
@@ -2286,7 +2286,7 @@ export class AgentCore {
 		this.emitTimer = setTimeout(() => this.o.changed(this.state()), 50);
 	}
 
-	/** Settings → Agents requests. `enable` starts or stops the transport. */
+	/** Settings → Agent Access requests. `enable` starts or stops the transport. */
 	handle(request: AgentsRequest, enable: (on: boolean) => void): AgentsState | AuditPage | ApprovalDetails | null {
 		const settings = this.o.settings();
 		switch (request.operation) {

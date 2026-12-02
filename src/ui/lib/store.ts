@@ -480,7 +480,7 @@ function setAgents(next: AgentsState) {
   agents = next;
   agentsListeners.forEach((l) => l());
 }
-/** Runs a Settings → Agents operation; the new state also arrives as a message. */
+/** Runs a Settings → Agent Access operation; the new state also arrives as a message. */
 export async function agentsRequest(request: Exclude<AgentsRequest, { operation: "audit" | "approvalDetails" }>) {
   const next = (await rpc.request.agents(request)) as AgentsState;
   setAgents(next);

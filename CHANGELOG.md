@@ -6,6 +6,7 @@
 - On a phone, reaching the end of a screen no longer brings the header and tab bar back over its last rows, and the screen no longer jumps around to show them again. Near the end the bars stay hidden; scrolling up brings them back.
 - The sidebar's Settings item shows its name next to the cog.
 - Holding ⌘ shows the shortcuts of the sidebar's bottom items too: Settings (⌘,) and floating tools, such as ⌘J.
+- Settings' Remote Access tab is now Remote Control, and Agents is now Agent Access. Plugins comes right after Keyboard.
 
 ## 0.15.0 — 2026-12-01
 - A plugin can ask how something repeats with a repeat field: type it the way you say it ("every 2nd Tuesday", "every other Friday", "last business day of the month", "Dec 10 yearly"), or build it with controls for how often, which days and when it ends, and see the next dates it falls on before you close it.
