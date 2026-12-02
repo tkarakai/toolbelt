@@ -7,6 +7,8 @@
 - The sidebar's Settings item shows its name next to the cog.
 - Holding ⌘ shows the shortcuts of the sidebar's bottom items too: Settings (⌘,) and floating tools, such as ⌘J.
 - Settings' Remote Access tab is now Remote Control, and Agents is now Agent Access. Plugins comes right after Keyboard.
+- Settings' tabs are a second sidebar beside the page instead of a row in the header, each with its icon and name; holding ⌘ shows their shortcuts, like the tools. On a phone, Settings opens on a list of its tabs, and each opens as a page with a back button; a swipe in from the left edge goes back to the list, and another brings in the tools.
+- Plugins can show their screens' tabs the same way, with `"tabs": "sidebar"` in their manifest.
 
 ## 0.15.0 — 2026-12-01
 - A plugin can ask how something repeats with a repeat field: type it the way you say it ("every 2nd Tuesday", "every other Friday", "last business day of the month", "Dec 10 yearly"), or build it with controls for how often, which days and when it ends, and see the next dates it falls on before you close it.

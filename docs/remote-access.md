@@ -25,7 +25,7 @@ notifications, mobile-specific plugin screens.
 | App wiring: remote views, allowed methods, navigation | `src/bun/index.ts` (remote access section) |
 | Browser connection: reconnects, heartbeat, visibility | `src/ui/lib/connection.ts`, `src/ui/lib/store.ts` |
 | Device detection, key hints | `src/ui/lib/device.ts`, `index.css` |
-| Narrow layout, touch gestures | `src/ui/App.tsx`, `components/mobile-tab-bar.tsx`, `lib/touch.ts`, `lib/hide-on-scroll.ts`, `hooks/use-mobile.ts`, `renderer/Render.tsx` |
+| Narrow layout, touch gestures | `src/ui/App.tsx`, `components/mobile-tab-bar.tsx`, `components/tab-sidebar.tsx`, `lib/touch.ts`, `lib/hide-on-scroll.ts`, `hooks/use-mobile.ts`, `renderer/Render.tsx` |
 | Connection banner, badge, service worker, install card | `src/ui/remote-client.tsx` |
 | Install help rules (device, browser, steps) | `src/ui/lib/install.ts` |
 | Settings → Remote Control | `src/ui/RemoteAccess.tsx` |
@@ -322,9 +322,15 @@ Plugins don't learn that a client is remote or touch-based, and the protocol doe
      **Show tools** button (☰) or a swipe in from the left edge; choosing a tool closes it.
      Without window buttons (remote and touch devices) the header doesn't reserve their room,
      and it keeps clear of the notch and status bar (`safe-area-inset-*`).
-   - A plugin's tabs, and Settings' tabs, move from the header to a bar along the bottom
-     (`MobileTabBar`): icon over the screen title, the chosen tab's icon in a selection-color
-     pill, clear of the home indicator. The header keeps the tool's name and the pane actions.
+   - A plugin's header tabs move to a bar along the bottom (`MobileTabBar`): icon over the
+     screen title, the chosen tab's icon in a selection-color pill, clear of the home indicator.
+     The header keeps the tool's name and the pane actions.
+   - Sidebar tabs (Settings, and plugins with `"tabs": "sidebar"`) become a list instead
+     (`TabList` in `components/tab-sidebar.tsx`), like iOS Settings: the tool's route without a
+     screen (`#/toolbelt`, `#/<plugin>`) shows its tabs as rows, and choosing one opens that
+     route with the screen as a page whose header has a back button and the tab's name. A swipe
+     in from the left edge on such a page goes back to the list (`useEdgeBack`); on the list, it
+     brings in the tools sheet as usual.
      The bar publishes its height as `--mobile-tab-bar`, which toasts and the install card sit
      above.
    - While the content scrolls down (24 px in one go), the header slides up and the tab bar

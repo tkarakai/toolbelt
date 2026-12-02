@@ -1,6 +1,7 @@
 # SDK changelog
 
 ## Unreleased
+- `Manifest.tabs` (`"header" | "sidebar"`): `sidebar` shows a plugin's screen tabs as a column beside the content, like ToolBelt's Settings; on a phone they become a list that opens each screen as a page. ToolBelt 0.16.0 or newer; older hosts ignore it and show header tabs. Manifests with any other value are refused. See docs/plugins.md, "Manifest".
 
 ## 0.12.0 — 2026-12-01
 - Add `ui.recurrence-field`: a `recurrence` form field holding a repeat rule (`Recurrence`: `freq`, `interval`, `byDay` with optional `nth`, `byMonthDay`, `byMonth`, `bySetPos`, `until` or `count`), or `null` with `none`. Its editor reads typed rules and builds them with controls, and previews the next dates from the field's `anchor`; the `field` event sends the rule once the editor closes with a change. Hosts without the capability refuse the field: check `ctx.capabilities.has("ui.recurrence-field")`.
