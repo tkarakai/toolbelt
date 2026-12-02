@@ -67,7 +67,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { RailContext, RailMarks, type RailPlace } from "./Rail";
+import { RailContext, RailMarks, subFieldPlaces, type RailPlace } from "./Rail";
 
 // xterm.js is large and few surfaces show a terminal: Terminal.tsx is its own chunk, loaded on first use.
 const TerminalView = lazy(() => import("./Terminal").then((m) => ({ default: m.TerminalView })));
@@ -3453,8 +3453,8 @@ function Form({ node, emit }: { node: Extract<Node, { type: "form" }>; emit: Emi
 	return <Frozen>{node.appearance === "inline" ? <InlineForm node={node} emit={emit} /> : <BoxedForm node={node} emit={emit} />}</Frozen>;
 }
 
-/** A sub-field's label (`indent`): set in beside a dim guide line, which joins its neighbors'. */
-const SUB_LABEL = "relative pl-3 before:absolute before:top-0 before:-bottom-px before:left-1 before:w-px before:bg-border";
+/** A sub-field's label (`indent`): on a rail like History's, each a dot, the line joining a run of them. */
+const SUB_LABEL = "relative pl-7";
 
 /**
  * A drawer's property sheet: labels in a narrow column, controls drawn like text until hovered
@@ -3463,9 +3463,10 @@ const SUB_LABEL = "relative pl-3 before:absolute before:top-0 before:-bottom-px 
 function InlineForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit: Emit }) {
 	const change = (field: Field, value: FieldValue) => emit("field", fieldEvent(node.id, field, value));
 	const marks = useContext(Marks);
+	const subs = subFieldPlaces(node.fields);
 	return (
 		<div data-inline-form className="grid grid-cols-[minmax(4.5rem,max-content)_minmax(0,1fr)] items-start gap-x-3 gap-y-px">
-			{node.fields.map((f) => {
+			{node.fields.map((f, i) => {
 				const id = `${node.id}-${f.id}`;
 				// FieldControl marks itself; the inline-only controls are marked here.
 				const mark = markAt(marks, (at) => "field" in at && at.form === node.id && at.field === f.id);
@@ -3490,7 +3491,8 @@ function InlineForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emi
 				return (
 					<Fragment key={f.id}>
 						{/* The sheet has no room for descriptions: one shows on the label's hover. */}
-						<label htmlFor={id} title={f.description} className={cn("flex min-h-8 items-center truncate text-xs text-muted-foreground", f.indent && SUB_LABEL)}>
+						<label htmlFor={id} title={f.description} className={cn("flex min-h-8 items-center truncate text-xs text-muted-foreground", subs[i] && SUB_LABEL)}>
+							{subs[i] && <RailMarks {...subs[i]!} gap="-bottom-px" />}
 							{f.label}
 						</label>
 						<div data-pane-id={f.id} className={cn("flex min-h-8 min-w-0 items-center *:max-w-full", f.type === "tags" && "py-0.5")}>
@@ -3548,8 +3550,22 @@ function HeadingField({ id, field, onChange }: { id: string; field: Extract<Fiel
 
 function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit: Emit }) {
 	const change = (field: Field, value: FieldValue) => emit("field", fieldEvent(node.id, field, value));
-	const label = (f: Field, className?: string) =>
-		GROUP_LABEL.has(f.type) ? <div className={cn("text-sm font-medium", className)}>{f.label}</div> : <Label htmlFor={`${node.id}-${f.id}`} className={className}>{f.label}</Label>;
+	const subs = subFieldPlaces(node.fields);
+	// A sub-field's label carries its piece of the rail (the dialog's rows are 1rem apart).
+	const label = (f: Field, className?: string, sub?: RailPlace | null) => {
+		const rail = sub && <RailMarks {...sub} gap="-bottom-4" />;
+		return GROUP_LABEL.has(f.type) ? (
+			<div className={cn("text-sm font-medium", className)}>
+				{rail}
+				{f.label}
+			</div>
+		) : (
+			<Label htmlFor={`${node.id}-${f.id}`} className={className}>
+				{rail}
+				{f.label}
+			</Label>
+		);
+	};
 	const floating = useContext(FloatingSurface);
 	const inDialog = useContext(InDialog);
 	if (floating && !inDialog)
@@ -3609,7 +3625,7 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 							</div>
 						) : (
 							<div key={f.id} className="contents">
-								{label(f, cn("sm:flex sm:min-h-8 sm:items-center sm:self-start sm:leading-snug sm:break-words", f.type === "textarea" && "sm:items-start sm:pt-2", f.indent && SUB_LABEL))}
+								{label(f, cn("sm:flex sm:min-h-8 sm:items-center sm:self-start sm:leading-snug sm:break-words", f.type === "textarea" && "sm:items-start sm:pt-2", subs[node.fields.indexOf(f)] && SUB_LABEL), subs[node.fields.indexOf(f)])}
 								<AutoFocus on={!!f.autofocus} className="min-w-0 space-y-1.5">
 									<div className={cn("flex min-h-8 items-center *:max-w-full", f.type === "textarea" && "*:w-full", (f.type === "tags" || f.type === "color") && "py-1", f.type === "options" && "self-start")}>
 										<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} fill />
