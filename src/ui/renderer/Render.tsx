@@ -3437,6 +3437,9 @@ function Form({ node, emit }: { node: Extract<Node, { type: "form" }>; emit: Emi
 	return <Frozen>{node.appearance === "inline" ? <InlineForm node={node} emit={emit} /> : <BoxedForm node={node} emit={emit} />}</Frozen>;
 }
 
+/** A sub-field's label (`indent`): set in beside a dim guide line, which joins its neighbors'. */
+const SUB_LABEL = "relative pl-3 before:absolute before:top-0 before:-bottom-px before:left-1 before:w-px before:bg-border";
+
 /**
  * A drawer's property sheet: labels in a narrow column, controls drawn like text until hovered
  * or focused (see `[data-inline-form]` in index.css), each field committing on its own.
@@ -3470,7 +3473,8 @@ function InlineForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emi
 					);
 				return (
 					<Fragment key={f.id}>
-						<label htmlFor={id} className="flex min-h-8 items-center truncate text-xs text-muted-foreground">
+						{/* The sheet has no room for descriptions: one shows on the label's hover. */}
+						<label htmlFor={id} title={f.description} className={cn("flex min-h-8 items-center truncate text-xs text-muted-foreground", f.indent && SUB_LABEL)}>
 							{f.label}
 						</label>
 						<div data-pane-id={f.id} className={cn("flex min-h-8 min-w-0 items-center *:max-w-full", f.type === "tags" && "py-0.5")}>
@@ -3589,7 +3593,7 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 							</div>
 						) : (
 							<div key={f.id} className="contents">
-								{label(f, cn("sm:flex sm:min-h-8 sm:items-center sm:self-start sm:leading-snug sm:break-words", f.type === "textarea" && "sm:items-start sm:pt-2"))}
+								{label(f, cn("sm:flex sm:min-h-8 sm:items-center sm:self-start sm:leading-snug sm:break-words", f.type === "textarea" && "sm:items-start sm:pt-2", f.indent && SUB_LABEL))}
 								<AutoFocus on={!!f.autofocus} className="min-w-0 space-y-1.5">
 									<div className={cn("flex min-h-8 items-center *:max-w-full", f.type === "textarea" && "*:w-full", (f.type === "tags" || f.type === "color") && "py-1", f.type === "options" && "self-start")}>
 										<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} fill />
@@ -3789,8 +3793,18 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 	const contentId = useId();
 	// Drawer sections key children by id, boxes by position (as before collapsing existed).
 	const children = node.children.map((c, i) => <Render key={paneRow !== undefined ? ((c as { id?: string }).id ?? `${c.type}${i}`) : i} node={c} emit={emit} />);
-	// In a drawer, a card is a titled section, not a box.
+	// In a drawer, a card is a titled section, not a box, its content set in beside a dim line
+	// where History's and Updates' timelines draw theirs (they keep their own).
 	if (paneRow !== undefined) {
+		const ruled = !node.children.some((c) => c.type === "history" || c.type === "timeline");
+		const body = ruled ? (
+			<div data-section-body className="relative space-y-2 pl-7">
+				<span aria-hidden className="absolute top-0 bottom-0 left-[0.6875rem] w-px bg-border" />
+				{children}
+			</div>
+		) : (
+			children
+		);
 		const titleClass = "text-[11px] font-medium tracking-wide text-muted-foreground uppercase";
 		return (
 			<section className={cn(!collapsible && "space-y-2")} data-pane-id={node.id}>
@@ -3827,10 +3841,10 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 				)}
 				{collapsible ? (
 					<CardCollapse id={contentId} open={open} className="space-y-2 pt-2">
-						{children}
+						{body}
 					</CardCollapse>
 				) : (
-					children
+					body
 				)}
 				{dialog}
 			</section>

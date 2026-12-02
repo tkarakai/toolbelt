@@ -741,6 +741,12 @@ export type Field = (
 	 * another), instead of the dialog's first field. Older hosts ignore it.
 	 */
 	autofocus?: boolean;
+	/**
+	 * A sub-field of the field before it (a repeat's "Counts from" under its "Repeats"): its
+	 * label is indented beside a dim guide line, in a drawer's property sheet and in dialogs.
+	 * Older hosts ignore it.
+	 */
+	indent?: boolean;
 };
 
 /**

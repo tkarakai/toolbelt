@@ -1219,6 +1219,10 @@ field, and when the plugin swaps one form for another in an open dialog (an "edi
 form replacing a composer). Give swapped-in fields ids of their own so they mount fresh. Older
 hosts ignore it.
 
+Any field can set `indent: true` to read as a sub-field of the one before it (a repeat's
+"Counts from" under "Repeats"): its label is set in beside a dim guide line, in a drawer's
+property sheet and in dialogs. Older hosts ignore it.
+
 ### Date and time picker
 
 The `datetime` field reads its value in words on a button ("Fri, Nov 20 · 2:30 PM", with
@@ -1544,7 +1548,9 @@ details drawer, so the row can be edited where it's shown instead of in a dialog
 slim bar shows the row's first action group as icon buttons (with their keys in the tooltips)
 and every action in a ⋯ menu. Events from nodes in the pane carry the row's id as `rowId`,
 including `field` events, so a form can keep a stable id. A `card` in a pane is drawn as a
-titled section without a box; its actions also carry the row's id. Key nodes by `id`: a node
+titled section without a box, its content set in beside a dim vertical line where a `history`
+or `timeline` draws its own (a section holding one of those keeps that line instead); its
+actions also carry the row's id. Key nodes by `id`: a node
 that keeps its id keeps its state (and focus) across renders even when nodes before it come
 and go.
 
@@ -1553,7 +1559,8 @@ that read as text until hovered or focused, and each field committing on its own
 on ↵ or leaving, pickers on a pick). A field with an empty `label` spans the width. A `text`
 field with `heading: true` is drawn as the title, large and wrapping; Esc puts it back. A
 Markdown `textarea` shows the formatted text (or its placeholder) and turns into an editor on
-click, ↵ or Space; leaving it or ⌘↵ commits, Esc puts the text back.
+click, ↵ or Space; leaving it or ⌘↵ commits, Esc puts the text back. The sheet has no room for
+descriptions: a field's `description` shows when the pointer rests on its label.
 
 Keyboard: → on a row with a pane moves the keyboard into the drawer (its first control),
 opening the drawer when it's closed. Esc anywhere in the drawer goes back to the table, unless a
