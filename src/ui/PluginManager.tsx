@@ -108,6 +108,9 @@ const FILTERS: { id: PluginFilter; label: string }[] = [
   { id: "disabled", label: "Disabled" },
   { id: "local", label: "Local" },
 ];
+/** While another action runs, these buttons stay focusable (so a keyboard user's place isn't lost)
+ *  but look disabled; their actions go through `run`, which ignores them until it's free. */
+const BUSY = "aria-disabled:cursor-default aria-disabled:opacity-50";
 const FAILURE_LOG = /· (?:failed|quarantined|Update check failed|Runtime failure)\b/i;
 /** The Installed tab of Settings → Plugins: the plugin list, its checks and the Add plugin dialog. */
 export function PluginManager({
@@ -145,6 +148,20 @@ export function PluginManager({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<PluginFilter>("all");
   const search = useRef<HTMLInputElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  // ↑/↓ (Home/End) move between plugins, → expands and ← collapses, as in a tree.
+  const toggles = () => [...(root.current?.querySelectorAll<HTMLButtonElement>("[data-plugin-toggle]") ?? [])];
+  const rowKeys = (e: React.KeyboardEvent<HTMLButtonElement>, id: string) => {
+    if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    const all = toggles(), at = all.indexOf(e.currentTarget);
+    const go = (i: number) => { e.preventDefault(); all[Math.max(0, Math.min(all.length - 1, i))]?.focus(); };
+    if (e.key === "ArrowDown") go(at + 1);
+    else if (e.key === "ArrowUp") { if (at === 0) { e.preventDefault(); search.current?.focus(); } else go(at - 1); }
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(all.length - 1);
+    else if (e.key === "ArrowRight" && !expanded.has(id)) { e.preventDefault(); toggle(id); }
+    else if (e.key === "ArrowLeft" && expanded.has(id)) { e.preventDefault(); toggle(id); }
+  };
   // "/" jumps to the search field, as in the plugin screens' lists.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -208,6 +225,8 @@ export function PluginManager({
   async function run(action: () => Promise<void>) {
     if (locked.current) return;
     locked.current = true;
+    // Where the keyboard was: put it back if the action's re-render dropped it.
+    const before = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     setBusy(true);
     setError("");
     setLookupFailure(undefined);
@@ -227,6 +246,11 @@ export function PluginManager({
     } finally {
       locked.current = false;
       if (mounted.current) setBusy(false);
+      requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (!before?.isConnected || document.querySelector('[role="dialog"]')) return;
+        if (!now || now === document.body || !root.current?.contains(now)) before.focus({ preventScroll: true });
+      });
     }
   }
   const dismissCandidate = () => {
@@ -237,6 +261,7 @@ export function PluginManager({
     setCandidate(undefined);
   };
   const review = (source: string, tag?: string, pre = prerelease) => {
+    if (locked.current) return;
     dismissCandidate();
     void run(async () => {
       const c = await adapter.resolve({
@@ -319,7 +344,7 @@ export function PluginManager({
       <article key={p.id} aria-label={p.manifest.name} style={fresh.has(p.id) ? enterStyle : undefined}
         className={cn("min-w-0 overflow-hidden border-x border-b bg-card transition-[margin,border-radius] duration-200 ease-out motion-reduce:transition-none", starts && "rounded-t-xl border-t", ends && "rounded-b-xl", starts && index > 0 && "mt-2", (open || ends) && "shadow-sm", fresh.has(p.id) && ENTERING)}>
         <div className={cn("flex min-w-0 items-center gap-1 py-1.5 pl-2 pr-2 transition-colors duration-200 sm:pl-3 hover:bg-accent/50", open && "bg-accent/30")}>
-          <button type="button" aria-expanded={open} aria-controls={`plugin-details-${p.id}`} onClick={() => toggle(p.id)}
+          <button type="button" data-plugin-toggle aria-expanded={open} aria-controls={`plugin-details-${p.id}`} onClick={() => toggle(p.id)} onKeyDown={e => rowKeys(e, p.id)}
             className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-1 pr-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none", open && "rotate-90")} aria-hidden="true"/>
             <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted/40"><Icon name={p.manifest.icon} className="size-4"/></span>
@@ -334,9 +359,9 @@ export function PluginManager({
               <span className={cn("inline-flex items-center gap-1 text-xs", status.tone)}>{status.icon}{status.text}{!active && !checking && !p.local && p.updateCheckedAt && <span className="text-muted-foreground"> · {elapsedTime(Math.max(0, now - p.updateCheckedAt))}</span>}</span>
             </span>
           </button>
-          {p.availableVersion && !checking && <GitHubButton retryAt={state.schedule?.retryAt} size="sm" className="h-7 px-2 text-xs @xl:px-2.5" aria-label={`Update ${p.manifest.name}`} disabled={busy || active || retryAt > now} onClick={() => review(p.repo, undefined, p.channel === "prerelease")}><Download/><span className="hidden @xl:inline">Update</span></GitHubButton>}
-          {p.local ? <span className="size-8 shrink-0" aria-hidden="true"/> : <GitHubButton retryAt={state.schedule?.retryAt} hint="Check for updates" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Check ${p.manifest.name} for updates`} disabled={busy || checking || active || !adapter.checkUpdate || retryAt > now} onClick={() => checkOne(p)}>{checking ? <Loader2 className="animate-spin"/> : <RotateCw/>}</GitHubButton>}
-          <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Actions for ${p.manifest.name}`} title="Plugin actions" disabled={busy || active}><MoreHorizontal/></Button></DropdownMenuTrigger>
+          {p.availableVersion && !checking && <GitHubButton retryAt={state.schedule?.retryAt} size="sm" className={`${BUSY} h-7 px-2 text-xs @xl:px-2.5`} aria-label={`Update ${p.manifest.name}`} aria-disabled={busy || undefined} disabled={active || retryAt > now} onClick={() => review(p.repo, undefined, p.channel === "prerelease")}><Download/><span className="hidden @xl:inline">Update</span></GitHubButton>}
+          {p.local ? <span className="size-8 shrink-0" aria-hidden="true"/> : <GitHubButton retryAt={state.schedule?.retryAt} hint="Check for updates" variant="ghost" size="icon-sm" className={`${BUSY} text-muted-foreground`} aria-label={`Check ${p.manifest.name} for updates`} aria-disabled={busy || undefined} disabled={checking || active || !adapter.checkUpdate || retryAt > now} onClick={() => checkOne(p)}>{checking ? <Loader2 className="animate-spin"/> : <RotateCw/>}</GitHubButton>}
+          <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className={`${BUSY} text-muted-foreground`} aria-label={`Actions for ${p.manifest.name}`} title="Plugin actions" aria-disabled={busy || undefined} disabled={active} onPointerDown={e => { if (busy) e.preventDefault(); }} onKeyDown={e => { if (busy && ["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) e.preventDefault(); }}><MoreHorizontal/></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuItem onSelect={() => void run(() => adapter.enable(p.id, !p.enabled))}><Power/>{p.enabled ? "Disable" : "Enable"}</DropdownMenuItem>
               {development?.sources.some(s => s.id === p.id) && <DropdownMenuItem onSelect={() => setResetPlugin(p)}><Eraser/>Reset data…</DropdownMenuItem>}
@@ -353,7 +378,7 @@ export function PluginManager({
                 <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-6 gap-y-2 text-sm">
                   <dt className="text-muted-foreground">Status</dt>
                   <dd className="flex flex-wrap items-center gap-2">{statePill("md")}
-                    <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" aria-label={`Reload ${p.manifest.name}`} title="Reload plugin" disabled={busy || !p.enabled || outdated || !adapter.restart || active} onClick={() => void run(async () => {
+                    <Button variant="ghost" size="sm" className={`${BUSY} h-6 px-2 text-xs`} aria-label={`Reload ${p.manifest.name}`} title="Reload plugin" aria-disabled={busy || undefined} disabled={!p.enabled || outdated || !adapter.restart || active} onClick={() => void run(async () => {
                       setRestartingId(p.id);
                       try { await adapter.restart!(p.id); } finally { if (mounted.current) setRestartingId(undefined); }
                     })}>{restartingId === p.id && <Loader2 className="animate-spin"/>}Reload</Button>
@@ -374,14 +399,14 @@ export function PluginManager({
                     <p className={cn("flex items-center gap-2 text-sm font-medium", updateStatus.tone)}>{updateStatus.icon}{updateStatus.text}</p>
                     <p className="mt-0.5 text-sm text-muted-foreground">{p.updateCheckedAt ? <>Last checked <When at={p.updateCheckedAt} now={now}/></> : "ToolBelt checks GitHub for new releases every 6 hours."}</p>
                   </div>
-                  <GitHubButton retryAt={state.schedule?.retryAt} variant="outline" size="sm" disabled={busy || checking || active || !adapter.checkUpdate || retryAt > now} onClick={() => checkOne(p)}>{checking ? <Loader2 className="animate-spin"/> : <RotateCw/>}{checking ? "Checking…" : "Check for updates"}</GitHubButton>
+                  <GitHubButton retryAt={state.schedule?.retryAt} variant="outline" size="sm" className={BUSY} aria-disabled={busy || undefined} disabled={checking || active || !adapter.checkUpdate || retryAt > now} onClick={() => checkOne(p)}>{checking ? <Loader2 className="animate-spin"/> : <RotateCw/>}{checking ? "Checking…" : "Check for updates"}</GitHubButton>
                 </div>
                 {p.availableVersion && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-sky-500/20 bg-sky-500/5 p-3">
                   <div className="min-w-[min(12rem,100%)] flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2 text-sm font-medium">{updateCheckFailed(p) ? "Previously found update" : p.manifest.name} <span className="font-mono">{p.availableVersion}</span>{p.availableCommit && <span className="font-mono font-normal text-muted-foreground">({p.availableCommit.slice(0, 7)})</span>}<span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs font-normal", pillClass(p.availableChannel === "prerelease" ? "warning" : p.availableChannel === "stable" ? "info" : "muted"))}>{p.availableChannel === "prerelease" ? "Prerelease" : p.availableChannel === "stable" ? "Stable" : "Channel not recorded"}</span></div>
                     {p.availablePublishedAt && <p className="text-xs text-muted-foreground">Released <When at={p.availablePublishedAt} now={now} dateOnly/></p>}
                   </div>
-                  <GitHubButton retryAt={state.schedule?.retryAt} size="sm" disabled={busy || active || retryAt > now} onClick={() => review(p.repo, undefined, p.channel === "prerelease")}><Download/>Review and Update</GitHubButton>
+                  <GitHubButton retryAt={state.schedule?.retryAt} size="sm" className={BUSY} aria-disabled={busy || undefined} disabled={active || retryAt > now} onClick={() => review(p.repo, undefined, p.channel === "prerelease")}><Download/>Review and Update</GitHubButton>
                 </div>}
                 {outdated && <p className="text-sm text-muted-foreground">This version was made for an earlier ToolBelt, so ToolBelt doesn’t start it. Update it to use it; its data is kept.</p>}
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -419,14 +444,14 @@ export function PluginManager({
     );
   };
   return (
-    <div className="min-w-0 space-y-3">
+    <div ref={root} className="min-w-0 space-y-3">
         <ResetDataDialog plugin={resetPlugin} onClose={() => setResetPlugin(undefined)} />
         <section aria-label="Installed plugins" className="@container min-w-0 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1">
             <p className="min-w-[min(16rem,100%)] flex-1 text-sm text-muted-foreground">Each plugin is its own program. ToolBelt starts it and draws its screens. ToolBelt has no control over plugins.</p>
             <div className="flex flex-wrap items-center gap-2">
               {state.schedule?.lastChecked && <span className="hidden text-xs text-muted-foreground @md:inline">Last checked {elapsedTime(Math.max(0, now - state.schedule.lastChecked))}</span>}
-              <GitHubButton retryAt={state.schedule?.retryAt} hint={`Last checked: ${date(state.schedule?.lastChecked)}`} variant="outline" size="sm" className="h-7 text-xs" disabled={busy || !adapter.checkUpdates || !live.length || retryAt > now} onClick={checkAll}>{checkingAll ? <Loader2 className="animate-spin"/> : <RotateCw/>}{checkingAll ? "Checking…" : "Check all"}</GitHubButton>
+              <GitHubButton retryAt={state.schedule?.retryAt} hint={`Last checked: ${date(state.schedule?.lastChecked)}`} variant="outline" size="sm" className={`${BUSY} h-7 text-xs`} aria-disabled={busy || undefined} disabled={!adapter.checkUpdates || !live.length || retryAt > now} onClick={checkAll}>{checkingAll ? <Loader2 className="animate-spin"/> : <RotateCw/>}{checkingAll ? "Checking…" : "Check all"}</GitHubButton>
               <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setAdding(true)}><Plus/>Add plugin</Button>
             </div>
           </div>
@@ -437,7 +462,11 @@ export function PluginManager({
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative w-full sm:w-60">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true"/>
-                  <Input ref={search} type="search" data-view-control value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }}
+                  <Input ref={search} type="search" data-view-control value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => {
+                    // Esc clears the search, then leaves it, so the next Esc closes Settings; ↓ goes to the list.
+                    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (query) setQuery(""); else e.currentTarget.closest<HTMLElement>("[data-focus-region]")?.focus({ preventScroll: true }); }
+                    else if (e.key === "ArrowDown" && toggles().length) { e.preventDefault(); toggles()[0]!.focus(); }
+                  }}
                     placeholder="Search plugins" aria-label="Search plugins" aria-keyshortcuts="/" className="h-8 pl-8 pr-8 text-sm [&::-webkit-search-cancel-button]:hidden"/>
                   {!query && <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border px-1 font-mono text-[10px] text-muted-foreground" aria-hidden="true">/</kbd>}
                 </div>
