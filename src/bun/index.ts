@@ -31,6 +31,7 @@ import { PluginHost, configDir, type PersonActor } from "./host";
 import { VoiceRoutes } from "./voice-routes";
 import { ChangeJournal } from "./journal";
 import { History, MAINTENANCE_MS, historyRoute } from "./history";
+import { actorFilters } from "../shared/history";
 import { HistoryService, recordRestore } from "./history-service";
 import { forDevice } from "./history-node";
 import { EventRoutes } from "./event-routes";
@@ -415,7 +416,7 @@ function requestHandlers(view: () => View): RequestHandlers {
           return historyService.handle(request, actorOf(view()));
         },
         // Every person's screen pages a row's history; paired devices get it without Revert.
-        rowHistory: ({ plugin, surface, row, before }) => host.rowHistory(plugin, surface, row, typeof before === "number" ? before : undefined, remoteViews.has(view())),
+        rowHistory: ({ plugin, surface, row, before, actors }) => host.rowHistory(plugin, surface, row, typeof before === "number" ? before : undefined, remoteViews.has(view()), actorFilters(actors)),
         buildId: () => (remoteViews.has(view()) ? buildIdOf(remoteRoot) : null),
         setAppearance: ({ theme, mode }) => {
           settings = {

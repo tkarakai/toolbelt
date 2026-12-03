@@ -12,6 +12,7 @@ import type { HistoryDeclaration } from "../shared/protocol";
 import type { EventSettled } from "./host";
 import type { JournalEntry } from "./journal";
 import { RECORDS_CAP, RECORDS_FILE, RecordStore, recordsOf, type HistoryRecord, type NewRecord } from "./history-records";
+import type { HistoryActorCount, HistoryActorFilter } from "../shared/history";
 import { cloneData, differs, prune, PieceStore, type CutStats, type PruneResult, type RestoreRecordMark, type Snapshot, type SnapshotReason } from "./history-store";
 import type { RestoreActor, RestoreSource } from "./packages";
 
@@ -147,9 +148,15 @@ export class History {
 	}
 
 	/** A row's records, newest first (`history` nodes): none, without opening anything, when the plugin has no records yet. */
-	rowRecords(plugin: string, row: string, limit: number, before?: number): { records: HistoryRecord[]; more: boolean } {
+	rowRecords(plugin: string, row: string, limit: number, before?: number, actors?: readonly HistoryActorFilter[]): { records: HistoryRecord[]; more: boolean } {
 		if (!this.recordStores.has(plugin) && !existsSync(join(this.root, plugin, RECORDS_FILE))) return { records: [], more: false };
-		return this.records(plugin).byRow(row, { limit, ...(before !== undefined ? { before } : {}) });
+		return this.records(plugin).byRow(row, { limit, ...(before !== undefined ? { before } : {}), ...(actors?.length ? { actors } : {}) });
+	}
+
+	/** Who made a row's records, as filters name them, with how many each made; none, without opening anything, when the plugin has no records yet. */
+	rowActors(plugin: string, row: string): HistoryActorCount[] {
+		if (!this.recordStores.has(plugin) && !existsSync(join(this.root, plugin, RECORDS_FILE))) return [];
+		return this.records(plugin).rowActors(row);
 	}
 
 	private state(plugin: string): PluginState {

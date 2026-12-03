@@ -3,6 +3,7 @@
 import type { JournalBreak, JournalEntry } from "../bun/journal";
 import type { SnapshotReason } from "../bun/history-store";
 import type { HistoryRecord } from "../bun/history-records";
+import type { HistoryNodeRecord } from "./protocol";
 import { humanize } from "./humanize";
 
 export type { HistoryRecord };
@@ -153,6 +154,15 @@ export type RestorePreview = {
 
 export type RestoreResult = { ok: true; tx: string; migrated: boolean } | { ok: false; error: string };
 
+/** A page of a row's records as its `history` node shows them (`rowHistory`), and everyone who made any of the row's records, with how many. */
+export type RowHistoryPage = { records: HistoryNodeRecord[]; more: boolean; actors: HistoryActorCount[] };
+
+/** How many of a row's records one group made. */
+export type HistoryActorCount = { group: HistoryActorGroup; count: number };
+
+/** What a `rowHistory` caller sent as its Who filter, as filters: strings only, at most 50. */
+export const actorFilters = (value: unknown): HistoryActorFilter[] | undefined => (Array.isArray(value) ? (value.filter((v) => typeof v === "string").slice(0, 50) as HistoryActorFilter[]) : undefined);
+
 /** A page of records, newest first; `more`: older ones follow (page with `before`, a record id). */
 export type HistoryRecordsPage = { records: HistoryRecord[]; more: boolean };
 
@@ -182,20 +192,32 @@ export type HistoryResponse = HistoryOverview | HistoryEntriesPage | RestorePoin
 /** Cap choices Settings offers (bytes). */
 export const CAP_CHOICES = [256, 512, 1024, 2048, 5120, 10240].map((mb) => mb * 1024 ** 2);
 
+/** Who made a change, as far as a filter needs: a journal entry's actor or a record's (`HistoryNodeActor`). */
+export type FilteredActor = { kind: "person"; via: string } | { kind: "agent"; client: string };
+
+/** One of the groups a filter offers: the person on the Mac, paired devices, or one agent (by client name). */
+export type HistoryActorGroup = "you" | "devices" | `agent:${string}`;
+
 /** Who made an entry, as a filter would name them. */
-export function actorGroup(actor: HistoryEntry["actor"]): "you" | "devices" | `agent:${string}` {
+export function actorGroup(actor: FilteredActor): HistoryActorGroup {
 	if (actor.kind === "agent") return `agent:${actor.client}`;
 	return actor.via === "remote" ? "devices" : "you";
 }
 
-export function matchesActor(actor: HistoryEntry["actor"], filter: HistoryActorFilter | undefined): boolean {
+/** Groups in the order filters list them: you, paired devices, then agents by name. */
+export function sortActorGroups(groups: Iterable<HistoryActorGroup>): HistoryActorGroup[] {
+	const rank = (g: HistoryActorGroup) => (g === "you" ? 0 : g === "devices" ? 1 : 2);
+	return [...new Set(groups)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
+export function matchesActor(actor: FilteredActor, filter: HistoryActorFilter | undefined): boolean {
 	if (!filter || filter === "anyone") return true;
 	if (filter === "agents") return actor.kind === "agent";
 	return actorGroup(actor) === filter;
 }
 
 /** Whether an entry matches any of the filters (no filters: every entry). */
-export const matchesActors = (actor: HistoryEntry["actor"], filters: readonly HistoryActorFilter[] | undefined) => !filters?.length || filters.some((f) => matchesActor(actor, f));
+export const matchesActors = (actor: FilteredActor, filters: readonly HistoryActorFilter[] | undefined) => !filters?.length || filters.some((f) => matchesActor(actor, f));
 
 /** Bytes as people read them: 0 B, 12 KB, 3.4 MB, 1 GB. */
 export function formatBytes(n: number): string {

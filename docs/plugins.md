@@ -838,10 +838,12 @@ render: {
 `{ type: "history", row, id?, title?, empty? }`: `row` is the row's id as your records name it;
 `empty` is what it says when the row has none (default "No changes recorded yet."). ToolBelt fills
 the node before the tree goes anywhere (the window, the popover, paired devices and agents): a
-read-only timeline of the row's records, newest first, 20 at a time with **Show more**. Each shows
-when, who (You, a paired device's name, or the agent), the field and `from → to`, with sensitive
-values masked. A revert's records are marked as a revert, and a change put back since says
-"Reverted" and can't be reverted again. On the Mac, each revertible record has **Revert**, a ToolBelt action that never
+read-only timeline of the row's records, newest first under day headings, 20 at a time with
+**Show more**. Each is one line: a dot for who made it (you, a paired device, or an agent, named
+and counted in a legend above), the field, the new value and when, with sensitive values masked. A
+change's line opens to its old value above the new one. When more than one of them changed the
+row, the legend is a filter: picking actors shows only their changes. A revert's records are marked as a revert, and a change put back since says
+"Reverted" and can't be reverted again. On the Mac, each revertible record has **Revert** in its opened line, a ToolBelt action that never
 reaches your `onEvent`: it asks the person, then reverts the record as in "Records and revert" and
 shows the outcome, or your refusal's message. Paired devices show the timeline without Revert. The
 timeline updates when records change (a field edit appears once its 10 s journal window closes). The

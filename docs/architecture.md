@@ -715,10 +715,22 @@ timelines update without a render. Every destination gets the filled tree: the w
 popover as is; paired devices through `forDevice` (`index.ts` `treeFor`, the preview per
 connection), a copy made once per tree without `revertible`; agents through `snapshot`, read by
 `serialize.ts` (masked, newest first, pointing to `read_history` for older ones). The renderer
-(`renderer/HistoryTimeline.tsx`) draws a rail of records with who (`byWho`: You, the device's name,
-the agent's client), when and `recordText`; **Show more** asks `rowHistory` (every person's
-screen; `PluginHost.rowHistory` serves only rows the person's tree of that surface shows a history
-node for, without `revertible` for devices) and merges pages by id. **Revert** on a revertible
+(`renderer/HistoryTimeline.tsx`) draws a rail of records under day headings (Today, Yesterday, a
+date). A record is one line: its dot says who made it (`RailMarks`' `dot`: you solid, a paired
+device hollow, each agent a color of its own, every other one square), then the field, the new
+value and when (how long ago within six hours, else the time of day). A change's line opens to the
+old value, struck through, above the new one, joined by a curve in the gutter; opened, the line
+names only the field. A legend above names the dots with how many changes each actor made
+(`actorGroup`: you, paired devices, each agent, the groups History → Changes uses) and, when more
+than one changed the row and never in read-only mode, is the **Who** filter. Its choice is the
+renderer's state: loaded records filter at once, and when the row has older records than the node
+holds, the timeline asks `rowHistory` with `actors` for the filter's own pages from the newest
+record on (`RecordStore.byRow` reads the row's records in chunks of 200 until a page matches,
+since who made a record is JSON in its row). Every `rowHistory` answer carries `actors`, everyone
+who made any of the row's records with their counts (`RecordStore.rowActors`), so the legend
+counts and offers actors whose changes aren't loaded yet. **Show more** asks `rowHistory` (every
+person's screen; `PluginHost.rowHistory` serves only rows the person's tree of that surface shows
+a history node for, without `revertible` for devices) and merges pages by id. **Revert** on a revertible
 record (never in read-only mode) confirms, sends the `history` request's `revert` for that record
 and shows the outcome in place (the popover has no toasts): the plugin's refusal, or the host's
 ("…'s Title changed again since"). The history service refuses agents and paired devices whatever

@@ -18,7 +18,6 @@ import {
   type Declarations,
   type FormDeclaration,
   type HistoryDeclaration,
-  type HistoryNodeRecord,
   type PreviewMark,
   type RecordChange,
   type RevertRecord,
@@ -47,6 +46,7 @@ import type { PluginInfo, PluginState } from "../shared/plugin-state";
 import type { AgentMode } from "../shared/agents";
 import type { ChangeJournal } from "./journal";
 import type { History } from "./history";
+import type { HistoryActorFilter, RowHistoryPage } from "../shared/history";
 import { fillHistory, hasHistory, historyNodes, HISTORY_PAGE, withoutRevert, nodeRecord, type RowRecords } from "./history-node";
 import { checkEvent, isRefused, offerings, screenNames, undeclared, type ScreenNames } from "../shared/actions";
 import { humanize } from "../shared/humanize";
@@ -1743,14 +1743,16 @@ export class PluginHost {
   /**
    * Older records of a row whose `history` node the person's tree of `surface` shows ("Show more"):
    * `HISTORY_PAGE` records before record `before`, newest first, masked, without `revertible` for a
-   * paired device. Refused for a row the screen shows no `history` node for.
+   * paired device. `actors` (the timeline's Who filter) keeps only the records of those who match
+   * any of them. `actors` in the answer: everyone who made any of the row's records, for the filter's
+   * choices. Refused for a row the screen shows no `history` node for.
    */
-  rowHistory(plugin: string, surface: string, row: string, before: number | undefined, device: boolean): { records: HistoryNodeRecord[]; more: boolean } {
+  rowHistory(plugin: string, surface: string, row: string, before: number | undefined, device: boolean, actors?: readonly HistoryActorFilter[]): RowHistoryPage {
     const tree = this.plugins.get(plugin)?.trees.get(surface);
     if (!tree || !historyNodes(tree).some((n) => n.row === row)) throw new Error(`${plugin} shows no history for row ${JSON.stringify(row)} on ${surface}`);
-    const page = this.opts.history?.rowRecords(plugin, row, HISTORY_PAGE, before) ?? { records: [], more: false };
+    const page = this.opts.history?.rowRecords(plugin, row, HISTORY_PAGE, before, actors) ?? { records: [], more: false };
     const records = page.records.map(nodeRecord);
-    return { records: device ? withoutRevert(records) : records, more: page.more };
+    return { records: device ? withoutRevert(records) : records, more: page.more, actors: this.opts.history?.rowActors(plugin, row) ?? [] };
   }
 
   /** The latest tree of an instance with when it arrived, and how many viewers have it open. */

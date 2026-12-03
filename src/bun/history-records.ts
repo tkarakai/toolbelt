@@ -12,6 +12,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rm
 import { join } from "node:path";
 import type { Actor, EventSettled, FieldChange } from "./host";
 import type { JournalEntry } from "./journal";
+import { actorGroup, matchesActors, sortActorGroups, type HistoryActorCount, type HistoryActorFilter, type HistoryActorGroup } from "../shared/history";
 
 export const RECORDS_FILE = "records.sqlite";
 /** Records are kept this long (ms)… */
@@ -22,6 +23,8 @@ export const RECORDS_CAP = 100 * 1024 ** 2;
 export const MASK = "••••••";
 /** Records one page of a read returns, at most. */
 const MAX_PAGE = 500;
+/** Records read at a time while looking for those of the actors a filter names. */
+const SCAN_CHUNK = 200;
 
 /**
  * `field`: the host recorded a form field's change itself (its revert payload is the field's raw
@@ -247,14 +250,41 @@ export class RecordStore {
 		});
 	}
 
-	/** A row's records, newest first; `before` pages by record id. */
-	byRow(row: string, opts: { before?: number; limit?: number } = {}): { records: HistoryRecord[]; more: boolean } {
+	/** A row's records, newest first; `before` pages by record id. `actors`: only those any of the filters match. */
+	byRow(row: string, opts: { before?: number; limit?: number; actors?: readonly HistoryActorFilter[] } = {}): { records: HistoryRecord[]; more: boolean } {
 		const limit = Math.max(1, Math.min(MAX_PAGE, Math.floor(opts.limit ?? 20)));
 		return this.guard("read", { records: [], more: false }, (db) => {
-			const rows = db
-				.query<Row, Record<string, string | number>>(`SELECT * FROM records WHERE row = $row AND id < $before ORDER BY id DESC LIMIT $limit`)
-				.all({ row, before: opts.before ?? Number.MAX_SAFE_INTEGER, limit: limit + 1 });
-			return { records: rows.slice(0, limit).map((r) => recordOf(r, false)), more: rows.length > limit };
+			const query = db.query<Row, Record<string, string | number>>(`SELECT * FROM records WHERE row = $row AND id < $before ORDER BY id DESC LIMIT $limit`);
+			if (!opts.actors?.length) {
+				const rows = query.all({ row, before: opts.before ?? Number.MAX_SAFE_INTEGER, limit: limit + 1 });
+				return { records: rows.slice(0, limit).map((r) => recordOf(r, false)), more: rows.length > limit };
+			}
+			// Who made a record is JSON in its row, so matching reads the row's records in chunks
+			// until a page (and one more, for `more`) is found or they run out.
+			const found: HistoryRecord[] = [];
+			let before = opts.before ?? Number.MAX_SAFE_INTEGER;
+			while (found.length <= limit) {
+				const rows = query.all({ row, before, limit: SCAN_CHUNK });
+				for (const r of rows) {
+					const record = recordOf(r, false);
+					if (matchesActors(record.actor, opts.actors) && found.push(record) > limit) break;
+				}
+				if (rows.length < SCAN_CHUNK) break;
+				before = rows.at(-1)!.id;
+			}
+			return { records: found.slice(0, limit), more: found.length > limit };
+		});
+	}
+
+	/** Who made the row's records, as filters name them (`actorGroup`: you, paired devices, each agent), with how many each made. */
+	rowActors(row: string): HistoryActorCount[] {
+		return this.guard("read", [], (db) => {
+			const counts = new Map<HistoryActorGroup, number>();
+			for (const r of db.query<{ actor: string; n: number }, { row: string }>(`SELECT actor, COUNT(*) AS n FROM records WHERE row = $row GROUP BY actor`).all({ row })) {
+				const group = actorGroup(JSON.parse(r.actor) as Actor);
+				counts.set(group, (counts.get(group) ?? 0) + r.n);
+			}
+			return sortActorGroups(counts.keys()).map((group) => ({ group, count: counts.get(group)! }));
 		});
 	}
 
