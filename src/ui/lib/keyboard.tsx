@@ -137,7 +137,8 @@ export function useWindowKeys(handler: (e: KeyboardEvent) => void, { capture = f
 /**
  * One Tab stop for a group of controls (a toolbar, a radio group of cards, a menu-like list):
  * the current item is tabbable, arrows/Home/End move focus between items. `orientation: "grid"`
- * moves by geometry, for wrapping grids. `selectOnFocus` activates an item as focus reaches it
+ * is for wrapping grids: ↑/↓ move by geometry to the row above or below, ←/→ to the previous or
+ * next item in reading order, across row ends. `selectOnFocus` activates an item as focus reaches it
  * (radio groups). Returns the container's keydown handler.
  */
 export function useRovingFocus<T extends HTMLElement>(ref: RefObject<T | null>, { items = "[data-roving-item]", orientation = "vertical", loop = false, current = "[aria-checked=true], [aria-pressed=true], [aria-current=page], [aria-current=true], [data-active=true]", selectOnFocus = false }: { items?: string; orientation?: "vertical" | "horizontal" | "both" | "grid"; loop?: boolean; current?: string; selectOnFocus?: boolean } = {}) {
@@ -171,8 +172,8 @@ export function useRovingFocus<T extends HTMLElement>(ref: RefObject<T | null>, 
 		if (from < 0) return;
 		let to: number | null;
 		if (orientation === "grid") {
-			const dir = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" } as Record<string, Direction>)[e.key];
-			to = dir ? nearestInDirection(all.map((el) => el.getBoundingClientRect()), from, dir) : stepIndex(all.length, from, e.key, "both");
+			const dir = ({ ArrowUp: "up", ArrowDown: "down" } as Record<string, Direction>)[e.key];
+			to = dir ? nearestInDirection(all.map((el) => el.getBoundingClientRect()), from, dir) : stepIndex(all.length, from, e.key, "horizontal");
 		} else to = stepIndex(all.length, from, e.key, orientation, loop);
 		if (to === null) return;
 		e.preventDefault();
