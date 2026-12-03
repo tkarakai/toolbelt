@@ -1,4 +1,4 @@
-// Time ranges for filters (Settings → Agents → Activity): quick ranges relative to now, or a
+// Time ranges for filters (Settings → Agent Access → Activity): quick ranges relative to now, or a
 // From–To range of local dates and times. Pure, so tests can check them.
 
 export const TIME_PRESETS = [

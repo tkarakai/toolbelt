@@ -44,6 +44,19 @@ describe("parseManifest", () => {
 	});
 });
 
+describe("manifest tabs", () => {
+	const base = { id: "x", name: "X", entry: "index.js", protocol: 3, agent: { access: "none" }, screens: [{ id: "a", title: "A" }, { id: "b", title: "B" }] };
+	test("header or sidebar, or left out", () => {
+		expect(parseManifest({ ...base, tabs: "sidebar" }).tabs).toBe("sidebar");
+		expect(parseManifest({ ...base, tabs: "header" }).tabs).toBe("header");
+		expect(parseManifest(base).tabs).toBeUndefined();
+	});
+	test("anything else is refused", () => {
+		expect(() => parseManifest({ ...base, tabs: "bottom" })).toThrow("`tabs`");
+		expect(() => parseManifest({ ...base, tabs: true })).toThrow("`tabs`");
+	});
+});
+
 describe("splitLines", () => {
 	test("keeps the unfinished tail", () => {
 		expect(splitLines('{"a":1}\n{"b":2}\n{"c"')).toEqual({ lines: ['{"a":1}', '{"b":2}'], rest: '{"c"' });

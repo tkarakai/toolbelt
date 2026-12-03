@@ -1,5 +1,5 @@
 // The agent interface (docs/agent-interface.md): what AI agents may reach in ToolBelt, and what
-// Settings → Agents shows about them. Shared by the main process, the renderer and the CLI.
+// Settings → Agent Access shows about them. Shared by the main process, the renderer and the CLI.
 import type { Dialog, PreviewMark, Row } from "./protocol";
 
 /** How far agents may go with a plugin: hidden, read its screens, or also run its actions and fill its forms. */
@@ -165,7 +165,7 @@ export type ChangeApprovalOutcome = "none" | "grant" | "once" | "denied" | "time
 /** An audit entry as read back: `id` is its position in the log, the cursor for paging. */
 export type AuditRecord = AuditEntry & { id: number };
 
-/** What the person filters Settings → Agents → Activity by. Every part given must match; a
+/** What the person filters Settings → Agent Access → Activity by. Every part given must match; a
  *  list matches any of its values. */
 export type AuditFilter = {
 	/** Words that must all appear in the entry: operation (or its label), plugin, screen, agent, detail. */
@@ -337,7 +337,7 @@ export type AgentsState = {
 	plugins: AgentPlugin[];
 	sessions: AgentSession[];
 	/** The newest audit entries, newest first. */
-	/** The newest entries, unfiltered: Settings → Agents refreshes its activity when they change. */
+	/** The newest entries, unfiltered: Settings → Agent Access refreshes its activity when they change. */
 	audit: AuditRecord[];
 	/** Agents allowed to change the person's view, saved ones and this-session ones. */
 	grants: (ViewGrant & { session?: string })[];

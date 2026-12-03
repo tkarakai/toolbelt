@@ -25,17 +25,17 @@ notifications, mobile-specific plugin screens.
 | App wiring: remote views, allowed methods, navigation | `src/bun/index.ts` (remote access section) |
 | Browser connection: reconnects, heartbeat, visibility | `src/ui/lib/connection.ts`, `src/ui/lib/store.ts` |
 | Device detection, key hints | `src/ui/lib/device.ts`, `index.css` |
-| Narrow layout, touch gestures | `src/ui/App.tsx`, `components/mobile-tab-bar.tsx`, `lib/touch.ts`, `lib/hide-on-scroll.ts`, `hooks/use-mobile.ts`, `renderer/Render.tsx` |
+| Narrow layout, touch gestures | `src/ui/App.tsx`, `components/mobile-tab-bar.tsx`, `components/tab-sidebar.tsx`, `lib/touch.ts`, `lib/hide-on-scroll.ts`, `hooks/use-mobile.ts`, `renderer/Render.tsx` |
 | Connection banner, badge, service worker, install card | `src/ui/remote-client.tsx` |
 | Install help rules (device, browser, steps) | `src/ui/lib/install.ts` |
-| Settings → Remote Access | `src/ui/RemoteAccess.tsx` |
+| Settings → Remote Control | `src/ui/RemoteAccess.tsx` |
 | Web app shell | `src/ui/public/sw.js`, `manifest.webmanifest`, `index.html`, copies in `electrobun.config.ts` |
 
 ## Setup
 
 1. Install Tailscale on the Mac and the phone, sign both in to the same account, and enable
    MagicDNS and HTTPS certificates for the tailnet in the Tailscale admin console.
-2. In ToolBelt, open Settings → Remote Access, check the Tailscale rows, choose **Create
+2. In ToolBelt, open Settings → Remote Control, check the Tailscale rows, choose **Create
    Tailscale rule…** and confirm, then turn remote access on.
 3. Choose **Pair a device** and scan its QR code with the phone's camera. The page opens
    already paired and shows how to add ToolBelt to the home screen (on Android, an **Install
@@ -118,7 +118,7 @@ ToolBelt cannot check whether a device has a passcode; that, and the tailnet hyg
 the owner's responsibility.
 
 Everything is available remotely, including plugin installation, approvals, updates, Settings →
-Agents (turning agents on or off and each plugin's access) and the Remote Access tab itself. Remote connections get the same request handlers as a web view except
+Agents (turning agents on or off and each plugin's access) and the Remote Control tab itself. Remote connections get the same request handlers as a web view except
 `popoverLayout` (the native popover's geometry) and `development`: plugin development mode
 approves execution of local archives and stays on the Mac. `setShortcut` and `pauseShortcut`
 also stay: the global shortcut is the Mac's, and a connection lost while recording would leave
@@ -140,7 +140,7 @@ replacement.
   device can't let anyone else in. **Remove…** takes approval back from any device, including
   ones another device approved. Pairing proves possession of the Mac or of a paired device, not
   presence at the Mac.
-- **Showing a code.** **Pair a device** in Settings → Remote Access (enabled once the server
+- **Showing a code.** **Pair a device** in Settings → Remote Control (enabled once the server
   runs and the rule is ToolBelt's) starts a pairing: a six-digit code and a QR code linking to
   `…/?install#pair=<secret>`, a 256-bit one-time secret in the fragment, which browsers never
   send to the server. It lasts five minutes (`PAIRING_TTL_MS`); while the dialog is open, an
@@ -155,7 +155,7 @@ replacement.
   Devices paired meanwhile are listed in both views.
 - **Pairing.** Scanning the QR code is the pairing: the page takes the secret out of the address
   before the router reads it and pairs at once, with nothing to type. Otherwise the device shows
-  its pairing screen: three steps (open Settings → Remote Access on the Mac or a paired device,
+  its pairing screen: three steps (open Settings → Remote Control on the Mac or a paired device,
   choose **Pair a device** then **Type a code instead**, enter the code) above a six-tile code
   field. The field has focus at once, so the code can be typed or pasted right away, and a
   six-digit code pasted anywhere on the screen counts; iOS shows its keyboard only after a tap,
@@ -211,12 +211,12 @@ Tailscale-dependent is offered.
 
 Calling the CLI from another app can trigger a macOS privacy prompt with the App Store build,
 so ToolBelt runs it only while remote access is on (a status refresh every 30 seconds) or when
-the Remote Access tab reads or refreshes. Every call has a 15-second timeout. Tests inject a
+the Remote Control tab reads or refreshes. Every call has a 15-second timeout. Tests inject a
 fake runner and never touch a real Tailscale configuration.
 
 ## The Serve rule
 
-ToolBelt changes Tailscale's configuration only after the owner confirms, in the Remote Access
+ToolBelt changes Tailscale's configuration only after the owner confirms, in the Remote Control
 tab.
 
 - **Create.** With no rule on the port, the tab offers **Create Tailscale rule…**. The
@@ -248,7 +248,7 @@ or closing it twice doesn't change the host's count.
 Quitting ToolBelt leaves the rule with nothing to forward to; Tailscale answers 502 until
 ToolBelt runs again with remote access on. The service worker treats that as unreachable.
 
-## Settings → Remote Access
+## Settings → Remote Control
 
 - **Serve ToolBelt to your devices**: off by default. Off stops the server, closing every
   remote connection with the "off" close code; on starts it. Errors such as a port in use show
@@ -322,18 +322,25 @@ Plugins don't learn that a client is remote or touch-based, and the protocol doe
      **Show tools** button (☰) or a swipe in from the left edge; choosing a tool closes it.
      Without window buttons (remote and touch devices) the header doesn't reserve their room,
      and it keeps clear of the notch and status bar (`safe-area-inset-*`).
-   - A plugin's tabs, and Settings' tabs, move from the header to a bar along the bottom
-     (`MobileTabBar`): icon over the screen title, the chosen tab's icon in a selection-color
-     pill, clear of the home indicator. The header keeps the tool's name and the pane actions.
+   - A plugin's header tabs move to a bar along the bottom (`MobileTabBar`): icon over the
+     screen title, the chosen tab's icon in a selection-color pill, clear of the home indicator.
+     The header keeps the tool's name and the pane actions.
+   - Sidebar tabs (Settings, and plugins with `"tabs": "sidebar"`) become a list instead
+     (`TabList` in `components/tab-sidebar.tsx`), like iOS Settings: the tool's route without a
+     screen (`#/toolbelt`, `#/<plugin>`) shows its tabs as rows, and choosing one opens that
+     route with the screen as a page whose header has a back button and the tab's name. A swipe
+     in from the left edge on such a page goes back to the list (`useEdgeBack`); on the list, it
+     brings in the tools sheet as usual.
      The bar publishes its height as `--mobile-tab-bar`, which toasts and the install card sit
      above.
    - While the content scrolls down (24 px in one go), the header slides up and the tab bar
      down, giving their room to the content; scrolling up 12 px, reaching the top, a new tab or
      focus moving into a bar brings them back (`lib/hide-on-scroll.ts`, `SlideAway`). Content
      with little to scroll keeps them. Each bar's row collapses over 200 ms, so the content
-     grows as the bar moves out. When they come back with the content scrolled to within their
-     height of its end, it keeps its distance from the end as it shrinks (`keepsEnd`), so the
-     last rows end above the tab bar instead of behind where it reappears.
+     grows as the bar moves out. Within the bars' height of the content's end, scrolling up
+     doesn't bring them back (`nextChrome`): they would take their room from the last rows, and
+     iOS's bounce at the end scrolls up by itself. The last rows stay in view with no scroll
+     correction; scrolling up away from the end brings the bars back.
    - Switching tools and tabs on a touch screen replaces the history entry instead of adding
      one (`setHash` in `App.tsx`): phone tab bars don't stack up Back steps, and with no
      ToolBelt history iOS's own back swipe from the left edge (in Safari and in home-screen
@@ -452,7 +459,7 @@ Add); `**word**` is emphasis; a step's `hint` is a muted line under it.
 
 `InstallCard` shows this once per device at the bottom of the screen (dismissal is kept in
 local storage). The pairing QR code's link has `?install`, which shows it again on arrival and
-is removed from the address. Settings → Remote Access on the phone has a **This device** section
+is removed from the address. Settings → Remote Control on the phone has a **This device** section
 with the same help. In the installed app's first launch, the card instead offers the badge
 permission when the Mac has chosen badge plugins (iOS only asks from an installed app).
 

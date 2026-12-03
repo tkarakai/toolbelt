@@ -1,4 +1,4 @@
-// Settings → Remote Access (docs/remote-access.md): serve ToolBelt to the owner's other devices
+// Settings → Remote Control (docs/remote-access.md): serve ToolBelt to the owner's other devices
 // through Tailscale. The switch, Tailscale's status, the Serve rule, the address, paired devices
 // and the pairing dialog (code and QR code), the home-screen badge and the connected devices.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -22,7 +22,7 @@ import { pairingLink, validPort, type PairedDevice, type RemoteAccessRequest, ty
 const ADMIN_DNS = "https://login.tailscale.com/admin/dns";
 const ADMIN_MACHINES = "https://login.tailscale.com/admin/machines";
 /** Shown in confirmations made from a remote device that would cut its own connection. */
-const LOCKOUT = "You’re using ToolBelt from this device. It loses access until remote access is set up again at the Mac.";
+const LOCKOUT = "You’re using ToolBelt from this device. It loses access until remote control is set up again at the Mac.";
 
 type Confirmation = {
 	title: string;
@@ -49,7 +49,7 @@ async function run(request: RemoteAccessRequest, success?: string) {
 export function RemoteAccessSettings() {
 	const state = useRemoteAccess();
 	const [confirming, setConfirming] = useState<Confirmation | null>(null);
-	if (!state) return <p className="px-1 text-sm text-muted-foreground">Reading remote access…</p>;
+	if (!state) return <p className="px-1 text-sm text-muted-foreground">Reading remote control…</p>;
 	return (
 		<div className="space-y-8">
 			{!inApp && <ThisDeviceGroup />}
@@ -68,7 +68,7 @@ function AccessGroup({ state, confirm }: { state: RemoteAccessState; confirm: (c
 	const toggle = (next: boolean) => {
 		if (!next && remoteClient)
 			return confirm({
-				title: "Turn off remote access?",
+				title: "Turn off remote control?",
 				body: <>Every remote device disconnects. {LOCKOUT}</>,
 				confirm: "Turn off",
 				destructive: true,
@@ -77,7 +77,7 @@ function AccessGroup({ state, confirm }: { state: RemoteAccessState; confirm: (c
 		void run({ operation: "setEnabled", enabled: next });
 	};
 	return (
-		<SettingsGroup title="Remote access" description="Use ToolBelt and its plugins from your phone or tablet. Plugins keep running on this Mac; the other device is just another screen. Only devices signed in to your Tailscale account can connect.">
+		<SettingsGroup title="Remote control" description="Use ToolBelt and its plugins from your phone or tablet. Plugins keep running on this Mac; the other device is just another screen. Only devices signed in to your Tailscale account can connect.">
 			<SettingsRow
 				title="Serve ToolBelt to your devices"
 				description={
@@ -90,7 +90,7 @@ function AccessGroup({ state, confirm }: { state: RemoteAccessState; confirm: (c
 					)
 				}
 			>
-				<Switch checked={enabled} onCheckedChange={toggle} aria-label="Remote access" disabled={state.busy !== null} />
+				<Switch checked={enabled} onCheckedChange={toggle} aria-label="Remote control" disabled={state.busy !== null} />
 			</SettingsRow>
 			{enabled && state.url && state.rule.state === "ours" && <AddressRow url={state.url} reachable={state.reachable} />}
 			<PortRow state={state} confirm={confirm} />
@@ -191,7 +191,7 @@ function DevicesGroup({ state, confirm }: { state: RemoteAccessState; confirm: (
 			title="Devices"
 			description="Besides being signed in to your Tailscale account, each phone, tablet or browser pairs once, approved here on the Mac or from a device that’s already paired. A home-screen app pairs separately from its browser. Disconnect ends a session; Remove takes the approval back."
 			actions={
-				<Button size="sm" disabled={!ready} onClick={() => void start()} title={ready ? undefined : "Turn on remote access and create the Tailscale rule first"}>
+				<Button size="sm" disabled={!ready} onClick={() => void start()} title={ready ? undefined : "Turn on remote control and create the Tailscale rule first"}>
 					<KeyRound />
 					Pair a device
 				</Button>
@@ -200,7 +200,7 @@ function DevicesGroup({ state, confirm }: { state: RemoteAccessState; confirm: (
 			{state.paired.length ? (
 				state.paired.map((device) => <DeviceRow key={device.id} device={device} me={device.id === me} revoke={() => revoke(device)} />)
 			) : (
-				<div className="px-5 py-4 text-sm text-muted-foreground">No paired devices yet. {ready ? "Choose Pair a device and scan its code with your phone." : "Pairing needs remote access on and the Tailscale rule."}</div>
+				<div className="px-5 py-4 text-sm text-muted-foreground">No paired devices yet. {ready ? "Choose Pair a device and scan its code with your phone." : "Pairing needs remote control on and the Tailscale rule."}</div>
 			)}
 			<PairDialog state={state} open={open} close={close} />
 		</SettingsGroup>
@@ -482,7 +482,7 @@ function PortRow({ state, confirm }: { state: RemoteAccessState; confirm: (c: Co
 	const submit = () => {
 		if (!changed) return;
 		const ownRule = state.rule.state === "ours";
-		if (!ownRule && !remoteClient) return void run({ operation: "setPort", port }, `Remote access now uses port ${port}`);
+		if (!ownRule && !remoteClient) return void run({ operation: "setPort", port }, `Remote control now uses port ${port}`);
 		confirm({
 			title: `Use port ${port}?`,
 			body: (
@@ -617,7 +617,7 @@ function TailscaleGroup({ state, confirm }: { state: RemoteAccessState; confirm:
 													? "No"
 													: state.running
 														? "Not checked yet"
-														: "Turn on remote access to check"
+														: "Turn on remote control to check"
 									}
 									help={state.reachable === "no" ? state.reachError : undefined}
 								/>

@@ -15,11 +15,11 @@ owns its `running` terminal command and shell integration; ToolBelt does not ins
 implicitly. Plugins execute with your user privileges; process isolation is not a security
 sandbox.
 
-Settings → Remote Access serves ToolBelt to your phone or tablet through Tailscale, as a web
+Settings → Remote Control serves ToolBelt to your phone or tablet through Tailscale, as a web
 app you can add to the home screen. Plugins keep running on the Mac, and only devices signed in
 to your Tailscale account and paired (approved on the Mac or from a paired device) can connect. See [Remote access](docs/remote-access.md).
 
-Settings → Agents lets AI agents on this Mac, such as Claude Code, read your plugins' screens
+Settings → Agent Access lets AI agents on this Mac, such as Claude Code, read your plugins' screens
 through ToolBelt's MCP server or the `toolbelt` command, and, in plugins that allow it, make
 changes for you. You choose what each plugin shares and whether agents may act; changes ask you
 first on your ToolBelt screens unless you allow an agent to make them for a while. See
@@ -73,7 +73,7 @@ home. Stop only development processes you started; app development and builds sh
 - [Plugin authoring and updates](docs/plugins.md): SDK, manifest, packaging and releases.
 - [Plugin development mode](docs/plugin-development.md): testing unreleased plugin archives in ToolBelt.
 - [Remote access](docs/remote-access.md): using ToolBelt from a phone or tablet over Tailscale.
-- [Agent interface](docs/agent-interface.md): the MCP server, `toolbelt` CLI and Settings → Agents.
+- [Agent interface](docs/agent-interface.md): the MCP server, `toolbelt` CLI and Settings → Agent Access.
 - [Maintenance](docs/maintenance.md): checks, debugging and SDK/seed changes.
 - [Releases](docs/releases.md): exact app and SDK build/publish/recovery procedures.
 - [Agent instructions](AGENTS.md): working conventions and verification requirements.

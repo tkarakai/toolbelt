@@ -1392,7 +1392,7 @@ describe("agent socket", () => {
 		agents.stop();
 		const off = await cli("status");
 		expect(off.code).toBe(1);
-		expect(off.err).toContain("Settings → Agents");
+		expect(off.err).toContain("Settings → Agent Access");
 		server = undefined;
 	});
 });
@@ -1422,7 +1422,7 @@ describe("where the CLI and its setup commands point", () => {
 	});
 });
 
-describe("Settings → Agents commands", () => {
+describe("Settings → Agent Access commands", () => {
 	test("each agent gets add and remove commands; removing doesn't need ToolBelt", async () => {
 		const { connectCommands } = await import("../src/ui/lib/agent-commands");
 		const command = ["/Applications/Tool Belt.app/bun", "/app/cli/toolbelt.js", "--socket", "/x/agent.sock"];

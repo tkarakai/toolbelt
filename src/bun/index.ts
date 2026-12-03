@@ -252,7 +252,7 @@ const agents = createAgentInterface({
   profileRoot,
   cliScript: join(PATHS.RESOURCES_FOLDER, "app/cli/toolbelt.js"),
   bun: process.execPath,
-  // Paired remote devices are trusted like the Mac: they get Settings → Agents too.
+  // Paired remote devices are trusted like the Mac: they get Settings → Agent Access too.
   changed: (state) => views.forEach((v) => v.send.agentsState(state)),
   // What show_screen changes: the person's screens (the Mac's window and paired devices).
   person: {

@@ -13,7 +13,7 @@ import { HistoryScreen, HistorySettings } from "./History";
 // previous tab · F6 / ⇧F6 next and previous region (sidebar, header, content, drawer) · ⌘B sidebar ·
 // ⌘W closes the window (app menu). The shared rules live in lib/keyboard.tsx.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, Box, ChevronRight, ExternalLink, Check, FlaskConical, History as HistoryIcon, Menu, PanelLeft, RotateCw, Settings, X } from "lucide-react";
+import { ArrowLeft, Box, ChevronLeft, ChevronRight, ExternalLink, Check, FlaskConical, History as HistoryIcon, Menu, PanelLeft, RotateCw, Settings, X } from "lucide-react";
 import { defaultScreen, floatingOnly, PROTOCOL_VERSION, type Manifest } from "../shared/protocol";
 import { FloatingLayer, FloatingProvider, FloatingSidebarItems } from "./Floating";
 import type { PluginInfo } from "../shared/rpc";
@@ -39,6 +39,7 @@ import { ShortcutTooltip } from "@/components/shortcut-tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HeaderTab } from "./components/header-tab";
 import { MobileTabBar, SlideAway } from "./components/mobile-tab-bar";
+import { TabList, TabSidebar, edgeBack, useEdgeBack, type SidebarTab } from "./components/tab-sidebar";
 import { useHideOnScroll } from "@/lib/hide-on-scroll";
 import { useEdgeSwipe } from "@/lib/touch";
 import { RemoteAccessSettings } from "./RemoteAccess";
@@ -206,7 +207,7 @@ export default function App() {
 				) : route.plugin === HISTORY && !remoteClient ? (
 					<HistoryPage onClose={back} />
 				) : current && screen ? (
-					<PluginPane key={current.manifest.id} info={current} screen={screen} go={go} handoff={handoff?.plugin === current.manifest.id ? handoff : null} onHandoffApplied={() => setHandoff(null)} />
+					<PluginPane key={current.manifest.id} info={current} screen={screen} chosen={!!known(route.screen)} go={go} handoff={handoff?.plugin === current.manifest.id ? handoff : null} onHandoffApplied={() => setHandoff(null)} />
 				) : plugins.length || !pluginsKnown ? null : (
 					<div className="p-8"><h1 className="text-lg font-medium">Welcome to ToolBelt</h1><p className="my-3 text-muted-foreground">Install a plugin to get started.</p><Button onClick={()=>go(TOOLBELT)}>Manage plugins</Button></div>
 				)}
@@ -220,7 +221,13 @@ export default function App() {
 /** Narrow screens: a swipe in from the left edge brings in the tools sheet. */
 function MobileGestures() {
 	const { isMobile, openMobile, setOpenMobile } = useSidebar();
-	useEdgeSwipe(() => !overlayOpen() && setOpenMobile(true), isMobile && !openMobile);
+	// A tab's page goes back to its list first (`useEdgeBack`); the next swipe brings the sheet.
+	useEdgeSwipe(() => {
+		if (overlayOpen()) return;
+		const back = edgeBack();
+		if (back) back();
+		else setOpenMobile(true);
+	}, isMobile && !openMobile);
 	return null;
 }
 
@@ -296,7 +303,7 @@ function AppSidebar({ plugins, current, go: navigate, width, onResize }: { plugi
 				</SidebarGroup>
 			</SidebarContent>
 			<SidebarFooter className={cn(isMobile && "pb-[max(env(safe-area-inset-bottom),0.5rem)]")}>
-				<FloatingSidebarItems row={row} active={isMobile ? "" : "bg-sidebar-accent"} />
+				<FloatingSidebarItems row={row} active={isMobile ? "" : "bg-sidebar-accent"} hints={hints} />
 				<SidebarMenu>
 					{development?.active ? <SidebarMenuItem>
 						<SidebarMenuButton tooltip={`Plugin development: ${development.profile}${development.sandbox ? " (sandbox)" : ""}`} onClick={() => go(TOOLBELT, "plugins")}className={cn(row, pillClass("warning"), "hover:bg-amber-500/25")}>
@@ -317,14 +324,18 @@ function AppSidebar({ plugins, current, go: navigate, width, onResize }: { plugi
 						</SidebarMenuButton>
 					</SidebarMenuItem>}
 					<SidebarMenuItem>
-						{/* ToolBelt's settings: just the cog and its shortcut. */}
+						{/* ToolBelt's settings: the cog, its name and its shortcut. */}
 						<ShortcutTooltip label={current === TOOLBELT ? "Settings" : "Open settings"} detail={update ? "Updates available" : undefined} keys="⌘," side={state === "collapsed" ? "right" : "top"} align={state === "collapsed" ? "center" : "start"}>
-							<SidebarMenuButton isActive={current === TOOLBELT} aria-label={update ? "ToolBelt settings, updates available" : "ToolBelt settings"} aria-keyshortcuts="Meta+,"onClick={() => go(TOOLBELT)} className={cn("relative w-full", isMobile && row, ACTIVE)}>
+							<SidebarMenuButton isActive={current === TOOLBELT} aria-label={update ? "ToolBelt settings, updates available" : "ToolBelt settings"} aria-keyshortcuts="Meta+,"onClick={() => go(TOOLBELT)} className={cn("relative w-full", row, ACTIVE)}>
 								{/* The menu button truncates its last span; keep the badge from being clipped. */}
-								<span className={cn("relative inline-flex shrink-0 overflow-visible!", isMobile ? "size-5" : "size-4")}><Settings className={isMobile ? "size-5" : "size-4"}/>{update && <UpdateIndicator className="absolute -right-1 -top-1" />}</span>
-								{isMobile && <span>Settings</span>}
+								<span className={cn("relative inline-flex shrink-0 overflow-visible!", isMobile ? "size-5" : "size-4")}><Settings className={isMobile ? "size-5" : "size-4"}/>{update && <UpdateIndicator className={cn("absolute -right-1 -top-1", hints && "group-data-[collapsible=icon]:hidden")} />}</span>
+								<span className="truncate">Settings</span>
 							</SidebarMenuButton>
 						</ShortcutTooltip>
+						{hints && <>
+							<SidebarMenuBadge className="group-has-[[data-active=true]]/menu-item:text-selected-foreground"><Kbd>⌘,</Kbd></SidebarMenuBadge>
+							<Kbd className="pointer-events-none absolute -top-1 -right-1 hidden h-4 min-w-4 px-1 text-[10px] group-data-[collapsible=icon]:inline-flex">,</Kbd>
+						</>}
 					</SidebarMenuItem>
 				</SidebarMenu>
 			</SidebarFooter>
@@ -387,15 +398,16 @@ function SidebarResize({ width, onResize, onCollapse, onExpand, collapsed }: { w
 }
 
 // ── plugin pane ──────────────────────────────────────────────────────────
-/** The bars that slide away on a phone: their combined natural height. */
-const barsHeight = (root: HTMLElement | null) => [...(root?.querySelectorAll<HTMLElement>("[data-hide-on-scroll] > div") ?? [])].reduce((sum, el) => sum + el.scrollHeight, 0);
+/** The bars that slide away on a phone: their combined natural height, also while hidden (a
+ *  hidden top bar is clipped from its top, so its row's own scrollHeight reads 0). */
+const barsHeight = (root: HTMLElement | null) => [...(root?.querySelectorAll<HTMLElement>("[data-hide-on-scroll] > div > *") ?? [])].reduce((sum, el) => sum + el.offsetHeight, 0);
 
 /** On a phone, the header slides away with scrolling; elsewhere it's just the header. */
 function MobileBar({ mobile, edge, hidden, onFocus, children }: { mobile: boolean; edge: "top" | "bottom"; hidden: boolean; onFocus: () => void; children: ReactNode }) {
 	return mobile ? <SlideAway edge={edge} hidden={hidden} onFocus={onFocus}>{children}</SlideAway> : <>{children}</>;
 }
 /** The pane's top bar. The whole bar drags the window, except its controls. */
-function PaneHeader({ manifest, children }: { manifest: Pick<Manifest, "name" | "icon">; children?: ReactNode }) {
+function PaneHeader({ manifest, back, children }: { manifest: Pick<Manifest, "name" | "icon">; /** a tab's page on a phone: back to the tab list (`TabList`) */ back?: { label: string; onBack: () => void }; children?: ReactNode }) {
 	const { state, isMobile } = useSidebar();
 	// Narrow screens show the sidebar as a sheet, opened from here; without window buttons
 	// (remote and touch devices) nothing needs their room.
@@ -403,7 +415,11 @@ function PaneHeader({ manifest, children }: { manifest: Pick<Manifest, "name" | 
 	const left = isMobile ? (windowButtons ? TRAFFIC_LIGHTS_END : 8) : collapsed ? TRAFFIC_LIGHTS_END - RAIL : 24;
 	return (
 		<header data-focus-region="header" onDoubleClick={zoomOnDoubleClick} className={cn("electrobun-webkit-app-region-drag flex min-w-0 shrink-0 items-center overflow-hidden border-b", isMobile ? "box-content h-13 gap-2 pt-[env(safe-area-inset-top)] pr-[max(env(safe-area-inset-right),0.5rem)]" : "h-12 gap-3 pr-6")} style={{ paddingLeft: isMobile && !windowButtons ? `max(env(safe-area-inset-left), ${left}px)` : left }}>
-			{collapsed && (
+			{back && isMobile ? (
+				<Button variant="ghost" size="icon" className="electrobun-webkit-app-region-no-drag -mr-1 text-muted-foreground" onClick={back.onBack} aria-label={`Back to ${back.label}`}>
+					<ChevronLeft />
+				</Button>
+			) : collapsed && (
 				<div className={isMobile ? "" : "-ml-1"}>
 					<CollapseButton />
 				</div>
@@ -420,12 +436,23 @@ function PaneHeader({ manifest, children }: { manifest: Pick<Manifest, "name" | 
 	);
 }
 
-function PluginPane({ info, screen, go, handoff, onHandoffApplied }: { info: PluginInfo; screen: string; go: (p: string, s?: string) => void; handoff: { selection: NavigationSelection; token: number } | null; onHandoffApplied: () => void }) {
+/** A screen's ⌘ shortcut: its own letter, else ⌥⌘ and its place. */
+const screenKeys = (s: Manifest["screens"][number], i: number) => (s.shortcut ? `⌘${s.shortcut.toUpperCase()}` : `⌥⌘${i + 1}`);
+
+function PluginPane({ info, screen, chosen, go, handoff, onHandoffApplied }: { info: PluginInfo; screen: string; /** the route names the screen (else a phone shows the tab list) */ chosen: boolean; go: (p: string, s?: string) => void; handoff: { selection: NavigationSelection; token: number } | null; onHandoffApplied: () => void }) {
 	const m = info.manifest;
 	const { isMobile } = useSidebar();
+	// `"tabs": "sidebar"`: a column of tabs beside the content; on a phone, a list of them that
+	// opens each as a page (components/tab-sidebar.tsx).
+	const sidebarTabs = m.tabs === "sidebar" && m.screens.length > 1;
+	const listing = isMobile && sidebarTabs && !chosen;
+	const paged = isMobile && sidebarTabs && chosen;
+	const tabs: SidebarTab[] = m.screens.map((s, i) => ({ id: s.id, label: s.title, icon: s.icon ?? "circle", keys: screenKeys(s, i) }));
+	const page = m.screens.find((s) => s.id === screen);
+	useEdgeBack(paged ? () => go(m.id) : null);
 	// On a phone, the header and tab bar slide away while the content scrolls down.
 	const root = useRef<HTMLDivElement>(null);
-	const { hidden: barsHidden, show: showBars } = useHideOnScroll(root, isMobile, `${m.id}/${screen}`, () => barsHeight(root.current));
+	const { hidden: barsHidden, show: showBars } = useHideOnScroll(root, isMobile, `${m.id}/${listing ? "" : screen}`, () => barsHeight(root.current));
     const development = useUpdateState()?.channel === "dev";
     const [actions, setActions] = useState<HTMLElement | null>(null);
 	// A new screen takes the keyboard when nothing else has it, so arrows scroll it at once (its
@@ -435,13 +462,13 @@ function PluginPane({ info, screen, go, handoff, onHandoffApplied }: { info: Plu
 	return (
 		<div ref={root} className={cn("flex h-dvh min-h-0 flex-col animate-in fade-in-0 duration-200", isMobile && "overflow-hidden")}>
 			<MobileBar edge="top" mobile={isMobile} hidden={barsHidden} onFocus={showBars}>
-			<PaneHeader manifest={m}>
+			<PaneHeader manifest={paged && page ? { name: page.title, icon: page.icon ?? m.icon } : m} back={paged ? { label: m.name, onBack: () => go(m.id) } : undefined}>
                 {development && <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">DEV</Badge>}
-				{m.screens.length > 1 && !isMobile && (
+				{m.screens.length > 1 && !isMobile && !sidebarTabs && (
 					<Tabs value={screen} onValueChange={(s) => go(m.id, s)} className="electrobun-webkit-app-region-no-drag min-w-0 shrink overflow-hidden">
 						<TabsList>
 							{m.screens.map((s, i) => (
-								<HeaderTab key={s.id} value={s.id} label={s.title} icon={s.icon && <Icon name={s.icon}/>} shortcut={s.shortcut ? `⌘${s.shortcut.toUpperCase()}` : `⌥⌘${i + 1}`} title={`${s.title}  ${s.shortcut ? `⌘${s.shortcut.toUpperCase()}` : `⌥⌘${i + 1}`}`}/>
+								<HeaderTab key={s.id} value={s.id} label={s.title} icon={s.icon && <Icon name={s.icon}/>} shortcut={screenKeys(s, i)} title={`${s.title}  ${screenKeys(s, i)}`}/>
 							))}
 						</TabsList>
 					</Tabs>
@@ -455,8 +482,11 @@ function PluginPane({ info, screen, go, handoff, onHandoffApplied }: { info: Plu
 				<div ref={setActions} className="electrobun-webkit-app-region-no-drag -mr-2 flex shrink-0 items-center gap-1 empty:hidden" />
 			</PaneHeader>
 			</MobileBar>
-			<div ref={pane} data-plugin-pane data-focus-region="content" tabIndex={0} role="region" aria-label={`${m.name} content`} className="min-h-0 flex-1 focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring">{info.state === "crashed" ? <Crashed info={info} go={go} /> : <PaneActionsContext.Provider value={actions}><Screen key={screen} plugin={m.id} surface={`screen:${screen}`} handoff={handoff} onHandoffApplied={onHandoffApplied} /></PaneActionsContext.Provider>}</div>
-			{isMobile && m.screens.length > 1 && <SlideAway edge="bottom" hidden={barsHidden} onFocus={showBars}><MobileTabBar hidden={barsHidden} label={`${m.name} tabs`} value={screen} onChange={(s) => go(m.id, s)} tabs={m.screens.map((s) => ({ id: s.id, label: s.title, icon: <Icon name={s.icon ?? "circle"} /> }))} /></SlideAway>}
+			<div className="flex min-h-0 flex-1">
+			{sidebarTabs && !isMobile && <TabSidebar label={`${m.name} tabs`} tabs={tabs} value={screen} onChange={(s) => go(m.id, s)} />}
+			<div ref={pane} data-plugin-pane data-focus-region="content" tabIndex={0} role="region" aria-label={`${m.name} content`} className={cn("min-h-0 min-w-0 flex-1 focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring", listing && "settings-scroll", paged && "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-4 motion-safe:duration-200")}>{listing ? <TabList label={`${m.name} tabs`} tabs={tabs} onChange={(s) => go(m.id, s)} /> : info.state === "crashed" ? <Crashed info={info} go={go} /> : <PaneActionsContext.Provider value={actions}><Screen key={screen} plugin={m.id} surface={`screen:${screen}`} handoff={handoff} onHandoffApplied={onHandoffApplied} /></PaneActionsContext.Provider>}</div>
+			</div>
+			{isMobile && m.screens.length > 1 && !sidebarTabs && <SlideAway edge="bottom" hidden={barsHidden} onFocus={showBars}><MobileTabBar hidden={barsHidden} label={`${m.name} tabs`} value={screen} onChange={(s) => go(m.id, s)} tabs={m.screens.map((s) => ({ id: s.id, label: s.title, icon: <Icon name={s.icon ?? "circle"} /> }))} /></SlideAway>}
 		</div>
 	);
 }
@@ -555,12 +585,12 @@ function HistoryPage({ onClose }: { onClose: () => void }) {
 }
 
 // ── ToolBelt's own page ──────────────────────────────────────────────────
-const SETTINGS_TABS: { id: string; label: string; short?: string; shortcut: string; icon: string }[] = [
+const SETTINGS_TABS: { id: string; label: string; shortcut: string; icon: string }[] = [
     {id: "appearance", label: "Appearance", shortcut: "a", icon: "palette"},
     {id: "keyboard", label: "Keyboard", shortcut: "k", icon: "keyboard"},
-    {id: "remote", label: "Remote Access", short: "Remote", shortcut: "r", icon: "smartphone"},
     {id: "plugins", label: "Plugins", shortcut: "p", icon: "puzzle"},
-    {id: "agents", label: "Agents", shortcut: "g", icon: "bot"},
+    {id: "remote", label: "Remote Control", shortcut: "r", icon: "smartphone"},
+    {id: "agents", label: "Agent Access", shortcut: "g", icon: "bot"},
     {id: "about", label: "About", shortcut: "i", icon: "info"},
 ];
 function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: () => void; section?: string }) {
@@ -575,7 +605,14 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
     useEffect(() => { if (!section) return; setTab(section === "updates" ? "about" : section === "tools" ? "plugins" : section === "keyboard-shortcut" ? "keyboard" : section || fallback); }, [section]);
 
     useEffect(() => { remember(tab); }, [tab]);
-    const { hidden: barsHidden, show: showBars } = useHideOnScroll(page, isMobile, tab, () => barsHeight(page.current));
+    const choose = (next: string) => { setTab(next); setHash(`#/toolbelt/${next}`); };
+    // The tabs are a second sidebar; on a phone, a list (#/toolbelt) that opens each tab as a page.
+    const listing = isMobile && !section;
+    const paged = isMobile && !!section;
+    const tabs: SidebarTab[] = SETTINGS_TABS.map(t => ({ id: t.id, label: t.label, icon: t.icon, keys: `⌘${t.shortcut.toUpperCase()}`, indicator: ((t.id === "plugins" && pluginUpdates) || (t.id === "about" && appUpdate)) ? <UpdateIndicator className="ring-0"/> : undefined }));
+    const current = SETTINGS_TABS.find(t => t.id === tab);
+    useEdgeBack(paged ? () => setHash("#/toolbelt") : null);
+    const { hidden: barsHidden, show: showBars } = useHideOnScroll(page, isMobile, listing ? "" : tab, () => barsHeight(page.current));
     const content = useRef<HTMLDivElement>(null);
     useEffect(() => { if (focusIsIdle(content.current)) content.current?.focus({ preventScroll: true }); }, [tab]);
     useEffect(() => {
@@ -587,7 +624,7 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
             if (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && !isTyping(e)) next = SETTINGS_TABS.find(t => t.shortcut === e.key.toLowerCase())?.id;
             if (e.metaKey && e.altKey && n >= 1 && n <= tabs.length) next = tabs[n - 1];
             else if (e.ctrlKey && e.key === "Tab") next = tabs[(tabs.indexOf(tab) + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length];
-            if (next) { e.preventDefault(); setTab(next); setHash(`#/toolbelt/${next}`); }
+            if (next) { e.preventDefault(); choose(next); }
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
@@ -601,17 +638,17 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
 	return (
 		<div ref={page} className={cn("flex h-dvh min-h-0 flex-col animate-in fade-in-0 slide-in-from-bottom-1 duration-200", isMobile && "overflow-hidden")}>
 			<MobileBar edge="top" mobile={isMobile} hidden={barsHidden} onFocus={showBars}>
-			<PaneHeader manifest={{ name: "Settings", icon: "settings" }}>
-                {!isMobile && <Tabs value={tab} onValueChange={next => { setTab(next); setHash(`#/toolbelt/${next}`); }} className="electrobun-webkit-app-region-no-drag min-w-0 shrink overflow-hidden">
-                    <TabsList aria-label="Settings tabs">{SETTINGS_TABS.map(t => <HeaderTab key={t.id} value={t.id} label={t.label} icon={<Icon name={t.icon}/>} shortcut={`⌘${t.shortcut.toUpperCase()}`} title={`${t.label} · ⌘${t.shortcut.toUpperCase()}`} indicator={((t.id === "plugins" && pluginUpdates) || (t.id === "about" && appUpdate)) ? <UpdateIndicator className="ring-0"/> : undefined}/>)}</TabsList>
-                </Tabs>}
+			<PaneHeader manifest={paged && current ? { name: current.label, icon: current.icon } : { name: "Settings", icon: "settings" }} back={paged ? { label: "Settings", onBack: () => setHash("#/toolbelt") } : undefined}>
                 <div data-window-drag-handle aria-hidden="true" className="electrobun-webkit-app-region-drag min-w-8 flex-1 self-stretch" />
 				<Button variant="ghost" size={isMobile ? "icon" : "icon-sm"} className={cn("electrobun-webkit-app-region-no-drag ml-auto text-muted-foreground", !isMobile && "-mr-2")} onClick={onClose} aria-label="Close settings" aria-keyshortcuts="Escape" title="Close  esc">
 					<X />
 				</Button>
 			</PaneHeader>
 			</MobileBar>
-			<div key={tab} ref={content} data-focus-region="content" className="settings-scroll min-h-0 flex-1 focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring" tabIndex={0} role="region" aria-label="Settings content">
+			<div className="flex min-h-0 flex-1">
+			{!isMobile && <TabSidebar label="Settings tabs" tabs={tabs} value={tab} onChange={choose} />}
+			<div key={listing ? "" : tab} ref={content} data-focus-region="content" className={cn("settings-scroll min-h-0 min-w-0 flex-1 focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring", paged && "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-4 motion-safe:duration-200")} tabIndex={0} role="region" aria-label="Settings content">
+				{listing ? <TabList label="Settings tabs" tabs={tabs} onChange={choose} /> :
 				<div className="mx-auto max-w-4xl space-y-8 px-4 py-5 md:px-6 md:py-8">
                     {tab === "plugins" && <PluginsTab />}
 
@@ -649,9 +686,9 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
 <Shortcut label="Dialogs: open a picker, tick a box, press a button" keys={["↵", "space"]} />
                             <Shortcut label="Close the window · quit ToolBelt" keys={["⌘W", "⌘Q"]} />
                     </div></SettingsGroup></>}
-				</div>
+				</div>}
 			</div>
-			{isMobile && <SlideAway edge="bottom" hidden={barsHidden} onFocus={showBars}><MobileTabBar hidden={barsHidden} label="Settings tabs" value={tab} onChange={next => { setTab(next); setHash(`#/toolbelt/${next}`); }} tabs={SETTINGS_TABS.map(t => ({ id: t.id, label: t.short ?? t.label, icon: <Icon name={t.icon}/>, indicator: ((t.id === "plugins" && pluginUpdates) || (t.id === "about" && appUpdate)) ? <UpdateIndicator className="ring-0"/> : undefined }))} /></SlideAway>}
+			</div>
 		</div>
 	);
 }

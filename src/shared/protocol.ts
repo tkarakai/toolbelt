@@ -261,6 +261,13 @@ export type Manifest = {
 	 * plugin may have none: it then lives only in its floating window.
 	 */
 	screens: { id: string; title: string; icon?: string; default?: boolean; shortcut?: string }[];
+	/**
+	 * Where the screens' tabs go when there are several: `header` (the default) along the top bar,
+	 * `sidebar` as a column beside the content, like Settings, for many screens or longer titles.
+	 * On a phone, `sidebar` tabs are a list that opens each screen as a page with a back button;
+	 * `header` tabs are a bar along the bottom. ToolBelt 0.16.0 or newer; older ones ignore it.
+	 */
+	tabs?: "header" | "sidebar";
 	/** The plugin offers a compact view in the menu bar popover. */
 	quickView?: boolean;
 	/**
@@ -279,7 +286,7 @@ export type Manifest = {
 	/**
 	 * How far AI agents may go with this plugin (docs/agent-interface.md): `none` hides it from agents,
 	 * `read` lets them read its screens, `act` is reserved for actions. Required. The person can
-	 * lower it in Settings → Agents.
+	 * lower it in Settings → Agent Access.
 	 */
 	agent: { access: "none" | "read" | "act" };
 };
@@ -1343,6 +1350,7 @@ export function parseManifest(json: unknown): Manifest {
             shortcuts.add(s.shortcut);
         }
     }
+	if (m.tabs !== undefined) need(m.tabs === "header" || m.tabs === "sidebar", "`tabs` must be header or sidebar");
 	if (m.protocol === PROTOCOL_VERSION || m.agent !== undefined)
 		need(
 			!!m.agent && typeof m.agent === "object" && ["none", "read", "act"].includes((m.agent as { access?: unknown }).access as string),

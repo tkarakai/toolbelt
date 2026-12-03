@@ -23,9 +23,9 @@ export function unmetRequirements(i: PluginInspection) {
 /** How the plugin's `agent.access` declaration reads to a person. */
 export function agentAccessText(access: PluginInspection["agentAccess"]) {
   if (access === "none") return { label: "Kept from agents", detail: "The plugin declares that agents may not see it." };
-  if (access === "read") return { label: "Read only", detail: "The plugin lets agents read its screens. You can lower this in Settings → Agents." };
+  if (access === "read") return { label: "Read only", detail: "The plugin lets agents read its screens. You can lower this in Settings → Agent Access." };
   if (access === "act") return { label: "Read and act", detail: "The plugin declares agents may act on it. ToolBelt currently allows reading only." };
-  return { label: "Not declared", detail: "Made before agent access existed, so it's hidden from agents unless you allow it in Settings → Agents." };
+  return { label: "Not declared", detail: "Made before agent access existed, so it's hidden from agents unless you allow it in Settings → Agent Access." };
 }
 
 function Check({ ok, children }: { ok: boolean; children: ReactNode }) {

@@ -7,7 +7,7 @@ export const REMOTE_DEFAULT_PORT = 47380;
 
 /** WebSocket close codes the client understands. */
 export const REMOTE_CLOSE = {
-	/** "Disconnect" in the Remote Access tab: stop reconnecting until the person asks. */
+	/** "Disconnect" in the Remote Control tab: stop reconnecting until the person asks. */
 	disconnected: 4001,
 	/** Remote access was turned off on the Mac. */
 	off: 4002,

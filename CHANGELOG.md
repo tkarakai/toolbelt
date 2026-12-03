@@ -8,6 +8,12 @@
 - The repeat field's Daily no longer offers weekday buttons, which narrowed "every 2 days" to the days that also fell on the picked weekdays. Pick days with Weekly. A daily rule that already has days shows them as **Only on**.
 - The History screen lists only changes: a pick a plugin didn't act on, such as choosing Snoozed in OnTrack's Workflow field (which only opens its dialog), no longer shows as a “Not handled” change. Agents reading history don't see them either.
 - A form field without a label is recorded under its id in words, such as “Due date” for `dueDate`, instead of the raw id.
+- On a phone, reaching the end of a screen no longer brings the header and tab bar back over its last rows, and the screen no longer jumps around to show them again. Near the end the bars stay hidden; scrolling up brings them back.
+- The sidebar's Settings item shows its name next to the cog.
+- Holding ⌘ shows the shortcuts of the sidebar's bottom items too: Settings (⌘,) and floating tools, such as ⌘J.
+- Settings' Remote Access tab is now Remote Control, and Agents is now Agent Access. Plugins comes right after Keyboard.
+- Settings' tabs are a second sidebar beside the page instead of a row in the header, each with its icon and name; holding ⌘ shows their shortcuts, like the tools. On a phone, Settings opens on a list of its tabs, and each opens as a page with a back button; a swipe in from the left edge goes back to the list, and another brings in the tools.
+- Plugins can show their screens' tabs the same way, with `"tabs": "sidebar"` in their manifest.
 
 ## 0.15.0 — 2026-12-01
 - A plugin can ask how something repeats with a repeat field: type it the way you say it ("every 2nd Tuesday", "every other Friday", "last business day of the month", "Dec 10 yearly"), or build it with controls for how often, which days and when it ends, and see the next dates it falls on before you close it.

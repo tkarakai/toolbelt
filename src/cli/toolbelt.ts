@@ -67,7 +67,7 @@ Environment:
                      session, from any shell. Agents running many commands: export it once,
                      set to something unique (TOOLBELT_SESSION=claude-$RANDOM).
 
-ToolBelt must be running with Settings → Agents → "Let agents use ToolBelt" on.
+ToolBelt must be running with Settings → Agent Access → "Let agents use ToolBelt" on.
 One shell's or script's commands are one session, pipes and $(…) included: act and fill share
 an acting copy, and its drafts, for 10 minutes after the last command.
 Exit codes: 1 when ToolBelt can't be reached, 2 when the call was refused, denied or failed or
@@ -144,7 +144,7 @@ function socketPath(flags: Args["flags"]) {
 }
 
 const UNREACHABLE = (path: string) =>
-	`ToolBelt isn't reachable at ${path}.\nIs ToolBelt running, with Settings → Agents → "Let agents use ToolBelt" on?`;
+	`ToolBelt isn't reachable at ${path}.\nIs ToolBelt running, with Settings → Agent Access → "Let agents use ToolBelt" on?`;
 
 /** A line-based connection to the agent socket. */
 async function connect(path: string, onLine: (line: string) => void, onClose: () => void) {
@@ -169,7 +169,7 @@ async function connect(path: string, onLine: (line: string) => void, onClose: ()
 }
 
 const RESTARTING =
-	"ToolBelt isn't reachable right now: it's restarting or quit, or agents were turned off in Settings → Agents. Try again in a few seconds; if it persists, ask the person to open ToolBelt and turn agents on.";
+	"ToolBelt isn't reachable right now: it's restarting or quit, or agents were turned off in Settings → Agent Access. Try again in a few seconds; if it persists, ask the person to open ToolBelt and turn agents on.";
 
 /**
  * `toolbelt mcp`: pipe stdio to the socket, after a hello line. When ToolBelt goes away (an

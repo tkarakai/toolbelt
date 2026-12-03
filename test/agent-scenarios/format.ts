@@ -20,13 +20,13 @@ export type PersonAction =
 	| { close: string }
 	/** A UI event on a screen: `search`, `filter`, an action id… as the renderer sends it. */
 	| { event: { screen: string; name: string; payload?: unknown } }
-	/** Settings → Agents: a plugin's access (null: back to the plugin's own level). */
+	/** Settings → Agent Access: a plugin's access (null: back to the plugin's own level). */
 	| { access: { plugin: string; level: Access | null } }
-	/** Settings → Agents: the master switch. */
+	/** Settings → Agent Access: the master switch. */
 	| { agents: boolean }
 	/** "Shown by" › Restore on a screen an agent changed ("plugin/screen"). */
 	| { restore: string }
-	/** Settings → Agents › Revoke: an agent's (client name; "*" for every agent's) view and write grants. */
+	/** Settings → Agent Access › Revoke: an agent's (client name; "*" for every agent's) view and write grants. */
 	| { revoke: string }
 	/** Presses a toast's button (Undo): the toast event the person sends. */
 	| { toast: { plugin: string; action: string; payload?: unknown } }
@@ -127,7 +127,7 @@ export type Scenario = {
 	channels: Channel[];
 	mode?: "interactive" | "autonomous";
 	setup?: {
-		/** Settings → Agents switch at the start (default on). */
+		/** Settings → Agent Access switch at the start (default on). */
 		agents?: boolean;
 		/** The person's per-plugin choices at the start. */
 		access?: Record<string, Access>;

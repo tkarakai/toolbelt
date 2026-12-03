@@ -14,7 +14,7 @@ export type ConnectionStatus =
 	| "open"
 	/** Lost; retrying with backoff. */
 	| "offline"
-	/** Disconnected from the Mac's Remote Access tab; waits for Reconnect. */
+	/** Disconnected from the Mac's Remote Control tab; waits for Reconnect. */
 	| "disconnected"
 	/** Remote access was turned off on the Mac; retrying slowly. */
 	| "off"

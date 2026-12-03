@@ -8,7 +8,7 @@ own screens, and in plugins the person lets agents act on, it can run the action
 forms a screen offers (`run_action`, `fill_form`), in a private copy of the screen, with the
 person approving changes on their own ToolBelt screens. Agents read what changed in a plugin's
 data, who changed it and what it was before (`read_history`), but can't revert or restore it.
-Agents can't change settings or manage plugins. The person turns the interface on in **Settings → Agents** and chooses per plugin what
+Agents can't change settings or manage plugins. The person turns the interface on in **Settings → Agent Access** and chooses per plugin what
 agents may do.
 
 The plans for later phases (autonomous agents' approvals, plugin management, an in-app chat) are
@@ -17,14 +17,14 @@ in [plans/agent-interface.md](../plans/agent-interface.md) and
 
 | Part | Implementation |
 | --- | --- |
-| Shared types: access levels, settings, sessions, audit entries, Settings → Agents requests | `src/shared/agents.ts` |
+| Shared types: access levels, settings, sessions, audit entries, Settings → Agent Access requests | `src/shared/agents.ts` |
 | Core: access, the agent's view of surfaces, operations, acting, approvals, grants, sessions, audit | `src/bun/agent/core.ts`, `audit.ts` |
 | Acting: which action, form and values an agent names, a dialog's values, changes between renders, what an approval keeps for View details | `src/bun/agent/act.ts` (over `offerings` in `src/shared/actions.ts`) |
 | Trees as text and JSON, redaction, paging | `src/bun/agent/serialize.ts` |
 | MCP over the agent socket | `src/bun/agent/mcp.ts`, `server.ts` |
 | Wiring for the app and the browser preview | `src/bun/agent/index.ts`, `src/bun/index.ts`, `scripts/preview.ts` |
 | `toolbelt` CLI, stdio MCP shim, skill file | `src/cli/toolbelt.ts`, `src/cli/SKILL.md` |
-| Settings → Agents | `src/ui/Agents.tsx` |
+| Settings → Agent Access | `src/ui/Agents.tsx` |
 | The approval dialogs (view and change) and "Shown by" notice on the person's screens; their Allow split button and its choices; View details and the renderer's read-only mode | `src/ui/AgentPrompts.tsx`; `src/ui/components/allow-button.tsx`, `src/ui/lib/approval-choice.ts`; `ReadOnlyDetails` in `src/ui/renderer/Render.tsx`, `src/ui/renderer/read-only.tsx` |
 | Views and instances (SDK, host, the person's saved view) | `src/shared/views.ts`, `src/sdk/index.ts`, `src/bun/host.ts`, `src/bun/views.ts`; see [plugins.md](plugins.md#views) |
 
@@ -49,8 +49,8 @@ in [plans/agent-interface.md](../plans/agent-interface.md) and
   text and JSON, and refused), secret fields (Keychain `secret` text fields, `secretPrefix`
   environment entries) and `sensitive` text fields, which reads mask and fills refuse, `select`,
   `reorder` and toast actions, and the `quick` and `floating` surfaces: agents act on screens only.
-- Remote access, plugin development mode and Settings → Agents itself are not reachable by
-  agents. Paired remote devices are trusted like the Mac: they show Settings → Agents and use
+- Remote access, plugin development mode and Settings → Agent Access itself are not reachable by
+  agents. Paired remote devices are trusted like the Mac: they show Settings → Agent Access and use
   the same `agents` RPC and `agentsState` updates, so they can turn agents on or off and change
   each plugin's access.
 
@@ -114,7 +114,7 @@ The app bundles the CLI as `Contents/Resources/app/cli/toolbelt.js` (`bun run cl
 `electrobun.config.ts`) and runs it with its own Bun. Without `--socket`,
 `TOOLBELT_AGENT_SOCKET` or `TOOLBELT_CONFIG_DIR`, the CLI uses the folder of the app it ships in,
 from the bundle's `Resources/version.json` channel (`bundledSettingsFolder`): ToolBelt Dev's CLI
-talks to ToolBelt Dev. Outside a bundle it uses ToolBelt's folder. Settings → Agents shows the exact commands
+talks to ToolBelt Dev. Outside a bundle it uses ToolBelt's folder. Settings → Agent Access shows the exact commands
 to paste for Claude Code (`claude mcp add|remove --scope user toolbelt`), Codex
 (`codex mcp add|remove toolbelt`), other MCP clients (an `mcpServers` JSON entry and the bare
 server command), a shell alias and the skill file. Each has an Add and a Remove tab (built in
@@ -154,7 +154,7 @@ Capabilities, in both eras: `tools` with `listChanged: false` (the tool list nev
 
 | Tool | What it returns |
 | --- | --- |
-| `toolbelt_status` | The runtime view, where agents start: app name, version, channel and development profile, the app bundle answering and its process id (two builds of one version on one profile are otherwise indistinguishable; the second can't serve the socket and says so in Settings → Agents), app update availability, visible plugins with state, badge (only while running; the description says a badge is the plugin's own attention signal, not a total), screens and available update, what the agent may do with it (`Access: you can read`, `you can read and act`, or that it supports acting but the person allows only reading; JSON `access` and `ceiling`), and the count of hidden plugins |
+| `toolbelt_status` | The runtime view, where agents start: app name, version, channel and development profile, the app bundle answering and its process id (two builds of one version on one profile are otherwise indistinguishable; the second can't serve the socket and says so in Settings → Agent Access), app update availability, visible plugins with state, badge (only while running; the description says a badge is the plugin's own attention signal, not a total), screens and available update, what the agent may do with it (`Access: you can read`, `you can read and act`, or that it supports acting but the person allows only reading; JSON `access` and `ceiling`), and the count of hidden plugins |
 | `list_screens` | Readable screens as plugin and screen ids, optionally for one plugin, each with its view schema: search, filters with option values (once the screen has rendered) and defaults, sortable tables with their column keys, page controls |
 | `read_screen` | One screen as text (default) or redacted JSON, with `max_rows`, `table` and `offset` paging and `details` (rows' inspector content, off by default), read through the agent's own instance with an optional `view`, or `view: "person"` for the person's |
 | `show_screen` | Shows the person a screen, optionally with a view and a row selected with its details open, on every person's screen that is open, after the person allows it; reports devices that don't show it (see Showing the person a screen) |
@@ -442,7 +442,7 @@ It needs the plugin at `read` access.
   (`settings.json` → `agents.grants`) end at their time; a this-session grant lives in memory and
   ends when the session does (for the CLI, the grouped session of one shell or script). Grants
   are consent, not authentication: the socket is user-only and any of the user's processes can
-  claim any client name. Settings → Agents → Access lists them under **Changing your view** with
+  claim any client name. Settings → Agent Access → Access lists them under **Changing your view** with
   Revoke.
 - **Nobody to ask.** With no person's screen open and no grant, the call is refused at once,
   saying the window is closed and which devices don't have ToolBelt open, and telling the agent
@@ -653,7 +653,7 @@ for…") saves `{ client, plugin, granted, until, duration }` in
 `settings.json` → `agents.writeGrants` (a this-session grant lives in memory and ends with its
 session; a grouped CLI session keeps it while a later command may continue the group). A grant
 covers this agent (by client name) in that plugin, for `write` actions without `confirm` and
-fields of `write` forms; it never covers an action that asks every time. Settings → Agents →
+fields of `write` forms; it never covers an action that asks every time. Settings → Agent Access →
 Access lists grants under **Making changes** with Revoke (`revokeWriteGrant`). Like view grants,
 they are consent, not authentication.
 
@@ -704,7 +704,7 @@ passes the range's start (both allow 5 minutes of clock adjustment). Otherwise a
 stops after scanning 8 MB and returns a cursor to go on from, so a rare search in a large log
 never blocks the host. The `agentsState` message carries the newest 50 entries, unfiltered.
 
-Settings → Agents has three sub-tabs (`src/ui/Agents.tsx`), the chosen one remembered:
+Settings → Agent Access has three sub-tabs (`src/ui/Agents.tsx`), the chosen one remembered:
 
 - **Access:** a status card with the master switch, its state (on, off, starting, error) and
   the socket, and four tiles: active sessions, readable plugins, requests today with refusals
@@ -786,7 +786,7 @@ A scenario (`test/agent-scenarios/format.ts`, one JSON file per case in
 `test/fixtures/agents` (and `test/fixtures/agents-act` for acting), a change journal with
 per-record history (for `read_history`; no snapshots), the agent
 interface with its socket in a temporary folder, person actions applied through the host and the
-Settings → Agents requests, and toasts, clipboard text and plugin navigation routed to the
+Settings → Agent Access requests, and toasts, clipboard text and plugin navigation routed to the
 person as the app routes them (`personRouting`). Adapters in `adapters.ts`
 run steps the way clients do: `McpAdapter` starts the stdio shim (`toolbelt mcp`) and speaks
 JSON-RPC (a request the shim answers as unreachable counts as unreachable; it starts the shim

@@ -111,6 +111,6 @@
 			"toolbelt read ontrack --no-details --autonomous"
 		],
 		"verdict": "pass",
-		"notes": "Four CLI calls, about 5k characters. The audit log and Settings → Agents mark every call as `toolbelt-cli (autonomous)`. Autonomous mode changes nothing else yet, because there are no approvals in a read-only phase."
+		"notes": "Four CLI calls, about 5k characters. The audit log and Settings → Agent Access mark every call as `toolbelt-cli (autonomous)`. Autonomous mode changes nothing else yet, because there are no approvals in a read-only phase."
 	}
 }
