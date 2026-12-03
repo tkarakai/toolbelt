@@ -19,6 +19,7 @@ import { treeJson, treeText } from "../src/bun/agent/serialize";
 import { parseSince } from "../src/bun/agent/core";
 import type { PackageManager } from "../src/bun/packages";
 import type { FilledHistory, Node } from "../src/shared/protocol";
+import type { HistoryActorFilter } from "../src/shared/history";
 import { validateMessage } from "../src/shared/validation";
 import { CAPABILITIES } from "../src/shared/package";
 import { fakeHost } from "../src/sdk/testing";
@@ -141,6 +142,44 @@ describe("the host fills history nodes", () => {
 		expect(historyNodes(t.tree()).map((n) => JSON.stringify(n)).join()).not.toContain("sk-live-123");
 	});
 
+	test("the Who filter pages a row's records by who made them, past records of others", async () => {
+		const t = await start();
+		const record = (i: number) => ({ surface: "screen:main", name: "label", source: "plugin" as const, row: "12", kind: "change" as const, field: "Label", from: `${i - 1}`, to: `${i}`, sensitive: false, revertible: false });
+		const DEVICE: Actor = { kind: "person", via: "remote", device: "iPhone" };
+		const OTHER: Actor = { kind: "agent", client: "codex", session: "s2", mode: "interactive" };
+		// Two of yours, then far more of an agent's than a page holds, one from a phone, then three of another agent's.
+		const by = (i: number): Actor => (i <= 2 ? { kind: "person", via: i === 1 ? "window" : "popover" } : i === 250 ? DEVICE : i > 250 ? OTHER : AGENT);
+		for (let i = 1; i <= 253; i++) t.history.keepRecords({ plugin: "tasks", seq: i, at: Date.now(), actor: by(i) }, [record(i)]);
+		await until(() => t.node("12")?.records[0]?.to === "253");
+		const ask = (actors: HistoryActorFilter[], before?: number) => t.host.rowHistory("tasks", "screen:main", "12", before, false, actors);
+		// Yours are older than every page of the agent's: the filter finds them from the top.
+		const yours = ask(["you"]);
+		expect(yours.records.map((r) => r.to)).toEqual(["2", "1"]);
+		expect(yours.more).toBe(false);
+		expect(yours.actors).toEqual([
+			{ group: "you", count: 2 },
+			{ group: "devices", count: 1 },
+			{ group: "agent:claude-code", count: 247 },
+			{ group: "agent:codex", count: 3 },
+		]);
+		expect(ask(["devices"]).records.map((r) => r.by)).toEqual([{ kind: "person", via: "remote", device: "iPhone" }]);
+		// Several: any of them. Pages follow by record id.
+		const mixed = ask(["agent:codex", "you"]);
+		expect(mixed.records.map((r) => r.to)).toEqual(["253", "252", "251", "2", "1"]);
+		const first = ask(["agent:claude-code"]);
+		expect(first.records).toHaveLength(HISTORY_PAGE);
+		expect(first.records[0]!.to).toBe("249");
+		expect(first.more).toBe(true);
+		const second = ask(["agent:claude-code"], first.records.at(-1)!.id);
+		expect(second.records[0]!.to).toBe(String(249 - HISTORY_PAGE));
+		// Any agent, as History → Changes names them: the phone's record (250) isn't among them.
+		expect(ask(["agents"], ask(["agents"]).records.at(-1)!.id).records[0]!.to).toBe(String(253 - HISTORY_PAGE - 1));
+		expect(ask(["agent:codex"]).more).toBe(false);
+		// No filter (or an empty one) is everyone.
+		expect(ask([]).records[0]!.to).toBe("253");
+		expect(ask(["agent:nobody"])).toMatchObject({ records: [], more: false });
+	});
+
 	test("records change: trees refill without a render, and a deleted history empties them", async () => {
 		const t = await start();
 		await t.send("snooze", { rowId: "13" });
@@ -171,6 +210,8 @@ describe("the host fills history nodes", () => {
 		// A row the screen shows no history node for isn't readable this way.
 		expect(() => t.host.rowHistory("tasks", "screen:main", "99", undefined, false)).toThrow("shows no history");
 		expect(() => t.host.rowHistory("tasks", "screen:other", "12", undefined, false)).toThrow("shows no history");
+		// Every page says who changed the row, for the timeline's Who filter.
+		expect(older.actors).toEqual([{ group: "agent:claude-code", count: HISTORY_PAGE + 5 }]);
 		// The renderer merges pages by id, newest first.
 		expect(mergeRecords(node.records.slice(0, 2), older.records.slice(0, 2)).map((r) => r.to)).toEqual([String(HISTORY_PAGE + 5), String(HISTORY_PAGE + 4), "5", "4"]);
 	});

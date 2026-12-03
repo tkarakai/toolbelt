@@ -31,6 +31,7 @@ import { createAgentInterface, declaredAccess } from "../src/bun/agent";
 import { ViewStore } from "../src/bun/views";
 import { KeychainBackend, MemorySecretBackend, SecretStore, profileKey } from "../src/bun/secrets";
 import { cleanView } from "../src/shared/views";
+import { actorFilters } from "../src/shared/history";
 import { PERSON } from "../src/shared/protocol";
 import { forDevice } from "../src/bun/history-node";
 import { isDevice, previewActor } from "../src/bun/preview-actor";
@@ -530,7 +531,7 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
     if (isDevice(client)) throw new Error("History is available on the Mac");
     return historyService.handle(p, previewActor(client));
   },
-  rowHistory: (p, client) => host.rowHistory(p.plugin, p.surface, p.row, typeof p.before === "number" ? p.before : undefined, isDevice(client)),
+  rowHistory: (p, client) => host.rowHistory(p.plugin, p.surface, p.row, typeof p.before === "number" ? p.before : undefined, isDevice(client), actorFilters(p.actors)),
   buildId: () => buildIdOf("dist"),
   updateState: () => update,
   checkForUpdates: () => {

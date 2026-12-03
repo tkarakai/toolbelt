@@ -17,9 +17,10 @@ export const RailContext = createContext<RailPlace | null>(null);
 
 /**
  * An entry's piece of the rail, inside a `relative` entry padded `pl-7`: the line through it and
- * its dot (filled for the `current` entry: what the drawer shows).
+ * its dot (filled for the `current` entry: what the drawer shows; `dot`: the entry's own fill and
+ * shape, as a history record's says who made it).
  */
-export function RailMarks({ first, last, current, gap, planned, plannedNext }: RailPlace & { current?: boolean; gap?: string; planned?: boolean; plannedNext?: boolean }) {
+export function RailMarks({ first, last, current, gap, planned, plannedNext, dot }: RailPlace & { current?: boolean; gap?: string; planned?: boolean; plannedNext?: boolean; dot?: string }) {
 	const solid = "w-px bg-border";
 	const dashed = "w-0 border-l border-dashed border-muted-foreground/50";
 	return (
@@ -36,7 +37,7 @@ export function RailMarks({ first, last, current, gap, planned, plannedNext }: R
 			)}
 			<span
 				aria-hidden
-				className={cn("absolute top-[0.8rem] left-2 size-2 rounded-full ring-4 ring-background", planned ? "border border-dashed border-muted-foreground bg-background" : current ? "bg-foreground" : "bg-muted-foreground/50")}
+				className={cn("absolute top-[0.8rem] left-2 size-2 rounded-full ring-4 ring-background", planned ? "border border-dashed border-muted-foreground bg-background" : current ? "bg-foreground" : (dot ?? "bg-muted-foreground/50"))}
 			/>
 		</>
 	);
