@@ -140,6 +140,7 @@ test("rich fields check their values", () => {
     { type: "datetime", id: "w", label: "W", value: "2026-02-28" },
     { type: "datetime", id: "w", label: "W", value: "2026-11-20T09:05" },
     { type: "datetime", id: "w", label: "W", value: "", placeholder: "No due date", autofocus: true, presets: [{ label: "Later", value: "2026-11-20T18:00" }, { label: "Friday", value: "2026-11-20" }] },
+    { type: "select", id: "s", label: "S", value: "a", options: [{ value: "a", label: "A" }], indent: true },
     { type: "color", id: "c", label: "C", value: "teal" },
     { type: "combobox", id: "t", label: "T", value: "x", options: [{ value: "1", label: "One", sub: "#1" }], freeform: true },
     { type: "tags", id: "l", label: "L", value: [{ key: "p", value: "High" }, { key: "f" }], keys: [{ key: "p", label: "Priority", color: "orange", values: ["High"] }, { key: "f", label: "Flag", flag: true }] },
@@ -154,6 +155,7 @@ test("rich fields check their values", () => {
     { type: "datetime", id: "w", label: "W", value: "", time: false, presets: [{ label: "Later", value: "2026-11-20T18:00" }] },
     { type: "datetime", id: "w", label: "W", value: "", presets: [{ label: "Bad", value: "2026-02-30" }] },
     { type: "text", id: "w", label: "W", value: "", autofocus: "yes" },
+    { type: "text", id: "w", label: "W", value: "", indent: 1 },
     { type: "color", id: "c", label: "C", value: "magenta" },
     { type: "combobox", id: "t", label: "T", value: "x", options: [{ value: 1, label: "One" }] },
     { type: "tags", id: "l", label: "L", value: [{ key: "zzz" }], keys: [{ key: "p", label: "P" }] },
@@ -200,6 +202,10 @@ test("tables accept sections, reorder, select events and unread rows", () => {
   expect(() => validateTree({ ...tree, sections: [{ id: "x", label: "X", order: "random" }] })).toThrow();
   expect(() => validateTree({ ...tree, rows: [{ id: "a", cells: { x: "A" }, unread: "yes" }] })).toThrow();
   expect(() => validateTree({ type: "list", id: "l", items: [{ id: "1", title: "T", unread: true }] })).not.toThrow();
+  expect(() => validateTree({ type: "list", id: "l", items: [{ id: "1", title: "T", current: true }] })).not.toThrow();
+  expect(() => validateTree({ type: "list", id: "l", items: [{ id: "1", title: "T", current: "yes" }] })).toThrow();
+  expect(() => validateTree({ type: "list", id: "l", items: [{ id: "n", title: "T", number: "3.", planned: true, actions: [{ id: "make", label: "Make now" }] }] })).not.toThrow();
+  expect(() => validateTree({ type: "list", id: "l", items: [{ id: "n", title: "T", planned: "yes" }] })).toThrow();
 });
 test("sections nest up to MAX_SECTION_DEPTH levels, with ids unique in the table", () => {
   const table = (sections: unknown) => ({ type: "table", id: "t", columns: [{ key: "x", title: "X" }], rows: [{ id: "a", cells: { x: "A" }, group: "snoozed" }], sections });

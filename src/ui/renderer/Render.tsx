@@ -67,6 +67,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { RailContext, RailMarks, subFieldPlaces, type RailPlace } from "./Rail";
 
 // xterm.js is large and few surfaces show a terminal: Terminal.tsx is its own chunk, loaded on first use.
 const TerminalView = lazy(() => import("./Terminal").then((m) => ({ default: m.TerminalView })));
@@ -3299,6 +3300,8 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
     const handoff = useContext(SelectionHandoffContext);
     const appliedHandoff = useRef<number | null>(null);
 	const motion = useRowMotion(node.items, { container: self, attr: "data-item-id", context: node.id });
+	// In a drawer section, each item is an entry on the section's rail.
+	const rail = useContext(RailContext);
     useLayoutEffect(() => {
         if (!handoff || handoff.collection !== `list:${node.id}` || appliedHandoff.current === handoff.token) return;
         appliedHandoff.current = handoff.token;
@@ -3315,19 +3318,22 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 		role={keyboard ? "listbox" : "list"} aria-label={`${node.items.length} ${node.items.length === 1 ? "item" : "items"}`}
 		aria-activedescendant={keyboard && node.items.some((it) => it.id === active) ? itemDomId(domPrefix, active!) : undefined}
 		onFocusCapture={restoreSelection} className="flex flex-col outline-none">
-			{motion.rows.map((it) => (
+			{motion.rows.map((it, i) => (
 				<Fragment key={it.id}>
-				<div id={itemDomId(domPrefix, it.id)} role={keyboard ? "option" : "listitem"} aria-selected={keyboard ? it.id === active : undefined} data-item-id={it.id} data-active={it.id === active} data-mark={markOf(it.id)?.kind} {...(it.leaving ? leavingProps : motion.entering.has(it.id) ? { style: enterStyle } : {})} onMouseEnter={(e) => { if (canHoverNavigate(self.current) && pointerMoved(e)) { focusPopoverCollection(self.current); setActive(it.id); } }}
+				<OnRail rail={rail} first={i === 0} last={i === motion.rows.length - 1} current={it.current} planned={it.planned} plannedNext={motion.rows[i + 1]?.planned}>
+				<div id={itemDomId(domPrefix, it.id)} aria-current={it.current || undefined} role={keyboard ? "option" : "listitem"} aria-selected={keyboard ? it.id === active : undefined} data-item-id={it.id} data-active={it.id === active} data-mark={markOf(it.id)?.kind} {...(it.leaving ? leavingProps : motion.entering.has(it.id) ? { style: enterStyle } : {})} onMouseEnter={(e) => { if (canHoverNavigate(self.current) && pointerMoved(e)) { focusPopoverCollection(self.current); setActive(it.id); } }}
                     onMouseMove={(e) => { if (canHoverNavigate(self.current) && pointerMoved(e) && (active !== it.id || !self.current?.contains(document.activeElement))) { focusPopoverCollection(self.current); setActive(it.id); } }}
                     onPointerDown={() => { focusPopoverCollection(self.current); setActive(it.id); }}
                     // `open`: the item is a link; its action buttons stop the click themselves.
-                    onClick={node.open && !node.open.disabled ? (e) => { if (!(e.target as HTMLElement).closest("button")) emit(node.open!.id, payloadFor({ kind: "action", action: node.open!.id, list: node.id, item: it.id })); } : undefined}
-                    title={node.open?.label}
-                    className={cn("group/row flex items-center gap-3 rounded-lg px-2.5 py-2 data-[active=true]:bg-selected data-[active=true]:text-selected-foreground", node.open && "cursor-pointer hover:bg-accent", it.leaving ? LEAVING : motion.entering.has(it.id) && ENTERING)}>
+                    // A planned item isn't there yet: nothing to open.
+                    onClick={node.open && !node.open.disabled && !it.planned ? (e) => { if (!(e.target as HTMLElement).closest("button")) emit(node.open!.id, payloadFor({ kind: "action", action: node.open!.id, list: node.id, item: it.id })); } : undefined}
+                    title={it.planned ? undefined : node.open?.label}
+                    className={cn("group/row flex items-center gap-3 rounded-lg px-2.5 py-2 data-[active=true]:bg-selected data-[active=true]:text-selected-foreground", it.planned && "border border-dashed border-muted-foreground/40", node.open && !it.planned && "cursor-pointer hover:bg-accent", it.leaving ? LEAVING : motion.entering.has(it.id) && ENTERING)}>
                     {it.icon ? <Icon name={it.icon} className="size-4 shrink-0" /> : node.inset && <span aria-hidden className="size-4 shrink-0" />}
 					<div className="min-w-0 flex-1">
 						{/* Every dot sits before the title, the unread one nearest it, as in tables. */}
-						<div className={cn("flex items-center gap-1.5 text-sm", it.unread ? "font-semibold" : "font-medium")}>
+						<div className={cn("flex items-center gap-1.5 text-sm", it.unread ? "font-semibold" : it.planned ? "font-normal text-muted-foreground italic" : "font-medium")}>
+							{it.number && <span className="shrink-0 text-muted-foreground tabular-nums not-italic">{it.number}</span>}
 							{it.dot && <Dot dot={it.dot} />}
 							{it.unread && <UnreadDot />}
 							{it.prefix && <TagPill tag={it.prefix} />}
@@ -3342,10 +3348,20 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 						) : (
 							it.subtitle && <div className="truncate font-mono text-xs text-muted-foreground">{it.subtitle}</div>
 						)}
+						{/* A planned item's meta is its second line, leaving the right side to its buttons. */}
+						{it.planned && (it.meta || it.metaAt !== undefined) && <div className="mt-0.5 text-xs break-words text-muted-foreground tabular-nums">{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</div>}
 						{markOf(it.id) && <MarkNote mark={markOf(it.id)!} />}
 					</div>
-					{(it.meta || it.metaAt !== undefined) && <span className="text-xs text-muted-foreground tabular-nums group-data-[active=true]/row:hidden">{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</span>}
-					{it.actions && it.actions.length > 0 && (
+					{/* The meta gives way to the item's actions when it's highlighted; with none, it stays. */}
+					{!it.planned && (it.meta || it.metaAt !== undefined) && <span className={cn("text-xs text-muted-foreground tabular-nums group-data-[active=true]/row:text-selected-foreground/70", it.actions?.length && "group-data-[active=true]/row:hidden")}>{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</span>}
+					{/* A planned item's actions are labeled buttons that always show. */}
+					{it.planned && it.actions?.map((a) => (
+						<Button key={a.id} type="button" size="xs" tabIndex={-1} className="shrink-0" disabled={a.disabled} onClick={() => runItem(a, it.id)}>
+							{a.icon && <Icon name={a.icon} />}
+							{a.label}
+						</Button>
+					))}
+					{!it.planned && it.actions && it.actions.length > 0 && (
 						<div className="hidden items-center gap-0.5 group-data-[active=true]/row:flex">
 							{withAlternatives(it.actions).map((a, i) => (
 								<Tooltip key={a.id}>
@@ -3364,6 +3380,7 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 						</div>
 					)}
 				</div>
+				</OnRail>
 				{asking?.item === it.id && (
 					<ItemInput
 						action={asking.action}
@@ -3381,6 +3398,17 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 				</Fragment>
 			))}
 			{dialog}
+		</div>
+	);
+}
+
+/** A list item on its drawer section's rail (the line through it and its dot), or as it is. */
+function OnRail({ rail, first, last, current, planned, plannedNext, children }: { rail: RailPlace | null; first: boolean; last: boolean; current?: boolean; planned?: boolean; plannedNext?: boolean; children: ReactNode }) {
+	if (!rail) return <>{children}</>;
+	return (
+		<div role="none" className="relative pl-7">
+			<RailMarks first={rail.first && first} last={rail.last && last} current={current} planned={planned} plannedNext={plannedNext} />
+			{children}
 		</div>
 	);
 }
@@ -3436,6 +3464,9 @@ function Form({ node, emit }: { node: Extract<Node, { type: "form" }>; emit: Emi
 	return <Frozen>{node.appearance === "inline" ? <InlineForm node={node} emit={emit} /> : <BoxedForm node={node} emit={emit} />}</Frozen>;
 }
 
+/** A sub-field's label (`indent`): on a rail like History's, each a dot, the line joining a run of them. */
+const SUB_LABEL = "relative pl-7";
+
 /**
  * A drawer's property sheet: labels in a narrow column, controls drawn like text until hovered
  * or focused (see `[data-inline-form]` in index.css), each field committing on its own.
@@ -3443,9 +3474,10 @@ function Form({ node, emit }: { node: Extract<Node, { type: "form" }>; emit: Emi
 function InlineForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit: Emit }) {
 	const change = (field: Field, value: FieldValue) => emit("field", fieldEvent(node.id, field, value));
 	const marks = useContext(Marks);
+	const subs = subFieldPlaces(node.fields);
 	return (
 		<div data-inline-form className="grid grid-cols-[minmax(4.5rem,max-content)_minmax(0,1fr)] items-start gap-x-3 gap-y-px">
-			{node.fields.map((f) => {
+			{node.fields.map((f, i) => {
 				const id = `${node.id}-${f.id}`;
 				// FieldControl marks itself; the inline-only controls are marked here.
 				const mark = markAt(marks, (at) => "field" in at && at.form === node.id && at.field === f.id);
@@ -3469,7 +3501,9 @@ function InlineForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emi
 					);
 				return (
 					<Fragment key={f.id}>
-						<label htmlFor={id} className="flex min-h-8 items-center truncate text-xs text-muted-foreground">
+						{/* The sheet has no room for descriptions: one shows on the label's hover. */}
+						<label htmlFor={id} title={f.description} className={cn("flex min-h-8 items-center truncate text-xs text-muted-foreground", subs[i] && SUB_LABEL)}>
+							{subs[i] && <RailMarks {...subs[i]!} gap="-bottom-px" />}
 							{f.label}
 						</label>
 						<div data-pane-id={f.id} className={cn("flex min-h-8 min-w-0 items-center *:max-w-full", f.type === "tags" && "py-0.5")}>
@@ -3527,8 +3561,22 @@ function HeadingField({ id, field, onChange }: { id: string; field: Extract<Fiel
 
 function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit: Emit }) {
 	const change = (field: Field, value: FieldValue) => emit("field", fieldEvent(node.id, field, value));
-	const label = (f: Field, className?: string) =>
-		GROUP_LABEL.has(f.type) ? <div className={cn("text-sm font-medium", className)}>{f.label}</div> : <Label htmlFor={`${node.id}-${f.id}`} className={className}>{f.label}</Label>;
+	const subs = subFieldPlaces(node.fields);
+	// A sub-field's label carries its piece of the rail (the dialog's rows are 1rem apart).
+	const label = (f: Field, className?: string, sub?: RailPlace | null) => {
+		const rail = sub && <RailMarks {...sub} gap="-bottom-4" />;
+		return GROUP_LABEL.has(f.type) ? (
+			<div className={cn("text-sm font-medium", className)}>
+				{rail}
+				{f.label}
+			</div>
+		) : (
+			<Label htmlFor={`${node.id}-${f.id}`} className={className}>
+				{rail}
+				{f.label}
+			</Label>
+		);
+	};
 	const floating = useContext(FloatingSurface);
 	const inDialog = useContext(InDialog);
 	if (floating && !inDialog)
@@ -3588,7 +3636,7 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 							</div>
 						) : (
 							<div key={f.id} className="contents">
-								{label(f, cn("sm:flex sm:min-h-8 sm:items-center sm:self-start sm:leading-snug sm:break-words", f.type === "textarea" && "sm:items-start sm:pt-2"))}
+								{label(f, cn("sm:flex sm:min-h-8 sm:items-center sm:self-start sm:leading-snug sm:break-words", f.type === "textarea" && "sm:items-start sm:pt-2", subs[node.fields.indexOf(f)] && SUB_LABEL), subs[node.fields.indexOf(f)])}
 								<AutoFocus on={!!f.autofocus} className="min-w-0 space-y-1.5">
 									<div className={cn("flex min-h-8 items-center *:max-w-full", f.type === "textarea" && "*:w-full", (f.type === "tags" || f.type === "color") && "py-1", f.type === "options" && "self-start")}>
 										<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} fill />
@@ -3788,8 +3836,31 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 	const contentId = useId();
 	// Drawer sections key children by id, boxes by position (as before collapsing existed).
 	const children = node.children.map((c, i) => <Render key={paneRow !== undefined ? ((c as { id?: string }).id ?? `${c.type}${i}`) : i} node={c} emit={emit} />);
-	// In a drawer, a card is a titled section, not a box.
+	// In a drawer, a card is a titled section, not a box, its content set in beside a dim line
+	// where History's and Updates' timelines draw theirs (they keep their own).
 	if (paneRow !== undefined) {
+		const ruled = !node.children.some((c) => c.type === "history" || c.type === "timeline");
+		// Each node is an entry on the rail; a list puts each of its items there instead.
+		const body = ruled ? (
+			<div data-section-body className="flex flex-col">
+				{node.children.map((c, i) => {
+					const place = { first: i === 0, last: i === node.children.length - 1 };
+					const key = (c as { id?: string }).id ?? `${c.type}${i}`;
+					return c.type === "list" ? (
+						<RailContext.Provider key={key} value={place}>
+							<Render node={c} emit={emit} />
+						</RailContext.Provider>
+					) : (
+						<div key={key} className="relative py-1 pl-7">
+							<RailMarks {...place} />
+							<Render node={c} emit={emit} />
+						</div>
+					);
+				})}
+			</div>
+		) : (
+			children
+		);
 		const titleClass = "text-[11px] font-medium tracking-wide text-muted-foreground uppercase";
 		return (
 			<section className={cn(!collapsible && "space-y-2")} data-pane-id={node.id}>
@@ -3826,10 +3897,10 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 				)}
 				{collapsible ? (
 					<CardCollapse id={contentId} open={open} className="space-y-2 pt-2">
-						{children}
+						{body}
 					</CardCollapse>
 				) : (
-					children
+					body
 				)}
 				{dialog}
 			</section>

@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Sections in a details drawer (OnTrack's Series, Parent, Children…) put their content on a timeline's line, exactly as History does: a dot for each item, the line running from the first dot to the last. A plugin can mark one list item as `current` (OnTrack: the occurrence you're looking at), and its dot is filled.
+- A plugin can mark a form field as a sub-field of the one before it: its label is indented beside a dim guide line, in the drawer and in dialogs (OnTrack: "Counts from" and "Appears" under "Repeats").
+- In a drawer's property sheet, a field's description shows when you point at its label.
+- A highlighted list item without buttons of its own keeps showing its date or other detail on the right, instead of a blank space.
+- The repeat field's Daily no longer offers weekday buttons, which narrowed "every 2 days" to the days that also fell on the picked weekdays. Pick days with Weekly. A daily rule that already has days shows them as **Only on**.
 - The History screen lists only changes: a pick a plugin didn't act on, such as choosing Snoozed in OnTrack's Workflow field (which only opens its dialog), no longer shows as a “Not handled” change. Agents reading history don't see them either.
 - A form field without a label is recorded under its id in words, such as “Due date” for `dueDate`, instead of the raw id.
 

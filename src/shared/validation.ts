@@ -335,7 +335,7 @@ const localDateTime: Schema = (v, p) => {
   if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) fail(p);
 };
 const field: Schema = (v, p) => {
-  const base = { id: text, label: text, description: optional(text), autofocus: optional(bool) };
+  const base = { id: text, label: text, description: optional(text), autofocus: optional(bool), indent: optional(bool) };
   switch ((v as any)?.type) {
     case "environment":
       object({
@@ -596,6 +596,9 @@ const node: Schema = (v, p) => {
           unread: optional(bool),
           prefix: optional(tag),
           tags: optional(array(tag)),
+          current: optional(bool),
+          number: optional(text),
+          planned: optional(bool),
         }),
       ),
       empty: optional(empty),

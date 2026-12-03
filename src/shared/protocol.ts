@@ -741,6 +741,12 @@ export type Field = (
 	 * another), instead of the dialog's first field. Older hosts ignore it.
 	 */
 	autofocus?: boolean;
+	/**
+	 * A sub-field of the field before it (a repeat's "Counts from" under its "Repeats"): its
+	 * label is indented beside a dim guide line, in a drawer's property sheet and in dialogs.
+	 * Older hosts ignore it.
+	 */
+	indent?: boolean;
 };
 
 /**
@@ -943,9 +949,17 @@ export type Node =
 			 * `metaAt` shows a moment (epoch ms) relative to now instead of `meta`. `dot` and the
 			 * `unread` dot sit before the title, after the icon, the unread one nearest the title
 			 * (as `Row.dot` and the unread dot in tables). `titleStyle` draws the title in a
-			 * color, bold or italic (older hosts ignore it).
+			 * color, bold or italic (older hosts ignore it). `current` marks the item standing for
+			 * what's shown (the drawer's own row among its relations, say): it's `aria-current`, and
+			 * in a drawer section, whose items sit on a timeline's rail, its dot is filled (older
+			 * hosts ignore it). `number` is a muted label before everything else on the title line,
+			 * such as an item's place in a sequence ("3."). `planned` draws an item that isn't there
+			 * yet (the next of a series): dashed, its title muted and italic, its meta on a second
+			 * line, a hollow dot and dashed line in a drawer section, and its actions as labeled
+			 * buttons that always show, on the right (older
+			 * hosts ignore both).
 			 */
-			items: { id: string; title: string; titleStyle?: TextStyle; subtitle?: string; icon?: string; dot?: Dot; meta?: string; metaAt?: number; actions?: Action[]; unread?: boolean; prefix?: Tag; tags?: Tag[] }[];
+			items: { id: string; title: string; titleStyle?: TextStyle; subtitle?: string; icon?: string; dot?: Dot; meta?: string; metaAt?: number; actions?: Action[]; unread?: boolean; prefix?: Tag; tags?: Tag[]; current?: boolean; number?: string; planned?: boolean }[];
 			empty?: { title: string; description?: string; icon?: string };
 			/**
 			 * Capability `ui.list-open`: clicking an item (or ↵ on it) sends this action with

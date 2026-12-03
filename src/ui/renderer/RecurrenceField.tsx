@@ -283,8 +283,10 @@ function Builder({ field, draft, anchor, canClear, onDraft }: { field: Recurrenc
 						<SmallInput value={String(draft.interval)} label="Every how many" read={(t) => readWhole(t) !== undefined} onValue={(t) => set({ interval: readWhole(t)! })} className="w-14" />
 						<span className="text-sm">{unitWord(draft.freq, draft.interval)}</span>
 					</Row>
-					{(draft.freq === "weekly" || draft.freq === "daily") && (
-						<Row label="On">
+					{/* Days are Weekly's. A daily rule shows them only when it came with some (typed elsewhere,
+					    or from a plugin), as the filter they are there: "only on" those days. */}
+					{(draft.freq === "weekly" || (draft.freq === "daily" && draft.byDay)) && (
+						<Row label={draft.freq === "daily" ? "Only on" : "On"}>
 							<div role="group" aria-label="Days of the week" className="flex gap-1">
 								{WEEKDAYS.map((d, i) => {
 									const on = draft.freq === "daily" ? !draft.byDay || days.includes(d) : days.includes(d);

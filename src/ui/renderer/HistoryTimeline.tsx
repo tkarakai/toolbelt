@@ -18,6 +18,7 @@ import { When } from "./Render";
 import { PaneRow } from "./compose";
 import { ReadOnly } from "./read-only";
 import { ENTERING, enterStyle, LEAVING, leavingProps, useRowMotion } from "./row-motion";
+import { RailMarks } from "./Rail";
 
 type Shown = HistoryNodeRecord & { id: number };
 
@@ -119,8 +120,7 @@ export function HistoryTimeline({ node }: { node: FilledHistory }) {
 								data-record={item.id}
 								className={cn("relative rounded-lg py-2 pr-1 pl-7", item.leaving ? LEAVING : motion.entering.has(item.id) && ENTERING)}
 							>
-								<span aria-hidden className={cn("absolute top-0 bottom-0 left-[0.6875rem] w-px bg-border", i === 0 && "top-3.5", i === motion.rows.length - 1 && "bottom-auto h-3.5")} />
-								<span aria-hidden className="absolute top-[0.8rem] left-2 size-2 rounded-full bg-muted-foreground/50 ring-4 ring-background" />
+								<RailMarks first={i === 0} last={i === motion.rows.length - 1} />
 								<div className="flex min-w-0 flex-wrap items-start justify-between gap-x-2 gap-y-1">
 									<div className="min-w-0 flex-1">
 										<div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
