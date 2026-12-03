@@ -285,7 +285,7 @@ export const findTarget = (tree: Node, id: string, table?: string): Found | null
  * children and the rest are left out.
  */
 export function detailsRow(found: Found, now: number): Row {
-	const row: Row = "row" in found ? found.row : { id: found.item.id, cells: { title: { text: found.item.title, ...(found.item.subtitle ? { sub: found.item.subtitle } : {}), ...(found.item.icon ? { icon: found.item.icon } : {}), ...(found.item.prefix ? { prefix: found.item.prefix } : {}), ...(found.item.tags ? { tags: found.item.tags } : {}) }, ...(found.item.metaAt !== undefined ? { meta: { text: "", at: found.item.metaAt } } : found.item.meta ? { meta: found.item.meta } : {}) }, ...(found.item.dot ? { dot: found.item.dot } : {}) };
+	const row: Row = "row" in found ? found.row : { id: found.item.id, cells: { title: { text: found.item.title, ...(found.item.subtitle ? { sub: found.item.subtitle } : {}), ...(found.item.icon ? { icon: found.item.icon } : {}), ...(found.item.prefix ? { prefix: found.item.prefix } : {}), ...(found.item.suffix ? { suffix: found.item.suffix } : {}), ...(found.item.tags ? { tags: found.item.tags } : {}) }, ...(found.item.metaAt !== undefined ? { meta: { text: "", at: found.item.metaAt } } : found.item.meta ? { meta: found.item.meta } : {}) }, ...(found.item.dot ? { dot: found.item.dot } : {}) };
 	const columns: Column[] = "row" in found ? found.columns : [{ key: "title", title: "Title" }, { key: "meta", title: "When" }];
 	const base: Row = { id: row.id, cells: row.cells, ...(row.dot ? { dot: row.dot } : {}) };
 	if (row.pane) return { ...base, pane: row.pane };

@@ -196,6 +196,7 @@ export function cellText(cell: Cell | undefined, now: number, withDot = true): s
 	if (status) parts.push(`(${status})`);
 	if (cell.prefix) parts.push(`[${cell.prefix.text}]`);
 	parts.push(cell.at !== undefined ? when(cell.at, now) : oneLine(cell.text));
+	if (cell.suffix) parts.push(`[${cell.suffix.text}]`);
 	if (cell.marks?.length) parts.push(`{${cell.marks.map((m) => m.tooltip).join("; ")}}`);
 	if (cell.chips?.length) parts.push(`<${cell.chips.join(", ")}>`);
 	const second = [tagsText(cell.tags), oneLine(cell.sub ?? "")].filter(Boolean).join(" ");
@@ -582,7 +583,7 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			if (!node.items.length && node.empty) out.lines.push(`(empty: ${node.empty.title})`);
 			for (const item of node.items.slice(0, opts.maxRows)) {
 				const meta = item.metaAt !== undefined ? when(item.metaAt, now) : item.meta;
-				out.lines.push(`- ${item.prefix ? `[${item.prefix.text}] ` : ""}${oneLine(item.title)}${item.subtitle ? ` — ${oneLine(item.subtitle)}` : ""}${meta ? ` · ${oneLine(meta)}` : ""}${item.tags?.length ? ` ${tagsText(item.tags)}` : ""}  {id: ${item.id}}${item.unread ? " [unread]" : ""}`);
+				out.lines.push(`- ${item.prefix ? `[${item.prefix.text}] ` : ""}${oneLine(item.title)}${item.suffix ? ` [${item.suffix.text}]` : ""}${item.subtitle ? ` — ${oneLine(item.subtitle)}` : ""}${meta ? ` · ${oneLine(meta)}` : ""}${item.tags?.length ? ` ${tagsText(item.tags)}` : ""}  {id: ${item.id}}${item.unread ? " [unread]" : ""}`);
 			}
 			if (node.items.length > opts.maxRows) out.lines.push(opts.maxRows ? `(showing ${opts.maxRows} of ${node.items.length})` : `(${node.items.length} items not listed: max_rows is 0)`);
 			return;

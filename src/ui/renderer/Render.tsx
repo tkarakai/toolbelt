@@ -132,11 +132,19 @@ function Strong({ text, strong }: { text: string; strong?: string }) {
 	);
 }
 
-/** A small colored pill; its tooltip shows instantly. */
-function TagPill({ tag }: { tag: Tag }) {
+/**
+ * A small colored pill; its tooltip shows instantly. `plain`: a `suffix` after a title, an outline
+ * on whatever is behind it (a hairline border, no fill) unless it has a color.
+ */
+function TagPill({ tag, plain }: { tag: Tag; plain?: boolean }) {
 	const shaded = shadeStyle(tag.color, tag.shade);
 	const pill = (
-		<span style={shaded} className={cn("inline-flex h-4 shrink-0 items-center gap-1 rounded px-1.5 text-[10.5px] leading-none font-medium whitespace-nowrap", !shaded && pillClass(tag.color))}>
+		<span
+			style={shaded}
+			className={cn(
+				"inline-flex h-4 shrink-0 items-center gap-1 rounded px-1.5 text-[10.5px] leading-none font-medium whitespace-nowrap",
+				!shaded && (plain && !tag.color ? "border border-border bg-transparent text-muted-foreground" : pillClass(tag.color)),
+			)}>
 			{tag.icon && <Icon name={tag.icon} className="size-2.5" />}
 			<Hl text={tag.text} />
 		</span>
@@ -1088,11 +1096,13 @@ function CellView({ cell, col, measure }: { cell: Cell | undefined; col: Column;
 			<div className={measure ? "shrink-0" : spark ? "min-w-0" : "min-w-0 flex-1"} title={[cell.text, cell.sub].filter(Boolean).join("\n")}>
 				{cell.at !== undefined ? (
 					<When at={cell.at} className={cn("block truncate", mono && "font-mono text-[0.8rem] tabular-nums", styleClass(cell.style, cell.tone ?? "default"))} />
-				) : cell.text && cell.prefix && !cell.badge ? (
-					// `prefix`: a pill before the text (a task's id), on its line.
+				) : cell.text && (cell.prefix || cell.suffix) && !cell.badge ? (
+					// `prefix`: a pill before the text (a task's id); `suffix`: one right after it. Both
+					// on its line, and both stay whole while the text truncates.
 					<div className="flex min-w-0 items-center gap-1.5">
-						<TagPill tag={cell.prefix} />
+						{cell.prefix && <TagPill tag={cell.prefix} />}
 						<div className={cn("min-w-0 truncate", mono && "font-mono text-[0.8rem] tabular-nums", styleClass(cell.style, cell.tone ?? "default"))}><Strong text={cell.text} strong={cell.strong} /></div>
+						{cell.suffix && <TagPill tag={cell.suffix} plain />}
 						{cell.marks?.map((m) => <MarkIcon key={m.icon + m.tooltip} mark={m} />)}
 					</div>
 				) : cell.text &&
@@ -3337,7 +3347,8 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 							{it.dot && <Dot dot={it.dot} />}
 							{it.unread && <UnreadDot />}
 							{it.prefix && <TagPill tag={it.prefix} />}
-							<span className={cn("truncate", styleClass(it.titleStyle))}>{it.title}</span>
+							<span className={cn("min-w-0 truncate", styleClass(it.titleStyle))}>{it.title}</span>
+							{it.suffix && <TagPill tag={it.suffix} plain />}
 						</div>
 						{it.tags?.length ? (
 							// Pills on the second line, before the subtitle, as in a table's cell.

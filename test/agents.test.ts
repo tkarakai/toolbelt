@@ -105,6 +105,12 @@ describe("serializer", () => {
 		expect(text).toContain(`API_KEY=${MASK}`);
 		expect(text).toContain("MODE=dev");
 	});
+	test("a pill after a title reads after it, in brackets like the one before", () => {
+		const table = { type: "table", id: "t", columns: [{ key: "name", title: "Name" }], rows: [{ id: "31", cells: { name: { text: "Pay property tax", prefix: { text: "#31" }, suffix: { text: "2026", icon: "repeat" } } } }] } as const;
+		expect(treeText(table as any).text).toContain("[#31] Pay property tax [2026]");
+		const list = { type: "list", id: "focus", items: [{ id: "31", title: "Pay property tax", suffix: { text: "2026" } }] } as const;
+		expect(treeText(list as any).text).toContain("- Pay property tax [2026]");
+	});
 	test("Keychain secrets say whether they're saved, never a value", () => {
 		const keychain = (stored: boolean): Node => ({
 			type: "form",
