@@ -926,8 +926,7 @@ contract, so any SDK version can adopt it; SDKs newer than 0.8.0 also offer `con
 
 ToolBelt runs plugins sandboxed when:
 
-- the running plugin development profile is saved as sandboxed (Settings → Plugins → Plugin
-  development, or the debug channel's `sandbox` operation; see
+- the running plugin development profile is saved as sandboxed (Settings → Plugins → Development, or the debug channel's `sandbox` operation; see
   [plugin-development.md](plugin-development.md#sandbox-mode)),
 - the browser preview runs (`bun run preview`), unless started with `PREVIEW_SANDBOX=0`,
 - ToolBelt itself is started with `TOOLBELT_SANDBOX=1` on a profile that isn't its own: a
@@ -1049,11 +1048,11 @@ For an update:
    Exercise upgrade, failed migration, busy-operation deferral and matching-data recovery.
 4. Build/test/extract the complete archive independently of source and dependencies, then
    publish a new immutable GitHub release with descriptor/hash/target metadata.
-5. In ToolBelt, use **Check updates** or **Review release**, review the publisher/version/
+5. In ToolBelt, use the plugin's **Check for updates** (or **Check all**) or **Review release**, review the publisher/version/
    compatibility and approve. Stable is default; enable prereleases or select an explicit
    tag when testing such releases. Automatic checks notify; they do not install.
 
-Users can enter `owner/repo` or its public GitHub URL in Settings → Plugins. Private-repository
+Users can enter `owner/repo` or its public GitHub URL in Settings → Plugins → Add plugin. Private-repository
 authentication is not supported. Publisher identity changes are not followed silently.
 Disabling retains code/data; removing retains data unless explicit deletion is selected.
 Only development profiles accept locally rebuilt same-version packages; normal profiles keep

@@ -247,7 +247,14 @@ export class PluginManagerService {
     }
   }
   private checking = false;
-  async checkUpdates(trigger: "manual" | "startup" | "scheduled" = "manual") {
+  /** Checks every released plugin, or only `only` (one plugin's own check, which leaves the schedule's last full check alone). */
+  async checkUpdates(trigger: "manual" | "startup" | "scheduled" = "manual", only?: string) {
+    if (only !== undefined) {
+      const target = this.packages.registry().plugins[only];
+      if (!target || target.removed) throw new Error("Plugin missing");
+      if (target.local) throw new Error("Local archives aren’t checked for updates");
+      if (this.checking) throw new Error("ToolBelt is already checking for updates");
+    }
     if (this.checking) return;
     this.checking = true;
     try {
@@ -256,7 +263,7 @@ export class PluginManagerService {
       const updates = new Map<string, {version: string; channel?: "stable" | "prerelease"; commit?: string; publishedAt?: number} | undefined>();
       // Local development archives have no release to compare against.
       for (const p of Object.values(this.packages.registry().plugins).filter(
-        (p) => !p.removed && !p.local,
+        (p) => !p.removed && !p.local && (only === undefined || p.id === only),
       )) {
         try {
           const candidate = await this.resolveRelease(this.packages, p.repo, {
@@ -313,11 +320,18 @@ export class PluginManagerService {
       for (const plugin of Object.values(registry.plugins)) {
         if (!plugin.removed) plugin.checkActivities = this.states.get(plugin.id)?.logs.slice(-3).map(line => line.slice(0,20000)) ?? plugin.checkActivities;
       }
-      registry.updateSchedule = {
-        lastChecked: Date.now(),
-        nextCheck: Date.now() + 6 * 3600000,
-        error,
-      };
+      if (only === undefined) {
+        registry.updateSchedule = {
+          lastChecked: Date.now(),
+          nextCheck: Date.now() + 6 * 3600000,
+          error,
+        };
+      } else {
+        // Keep the other plugins' failures from the last full check; replace this plugin's.
+        const others = registry.updateSchedule?.error?.split("\n").filter(line => !line.startsWith(`${only} (`));
+        const merged = [...(others ?? []), ...(error ? [error] : [])].join("\n") || undefined;
+        registry.updateSchedule = { ...registry.updateSchedule, error: merged };
+      }
       this.packages.save(registry);
       this.emit();
     } finally {
@@ -369,6 +383,9 @@ export class PluginManagerService {
         }
         case "checkUpdates":
           await this.checkUpdates();
+          break;
+        case "checkUpdate":
+          await this.checkUpdates("manual", request.id ?? "");
           break;
         case "setChannel": {
           if (!["stable", "prerelease"].includes(request.channel ?? ""))

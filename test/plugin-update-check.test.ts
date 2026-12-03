@@ -177,3 +177,63 @@ test("local development installs are never update-checked", async () => {
     expect(response.state!.plugins.find(p=>p.id==="first")?.local).toBe(true);
   } finally {rmSync(f.root,{recursive:true,force:true});}
 });
+
+test("checking one plugin asks GitHub only about it and leaves the last full check alone", async () => {
+  const f = fixture();
+  try {
+    const service = new PluginManagerService(f.packages, f.host, f.resolve);
+    const response = await service.handle({operation:"checkUpdate", id:"first"});
+    expect(response.error).toBeUndefined();
+    expect(f.requested).toEqual(["test/first"]);
+    expect(f.released).toEqual(["first"]);
+    expect(f.executions()).toBe(0);
+    const first = response.state!.plugins.find(p => p.id === "first")!;
+    expect(first.availableVersion).toBe("2.0.0");
+    expect(first.updateCheckedAt).toBeGreaterThan(0);
+    expect(first.logs.at(-1)).toContain("Update available: 2.0.0");
+    const second = response.state!.plugins.find(p => p.id === "second")!;
+    expect(second.availableVersion).toBe("1.5.0");
+    expect(second.updateCheckedAt).toBeUndefined();
+    expect(response.state!.schedule.lastChecked).toBe(10);
+    expect(response.state!.schedule.nextCheck).toBe(20);
+  } finally {rmSync(f.root,{recursive:true,force:true});}
+});
+
+test("one plugin's check replaces only its own failure in the schedule", async () => {
+  const f = fixture();
+  try {
+    await new PluginManagerService(f.packages, f.host, async () => {throw Error("Offline for test");}).checkUpdates();
+    expect(readRegistry(f.root).updateSchedule?.error?.split("\n")).toHaveLength(2);
+    const service = new PluginManagerService(f.packages, f.host, f.resolve);
+    await service.handle({operation:"checkUpdate", id:"first"});
+    const error = service.read().schedule.error;
+    expect(error).not.toContain("first (test/first)");
+    expect(error).toContain("second (test/second): Error: Offline for test");
+    await service.handle({operation:"checkUpdate", id:"second"});
+    expect(service.read().schedule.error).toBeUndefined();
+    const failing = new PluginManagerService(f.packages, f.host, async () => {throw Error("Down again");});
+    await failing.handle({operation:"checkUpdate", id:"second"});
+    expect(failing.read().schedule.error).toBe("second (test/second): Error: Down again");
+    expect(failing.read().plugins.find(p => p.id === "second")!.updateFailure?.message).toContain("Down again");
+  } finally {rmSync(f.root,{recursive:true,force:true});}
+});
+
+test("checking one plugin refuses missing, removed and local plugins and a check already running", async () => {
+  const f = fixture();
+  try {
+    const registry = readRegistry(f.root);
+    registry.plugins.second!.local = true;
+    atomicJSON(join(f.root, "plugins/registry.json"), registry);
+    let release!: () => void;
+    const service = new PluginManagerService(f.packages, f.host, async (manager, repo) => { await new Promise<void>(r => release = r); return f.resolve(manager, repo); });
+    expect((await service.handle({operation:"checkUpdate", id:"missing"})).error).toContain("Plugin missing");
+    expect((await service.handle({operation:"checkUpdate", id:"second"})).error).toContain("Local archives");
+    expect((await service.handle({operation:"checkUpdate"})).error).toContain("Plugin missing");
+    const all = service.handle({operation:"checkUpdates"});
+    await Bun.sleep(0);
+    expect((await service.handle({operation:"checkUpdate", id:"first"})).error).toContain("already checking");
+    release();
+    expect((await all).error).toBeUndefined();
+    expect(f.requested).toEqual(["test/first"]);
+  } finally {rmSync(f.root,{recursive:true,force:true});}
+});

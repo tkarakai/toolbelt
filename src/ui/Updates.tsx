@@ -1,6 +1,5 @@
 import { GitHubButton } from "./components/github-button";
 import { UpdateRecovery, useRecoveryClock } from "./components/update-recovery";
-import { elapsedTime } from "./lib/time";
 import { visibleGitHubFailure } from "../shared/github";
 import { ManualUpdate } from "./components/manual-update";
 import { RepositoryLink } from "./components/repository-link";
@@ -26,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { Markdown } from "@/renderer/Render";
 import { Button } from "@/components/ui/button";
 import { SettingsGroup } from "./components/settings-layout";
+import { AboutSection, When } from "./components/about-section";
 import { pillClass } from "./renderer/colors";
 import appIcon from "../../icon.iconset/icon_128x128.png";
 import devAppIcon from "../../dev-icon.iconset/icon_128x128.png";
@@ -190,19 +190,6 @@ export function UpdatesCard() {
 }
 
 const channelName = (channel: string) => channel === "stable" ? "Stable" : channel === "dev" ? "Development" : channel;
-
-function AboutSection({ title, children }: { title: string; children: ReactNode }) {
-  return <section aria-label={title} className="min-w-0 space-y-3 px-4 py-4 sm:px-5">
-    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
-    {children}
-  </section>;
-}
-
-/** "Dec 2, 2026, 9:14 AM · 3 hours ago". */
-function When({ at, now, dateOnly }: { at: number; now: number; dateOnly?: boolean }) {
-  const d = new Date(at);
-  return <time dateTime={d.toISOString()}>{dateOnly ? date(at) : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}<span className="whitespace-nowrap text-muted-foreground"> · {elapsedTime(Math.max(0, now - at))}</span></time>;
-}
 
 // ── the update, start to finish ──────────────────────────────────────────
 const STEPS = [
@@ -540,6 +527,10 @@ function useUpdateManager() {
     return () => { live = false; unsubscribe?.(); };
   }, []);
   return manager;
+}
+
+export function usePluginUpdateCount() {
+  return useUpdateManager().plugins.filter(p => !p.removed && !!p.availableVersion).length;
 }
 
 export function usePluginUpdateAvailable() {

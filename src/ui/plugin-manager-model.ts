@@ -82,6 +82,8 @@ export interface PluginManagerAdapter {
   discard?(token: string): Promise<void>;
   restart?(id: string): Promise<void>;
   checkUpdates?(): Promise<void>;
+  /** Checks one released plugin; the schedule's last full check is unchanged. */
+  checkUpdate?(id: string): Promise<void>;
   setChannel?(id: string, channel: "stable" | "prerelease"): Promise<void>;
   cleanup?(id: string): Promise<void>;
   recover?(id: string, choiceId: string): Promise<void>;
@@ -133,6 +135,38 @@ export function pluginCheckResult(plugins: Pick<ManagedPlugin, "manifest" | "rem
     title: updates.length === 1 ? `Update available for ${updates[0]!.manifest.name}` : `${updates.length} plugin updates available`,
     description: names(updates, true) + (failed.length ? ` · Couldn’t check ${names(failed)}` : ""),
   };
-  if (failed.length) return { kind: "failed", title: failed.length === live.length ? "Couldn’t check plugin updates" : `Couldn’t check ${names(failed)}`, description: failed.length < live.length ? "The other plugins are up to date." : undefined };
+  if (failed.length) return { kind: "failed", title: failed.length === live.length && live.length > 1 ? "Couldn’t check plugin updates" : `Couldn’t check ${names(failed)}`, description: failed.length < live.length ? "The other plugins are up to date." : undefined };
   return { kind: "current", title: live.length === 1 ? `${live[0]!.manifest.name} is up to date` : "All plugins are up to date", description: names(live) };
+}
+
+/** The filters above the installed list. */
+export type PluginFilter = "all" | "updates" | "issues" | "disabled" | "local";
+type Filterable = Pick<ManagedPlugin, "enabled" | "local" | "availableVersion" | "updateFailure" | "phase" | "inspection">;
+
+/** Enabled but built for another protocol: ToolBelt doesn't start it until it's updated. */
+export function needsUpdate(plugin: Pick<ManagedPlugin, "enabled" | "inspection">) {
+  return plugin.enabled && plugin.inspection?.protocol.ok === false;
+}
+/** Something to look at: a failed update check, a version this ToolBelt won't start, or a plugin that failed. */
+export function hasIssue(plugin: Filterable) {
+  return !!plugin.updateFailure || needsUpdate(plugin) || plugin.phase === "failed" || plugin.phase === "quarantined";
+}
+export function matchesFilter(plugin: Filterable, filter: PluginFilter) {
+  if (filter === "updates") return !!plugin.availableVersion;
+  if (filter === "issues") return hasIssue(plugin);
+  if (filter === "disabled") return !plugin.enabled;
+  if (filter === "local") return !!plugin.local;
+  return true;
+}
+/** Case-insensitive match on the plugin's name, ID or repository. */
+export function matchesSearch(plugin: Pick<ManagedPlugin, "id" | "repo" | "manifest">, query: string) {
+  const q = query.trim().toLowerCase();
+  return !q || [plugin.manifest.name, plugin.id, plugin.repo].some(text => text.toLowerCase().includes(q));
+}
+
+/** "Dec 2, 2026, 7:26 PM · Runtime failure upkeep (owner/repo): Error: …" → "Runtime failure". */
+export function activitySummary(line: string, id: string) {
+  const message = line.split(" · ").slice(1).join(" · ") || line;
+  const head = message.split(":")[0]!.replace(new RegExp(`\\s+${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b.*$`), "").trim();
+  return head.length > 60 ? `${head.slice(0, 59)}…` : head;
 }
