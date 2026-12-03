@@ -3,6 +3,12 @@
 ## Unreleased
 - Settings → Keyboard is easier to scan: shortcuts are grouped by where you use them (getting around, sidebar and panels, lists and tables, dialogs and menus, the menu bar popover, the window), with one action per row, hints on a second line and each key drawn as its own cap. Links at the top jump to each group, and a search field (⌘F or /) finds a shortcut by what it does or by its keys, such as “drawer”, “cmd b” or “⌥⌘B”.
 - The tabs sidebar in Settings, and in plugins that put their tabs in a sidebar, has its own background: the sidebar's color with a faint wash of the theme's accent hue. Drag its edge to make it wider or narrower. Drag it far to the left, double-click the edge or use the button at its bottom to collapse it to a rail of icons, and expand it the same way. On the rail, each tab's name and shortcut show beside it on hover or keyboard focus. ToolBelt remembers the width and whether it's collapsed. In a window too narrow for the column and the page beside it, the tabs fold to the rail by themselves until there's room again.
+- Settings → Plugins is reorganized into tabs, like Agent Access: **Installed**, **History** and **Development**. The Installed tab shows the number of available updates, and **Add plugin** opens a dialog for installing from GitHub.
+- Installed plugins are a compact list: each row shows the plugin's version (or "0.2.0 → 0.6.0" when an update is waiting), its update status and when it was last checked. Click a row to expand it into Installed, Updates and Details sections, laid out like About's App card; an expanded plugin is set apart from the rows around it.
+- Each plugin has its own **Check for updates** button, in its row and in its Updates section. **Check all** still checks every plugin.
+- Search the installed plugins (press /) and filter them by Updates, Issues, Disabled or Local.
+- The plugin list works from the keyboard: ↓ from the search goes to the plugins, ↑/↓ move between them, → expands and ← collapses one, and Esc leaves the search. Checking a plugin or changing it from its menu keeps your place.
+- A plugin's "needs an update" screen opens its details in Settings → Plugins.
 - Settings → About is reorganized: the App card has an Installed section (version, channel, build date) and an Updates section that holds the update status, when ToolBelt last checked (date, time and how long ago), the Check for updates button and any available update. The copyright line is gone.
 
 ## 0.16.0 — 2026-12-03

@@ -4,7 +4,7 @@ ToolBelt is a macOS app for independently installed tools. Each plugin runs as a
 process and describes its screens with declarative UI nodes. ToolBelt renders those nodes
 with React and shadcn/ui in its main window and menu-bar popover.
 
-Open **Settings → Plugins**, enter a public GitHub repository, review its release and
+Open **Settings → Plugins**, choose **Add plugin**, enter a public GitHub repository, review its release and
 publisher, and approve installation. Plugins can be installed, enabled, disabled, updated
 and removed without restarting the app. Updates are checked every six hours and require
 approval. Removal keeps plugin data unless you explicitly choose deletion.

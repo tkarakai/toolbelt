@@ -391,6 +391,9 @@ registerPluginManagerAdapter({
   checkUpdates: async () => {
     await managerRequest({ operation: "checkUpdates" });
   },
+  checkUpdate: async (id) => {
+    await managerRequest({ operation: "checkUpdate", id });
+  },
   setChannel: async (id, channel) => {
     await managerRequest({ operation: "setChannel", id, channel });
   },

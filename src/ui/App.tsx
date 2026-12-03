@@ -13,7 +13,7 @@ import { HistoryScreen, HistorySettings } from "./History";
 // previous tab · F6 / ⇧F6 next and previous region (sidebar, header, content, drawer) · ⌘B sidebar ·
 // ⌘W closes the window (app menu). The shared rules live in lib/keyboard.tsx.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, Box, ChevronLeft, ChevronRight, ExternalLink, Check, FlaskConical, History as HistoryIcon, Menu, PanelLeft, RotateCw, Settings, X } from "lucide-react";
+import { ArrowLeft, Box, ChevronLeft, ChevronRight, ExternalLink, Check, FlaskConical, History as HistoryIcon, Menu, PanelLeft, Puzzle, RotateCw, Settings, X } from "lucide-react";
 import { defaultScreen, floatingOnly, PROTOCOL_VERSION, type Manifest } from "../shared/protocol";
 import { FloatingLayer, FloatingProvider, FloatingSidebarItems } from "./Floating";
 import type { PluginInfo } from "../shared/rpc";
@@ -28,7 +28,7 @@ import { SurfaceContext, isTyping, useHeldModifiers, usePersisted } from "@/lib/
 import { WindowZoom, ZoomKeys } from "@/lib/zoom";
 import { FocusHint, FocusRegions, FocusRescue, TabbableControls, focusIsIdle, overlayOpen, useRovingFocus, useWindowKeys } from "@/lib/keyboard";
 import { ResizeHandle } from "@/components/resize-handle";
-import { UpdateIndicator, UpdatesCard, useAnyUpdateAvailable, usePluginUpdateAvailable, useUpdateAvailable, useUpdateState } from "./Updates";
+import { UpdateIndicator, UpdatesCard, useAnyUpdateAvailable, usePluginUpdateAvailable, usePluginUpdateCount, useUpdateAvailable, useUpdateState } from "./Updates";
 import { EmptyState, Dot } from "@/renderer/Render";
 import { SafeRender as Render } from "@/renderer/SafeRender";
 import { Badge } from "@/components/ui/badge";
@@ -46,7 +46,7 @@ import { useEdgeSwipe } from "@/lib/touch";
 import { RemoteAccessSettings } from "./RemoteAccess";
 import { AgentsSettings } from "./Agents";
 import { inApp, remoteClient, touchPrimary } from "@/lib/device";
-import { Tabs, TabsList } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SettingsGroup, SettingsRow } from "./components/settings-layout";
 import {
 	Sidebar,
@@ -307,12 +307,12 @@ function AppSidebar({ plugins, current, go: navigate, width, onResize }: { plugi
 				<FloatingSidebarItems row={row} active={isMobile ? "" : "bg-sidebar-accent"} hints={hints} />
 				<SidebarMenu>
 					{development?.active ? <SidebarMenuItem>
-						<SidebarMenuButton tooltip={`Plugin development: ${development.profile}${development.sandbox ? " (sandbox)" : ""}`} onClick={() => go(TOOLBELT, "plugins")}className={cn(row, pillClass("warning"), "hover:bg-amber-500/25")}>
+						<SidebarMenuButton tooltip={`Plugin development: ${development.profile}${development.sandbox ? " (sandbox)" : ""}`} onClick={() => go(TOOLBELT, "plugin-development")} className={cn(row, pillClass("warning"), "hover:bg-amber-500/25")}>
 							<FlaskConical />
 							<span className="truncate">Development · <span className="font-mono">{development.profile}</span>{development.sandbox && " · sandbox"}</span>
 						</SidebarMenuButton>
 					</SidebarMenuItem> : development?.sandbox && <SidebarMenuItem>
-						<SidebarMenuButton tooltip="Sandbox: plugins use fakes, not real software or services" onClick={() => go(TOOLBELT, "plugins")} className={cn(row, pillClass("warning"), "hover:bg-amber-500/25")}>
+						<SidebarMenuButton tooltip="Sandbox: plugins use fakes, not real software or services" onClick={() => go(TOOLBELT, "plugin-development")} className={cn(row, pillClass("warning"), "hover:bg-amber-500/25")}>
 							<Box />
 							<span className="truncate">Sandbox</span>
 						</SidebarMenuButton>
@@ -521,7 +521,7 @@ function Crashed({ info, go }: { info: PluginInfo; go: (plugin: string, screen?:
 			<div className="mx-auto max-w-xl px-6 py-12">
 				<EmptyState icon="download" title={`${info.manifest.name} needs an update`} description={`This version was made for an earlier ToolBelt, so ToolBelt doesn't start it. Update it in Settings → Plugins; its data is kept.`} />
 				<div className="mt-4 flex justify-center">
-					<Button onClick={() => go(TOOLBELT, "plugins")}>
+					<Button onClick={() => go(TOOLBELT, `installed-plugins:${info.manifest.id}`)}>
 						<Settings />
 						Open Settings → Plugins
 					</Button>
@@ -601,9 +601,9 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
     const appUpdate = useUpdateAvailable();
     const [remembered, remember] = usePersisted<string>("toolbelt.settings-tab", "appearance");
     const fallback = SETTINGS_TABS.some(t => t.id === remembered) ? remembered : "appearance";
-    const initialTab = section === "updates" ? "about" : section === "tools" ? "plugins" : section === "keyboard-shortcut" ? "keyboard" : section || fallback;
+    const initialTab = section === "updates" ? "about" : section === "tools" || section === "plugin-development" || section?.startsWith("installed-plugins") ? "plugins" : section === "keyboard-shortcut" ? "keyboard" : section || fallback;
     const [tab, setTab] = useState(initialTab);
-    useEffect(() => { if (!section) return; setTab(section === "updates" ? "about" : section === "tools" ? "plugins" : section === "keyboard-shortcut" ? "keyboard" : section || fallback); }, [section]);
+    useEffect(() => { if (!section) return; setTab(section === "updates" ? "about" : section === "tools" || section === "plugin-development" || section?.startsWith("installed-plugins") ? "plugins" : section === "keyboard-shortcut" ? "keyboard" : section || fallback); }, [section]);
 
     useEffect(() => { remember(tab); }, [tab]);
     const choose = (next: string) => { setTab(next); setHash(`#/toolbelt/${next}`); };
@@ -651,7 +651,7 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
 			<div key={listing ? "" : tab} ref={content} data-focus-region="content" className={cn("settings-scroll min-h-0 min-w-0 flex-1 focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring", paged && "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-4 motion-safe:duration-200")} tabIndex={0} role="region" aria-label="Settings content">
 				{listing ? <TabList label="Settings tabs" tabs={tabs} onChange={choose} /> :
 				<div className="mx-auto max-w-4xl space-y-8 px-4 py-5 md:px-6 md:py-8">
-                    {tab === "plugins" && <PluginsTab />}
+                    {tab === "plugins" && <PluginsTab section={section} />}
 
                     {tab === "appearance" && <AppearanceSetting />}
                     {tab === "about" && <AboutSettings />}
@@ -822,12 +822,46 @@ function LicenseHit({text, query}: {text: string; query: string}) {
     return <>{parts}</>;
 }
 
-/** In development mode the workspace comes first; otherwise the switch sits below the manager. */
-function PluginsTab() {
+/** Settings → Plugins: Installed, History and Development tabs, styled like Agent Access's.
+ *  `section` "plugin-development" or "installed-plugins[:<plugin id>]" opens that tab; otherwise the last one. */
+function PluginsTab({ section }: { section?: string }) {
     const development = useDevelopment();
+    const updates = usePluginUpdateCount();
+    const [remembered, remember] = usePersisted<string>("toolbelt.plugins-tab", "installed");
     // History is the Mac's for now: paired devices get it later.
-    const history = remoteClient ? null : <HistorySettings onOpen={() => setHash(`#/${HISTORY}`)} />;
-    return development?.active
-        ? <div className="space-y-8"><DevelopmentSettings /><PluginManager />{history}</div>
-        : <div className="space-y-8"><PluginManager />{history}<DevelopmentSettings /></div>;
+    const tabs = [
+        { id: "installed", label: "Installed", icon: Puzzle },
+        ...(remoteClient ? [] : [{ id: "history", label: "History", icon: HistoryIcon }]),
+        ...(development?.available ? [{ id: "development", label: "Development", icon: FlaskConical }] : []),
+    ];
+    const linked = section === "plugin-development" ? "development" : section?.startsWith("installed-plugins") ? "installed" : undefined;
+    // "installed-plugins:<id>" also opens that plugin's details.
+    const focus = section?.startsWith("installed-plugins:") ? section.slice("installed-plugins:".length) : undefined;
+    const [chosen, setChosen] = useState(linked ?? remembered);
+    useEffect(() => { if (linked) setChosen(linked); }, [section]);
+    const tab = tabs.some(t => t.id === chosen) ? chosen : "installed";
+    const choose = (next: string) => { setChosen(next); remember(next); };
+    return (
+        <Tabs value={tab} onValueChange={choose} className="gap-6">
+            {/* Sized to its tabs, scrolling sideways when the window is narrower. */}
+            <div className="flex min-w-0">
+                <TabsList aria-label="Plugin settings">
+                    {tabs.map(t => (
+                        <TabsTrigger key={t.id} value={t.id} className="flex-none gap-1.5 px-3 data-[state=active]:bg-selected! data-[state=active]:text-selected-foreground! data-[state=active]:hover:text-selected-foreground!">
+                            <t.icon />
+                            {t.label}
+                            {t.id === "installed" && updates > 0 && (
+                                <span className="ml-0.5 rounded-full bg-sky-500/15 px-1.5 text-[11px] leading-4 text-sky-800 tabular-nums dark:text-sky-300" aria-label={`${updates} ${updates === 1 ? "update" : "updates"} available`}>
+                                    {updates}
+                                </span>
+                            )}
+                        </TabsTrigger>
+                    ))}
+                </TabsList>
+            </div>
+            <TabsContent value="installed" className="space-y-8"><PluginManager focus={focus} /></TabsContent>
+            {!remoteClient && <TabsContent value="history" className="space-y-8"><HistorySettings onOpen={() => setHash(`#/${HISTORY}`)} /></TabsContent>}
+            {development?.available && <TabsContent value="development" className="space-y-8"><DevelopmentSettings /></TabsContent>}
+        </Tabs>
+    );
 }
