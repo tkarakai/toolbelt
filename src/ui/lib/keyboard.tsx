@@ -343,7 +343,14 @@ export function FocusHint() {
 		place();
 		window.addEventListener("scroll", place, true);
 		window.addEventListener("resize", place);
-		return () => (window.removeEventListener("scroll", place, true), window.removeEventListener("resize", place));
+		// A control's keys can change while it has focus (a resize edge's ↵ collapse → expand).
+		const observer = new MutationObserver(() => {
+			const text = hint.el.dataset.keyHint;
+			if (text === undefined) setHint(null);
+			else if (text !== hint.text) setHint({ text, el: hint.el });
+		});
+		observer.observe(hint.el, { attributes: true, attributeFilter: ["data-key-hint"] });
+		return () => (window.removeEventListener("scroll", place, true), window.removeEventListener("resize", place), observer.disconnect());
 	}, [hint]);
 	if (!hint || !box) return null;
 	return createPortal(
