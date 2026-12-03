@@ -163,3 +163,10 @@ export function matchesSearch(plugin: Pick<ManagedPlugin, "id" | "repo" | "manif
   const q = query.trim().toLowerCase();
   return !q || [plugin.manifest.name, plugin.id, plugin.repo].some(text => text.toLowerCase().includes(q));
 }
+
+/** "Dec 2, 2026, 7:26 PM · Runtime failure upkeep (owner/repo): Error: …" → "Runtime failure". */
+export function activitySummary(line: string, id: string) {
+  const message = line.split(" · ").slice(1).join(" · ") || line;
+  const head = message.split(":")[0]!.replace(new RegExp(`\\s+${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b.*$`), "").trim();
+  return head.length > 60 ? `${head.slice(0, 59)}…` : head;
+}

@@ -13,7 +13,7 @@ import { HistoryScreen, HistorySettings } from "./History";
 // previous tab · F6 / ⇧F6 next and previous region (sidebar, header, content, drawer) · ⌘B sidebar ·
 // ⌘W closes the window (app menu). The shared rules live in lib/keyboard.tsx.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, Box, ChevronLeft, ChevronRight, ExternalLink, Check, FlaskConical, History as HistoryIcon, Menu, PanelLeft, Plus, Puzzle, RotateCw, Settings, X } from "lucide-react";
+import { ArrowLeft, Box, ChevronLeft, ChevronRight, ExternalLink, Check, FlaskConical, History as HistoryIcon, Menu, PanelLeft, Puzzle, RotateCw, Settings, X } from "lucide-react";
 import { defaultScreen, floatingOnly, PROTOCOL_VERSION, type Manifest } from "../shared/protocol";
 import { FloatingLayer, FloatingProvider, FloatingSidebarItems } from "./Floating";
 import type { PluginInfo } from "../shared/rpc";
@@ -520,7 +520,7 @@ function Crashed({ info, go }: { info: PluginInfo; go: (plugin: string, screen?:
 			<div className="mx-auto max-w-xl px-6 py-12">
 				<EmptyState icon="download" title={`${info.manifest.name} needs an update`} description={`This version was made for an earlier ToolBelt, so ToolBelt doesn't start it. Update it in Settings → Plugins; its data is kept.`} />
 				<div className="mt-4 flex justify-center">
-					<Button onClick={() => go(TOOLBELT, "installed-plugins")}>
+					<Button onClick={() => go(TOOLBELT, `installed-plugins:${info.manifest.id}`)}>
 						<Settings />
 						Open Settings → Plugins
 					</Button>
@@ -600,9 +600,9 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
     const appUpdate = useUpdateAvailable();
     const [remembered, remember] = usePersisted<string>("toolbelt.settings-tab", "appearance");
     const fallback = SETTINGS_TABS.some(t => t.id === remembered) ? remembered : "appearance";
-    const initialTab = section === "updates" ? "about" : section === "tools" || section === "plugin-development" || section === "installed-plugins" ? "plugins" : section === "keyboard-shortcut" ? "keyboard" : section || fallback;
+    const initialTab = section === "updates" ? "about" : section === "tools" || section === "plugin-development" || section?.startsWith("installed-plugins") ? "plugins" : section === "keyboard-shortcut" ? "keyboard" : section || fallback;
     const [tab, setTab] = useState(initialTab);
-    useEffect(() => { if (!section) return; setTab(section === "updates" ? "about" : section === "tools" || section === "plugin-development" || section === "installed-plugins" ? "plugins" : section === "keyboard-shortcut" ? "keyboard" : section || fallback); }, [section]);
+    useEffect(() => { if (!section) return; setTab(section === "updates" ? "about" : section === "tools" || section === "plugin-development" || section?.startsWith("installed-plugins") ? "plugins" : section === "keyboard-shortcut" ? "keyboard" : section || fallback); }, [section]);
 
     useEffect(() => { remember(tab); }, [tab]);
     const choose = (next: string) => { setTab(next); setHash(`#/toolbelt/${next}`); };
@@ -860,28 +860,28 @@ function LicenseHit({text, query}: {text: string; query: string}) {
 }
 
 /** Settings → Plugins: Installed, History and Development tabs, styled like Agent Access's.
- *  `section` "plugin-development" or "installed-plugins" opens that tab; otherwise the last one. */
+ *  `section` "plugin-development" or "installed-plugins[:<plugin id>]" opens that tab; otherwise the last one. */
 function PluginsTab({ section }: { section?: string }) {
     const development = useDevelopment();
     const updates = usePluginUpdateCount();
     const [remembered, remember] = usePersisted<string>("toolbelt.plugins-tab", "installed");
-    const [adding, setAdding] = useState(false);
     // History is the Mac's for now: paired devices get it later.
     const tabs = [
         { id: "installed", label: "Installed", icon: Puzzle },
         ...(remoteClient ? [] : [{ id: "history", label: "History", icon: HistoryIcon }]),
         ...(development?.available ? [{ id: "development", label: "Development", icon: FlaskConical }] : []),
     ];
-    const linked = section === "plugin-development" ? "development" : section === "installed-plugins" ? "installed" : undefined;
+    const linked = section === "plugin-development" ? "development" : section?.startsWith("installed-plugins") ? "installed" : undefined;
+    // "installed-plugins:<id>" also opens that plugin's details.
+    const focus = section?.startsWith("installed-plugins:") ? section.slice("installed-plugins:".length) : undefined;
     const [chosen, setChosen] = useState(linked ?? remembered);
     useEffect(() => { if (linked) setChosen(linked); }, [section]);
     const tab = tabs.some(t => t.id === chosen) ? chosen : "installed";
     const choose = (next: string) => { setChosen(next); remember(next); };
     return (
         <Tabs value={tab} onValueChange={choose} className="gap-6">
-            <div className="flex min-w-0 flex-wrap items-center gap-3">
-                {/* Sized to its tabs, scrolling sideways when the window is narrower. */}
-                <div className="flex min-w-0">
+            {/* Sized to its tabs, scrolling sideways when the window is narrower. */}
+            <div className="flex min-w-0">
                 <TabsList aria-label="Plugin settings">
                     {tabs.map(t => (
                         <TabsTrigger key={t.id} value={t.id} className="flex-none gap-1.5 px-3 data-[state=active]:bg-selected! data-[state=active]:text-selected-foreground! data-[state=active]:hover:text-selected-foreground!">
@@ -895,10 +895,8 @@ function PluginsTab({ section }: { section?: string }) {
                         </TabsTrigger>
                     ))}
                 </TabsList>
-                </div>
-                <Button variant="outline" size="sm" className="ml-auto" onClick={() => { choose("installed"); setAdding(true); }}><Plus />Add plugin</Button>
             </div>
-            <TabsContent value="installed" className="space-y-8"><PluginManager adding={adding} onAddingChange={setAdding} /></TabsContent>
+            <TabsContent value="installed" className="space-y-8"><PluginManager focus={focus} /></TabsContent>
             {!remoteClient && <TabsContent value="history" className="space-y-8"><HistorySettings onOpen={() => setHash(`#/${HISTORY}`)} /></TabsContent>}
             {development?.available && <TabsContent value="development" className="space-y-8"><DevelopmentSettings /></TabsContent>}
         </Tabs>

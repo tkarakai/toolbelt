@@ -46,7 +46,7 @@ function EnterDevelopment() {
     return <SettingsGroup title="Plugin development" description="Test unreleased plugin archives in a separate profile. Released plugins stop until you return to normal mode, and nothing installed there carries over.">
         <form className="space-y-3 p-5" onSubmit={e => { e.preventDefault(); if (valid) setConfirming(true); }}>
             <div className="flex flex-wrap items-end gap-3">
-                <label className="min-w-0 flex-1 space-y-1 text-sm">
+                <label className="min-w-[min(12rem,100%)] flex-1 space-y-1 text-sm">
                     Development profile
                     <Input value={profile} onChange={e => setProfile(e.target.value)} aria-invalid={!valid} placeholder="default" className="font-mono" />
                 </label>

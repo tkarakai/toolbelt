@@ -48,6 +48,7 @@ import {
   matchesFilter,
   matchesSearch,
   needsUpdate,
+  activitySummary,
   type PluginFilter,
 } from "./plugin-manager-model";
 export type { PluginManagerAdapter } from "./plugin-manager-model";
@@ -111,14 +112,13 @@ const FAILURE_LOG = /· (?:failed|quarantined|Update check failed|Runtime failur
 /** The Installed tab of Settings → Plugins: the plugin list, its checks and the Add plugin dialog. */
 export function PluginManager({
   adapter = getPluginManagerAdapter() ?? legacy,
-  adding = false,
-  onAddingChange,
+  focus,
 }: {
   adapter?: PluginManagerAdapter;
-  /** Whether the Add plugin dialog is open; its button sits in the page's tab bar. */
-  adding?: boolean;
-  onAddingChange?: (open: boolean) => void;
+  /** A plugin to show: its row is expanded and scrolled into view once the list loads. */
+  focus?: string;
 }) {
+  const [adding, setAdding] = useState(false);
   const [state, setState] = useState<ManagerState>({ plugins: [] });
   const [loaded, setLoaded] = useState(false),
     [busy, setBusy] = useState(false),
@@ -257,6 +257,15 @@ export function PluginManager({
   const known = useRef<Set<string> | undefined>(undefined);
   const fresh = loaded && known.current ? new Set(live.filter(p => !known.current!.has(p.id)).map(p => p.id)) : new Set<string>();
   useEffect(() => { if (loaded) known.current = new Set([...(known.current ?? []), ...live.map(p => p.id)]); });
+  const focused = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!focus || focused.current === focus || !live.some(p => p.id === focus)) return;
+    focused.current = focus;
+    setQuery(""); setFilter("all");
+    setExpanded(open => new Set(open).add(focus));
+    requestAnimationFrame(() => document.querySelector(`[aria-controls="plugin-details-${CSS.escape(focus)}"]`)?.closest("article")
+      ?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
+  });
   const toggle = (id: string) => setExpanded(open => { const next = new Set(open); if (!next.delete(id)) next.add(id); return next; });
   const checkOne = (p: ManagedPlugin) => void run(async () => {
     setCheckingIds(ids => new Set(ids).add(p.id));
@@ -305,6 +314,7 @@ export function PluginManager({
       : p.updateCheckedAt ? { icon: <Check className="size-4 text-emerald-600 dark:text-emerald-400"/>, text: `${p.manifest.name} is up to date`, tone: "" }
       : { icon: <RotateCw className="size-4 text-muted-foreground"/>, text: "Not checked yet", tone: "" };
     const lastLog = p.logs?.at(-1);
+    const versionText = <span className="font-mono">{p.version}{p.availableVersion && !checking && <><span className="mx-1 text-muted-foreground" aria-label="updates to">→</span><span className="text-sky-700 dark:text-sky-400">{p.availableVersion}</span></>}</span>;
     return (
       <article key={p.id} aria-label={p.manifest.name} style={fresh.has(p.id) ? enterStyle : undefined}
         className={cn("min-w-0 overflow-hidden border-x border-b bg-card transition-[margin,border-radius] duration-200 ease-out motion-reduce:transition-none", starts && "rounded-t-xl border-t", ends && "rounded-b-xl", starts && index > 0 && "mt-2", (open || ends) && "shadow-sm", fresh.has(p.id) && ENTERING)}>
@@ -314,15 +324,17 @@ export function PluginManager({
             <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none", open && "rotate-90")} aria-hidden="true"/>
             <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted/40"><Icon name={p.manifest.icon} className="size-4"/></span>
             <span className="min-w-0 flex-1">
-              <span className="flex min-w-0 items-center gap-2"><span className="min-w-[3rem] truncate text-sm font-medium">{p.manifest.name}</span>{pill[0] !== "Running" && <span className="hidden sm:contents">{statePill("sm")}</span>}</span>
-              <span className="block truncate text-xs text-muted-foreground">{p.local ? "Local archive" : p.repo}</span>
+              <span className="flex min-w-0 items-center gap-2"><span className="min-w-[3rem] truncate text-sm font-medium">{p.manifest.name}</span>{pill[0] !== "Running" && <span className="hidden @lg:contents">{statePill("sm")}</span>}</span>
+              <span className="hidden truncate text-xs text-muted-foreground @xl:block">{p.local ? "Local archive" : p.repo}</span>
+              {/* In a narrow list the version and status replace the repository line. */}
+              <span className="block truncate text-xs text-muted-foreground @xl:hidden">{versionText}{!(p.availableVersion && !checking && !active && !failedCheck) && <span className={status.tone}> · {status.text}</span>}</span>
             </span>
-            <span className="flex shrink-0 flex-col items-end gap-0.5 text-right">
-              <span className="font-mono text-xs">{p.version}{p.availableVersion && !checking && <><span className="mx-1 text-muted-foreground" aria-label="updates to">→</span><span className="text-sky-700 dark:text-sky-400">{p.availableVersion}</span></>}</span>
-              <span className={cn("inline-flex items-center gap-1 text-xs", status.tone)}>{status.icon}{status.text}{!active && !checking && !p.local && p.updateCheckedAt && <span className="hidden text-muted-foreground sm:inline"> · {elapsedTime(Math.max(0, now - p.updateCheckedAt))}</span>}</span>
+            <span className="hidden shrink-0 flex-col items-end gap-0.5 text-right @xl:flex">
+              <span className="font-mono text-xs">{versionText}</span>
+              <span className={cn("inline-flex items-center gap-1 text-xs", status.tone)}>{status.icon}{status.text}{!active && !checking && !p.local && p.updateCheckedAt && <span className="text-muted-foreground"> · {elapsedTime(Math.max(0, now - p.updateCheckedAt))}</span>}</span>
             </span>
           </button>
-          {p.availableVersion && !checking && <GitHubButton retryAt={state.schedule?.retryAt} size="sm" className="h-7 px-2 text-xs sm:px-2.5" aria-label={`Update ${p.manifest.name}`} disabled={busy || active || retryAt > now} onClick={() => review(p.repo, undefined, p.channel === "prerelease")}><Download/><span className="hidden sm:inline">Update</span></GitHubButton>}
+          {p.availableVersion && !checking && <GitHubButton retryAt={state.schedule?.retryAt} size="sm" className="h-7 px-2 text-xs @xl:px-2.5" aria-label={`Update ${p.manifest.name}`} disabled={busy || active || retryAt > now} onClick={() => review(p.repo, undefined, p.channel === "prerelease")}><Download/><span className="hidden @xl:inline">Update</span></GitHubButton>}
           {p.local ? <span className="size-8 shrink-0" aria-hidden="true"/> : <GitHubButton retryAt={state.schedule?.retryAt} hint="Check for updates" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Check ${p.manifest.name} for updates`} disabled={busy || checking || active || !adapter.checkUpdate || retryAt > now} onClick={() => checkOne(p)}>{checking ? <Loader2 className="animate-spin"/> : <RotateCw/>}</GitHubButton>}
           <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Actions for ${p.manifest.name}`} title="Plugin actions" disabled={busy || active}><MoreHorizontal/></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
@@ -387,7 +399,7 @@ export function PluginManager({
               <AboutSection title="Details" className="space-y-2">
                 {p.detail && <p className="text-sm text-muted-foreground">{p.detail}</p>}
                 <PluginInspectionDetails plugin={p}/>
-                <DiagnosticDisclosure title="Recent activity" icon={lastLog && FAILURE_LOG.test(lastLog) ? <TriangleAlert className="size-4 text-amber-500"/> : <Activity className="size-4"/>} metadata={lastLog ? lastLog.split(" · ").slice(1).join(" · ").slice(0, 80) : "No activity recorded yet"} className="bg-transparent">
+                <DiagnosticDisclosure title="Recent activity" icon={lastLog && FAILURE_LOG.test(lastLog) ? <TriangleAlert className="size-4 text-amber-500"/> : <Activity className="size-4"/>} metadata={lastLog ? activitySummary(lastLog, p.id) : "No activity recorded yet"} className="bg-transparent">
                   {p.logs?.length ? <div className="space-y-2">{p.logs.slice(-3).reverse().map((line, i) => <div key={i} className="flex items-start gap-2 text-xs">
                     {FAILURE_LOG.test(line) ? <CircleX className="mt-0.5 size-3.5 shrink-0 text-destructive"/> : <CircleCheck className="mt-0.5 size-3.5 shrink-0 text-green-600"/>}
                     <span className="min-w-0 whitespace-pre-wrap break-words">{line}</span>
@@ -409,12 +421,13 @@ export function PluginManager({
   return (
     <div className="min-w-0 space-y-3">
         <ResetDataDialog plugin={resetPlugin} onClose={() => setResetPlugin(undefined)} />
-        <section aria-label="Installed plugins" className="min-w-0 space-y-3">
+        <section aria-label="Installed plugins" className="@container min-w-0 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1">
             <p className="min-w-[min(16rem,100%)] flex-1 text-sm text-muted-foreground">Each plugin is its own program. ToolBelt starts it and draws its screens. ToolBelt has no control over plugins.</p>
-            <div className="flex items-center gap-2">
-              {state.schedule?.lastChecked && <span className="text-xs text-muted-foreground">Last checked {elapsedTime(Math.max(0, now - state.schedule.lastChecked))}</span>}
-              <GitHubButton retryAt={state.schedule?.retryAt} hint={`Last checked: ${date(state.schedule?.lastChecked)}`} variant="outline" size="sm" className="h-7 text-xs" disabled={busy || !adapter.checkUpdates || retryAt > now} onClick={checkAll}>{checkingAll ? <Loader2 className="animate-spin"/> : <RotateCw/>}{checkingAll ? "Checking…" : "Check all"}</GitHubButton>
+            <div className="flex flex-wrap items-center gap-2">
+              {state.schedule?.lastChecked && <span className="hidden text-xs text-muted-foreground @md:inline">Last checked {elapsedTime(Math.max(0, now - state.schedule.lastChecked))}</span>}
+              <GitHubButton retryAt={state.schedule?.retryAt} hint={`Last checked: ${date(state.schedule?.lastChecked)}`} variant="outline" size="sm" className="h-7 text-xs" disabled={busy || !adapter.checkUpdates || !live.length || retryAt > now} onClick={checkAll}>{checkingAll ? <Loader2 className="animate-spin"/> : <RotateCw/>}{checkingAll ? "Checking…" : "Check all"}</GitHubButton>
+              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setAdding(true)}><Plus/>Add plugin</Button>
             </div>
           </div>
           {checkFailures.length > 0 && <UpdateRecovery failure={checkFailures[0]!} failures={checkFailures.slice(1)} history={state.githubHistory}/>}
@@ -435,14 +448,14 @@ export function PluginManager({
                   </button>)}
                 </div>
               </div>
-              {shown.length ? <div className="min-w-0">{shown.map(renderPlugin)}</div>
+              {shown.length ? <div className="@container min-w-0">{shown.map(renderPlugin)}</div>
                 : <div className="rounded-xl border bg-card p-6 text-center text-sm text-muted-foreground shadow-sm">
                     {query ? `No plugins match “${query.trim()}”.` : "No plugins here."}
-                    <Button variant="ghost" size="sm" className="ml-1" onClick={() => { setQuery(""); setFilter("all"); }}>Show all plugins</Button>
+                    <Button variant="ghost" size="sm" className="ml-1" onClick={() => { setQuery(""); setFilter("all"); }}>{query && filter === "all" ? "Clear search" : "Show all plugins"}</Button>
                   </div>}
             </>}
         </section>
-        <Dialog open={adding} onOpenChange={open => { if (!open && !busy) onAddingChange?.(false); }}>
+        <Dialog open={adding} onOpenChange={open => { if (!open && !busy) setAdding(false); }}>
           <DialogContent>
             <DialogHeader>
               <DialogTitle icon={<Plus className="size-5"/>}>Add plugin</DialogTitle>
@@ -457,7 +470,7 @@ export function PluginManager({
                 if (!mounted.current) return;
                 setCandidate(c);
                 setRepo(""); setRelease(""); setPrerelease(false);
-                onAddingChange?.(false);
+                setAdding(false);
               });
             }}>
               <label className="block space-y-1 text-sm">Repository
@@ -473,7 +486,7 @@ export function PluginManager({
               {lookupFailure && <UpdateRecovery failure={lookupFailure} history={state.githubHistory}/>}
             </form>
             <DialogFooter>
-              <Button variant="outline" disabled={busy} onClick={() => onAddingChange?.(false)}>Cancel</Button>
+              <Button variant="outline" disabled={busy} onClick={() => setAdding(false)}>Cancel</Button>
               <GitHubButton form="add-plugin" type="submit" retryAt={state.schedule?.retryAt ?? lookupFailure?.retryAt} disabled={busy || !repo.trim() || (state.schedule?.retryAt ?? lookupFailure?.retryAt ?? 0) > now}>{busy && <Loader2 className="animate-spin"/>}Review release</GitHubButton>
             </DialogFooter>
           </DialogContent>

@@ -7,6 +7,7 @@ import {
   matchesFilter,
   matchesSearch,
   hasIssue,
+  activitySummary,
   type Candidate,
 } from "../src/ui/plugin-manager-model";
 test("publisher approval cannot bypass missing or incompatible compatibility review", () => {
@@ -106,4 +107,12 @@ test("the installed list's filters and search", () => {
   expect(matchesSearch(p(), "  UPK ")).toBe(true);
   expect(matchesSearch(p(), "tkarakai/")).toBe(true);
   expect(matchesSearch(p(), "ontrack")).toBe(false);
+});
+
+test("a plugin's latest activity reads as its kind, without IDs or error text", () => {
+  expect(activitySummary("12/2/2026, 7:26:45 PM · Runtime failure upkeep (tkarakai/toolbelt-upkeep): Error: Plugin needs an update", "upkeep")).toBe("Runtime failure");
+  expect(activitySummary("12/2/2026, 7:26:45 PM · Update available: 0.6.0", "upkeep")).toBe("Update available");
+  expect(activitySummary("12/2/2026, 7:26:45 PM · Update check failed: upkeep (tkarakai/toolbelt-upkeep): quota", "upkeep")).toBe("Update check failed");
+  expect(activitySummary("ready", "x.y")).toBe("ready");
+  expect(activitySummary(`today · ${"a".repeat(80)}`, "x")).toHaveLength(60);
 });
