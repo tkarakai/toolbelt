@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Settings → About is reorganized: the App card has an Installed section (version, channel, build date) and an Updates section that holds the update status, when ToolBelt last checked (date, time and how long ago), the Check for updates button and any available update. The copyright line is gone.
 
 ## 0.16.0 — 2026-12-03
 - Sections in a details drawer (OnTrack's Series, Parent, Children…) put their content on a timeline's line, exactly as History does: a dot for each item, the line running from the first dot to the last. A plugin can mark one list item as `current` (OnTrack: the occurrence you're looking at), and its dot is filled.
