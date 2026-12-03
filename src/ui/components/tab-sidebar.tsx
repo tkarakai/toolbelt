@@ -2,52 +2,174 @@
 // `"tabs": "sidebar"`; docs/plugins.md, "Tabs in a sidebar"). On a wide screen the tabs are a
 // column beside the content; on a phone they are a list that opens each tab as a page with a back
 // button, like iOS Settings (docs/remote-access.md, "Narrow screens").
-import { useEffect, useRef, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Icon } from "@/lib/icon";
 import { ariaShortcut } from "@/lib/keys";
 import { useRovingFocus } from "@/lib/keyboard";
-import { useHeldModifiers } from "@/lib/uistate";
+import { useHeldModifiers, usePersisted } from "@/lib/uistate";
 import { Kbd } from "@/components/ui/kbd";
+import { Button } from "@/components/ui/button";
+import { ResizeHandle } from "@/components/resize-handle";
+import { ShortcutTooltip } from "@/components/shortcut-tooltip";
 
 export type SidebarTab = { id: string; label: string; /** a lucide icon name */ icon: string; /** "⌘P" */ keys?: string; indicator?: ReactNode };
 
+const TAB_SIDEBAR = { width: 208, min: 168, max: 360, rail: 52, collapseBelow: 120, /** the content keeps at least this much room, or the tabs fold to the rail */ content: 560 };
+
 /**
  * The tabs as a column beside the content. Like the tools in the main sidebar, each tab's
- * shortcut shows only while ⌘ is held.
+ * shortcut shows only while ⌘ is held. Its right edge drags to resize (shared by every screen
+ * with sidebar tabs); dragging it far enough left, double-clicking it, ↵ on it or the button at the
+ * bottom collapses it to a rail of icons. When the window is too narrow to fit the column and the
+ * content beside it, it folds to the rail by itself; expanding it then lasts until there's room
+ * again, and doesn't change the remembered choice.
  */
 export function TabSidebar({ label, tabs, value, onChange }: { label: string; tabs: SidebarTab[]; value: string; onChange: (id: string) => void }) {
 	const list = useRef<HTMLDivElement>(null);
+	const nav = useRef<HTMLElement>(null);
 	const roving = useRovingFocus(list, { items: "[role=tab]", current: "[aria-selected=true]", orientation: "vertical", selectOnFocus: true });
 	const hints = useHeldModifiers({ meta: true });
+	const [width, setWidth] = usePersisted<number>("toolbelt.tabSidebarWidth", TAB_SIDEBAR.width);
+	const [stored, setStored] = usePersisted<boolean>("toolbelt.tabSidebarCollapsed", false);
+	const [dragging, setDragging] = useState(false);
+	const { min, max, rail } = TAB_SIDEBAR;
+	const clamped = Math.max(min, Math.min(max, width));
+	// Room for the column and the content beside it (the row's width doesn't depend on the column).
+	const [roomy, setRoomy] = useState(true);
+	const [peek, setPeek] = useState(false);
+	useLayoutEffect(() => {
+		const row = nav.current?.parentElement;
+		if (!row) return;
+		const measure = () => setRoomy(row.clientWidth - clamped >= TAB_SIDEBAR.content);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(row);
+		return () => observer.disconnect();
+	}, [clamped]);
+	useEffect(() => { if (roomy) setPeek(false); }, [roomy]);
+	const collapsed = stored || (!roomy && !peek);
+	const setCollapsed = (fold: boolean) => {
+		if (roomy) return setStored(fold);
+		setPeek(!fold);
+		if (!fold && stored) setStored(false);
+	};
+	const latest = useRef({ collapsed, setCollapsed });
+	latest.current = { collapsed, setCollapsed };
+	const toggle = () => setCollapsed(!collapsed);
+	const resize = (w: number) => {
+		if (collapsed) setCollapsed(false);
+		setWidth(w);
+	};
+	const onPointerDown = (e: React.PointerEvent) => {
+		if (e.button !== 0) return;
+		e.preventDefault();
+		const el = e.currentTarget as HTMLElement;
+		const left = nav.current?.getBoundingClientRect().left ?? 0;
+		el.setPointerCapture(e.pointerId);
+		setDragging(true);
+		document.body.style.cursor = "col-resize";
+		const move = (ev: PointerEvent) => {
+			const w = ev.clientX - left;
+			const { collapsed: folded, setCollapsed: fold } = latest.current;
+			if (w < TAB_SIDEBAR.collapseBelow) {
+				if (!folded) fold(true);
+			} else {
+				if (folded) fold(false);
+				setWidth(Math.max(min, Math.min(max, w)));
+			}
+		};
+		const up = () => {
+			document.body.style.cursor = "";
+			setDragging(false);
+			el.removeEventListener("pointermove", move);
+			el.removeEventListener("pointerup", up);
+			el.removeEventListener("pointercancel", up);
+		};
+		el.addEventListener("pointermove", move);
+		el.addEventListener("pointerup", up);
+		el.addEventListener("pointercancel", up);
+	};
+	const toggleLabel = collapsed ? "Expand tabs" : "Collapse tabs";
 	return (
-		<nav aria-label={label} data-focus-region="tabs" className="no-scrollbar w-52 shrink-0 overflow-y-auto border-r p-2">
-			<div ref={list} role="tablist" aria-orientation="vertical" aria-label={label} onKeyDown={roving} className="flex flex-col gap-0.5">
+		<nav
+			ref={nav}
+			aria-label={label}
+			data-focus-region="tabs"
+			data-collapsed={collapsed || undefined}
+			style={{ width: collapsed ? rail : clamped }}
+			className={cn("tab-sidebar relative flex shrink-0 flex-col border-r", !dragging && "transition-[width] duration-200 ease-out motion-reduce:transition-none")}
+		>
+			<div ref={list} role="tablist" aria-orientation="vertical" aria-label={label} onKeyDown={roving} className="no-scrollbar flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto p-2">
 				{tabs.map((t) => {
 					const active = t.id === value;
-					return (
+					const tab = (
 						<button
 							key={t.id}
 							type="button"
 							role="tab"
 							aria-selected={active}
+							aria-label={collapsed ? t.label : undefined}
 							tabIndex={active ? 0 : -1}
 							aria-keyshortcuts={t.keys ? ariaShortcut(t.keys) : undefined}
-							title={t.keys ? `${t.label}  ${t.keys}` : undefined}
-							onClick={() => onChange(t.id)}
+							title={!collapsed && t.keys ? `${t.label}  ${t.keys}` : undefined}
+							onClick={(e) => {
+								// Arrowing along the rail selects each tab with a click; keep its name showing.
+								if (collapsed && e.detail === 0) e.preventDefault();
+								onChange(t.id);
+							}}
 							className={cn(
-								"flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none transition-colors duration-200 ease-out focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4 [&_svg]:shrink-0",
-								active ? "bg-selected text-selected-foreground" : "hover:bg-accent hover:text-accent-foreground",
+								"relative flex h-9 w-full shrink-0 items-center gap-2 rounded-md px-2 text-left text-sm outline-none transition-colors duration-200 ease-out focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4 [&_svg]:shrink-0",
+								collapsed && "justify-center px-0",
+								active ? "bg-selected text-selected-foreground" : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
 							)}
 						>
 							<Icon name={t.icon} />
-							<span className="min-w-0 flex-1 truncate">{t.label}</span>
-							{hints && t.keys ? <Kbd>{t.keys}</Kbd> : t.indicator && <span className="inline-flex shrink-0">{t.indicator}</span>}
+							{collapsed ? (
+								hints && t.keys ? (
+									<Kbd className="absolute -right-0.5 -bottom-0.5 h-4 min-w-4 px-0.5 text-[10px] shadow-sm">{t.keys.replace("⌘", "")}</Kbd>
+								) : (
+									t.indicator && <span className="absolute top-0.5 right-0.5 inline-flex">{t.indicator}</span>
+								)
+							) : (
+								<>
+									<span className="min-w-0 flex-1 truncate">{t.label}</span>
+									{hints && t.keys ? <Kbd>{t.keys}</Kbd> : t.indicator && <span className="inline-flex shrink-0">{t.indicator}</span>}
+								</>
+							)}
 						</button>
+					);
+					// On the rail, the name (and shortcut) shows beside the icon on hover and keyboard focus.
+					return collapsed ? (
+						<ShortcutTooltip key={t.id} label={t.label} keys={t.keys} side="right">
+							{tab}
+						</ShortcutTooltip>
+					) : (
+						tab
 					);
 				})}
 			</div>
+			<div className={cn("flex shrink-0 p-2 pt-1", collapsed ? "justify-center" : "justify-end")}>
+				<ShortcutTooltip label={toggleLabel} side={collapsed ? "right" : "top"}>
+					<Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:bg-sidebar-accent" onClick={toggle} aria-label={toggleLabel} aria-expanded={!collapsed}>
+						{collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+					</Button>
+				</ShortcutTooltip>
+			</div>
+			<ResizeHandle
+				label={`Resize ${label}`}
+				value={collapsed ? min : clamped}
+				min={min}
+				max={max}
+				onResize={resize}
+				onReset={toggle}
+				title="Drag to resize · double-click to collapse"
+				hint={`← → resize · ⇧ faster · ↵ ${collapsed ? "expand" : "collapse"}`}
+				onPointerDown={onPointerDown}
+				onDoubleClick={toggle}
+				className="absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize after:absolute after:inset-y-0 after:left-1 after:w-px after:transition-colors after:duration-200 hover:after:bg-ring/60"
+			/>
 		</nav>
 	);
 }

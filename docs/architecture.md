@@ -835,8 +835,8 @@ rules (`test/keyboard.test.ts`). New screens and dialogs use them rather than ad
   menus and pickers; a collection inside a dialog answers only while focused.
 - `useWindowKeys`, `useRovingFocus` (one Tab stop for a group; arrows, Home/End, geometric 2-D
   moves for wrapping grids, optional select-on-focus for radio groups) and `ResizeHandle`
-  (`components/resize-handle.tsx`, the window-splitter pattern for the sidebar, drawer and column
-  edges: ←/→ resize, ⇧ for larger steps, Home/End limits, ↵ resets).
+  (`components/resize-handle.tsx`, the window-splitter pattern for the sidebar, tab sidebar, drawer
+  and column edges: ←/→ resize, ⇧ for larger steps, Home/End limits, ↵ resets).
 - `FocusRegions`: F6 / ⇧F6 cycle through visible `[data-focus-region]`s (sidebar, header, content,
   drawer), returning to the last focused control in each, else the region's selected collection,
   current item (active tab, checked radio, current tool) or first control. A focused region
@@ -879,6 +879,12 @@ a click or tap, and `none` when a view is shown (window focus, the popover openi
 `index.css` hides rings and outlines unless it is `keyboard`, so focus placed by opening a window,
 dialog, popover or quick view draws nothing until a key is pressed. Text fields keep their focus
 border. The read-only terminal lets Tab, Esc and F6 leave and scrolls with the arrow and Page keys.
+
+
+Settings → Keyboard lists ToolBelt's shortcuts from `lib/shortcut-reference.ts` (one action per
+entry, grouped by where it applies, with search words; `test/shortcut-reference.test.ts`) through
+`KeyboardShortcuts.tsx`: a search field (⌘F or /) that matches words, key names and symbols, and
+links that jump to each group. A shortcut that is added or changed is updated there too.
 
 ## Installation, updates and recovery
 

@@ -600,7 +600,9 @@ Place `toolbelt.json` at the archive root beside the bundled entrypoint:
 `tabs` places a plugin's screen tabs when it has more than one: `"header"` (the default) along
 the top bar, or `"sidebar"` as a column beside the content, like ToolBelt's Settings. Choose
 `sidebar` for many screens or longer titles. Each tab shows its icon and title; its ⌘ shortcut
-(the screen's `shortcut`, else ⌥⌘ and its place) shows while ⌘ is held. On a phone, `sidebar`
+(the screen's `shortcut`, else ⌥⌘ and its place) shows while ⌘ is held. People can drag the column's edge to resize it or collapse it to a rail
+of icons; ToolBelt remembers both for every screen with sidebar tabs, and folds the column to the
+rail in a window too narrow for it and the screen beside it. On a phone, `sidebar`
 tabs become a list: opening the plugin shows its screens as rows, and choosing one opens it as a
 page with a back button (a swipe in from the left edge goes back too); a link or `navigate` to a
 screen opens its page directly. `header` tabs sit in a bar along the bottom there. ToolBelt

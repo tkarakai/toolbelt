@@ -33,12 +33,13 @@ import { EmptyState, Dot } from "@/renderer/Render";
 import { SafeRender as Render } from "@/renderer/SafeRender";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import { Kbd } from "@/components/ui/kbd";
 import { KeyHint } from "@/components/key-hint";
 import { ShortcutTooltip } from "@/components/shortcut-tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HeaderTab } from "./components/header-tab";
 import { MobileTabBar, SlideAway } from "./components/mobile-tab-bar";
+import { KeyboardShortcuts } from "./KeyboardShortcuts";
 import { TabList, TabSidebar, edgeBack, useEdgeBack, type SidebarTab } from "./components/tab-sidebar";
 import { useHideOnScroll } from "@/lib/hide-on-scroll";
 import { useEdgeSwipe } from "@/lib/touch";
@@ -660,32 +661,7 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
                     {/* The global shortcut is the Mac's: remote devices can't change it. */}
                     {touchPrimary && <TouchGestures />}
                     {!remoteClient && <SettingsGroup title="Menu bar"><div className={cn("p-5", section === "keyboard-shortcut" && "shortcut-attention")}><ShortcutSetting /></div></SettingsGroup>}
-                    <SettingsGroup title="Navigation and actions" description={touchPrimary ? "With a keyboard connected to this device." : undefined}><div data-keep-keys className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 p-5 text-sm">
-                            <Shortcut label="Switch tool (hold ⌘ to see the numbers)" keys={["⌘1 … ⌘9"]} />
-                            <Shortcut label="Plugin or Settings tabs" keys={["⌘letter", "⌥⌘1 …"]} />
-                            <Shortcut label="Next / previous tab" keys={["⌃⇥", "⌃⇧⇥"]} />
-                            <Shortcut label="Next / previous area: sidebar, tabs, content, details" keys={["F6", "⇧F6"]} />
-                            <Shortcut label="Move within tools, tabs, choices and menus" keys={["↑", "↓", "←", "→"]} />
-                            <Shortcut label="Collapse or expand the sidebar" keys={["⌘B"]} />
-                            <Shortcut label="Show or hide the details drawer" keys={["⌥⌘B"]} />
-                            <Shortcut label="Filter" keys={["⌘F", "/"]} />
-                            <Shortcut label="Move through rows · expand / collapse" keys={["↑", "↓", "→", "←"]} />
-                            <Shortcut label="A page of rows · first / last row" keys={["⇞", "⇟", "home", "end"]} />
-                            <Shortcut label="Into the details · back to the rows" keys={["→", "esc"]} />
-                            <Shortcut label="Row: main action (else all actions) · all actions · deselect" keys={["↵", ".", "esc"]} />
-                            <Shortcut label="Row action letters — shown on hover and in details" keys={["letter"]} />
-                            <Shortcut label="Check a row for bulk actions" keys={["space"]} />
-                            <Shortcut label="Move the selected row (tables you can reorder)" keys={["⌘↑", "⌘↓"]} />
-                            <Shortcut label="“Which one?” menus: pick by number" keys={["1 … 9"]} />
-                            <Shortcut label="Resize a focused edge (sidebar, details, column) · reset" keys={["←", "→", "↵"]} />
-                            <Shortcut label="Move a focused column header" keys={["⌥←", "⌥→"]} />
-                            <Shortcut label="Notifications: reach the latest" keys={["⌥T"]} />
-                            <Shortcut label="ToolBelt settings (this page)" keys={["⌘,"]} />
-                            <Shortcut label="Menu bar popover: open a tool in this window (its letter is on the row)" keys={["P", "S", "…"]} />
-                            <Shortcut label="Dialogs: main action · cancel" keys={["⌘↵", "esc"]} />
-<Shortcut label="Dialogs: open a picker, tick a box, press a button" keys={["↵", "space"]} />
-                            <Shortcut label="Close the window · quit ToolBelt" keys={["⌘W", "⌘Q"]} />
-                    </div></SettingsGroup></>}
+                    <KeyboardShortcuts description={touchPrimary ? "With a keyboard connected to this device." : undefined} /></>}
 				</div>}
 			</div>
 			</div>
@@ -710,19 +686,6 @@ function TouchGestures() {
             <span className="min-w-0"><span className="block text-sm font-medium">{gesture}</span><span className="block text-sm text-muted-foreground">{effect}</span></span>
         </li>)}</ul>
     </SettingsGroup>;
-}
-
-function Shortcut({ label, keys }: { label: string; keys: string[] }) {
-	return (
-		<>
-			<span>{label}</span>
-			<KbdGroup>
-				{keys.map((k) => (
-					<Kbd key={k}>{k}</Kbd>
-				))}
-			</KbdGroup>
-		</>
-	);
 }
 
 // e.code → the key part of an accelerator.

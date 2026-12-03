@@ -475,6 +475,14 @@ html:not([data-input-modality="keyboard"]) :focus-visible:not(input:not([type="c
 .scroll-strip::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 /* Keep Settings geometry independent of each pane’s content height. */
+/* The tab sidebar (components/tab-sidebar.tsx): the sidebar's color, faintly tinted with the
+   theme's group hue at the top and fading down, with a soft glow of that hue settling at the
+   bottom corner, away from the tabs. The selected tab's solid tint stays distinct on it. */
+.tab-sidebar {
+  background:
+    radial-gradient(120% 38% at 0% 100%, color-mix(in oklab, var(--group) 16%, transparent), transparent 72%),
+    linear-gradient(180deg, color-mix(in oklab, var(--group) 5%, var(--sidebar)) 0%, var(--sidebar) 45%, color-mix(in oklab, var(--background) 40%, var(--sidebar)) 100%);
+}
 .settings-scroll { overflow-x: hidden; overflow-y: scroll; scrollbar-gutter: stable; }
 
 /* Scroll activity is tracked on the actual scrolling element, including nested plugin collections. */
