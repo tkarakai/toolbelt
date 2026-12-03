@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.13.0 — 2026-12-03
 - `HOST_VERSION` is 0.16.0, the ToolBelt release that ships the additions below: plugin release tooling probes packages as it by default.
 - `Field.indent`: a field is a sub-field of the one before it; its label sits indented on a rail like History's (a dot each, the line joining a run of sub-fields), in a drawer's property sheet and in dialogs. Older hosts ignore it.
 - List items take `current` (the item standing for what's shown: `aria-current`, and a filled dot on a drawer section's rail), `planned` (an item that isn't there yet: dashed, title muted and italic, meta on a second line, actions as labeled buttons that always show, not openable) and `number` (a muted label first on the title line, such as `3.`). Older hosts ignore them.
