@@ -1,5 +1,7 @@
 import { GitHubButton } from "./components/github-button";
 import { UpdateRecovery, useRecoveryClock } from "./components/update-recovery";
+import { elapsedTime } from "./lib/time";
+import { visibleGitHubFailure } from "../shared/github";
 import { ManualUpdate } from "./components/manual-update";
 import { RepositoryLink } from "./components/repository-link";
 import { buildInfo } from "./build-info";
@@ -27,7 +29,6 @@ import { SettingsGroup } from "./components/settings-layout";
 import { pillClass } from "./renderer/colors";
 import appIcon from "../../icon.iconset/icon_128x128.png";
 import devAppIcon from "../../dev-icon.iconset/icon_128x128.png";
-import { GitBranch } from "lucide-react";
 import { KeyHint } from "@/components/key-hint";
 import {
   Dialog,
@@ -147,27 +148,60 @@ export function UpdatesCard() {
   }, [!!s]);
   if (!s) return null;
   const r = s.available;
+  const failed = !!s.lastError || (!!s.failure && visibleGitHubFailure(s.failure, now));
+  const status = s.checking ? {icon: <Loader2 className="size-4 animate-spin text-muted-foreground"/>, text: "Checking for updates…", tone: ""}
+    : failed ? {icon: <AlertTriangle className="size-4"/>, text: "Couldn’t check for updates", tone: "text-amber-700 dark:text-amber-400"}
+    : r ? {icon: <Download className="size-4"/>, text: `Version ${r.version} is available`, tone: "text-sky-700 dark:text-sky-400"}
+    : s.lastChecked ? {icon: <Check className="size-4 text-emerald-600 dark:text-emerald-400"/>, text: "ToolBelt is up to date", tone: ""}
+    : {icon: <RotateCw className="size-4 text-muted-foreground"/>, text: "Not checked yet", tone: ""};
   return (
-    <div id="updates"><SettingsGroup title="App" notice={(s.failure || s.lastError) && <UpdateRecovery failure={s.failure ?? {kind:"invalid", message:s.lastError!}} checkedAt={s.lastChecked} history={s.githubHistory}/>} description="ToolBelt · Copyright NetSense LLC." actions={<GitHubButton retryAt={s.retryAt} hint={`Last checked: ${s.lastChecked ? new Date(s.lastChecked).toLocaleString() : "Not yet checked"}`} variant="outline" size="sm" className="h-6 text-xs" disabled={s.checking || s.phase.kind !== "idle" || (s.retryAt ?? 0) > now} onClick={check}><RotateCw className={cn(s.checking && "animate-spin")}/>{s.checking ? "Checking…" : "Check for updates"}</GitHubButton>}>
-      <article aria-label="ToolBelt" className="min-w-0 space-y-4 p-5">
-        <div className="flex flex-wrap items-start gap-3">
-          <img src={s.channel === "dev" ? devAppIcon : appIcon} alt="ToolBelt app icon" className="size-10 shrink-0 object-contain"/>
-          <div className="min-w-0 flex-1"><h3 className="text-sm font-semibold">ToolBelt</h3><RepositoryLink repo="tkarakai/toolbelt"/></div>
-        </div>
-        <div className="grid gap-4 rounded-lg bg-muted/30 p-3 sm:grid-cols-2">
-          <div className="space-y-2"><div className="text-xs font-medium text-muted-foreground">Installed release</div><p className="text-sm">Version <span className="font-mono font-medium">{s.version} ({buildInfo.commit})</span></p><span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs capitalize",pillClass("muted"))}>{s.channel}</span></div>
-          <div className="space-y-2"><div className="text-xs font-medium text-muted-foreground">Update channel</div><div className="flex items-center gap-1.5 text-sm"><GitBranch className="size-3.5 text-muted-foreground"/>{s.channel === "stable" ? "Stable" : s.channel === "dev" ? "Development" : s.channel}</div><p className="text-xs leading-relaxed text-muted-foreground">{s.enabled ? "Use stable releases for future checks." : "Manual checks are available; this build cannot install app updates."}</p></div>
-        </div>
-        <ManualUpdate name="ToolBelt" version={s.version} commit={buildInfo.commit} repo="tkarakai/toolbelt" failure={s.failure} retryAt={s.retryAt}/>
-        {r && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-sky-500/20 bg-sky-500/5 p-3">
-          <div className="min-w-[min(12rem,100%)] flex-1 space-y-2"><div className="flex flex-wrap items-center gap-2"><span className="text-sm font-medium">{s.lastError ? "Previously found update" : "Available update"}</span><span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs",pillClass("info"))}>Stable</span></div><p className="text-sm">Version <span className="font-mono font-medium">{r.version}</span></p><p className="text-xs text-muted-foreground">{r.published ? `Released ${date(r.published)} · ` : ""}{mb(r.size)}{s.lastChecked ? ` · Checked ${new Date(s.lastChecked).toLocaleString()}` : ""}</p></div>
-          {s.enabled && <GitHubButton retryAt={s.retryAt} size="sm" disabled={s.phase.kind !== "idle"} onClick={() => openDialog()}><Download/>Review and Update</GitHubButton>}
-        </div>}
-        <DevUpdatePreview/>
-        <UpdateDialog s={s}/>
+    <div id="updates"><SettingsGroup title="App">
+      <article aria-label="ToolBelt" className="flex min-w-0 flex-wrap items-center gap-3 px-4 py-4 sm:px-5">
+        <img src={s.channel === "dev" ? devAppIcon : appIcon} alt="ToolBelt app icon" className="size-11 shrink-0 object-contain"/>
+        <div className="min-w-0 flex-1"><h3 className="text-[15px] font-semibold">ToolBelt</h3><RepositoryLink repo="tkarakai/toolbelt"/></div>
       </article>
+      <AboutSection title="Installed">
+        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
+          <dt className="text-muted-foreground">Version</dt><dd className="min-w-0 break-words"><span className="font-mono">{s.version}</span> <span className="font-mono text-muted-foreground">({buildInfo.commit})</span></dd>
+          <dt className="text-muted-foreground">Channel</dt><dd><span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs",pillClass("muted"))}>{channelName(s.channel)}</span></dd>
+          {buildInfo.builtAt && <><dt className="text-muted-foreground">Built</dt><dd><When at={buildInfo.builtAt} now={now}/></dd></>}
+        </dl>
+      </AboutSection>
+      <AboutSection title="Updates">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-[min(14rem,100%)] flex-1">
+            <p className={cn("flex items-center gap-1.5 text-sm font-medium", status.tone)} role="status">{status.icon}{status.text}</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">{s.lastChecked ? <>Last checked <When at={s.lastChecked} now={now}/></> : "ToolBelt checks GitHub for new releases."}</p>
+          </div>
+          <GitHubButton retryAt={s.retryAt} variant="outline" size="sm" disabled={s.checking || s.phase.kind !== "idle" || (s.retryAt ?? 0) > now} onClick={check}><RotateCw className={cn(s.checking && "animate-spin")}/>{s.checking ? "Checking…" : "Check for updates"}</GitHubButton>
+        </div>
+        {(s.failure || s.lastError) && <UpdateRecovery failure={s.failure ?? {kind:"invalid", message:s.lastError!}} checkedAt={s.lastChecked} history={s.githubHistory}/>}
+        {r && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-sky-500/20 bg-sky-500/5 p-3">
+          <div className="min-w-[min(12rem,100%)] flex-1 space-y-1"><div className="flex flex-wrap items-center gap-2 text-sm font-medium">{s.lastError ? "Previously found update" : "ToolBelt"} <span className="font-mono">{r.version}</span><span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs font-normal",pillClass("info"))}>Stable</span></div><p className="text-xs text-muted-foreground">{r.published ? <>Released <When at={r.published} now={now} dateOnly/> · </> : ""}{mb(r.size)}</p></div>
+          {s.enabled && <GitHubButton retryAt={s.retryAt} size="sm" disabled={s.phase.kind !== "idle"} onClick={() => openDialog()}><Download/>Review and update</GitHubButton>}
+        </div>}
+        {!s.enabled && <p className="text-xs text-muted-foreground">This build can’t install app updates; install newer releases manually.</p>}
+        <ManualUpdate name="ToolBelt" version={s.version} commit={buildInfo.commit} repo="tkarakai/toolbelt" failure={s.failure} retryAt={s.retryAt}/>
+        <DevUpdatePreview/>
+      </AboutSection>
+      <UpdateDialog s={s}/>
     </SettingsGroup></div>
   );
+}
+
+const channelName = (channel: string) => channel === "stable" ? "Stable" : channel === "dev" ? "Development" : channel;
+
+function AboutSection({ title, children }: { title: string; children: ReactNode }) {
+  return <section aria-label={title} className="min-w-0 space-y-3 px-4 py-4 sm:px-5">
+    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
+    {children}
+  </section>;
+}
+
+/** "Dec 2, 2026, 9:14 AM · 3 hours ago". */
+function When({ at, now, dateOnly }: { at: number; now: number; dateOnly?: boolean }) {
+  const d = new Date(at);
+  return <time dateTime={d.toISOString()}>{dateOnly ? date(at) : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}<span className="whitespace-nowrap text-muted-foreground"> · {elapsedTime(Math.max(0, now - at))}</span></time>;
 }
 
 // ── the update, start to finish ──────────────────────────────────────────

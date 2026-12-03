@@ -5,6 +5,9 @@ import pkg from "../package.json" with { type: "json" };
 import { execFileSync } from "node:child_process";
 
 const commit = process.env.TOOLBELT_SOURCE_COMMIT || execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {encoding: "utf8"}).trim();
+// A build reflects its source commit, so About dates it by that commit: rebuilds stay byte-identical.
+let builtAt: number | null = null;
+try { builtAt = Number(execFileSync("git", ["show", "-s", "--format=%ct", commit], {encoding: "utf8"}).trim()) * 1000 || null; } catch {}
 const packages = new Map<string, {name: string; version: string; license: string; text: string; url?: string; licenseUrl?: string}>();
 const visited = new Set<string>();
 function collect(name: string, from: string) {
@@ -44,5 +47,5 @@ function collect(name: string, from: string) {
 }
 for (const name of Object.keys({...pkg.dependencies, electrobun: ""})) collect(name, process.cwd());
 const acknowledgments = [...packages.values()].sort((a,b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
-writeFileSync("src/ui/build-info.ts", `// Generated at UI build time.\nexport const buildInfo = ${JSON.stringify({version: pkg.version, commit})};\n`);
+writeFileSync("src/ui/build-info.ts", `// Generated at UI build time.\nexport const buildInfo = ${JSON.stringify({version: pkg.version, commit, builtAt})};\n`);
 writeFileSync("src/ui/acknowledgments.ts", `// Generated dependency notices, loaded on demand.\nexport const acknowledgments = ${JSON.stringify(acknowledgments)};\n`);
