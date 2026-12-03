@@ -482,8 +482,8 @@ newline and the chain continues from the last complete entry, so the next start 
 `torn` line the chain continues past. The chain reveals edits by the person's own account; it can't
 prevent them, and removing the newest entries can't be told from never having written them.
 
-**Reading.** The History screen (the `history` request, newest first, filtered by plugin and by
-who, paged by `seq`; see "History"), the restore preview (`since`: a plugin's entries after a seq),
+**Reading.** The History screen (the `history` request, newest first, searchable and filtered by
+plugin, who, result, kind and time, paged by `seq`; see "History"), the restore preview (`since`: a plugin's entries after a seq),
 the debug API (`/journal`, see [maintenance.md](maintenance.md#debugging)), which reads the newest
 entries across files, agents' `read_history` (with each entry's records) and tests read it. The History screen and `read_history` list changes, so they leave out events the plugin didn't handle (`not-handled`: it changed nothing, such as a pick that only opens a dialog); the journal and the debug API keep them. No operation, for agents, the person, the debug API, the
 CLI, renderer RPC or remote clients, edits or deletes entries.
@@ -618,10 +618,15 @@ boundary (`snapshot-synced`, `candidate-synced`, `previous-renamed`, `candidate-
 views, the journal or the history itself.
 
 **The History screen** (`src/ui/History.tsx`, opened from History in the sidebar; route
-`#/_history`) is the Mac window's only: the `history` request is refused for paired devices. It
-shows journal breaks from the start check, each plugin's snapshots with **Restore…**, and the
-journal newest first with filters by plugin and by who (you, paired devices, any agent or one
-agent). The journal holds ids only, so `HistoryService.entries` adds what the plugin's person
+`#/_history/<tab>`) is the Mac window's only: the `history` request is refused for paired devices.
+Its two tabs are a second sidebar (`TabSidebar`, as in Settings; a list at `#/_history` on a narrow
+window). **Changes** shows journal breaks from the start check and the journal newest first,
+searchable and filtered (`HistoryEntriesFilter`, every part must match) by plugin, by who (you,
+paired devices, any agent or one agent), by result (done, failed, no answer), by kind (`kindOf`:
+the effect, or ToolBelt's restore or revert) and by time; the search's words must all appear in
+what the screens call the change, its row titles and ids, the plugin, who, the effect, the result and the error
+(`matchesQuery`); ⌘F or / goes to the search, and in the table ↑ ↓ move between changes that open, → opens one and ← closes it. **Restore** shows each plugin's snapshots with **Restore…**. The journal holds
+ids only, so `HistoryService.entries` adds what the plugin's person
 screens, as last rendered, call the action (`label`), the form field (`field`) and the rows
 (`titles`): `PluginHost.screenNames` reads them with `screenNames` (`src/shared/actions.ts`), and the
 service remembers them while ToolBelt runs (up to 5,000 per kind and plugin), so a row deleted or

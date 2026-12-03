@@ -10,6 +10,7 @@ import { ChangeJournal, verifyJournalFiles } from "../src/bun/journal";
 import type { Actor, EventSettled } from "../src/bun/host";
 import { History } from "../src/bun/history";
 import { HISTORY_SURFACE } from "../src/bun/history-service";
+import type { HistoryEntriesPage } from "../src/shared/history";
 import type { ScreenNames } from "../src/shared/actions";
 import { packaged, PLUGIN, PREFIXING_MIGRATION, rig, type Rig } from "./fixtures/restore/rig";
 
@@ -414,6 +415,31 @@ describe("the restore preview", () => {
 		expect(r.service.overview().agents).toEqual(["Claude Code"]);
 		// No hash or event id goes to the screen.
 		expect(Object.keys(page.entries[0]!)).not.toContain("hash");
+	});
+
+	test("journal entries filter by result, kind, time and words, through the request too", async () => {
+		const r = await installed({ names: () => ({ actions: new Map([["archive", "Archive task"]]), fields: new Map(), rows: new Map() }) });
+		const claude: Actor = { kind: "agent", client: "Claude Code", session: "s1", mode: "act" as never };
+		r.journal.record(settledEvent(1, YOU, { name: "archive", effect: "destructive" }));
+		r.journal.record(settledEvent(2, claude, { outcome: "error", effect: "external", name: "send" }));
+		r.journal.record(settledEvent(3, { kind: "person", via: "remote", device: "Phone" }, { plugin: "other", outcome: "no-answer" }));
+		r.journal.record(settledEvent(4, YOU, { outcome: "not-handled" }));
+		const seqs = (f: Parameters<typeof r.service.entries>[0]) => r.service.entries(f).entries.map((e) => e.seq);
+		expect(seqs({ outcomes: ["error", "no-answer"] })).toEqual([3, 2]);
+		expect(seqs({ kinds: ["destructive", "external"] })).toEqual([2, 1]);
+		expect(seqs({ kinds: ["restore"] })).toEqual([]);
+		// Words match what the screens call a change, the plugin's name, who and the effect.
+		expect(seqs({ query: "archive TASK" })).toEqual([1]);
+		expect(seqs({ query: "fixture claude" })).toEqual([2]);
+		expect(seqs({ query: "phone" })).toEqual([3]);
+		expect(seqs({ query: "external" })).toEqual([2]);
+		expect(seqs({ query: "failed" })).toEqual([2]);
+		expect(seqs({ query: "archive nothing" })).toEqual([]);
+		expect(seqs({ since: Date.now() + 60_000 })).toEqual([]);
+		expect(seqs({ until: Date.now() - 3_600_000 })).toEqual([]);
+		expect(seqs({ since: Date.now() - 60_000, until: Date.now() + 60_000 })).toEqual([3, 2, 1]);
+		const page = (await r.service.handle({ kind: "entries", query: "claude", outcomes: ["error", "bogus" as never], kinds: ["external"], since: Date.now() - 60_000 })) as HistoryEntriesPage;
+		expect(page.entries.map((e) => e.seq)).toEqual([2]);
 	});
 
 	test("entries carry the labels and row titles the plugin's screens give them, remembered after they're gone", async () => {

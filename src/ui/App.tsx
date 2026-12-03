@@ -5,7 +5,7 @@ import { PaneActionsContext } from "./lib/pane-actions";
 import { usePluginDrag } from "./lib/use-plugin-drag";
 import { PluginManager } from "./PluginManager";
 import { DevelopmentSettings } from "./Development";
-import { HistoryScreen, HistorySettings } from "./History";
+import { HISTORY_TABS, HistoryScreen, HistorySettings, type HistoryTab } from "./History";
 // The main window: the app sidebar (resizable, collapses to an icon rail) and the selected
 // plugin's pane with its tabs. Route: #/<plugin>/<screen>, or #/toolbelt for ToolBelt's own page.
 //
@@ -206,7 +206,7 @@ export default function App() {
 				{route.plugin === TOOLBELT ? (
 					<ToolbeltPage plugins={plugins} onClose={back} section={route.screen} />
 				) : route.plugin === HISTORY && !remoteClient ? (
-					<HistoryPage onClose={back} />
+					<HistoryPage onClose={back} section={route.screen} />
 				) : current && screen ? (
 					<PluginPane key={current.manifest.id} info={current} screen={screen} chosen={!!known(route.screen)} go={go} handoff={handoff?.plugin === current.manifest.id ? handoff : null} onHandoffApplied={() => setHandoff(null)} />
 				) : plugins.length || !pluginsKnown ? null : (
@@ -554,13 +554,41 @@ function Loading() {
 }
 
 // ── History ───────────────────────────────────────────────────────────────
-/** The History screen (src/ui/History.tsx) as a page of the window, like Settings: esc closes it. */
-function HistoryPage({ onClose }: { onClose: () => void }) {
+/**
+ * The History screen (src/ui/History.tsx) as a page of the window, like Settings: its tabs are a
+ * second sidebar (on a phone-width window, a list at #/_history that opens each tab as a page),
+ * ⌃⇥ / ⌥⌘1… switch tabs, and esc closes it.
+ */
+function HistoryPage({ onClose, section }: { onClose: () => void; section?: string }) {
 	const { isMobile } = useSidebar();
 	const page = useRef<HTMLDivElement>(null);
-	const { hidden: barsHidden, show: showBars } = useHideOnScroll(page, isMobile, "history", () => barsHeight(page.current));
+	const [remembered, remember] = usePersisted<string>("toolbelt.history-tab", "changes");
+	const known = (id?: string) => HISTORY_TABS.find((t) => t.id === id)?.id;
+	const [tab, setTab] = useState<HistoryTab>(known(section) ?? known(remembered) ?? "changes");
+	useEffect(() => { const next = known(section); if (next) setTab(next); }, [section]);
+	useEffect(() => { remember(tab); }, [tab]);
+	const choose = (next: string) => { const t = known(next); if (!t) return; setTab(t); setHash(`#/${HISTORY}/${t}`); };
+	const listing = isMobile && !section;
+	const paged = isMobile && !!section;
+	const tabs: SidebarTab[] = HISTORY_TABS.map((t, i) => ({ id: t.id, label: t.label, icon: t.icon, keys: `⌥⌘${i + 1}` }));
+	const current = HISTORY_TABS.find((t) => t.id === tab)!;
+	useEdgeBack(paged ? () => setHash(`#/${HISTORY}`) : null);
+	const { hidden: barsHidden, show: showBars } = useHideOnScroll(page, isMobile, listing ? "" : `history-${tab}`, () => barsHeight(page.current));
 	const content = useRef<HTMLDivElement>(null);
-	useEffect(() => { if (focusIsIdle(content.current)) content.current?.focus({ preventScroll: true }); }, []);
+	useEffect(() => { if (focusIsIdle(content.current)) content.current?.focus({ preventScroll: true }); }, [tab]);
+	useEffect(() => {
+		const ids = HISTORY_TABS.map((t) => t.id);
+		const onKey = (e: KeyboardEvent) => {
+			if (e.defaultPrevented || document.querySelector('[role="dialog"]')) return;
+			const n = Number(e.code.replace("Digit", ""));
+			let next: string | undefined;
+			if (e.metaKey && e.altKey && n >= 1 && n <= ids.length) next = ids[n - 1];
+			else if (e.ctrlKey && e.key === "Tab") next = ids[(ids.indexOf(tab) + (e.shiftKey ? -1 : 1) + ids.length) % ids.length];
+			if (next) { e.preventDefault(); choose(next); }
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [tab]);
 	useWindowKeys((e) => {
 		if (e.key !== "Escape" || e.defaultPrevented || isTyping(e) || overlayOpen()) return;
 		e.preventDefault();
@@ -569,16 +597,23 @@ function HistoryPage({ onClose }: { onClose: () => void }) {
 	return (
 		<div ref={page} className={cn("flex h-dvh min-h-0 flex-col animate-in fade-in-0 slide-in-from-bottom-1 duration-200", isMobile && "overflow-hidden")}>
 			<MobileBar edge="top" mobile={isMobile} hidden={barsHidden} onFocus={showBars}>
-				<PaneHeader manifest={{ name: "History", icon: "history" }}>
+				<PaneHeader manifest={paged ? { name: current.label, icon: current.icon } : { name: "History", icon: "history" }} back={paged ? { label: "History", onBack: () => setHash(`#/${HISTORY}`) } : undefined}>
 					<div data-window-drag-handle aria-hidden="true" className="electrobun-webkit-app-region-drag min-w-8 flex-1 self-stretch" />
 					<Button variant="ghost" size={isMobile ? "icon" : "icon-sm"} className={cn("electrobun-webkit-app-region-no-drag ml-auto text-muted-foreground", !isMobile && "-mr-2")} onClick={onClose} aria-label="Close history" aria-keyshortcuts="Escape" title="Close  esc">
 						<X />
 					</Button>
 				</PaneHeader>
 			</MobileBar>
-			<div ref={content} data-focus-region="content" className="settings-scroll min-h-0 flex-1 focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring" tabIndex={0} role="region" aria-label="History content">
-				<div className="mx-auto max-w-4xl px-4 py-5 md:px-6 md:py-8">
-					<HistoryScreen />
+			<div className="flex min-h-0 flex-1">
+				{!isMobile && <TabSidebar label="History tabs" tabs={tabs} value={tab} onChange={choose} />}
+				<div key={listing ? "" : tab} ref={content} data-focus-region="content" className={cn("settings-scroll min-h-0 min-w-0 flex-1 focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring", paged && "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-4 motion-safe:duration-200")} tabIndex={0} role="region" aria-label="History content">
+					{listing ? (
+						<TabList label="History tabs" tabs={tabs} onChange={choose} />
+					) : (
+						<div className="mx-auto max-w-4xl px-4 py-5 md:px-6 md:py-8">
+							<HistoryScreen tab={tab} />
+						</div>
+					)}
 				</div>
 			</div>
 		</div>
