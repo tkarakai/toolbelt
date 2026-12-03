@@ -23,6 +23,8 @@ import { useEffect, useRef, useState } from "react";
 import { rpc } from "./lib/store";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
+import { Label } from "./components/ui/label";
+import { Checkbox } from "./components/ui/checkbox";
 import { LocalSourceControl, ResetDataDialog } from "./Development";
 import { useDevelopment } from "./lib/store";
 import {
@@ -502,16 +504,18 @@ export function PluginManager({
                 setAdding(false);
               });
             }}>
-              <label className="block space-y-1 text-sm">Repository
-                <Input autoFocus value={repo} placeholder="owner/repository or GitHub URL" onChange={(e) => setRepo(e.target.value)}/>
-              </label>
-              <label className="block space-y-1 text-sm">Release tag (optional)
-                <Input value={release} placeholder="Latest release" onChange={(e) => setRelease(e.target.value)}/>
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={prerelease} onChange={(e) => setPrerelease(e.target.checked)}/>
+              <div className="space-y-2">
+                <Label htmlFor="add-plugin-repo">Repository</Label>
+                <Input id="add-plugin-repo" autoFocus value={repo} placeholder="owner/repository or GitHub URL" onChange={(e) => setRepo(e.target.value)}/>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="add-plugin-release">Release tag <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                <Input id="add-plugin-release" value={release} placeholder="Latest release" onChange={(e) => setRelease(e.target.value)}/>
+              </div>
+              <Label className="font-normal">
+                <Checkbox checked={prerelease} onCheckedChange={(on) => setPrerelease(on === true)}/>
                 Include prereleases for this search
-              </label>
+              </Label>
               {lookupFailure && <UpdateRecovery failure={lookupFailure} history={state.githubHistory}/>}
             </form>
             <DialogFooter>
