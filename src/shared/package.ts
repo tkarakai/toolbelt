@@ -41,6 +41,7 @@ export const CAPABILITIES = [
   "ui.tag-multiple",
   "ui.heading-note",
   "ui.cell-prefix",
+  "ui.cell-suffix",
   "ui.list-open",
   "ui.tag-open",
   "ui.list-inset",

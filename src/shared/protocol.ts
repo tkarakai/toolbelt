@@ -345,6 +345,8 @@ export type Cell =
 			strong?: string;
 			/** Capability `ui.cell-prefix`: a pill before the text, on its line (an id). */
 			prefix?: Tag;
+			/** Capability `ui.cell-suffix`: a pill right after the text, on its line, before any `marks`. */
+			suffix?: Tag;
 			/** Pills at the start of the second line, before `sub` (agent, state). */
 			tags?: Tag[];
 			/** Icons right after the text, each with an instant tooltip. */
@@ -966,14 +968,15 @@ export type Node =
 			 * buttons that always show, on the right (older
 			 * hosts ignore both).
 			 */
-			items: { id: string; title: string; titleStyle?: TextStyle; subtitle?: string; icon?: string; dot?: Dot; meta?: string; metaAt?: number; actions?: Action[]; unread?: boolean; prefix?: Tag; tags?: Tag[]; current?: boolean; number?: string; planned?: boolean }[];
+			items: { id: string; title: string; titleStyle?: TextStyle; subtitle?: string; icon?: string; dot?: Dot; meta?: string; metaAt?: number; actions?: Action[]; unread?: boolean; prefix?: Tag; suffix?: Tag; tags?: Tag[]; current?: boolean; number?: string; planned?: boolean }[];
 			empty?: { title: string; description?: string; icon?: string };
 			/**
 			 * Capability `ui.list-open`: clicking an item (or ↵ on it) sends this action with
 			 * `{ list, item }` (the item's id) instead of only selecting it: a link to what the item
 			 * names. Its own `actions` keep their buttons and keys. With it, items also take
 			 * `prefix` (a pill before the title) and `tags` (pills on the second line, before the
-			 * subtitle), drawn as in tables.
+			 * subtitle), drawn as in tables. Capability `ui.cell-suffix` adds `suffix`, a pill right
+			 * after the title, on its line, with or without `open`.
 			 */
 			open?: Action;
 			/**

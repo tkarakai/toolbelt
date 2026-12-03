@@ -259,6 +259,15 @@ test("a heading field can carry a note, and a cell a prefix pill", () => {
   expect(() => validateTree(form("#12"))).not.toThrow();
   expect(() => validateTree(form(12))).toThrow();
 });
+test("a cell and a list item can carry a suffix pill", () => {
+  const cell = (suffix: unknown) => ({ type: "table", id: "t", columns: [{ key: "x", title: "X" }], rows: [{ id: "1", cells: { x: { text: "Pay property tax", prefix: { text: "#31" }, suffix } } }] });
+  expect(() => validateTree(cell({ text: "2026", icon: "repeat", tooltip: "Yearly on December 10" }))).not.toThrow();
+  expect(() => validateTree(cell("2026"))).toThrow();
+  expect(() => validateTree(cell({ text: "2026", color: "chartreuse" }))).toThrow();
+  const list = (suffix: unknown) => ({ type: "list", id: "focus", items: [{ id: "31", title: "Pay property tax", suffix }] });
+  expect(() => validateTree(list({ text: "2026", icon: "repeat" }))).not.toThrow();
+  expect(() => validateTree(list(["2026"]))).toThrow();
+});
 test("lists can open their items, and tags fields their pills", () => {
   const list = (extra: Record<string, unknown>, item: Record<string, unknown> = {}) => ({ type: "list", id: "children", items: [{ id: "rel:2", title: "Write notes", prefix: { text: "#2" }, tags: [{ text: "High", color: "orange" }], ...item }], ...extra });
   expect(() => validateTree(list({ open: { id: "open-task", label: "Open" } }))).not.toThrow();

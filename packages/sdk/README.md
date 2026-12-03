@@ -80,7 +80,8 @@ and declare a `default` selection; the toolbar then arranges them and sends `fil
 (table `contextSelect`). `ui.row-dot` adds `Row.dot`, in the leading slot beside the unread
 dot. `ui.section-pill` adds `Section.pill`, a section label drawn as a colored pill.
 `ui.heading-note` adds a heading field's `note` (an id above it). `ui.cell-prefix` adds
-`Cell.prefix`, a pill before a cell's text.
+`Cell.prefix`, a pill before a cell's text. `ui.cell-suffix` adds `suffix`, a pill right after a
+cell's text or a list item's title.
 `ui.list-open` makes list items links (`open`) with `prefix` and `tags` pills; `ui.tag-open`
 makes a `tags` field's pill values links (`open`); the key still opens the picker.
 `ui.list-inset` indents a list's icon-less items by an icon's width (`inset`).

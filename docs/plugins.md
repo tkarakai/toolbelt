@@ -1409,6 +1409,11 @@ selection color, showing they're the same thing.
   heading, drawn like a cell's `prefix`: an id over the title.
 - `ui.cell-prefix`: `Cell.prefix` (a `Tag`) is a pill before the cell's text, on its line: an
   id in front of a title.
+- `ui.cell-suffix`: `Cell.suffix` and a list item's `suffix` (a `Tag`) are a pill right after
+  the text or title, on its line and before any `marks`: what tells a row apart from others
+  named the same (a repeating task's year). It's drawn as an outline, a hairline border with no
+  fill (a `color` tints it instead), and stays whole while the text truncates. On a list
+  item it doesn't need `open`. Older hosts drop it, so require the capability when it matters.
 - `ui.tag-multiple`: `TagKey.multiple` lets a `tags` field hold a key several times, once per
   value (Blocks: #3, Blocks: #7), for many-valued keys such as relations. The Add menu keeps
   offering it; each value appears once per key.
