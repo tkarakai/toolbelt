@@ -3,6 +3,7 @@
 import type { JournalBreak, JournalEntry } from "../bun/journal";
 import type { SnapshotReason } from "../bun/history-store";
 import type { HistoryRecord } from "../bun/history-records";
+import { humanize } from "./humanize";
 
 export type { HistoryRecord };
 
@@ -30,6 +31,68 @@ export type RevertedEntry = { seq: number; at?: number; name: string; label?: st
 
 /** Whose changes: everyone, the person on the Mac, paired devices, any agent, or one agent (by client name). */
 export type HistoryActorFilter = "anyone" | "you" | "devices" | "agents" | `agent:${string}`;
+
+/** What a change was: an edit, one that reached outside the plugin, a destructive one, or ToolBelt's restore or revert. */
+export type HistoryKind = "write" | "external" | "destructive" | "restore" | "revert";
+
+/** Results the Changes list shows (not-handled entries aren't changes). */
+export type HistoryOutcome = "ok" | "error" | "no-answer";
+
+/**
+ * What the person filters History → Changes by. Every part given must match; a list matches any of
+ * its values.
+ */
+export type HistoryEntriesFilter = {
+	/** Words that must all appear in the entry: what changed (as the screens name it), its rows, plugin, who, effect, result, error. */
+	query?: string;
+	plugins?: string[];
+	actors?: HistoryActorFilter[];
+	outcomes?: HistoryOutcome[];
+	kinds?: HistoryKind[];
+	/** Entries at or after this time (epoch ms). */
+	since?: number;
+	/** Entries at or before this time (epoch ms). */
+	until?: number;
+};
+
+export function kindOf(e: Pick<HistoryEntry, "name" | "effect">): HistoryKind {
+	if (e.name === "toolbelt:restore") return "restore";
+	if (e.name === "toolbelt:revert") return "revert";
+	return e.effect;
+}
+
+/** Whether a named entry (`label`, `field`, `titles` as the screens give them) matches a filter's words. */
+export function matchesQuery(e: Pick<HistoryEntry, "name" | "label" | "field" | "titles" | "rows" | "actor" | "error" | "effect" | "approval" | "plugin" | "outcome">, words: readonly string[], plugin = e.plugin): boolean {
+	if (!words.length) return true;
+	const dot = e.name.lastIndexOf(".");
+	const kind = kindOf(e);
+	const text = [
+		e.name,
+		humanize(dot > 0 ? e.name.slice(dot + 1) : e.name),
+		kind === "restore" ? "restored snapshot" : kind === "revert" ? "reverted" : dot > 0 || e.field ? "edited" : "",
+		e.label,
+		e.field,
+		...Object.values(e.titles ?? {}),
+		...(e.rows ?? []),
+		e.plugin,
+		plugin,
+		e.actor.kind === "agent" ? `${e.actor.client} agent` : e.actor.via === "remote" ? `${e.actor.device ?? ""} paired device` : "you",
+		e.effect,
+		e.approval,
+		RESULT_WORDS[e.outcome],
+		e.error,
+	]
+		.filter(Boolean)
+		.join(" ")
+		.toLowerCase();
+	return words.every((w) => text.includes(w));
+}
+
+/** Results in the words the History screen shows them in. */
+const RESULT_WORDS: Record<HistoryEntry["outcome"], string> = { ok: "done", error: "failed", "no-answer": "no answer", "not-handled": "not handled" };
+
+/** A query as the words it must match. */
+export const queryWords = (query: string | undefined) => (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
 
 export type HistoryPlugin = {
 	id: string;
@@ -102,8 +165,8 @@ export type RevertResult = { ok: boolean; seq?: number; reverted: number[]; fail
 
 export type HistoryRequest =
 	| { kind: "overview" }
-	/** Newest first; `plugins` and `actors` keep entries matching any of theirs; `before` pages by seq. */
-	| { kind: "entries"; plugins?: string[]; actors?: HistoryActorFilter[]; before?: number; limit?: number }
+	/** Newest first, matching the filter; `before` pages by seq. */
+	| ({ kind: "entries"; before?: number; limit?: number } & HistoryEntriesFilter)
 	| { kind: "points"; plugin: string }
 	| { kind: "preview"; plugin: string; snapshot: string }
 	| { kind: "restore"; plugin: string; snapshot: string }

@@ -2,12 +2,13 @@
 // Last 24 hours", "Time · Nov 20, 14:00 – Nov 21, 09:30") and a popover with quick ranges and a
 // custom From–To range. The From and To pickers are the renderer's datetime field, so typing
 // ("yesterday 9am", "nov 20") and the calendar work as in plugins. Changes apply at once.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ChevronDown, Clock, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { cn } from "@/lib/utils";
 import { ACTIVE_QUERY } from "@/renderer/Render";
+import { useRovingFocus } from "@/lib/keyboard";
 import { DateTimeField } from "@/renderer/DateTimeField";
 import { addDays, isoDate } from "@/renderer/datetime";
 import { TIME_PRESETS, rangeBounds, rangeLabel, type TimeRange } from "@/lib/time-range";
@@ -51,32 +52,16 @@ export function TimeRangeFilter({ value, onChange, label = "Time" }: { value: Ti
 					<ChevronDown className="size-3.5 opacity-60" />
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent data-view-control align="start" className="w-[34rem] max-w-[calc(100vw-2rem)] p-0">
+			<PopoverContent data-view-control align="start" collisionPadding={16} className="w-[34rem] max-w-[calc(100vw-2rem)] p-0">
 				<div className="flex flex-col sm:flex-row">
-					<div role="radiogroup" aria-label="Quick ranges" className="flex shrink-0 flex-col gap-0.5 border-b p-1.5 sm:w-44 sm:border-r sm:border-b-0">
-						{[{ id: null, label: "Any time" }, ...TIME_PRESETS].map((p) => {
-							const on = p.id === null ? !value : !!value && "preset" in value && value.preset === p.id;
-							return (
-								<button
-									key={p.id ?? "any"}
-									type="button"
-									role="radio"
-									aria-checked={on}
-									onClick={() => {
-										onChange(p.id === null ? null : { preset: p.id });
-										setDraft({ from: "", to: "" });
-										setOpen(false);
-									}}
-									className={cn(
-										"rounded-md px-2.5 py-1.5 text-left text-sm transition-colors duration-200 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-										on && "bg-selected text-selected-foreground hover:bg-selected",
-									)}
-								>
-									{p.label}
-								</button>
-							);
-						})}
-					</div>
+					<QuickRanges
+						value={value}
+						onPick={(range) => {
+							onChange(range);
+							setDraft({ from: "", to: "" });
+							setOpen(false);
+						}}
+					/>
 					<div className="min-w-0 flex-1 space-y-3 p-4">
 						<div>
 							<h3 className="text-sm font-medium">Custom range</h3>
@@ -110,5 +95,36 @@ export function TimeRangeFilter({ value, onChange, label = "Time" }: { value: Ti
 				</div>
 			</PopoverContent>
 		</Popover>
+	);
+}
+
+/**
+ * The popover's quick ranges: one stop for Tab, ↑ ↓ move between them (it opens on the current
+ * one), ↵ picks. Its own component so the roving focus starts when the popover's content mounts.
+ */
+function QuickRanges({ value, onPick }: { value: TimeRange; onPick: (range: TimeRange) => void }) {
+	const quick = useRef<HTMLDivElement>(null);
+	const roving = useRovingFocus(quick, { items: "[role=radio]" });
+	return (
+		<div ref={quick} role="radiogroup" aria-label="Quick ranges" aria-orientation="vertical" onKeyDown={roving} className="flex shrink-0 flex-col gap-0.5 border-b p-1.5 sm:w-44 sm:border-r sm:border-b-0">
+			{[{ id: null, label: "Any time" }, ...TIME_PRESETS].map((p) => {
+				const on = p.id === null ? !value : !!value && "preset" in value && value.preset === p.id;
+				return (
+					<button
+						key={p.id ?? "any"}
+						type="button"
+						role="radio"
+						aria-checked={on}
+						onClick={() => onPick(p.id === null ? null : { preset: p.id })}
+						className={cn(
+							"rounded-md px-2.5 py-1.5 text-left text-sm transition-colors duration-200 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+							on && "bg-selected text-selected-foreground hover:bg-selected",
+						)}
+					>
+						{p.label}
+					</button>
+				);
+			})}
+		</div>
 	);
 }

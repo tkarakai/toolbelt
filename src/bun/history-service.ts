@@ -17,8 +17,14 @@ import { recordsOf, type FieldRevert, type NewRecord, type RecordSummary, type S
 import { restoreMigration, type Installed, type PackageManager, type RestoreActor, type RestoreRecord } from "./packages";
 import {
 	actorGroup,
+	kindOf,
 	matchesActors,
+	matchesQuery,
+	queryWords,
 	type HistoryActorFilter,
+	type HistoryEntriesFilter,
+	type HistoryKind,
+	type HistoryOutcome,
 	type HistoryEntriesPage,
 	type HistoryEntry,
 	type HistoryOverview,
@@ -61,6 +67,8 @@ const wentThrough = (e: { outcome: HistoryEntry["outcome"] }) => e.outcome === "
 
 /** Row titles kept per plugin, so a row gone from its screens still has the name it had. */
 const REMEMBERED_ROWS = 5000;
+/** How far before a time filter's start the journal is still read: entries are in time order give or take a held field edit or an approval's wait. */
+const TIME_SLACK_MS = 10 * 60_000;
 
 /** How long a revert waits for its own instance of a screen to render (ms). */
 export const REVERT_RENDER_MS = 4000;
@@ -177,13 +185,30 @@ export class HistoryService {
 		};
 	}
 
-	/** Journal entries, newest first, filtered by plugin and by who made them; `before` pages by seq. */
-	entries(q: { plugins?: string[]; actors?: HistoryActorFilter[]; before?: number; limit?: number } = {}): HistoryEntriesPage {
+	/**
+	 * Journal entries, newest first, matching the filter (by plugin, who, result, kind, time and
+	 * words, as the screens name things); `before` pages by seq.
+	 */
+	entries(q: HistoryEntriesFilter & { before?: number; limit?: number } = {}): HistoryEntriesPage {
 		const limit = Math.max(1, Math.min(500, Math.floor(q.limit ?? 100)));
 		const plugins = q.plugins?.length ? new Set(q.plugins) : null;
+		const outcomes = q.outcomes?.length ? new Set<string>(q.outcomes) : null;
+		const kinds = q.kinds?.length ? new Set<string>(q.kinds) : null;
+		const words = queryWords(q.query);
+		const names = new Map<string, ScreenNames>();
+		const registry = words.length ? this.o.packages.registry().plugins : {};
 		const found = this.o.journal.read(limit + 1, {
 			before: q.before,
-			match: (e) => changed(e) && (!plugins || plugins.has(e.plugin)) && matchesActors(e.actor, q.actors),
+			match: (e) =>
+				changed(e) &&
+				(!plugins || plugins.has(e.plugin)) &&
+				matchesActors(e.actor, q.actors) &&
+				(!outcomes || outcomes.has(e.outcome)) &&
+				(!kinds || kinds.has(kindOf(e))) &&
+				(q.since === undefined || e.at >= q.since) &&
+				(q.until === undefined || e.at <= q.until) &&
+				(!words.length || matchesQuery(this.named(entryOf(e), names), words, registry[e.plugin]?.manifest.name)),
+			...(q.since !== undefined ? { stop: (e: JournalEntry) => e.at < q.since! - TIME_SLACK_MS } : {}),
 		});
 		return { entries: this.described(found.slice(0, limit)), more: found.length > limit };
 	}
@@ -500,13 +525,21 @@ export class HistoryService {
 		switch (req?.kind) {
 			case "overview":
 				return this.overview();
-			case "entries":
+			case "entries": {
+				const strings = <T extends string>(v: unknown, allowed?: readonly T[]) => (Array.isArray(v) ? v.filter((x): x is T => typeof x === "string" && (!allowed || allowed.includes(x as T))) : undefined);
+				const time = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 				return this.entries({
 					plugins: Array.isArray(req.plugins) ? req.plugins.map(named) : undefined,
-					actors: Array.isArray(req.actors) ? req.actors.filter((a): a is HistoryActorFilter => typeof a === "string") : undefined,
+					actors: strings<HistoryActorFilter>(req.actors),
+					outcomes: strings<HistoryOutcome>(req.outcomes, ["ok", "error", "no-answer"]),
+					kinds: strings<HistoryKind>(req.kinds, ["write", "external", "destructive", "restore", "revert"]),
+					query: typeof req.query === "string" ? req.query.slice(0, 200) : undefined,
+					since: time(req.since),
+					until: time(req.until),
 					before: typeof req.before === "number" ? req.before : undefined,
 					limit: typeof req.limit === "number" ? req.limit : undefined,
 				});
+			}
 			case "points":
 				return this.points(named(req.plugin));
 			case "preview":

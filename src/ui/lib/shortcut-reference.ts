@@ -30,7 +30,7 @@ const e = (group: string, label: string, keys: string, more: Partial<ShortcutEnt
 export const SHORTCUTS: ShortcutEntry[] = [
 	e("getting-around", "Switch tool", "⌘+1 … 9", { hint: "Hold ⌘ to see the numbers", words: "tool sidebar number" }),
 	e("getting-around", "Go to a tab by its letter", "⌘+letter", { hint: "Plugin and Settings tabs show their letter while ⌘ is held", words: "tab plugin settings" }),
-	e("getting-around", "Go to a tab by its place", "⌥+⌘+1 … 9", { words: "tab number position" }),
+	e("getting-around", "Go to a tab by its place", "⌥+⌘+1 … 9", { hint: "Plugin, Settings and History tabs", words: "tab number position history" }),
 	e("getting-around", "Next tab", "⌃+⇥", { words: "tab switch" }),
 	e("getting-around", "Previous tab", "⌃+⇧+⇥", { words: "tab switch back" }),
 	e("getting-around", "Next area", "F6", { hint: "Sidebar, tabs, content, details", words: "focus region pane section" }),

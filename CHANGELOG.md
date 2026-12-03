@@ -9,6 +9,10 @@
 - Search the installed plugins (press /) and filter them by Updates, Issues, Disabled or Local.
 - The plugin list works from the keyboard: ↓ from the search goes to the plugins, ↑/↓ move between them, → expands and ← collapses one, and Esc leaves the search. Checking a plugin or changing it from its menu keeps your place.
 - A plugin's "needs an update" screen opens its details in Settings → Plugins.
+- History's two parts, Changes and Restore, are tabs in a second sidebar, like Settings; ⌥⌘1 and ⌥⌘2 or ⌃⇥ switch between them, and History remembers the last one. On a narrow window History opens on a list of the two.
+- History → Changes can be searched (what changed, its items, the plugin, who, the error) and filtered by result (done, failed, no answer), by kind (edits, changes that reached outside, destructive ones, reverts and restores) and by time, besides plugin and who.
+- On a narrow window or phone, History's change list keeps every column in view: each change's time sits under its outcome, and the plugin and who under the change. When History can't read its data it says so instead of “No changes yet” or a spinner that never ends. The time filter's popover no longer touches the right edge of a phone screen.
+- History → Changes works from the keyboard like a plugin's table: ⌘F or / goes to the search, ↑ ↓ move between changes, → opens one and ← closes it. After a revert, focus goes back to the change. The time filter's quick ranges and the Restore dialog's snapshot choices are one Tab stop each, moved through with the arrow keys; the time filter opens on the range you chose.
 - Settings → About is reorganized: the App card has an Installed section (version, channel, build date) and an Updates section that holds the update status, when ToolBelt last checked (date, time and how long ago), the Check for updates button and any available update. The copyright line is gone.
 
 ## 0.16.0 — 2026-12-03

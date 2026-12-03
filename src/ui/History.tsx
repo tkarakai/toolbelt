@@ -1,11 +1,14 @@
-// The History screen (docs/architecture.md, "History"), in the Mac's main window: the change
-// journal newest first with filters by plugin and by who, each plugin's snapshots with Restore…,
-// and breaks the journal's start check found. Settings → Plugins has each plugin's history size,
+// The History screen (docs/architecture.md, "History"), in the Mac's main window, with its two tabs
+// in a second sidebar: Changes (the change journal newest first, searchable and filtered by plugin,
+// who, result, kind and time, and breaks the journal's start check found) and Restore (each
+// plugin's snapshots with Restore…). Settings → Plugins has each plugin's history size,
 // Delete history… and the size cap (`HistorySettings`). Paired devices get history later.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, ChevronRight, History as HistoryIcon, Loader2, RotateCcw, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronRight, History as HistoryIcon, Loader2, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { Button } from "./components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "./components/ui/input-group";
+import { TimeRangeFilter, rangeBounds, type TimeRange } from "./components/time-range-filter";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./components/ui/table";
@@ -19,15 +22,19 @@ import { relative, useNow } from "./lib/time";
 import { humanize, recordText, revertOutcome, rowsText, what } from "./lib/history-names";
 import { pillClass } from "./renderer/colors";
 import { ENTERING, enterStyle } from "./renderer/row-motion";
-import { FilterMenu } from "./renderer/Render";
+import { ACTIVE_QUERY, FilterMenu } from "./renderer/Render";
+import { overlayOpen, ownsKey, useRovingFocus, useWindowKeys } from "./lib/keyboard";
 import { DateTimeField } from "./renderer/DateTimeField";
 import { isoDate } from "./renderer/datetime";
 import {
 	CAP_CHOICES,
 	formatBytes,
 	type HistoryActorFilter,
+	type HistoryEntriesFilter,
 	type HistoryEntriesPage,
 	type HistoryEntry,
+	type HistoryKind,
+	type HistoryOutcome,
 	type HistoryOverview,
 	type HistoryPlugin,
 	type HistoryRecord,
@@ -47,6 +54,19 @@ const OUTCOMES: Record<HistoryEntry["outcome"], { label: string; tone: "success"
 	error: { label: "Failed", tone: "danger" },
 	"no-answer": { label: "No answer", tone: "warning" },
 };
+/** The Changes list's result filter (not-handled entries aren't listed). */
+const RESULT_FILTER: { value: HistoryOutcome; label: string; dot: "success" | "danger" | "warning" }[] = [
+	{ value: "ok", label: "Done", dot: "success" },
+	{ value: "error", label: "Failed or partly done", dot: "danger" },
+	{ value: "no-answer", label: "No answer", dot: "warning" },
+];
+const KIND_FILTER: { value: HistoryKind; label: string; section: string }[] = [
+	{ value: "write", label: "Edits", section: "Changes" },
+	{ value: "external", label: "Reached outside", section: "Changes" },
+	{ value: "destructive", label: "Destructive", section: "Changes" },
+	{ value: "revert", label: "Reverts", section: "ToolBelt" },
+	{ value: "restore", label: "Restores", section: "ToolBelt" },
+];
 const REASONS: Record<RestorePoint["reason"], string> = { change: "after changes", start: "when it started", restore: "before a restore", upgrade: "before an upgrade" };
 
 const ask = <T,>(req: HistoryRequest) => rpc.request.history(req) as Promise<T>;
@@ -89,43 +109,55 @@ export function useHistoryOverview(): [HistoryOverview | null, () => void, strin
 	return [overview, load, error];
 }
 
-export function HistoryScreen() {
+/** The History page's tabs, in its second sidebar. */
+export const HISTORY_TABS = [
+	{ id: "changes", label: "Changes", icon: "list" },
+	{ id: "restore", label: "Restore", icon: "rotate-ccw" },
+] as const;
+export type HistoryTab = (typeof HISTORY_TABS)[number]["id"];
+
+export function HistoryScreen({ tab }: { tab: HistoryTab }) {
 	const [overview, reload, error] = useHistoryOverview();
 	const [restoring, setRestoring] = useState<HistoryPlugin | null>(null);
 	const now = useNow(30_000);
 	return (
 		<div className="space-y-8">
-			{error && <p role="alert" className="px-1 text-sm text-destructive">{error}</p>}
-			{overview && overview.journal.breakCount > 0 && <JournalBreaks journal={overview.journal} />}
-			<SettingsGroup title="Restore" description="ToolBelt keeps snapshots of each plugin’s data after changes, for 30 days. Restoring puts a plugin’s data back as it was at a time you choose; ToolBelt snapshots the current data first, so you can undo it.">
-				{!overview ? (
-					<p className="flex items-center gap-2 px-5 py-6 text-sm text-muted-foreground">
-						<Loader2 className="size-4 animate-spin" /> Reading history…
-					</p>
-				) : overview.plugins.length === 0 ? (
-					<p className="px-5 py-6 text-sm text-muted-foreground">No plugin has history yet.</p>
-				) : (
-					overview.plugins.map((p) => (
-						<SettingsRow
-							key={p.id}
-							title={p.name}
-							description={
-								<span className="block space-y-0.5">
-									<span className="block">{summary(p, now)}</span>
-									{p.restore && <span className="block">Restored {relative(p.restore.at, now).toLowerCase()}; the data from before stays until the next restore.</span>}
-									{p.error && <span className="block text-destructive">Snapshots are failing: {p.error}</span>}
-								</span>
-							}
-						>
-							<Button variant="outline" size="sm" disabled={!p.restorable} title={p.restorable ? undefined : unrestorable(p)} onClick={() => setRestoring(p)}>
-								<RotateCcw />
-								Restore…
-							</Button>
-						</SettingsRow>
-					))
-				)}
-			</SettingsGroup>
-			<Changes plugins={overview?.plugins ?? []} agents={overview?.agents ?? []} />
+			{/* Changes says itself when it can't read the journal. */}
+			{tab === "restore" && error && overview && <p role="alert" className="px-1 text-sm text-destructive">{error}</p>}
+			{tab === "changes" && overview && overview.journal.breakCount > 0 && <JournalBreaks journal={overview.journal} />}
+			{tab === "changes" && <Changes plugins={overview?.plugins ?? []} agents={overview?.agents ?? []} />}
+			{tab === "restore" && (
+				<SettingsGroup title="Plugin snapshots" description="ToolBelt keeps snapshots of each plugin’s data after changes, for 30 days. Restoring puts a plugin’s data back as it was at a time you choose; ToolBelt snapshots the current data first, so you can undo it.">
+					{!overview && error ? (
+						<p role="alert" className="px-5 py-6 text-sm text-destructive">{error}</p>
+					) : !overview ? (
+						<p className="flex items-center gap-2 px-5 py-6 text-sm text-muted-foreground">
+							<Loader2 className="size-4 animate-spin" /> Reading history…
+						</p>
+					) : overview.plugins.length === 0 ? (
+						<p className="px-5 py-6 text-sm text-muted-foreground">No plugin has history yet.</p>
+					) : (
+						overview.plugins.map((p) => (
+							<SettingsRow
+								key={p.id}
+								title={p.name}
+								description={
+									<span className="block space-y-0.5">
+										<span className="block">{summary(p, now)}</span>
+										{p.restore && <span className="block">Restored {relative(p.restore.at, now).toLowerCase()}; the data from before stays until the next restore.</span>}
+										{p.error && <span className="block text-destructive">Snapshots are failing: {p.error}</span>}
+									</span>
+								}
+							>
+								<Button variant="outline" size="sm" disabled={!p.restorable} title={p.restorable ? undefined : unrestorable(p)} onClick={() => setRestoring(p)}>
+									<RotateCcw />
+									Restore…
+								</Button>
+							</SettingsRow>
+						))
+					)}
+				</SettingsGroup>
+			)}
 			<RestoreDialog plugin={restoring} onClose={() => setRestoring(null)} onRestored={reload} />
 		</div>
 	);
@@ -163,10 +195,21 @@ function JournalBreaks({ journal }: { journal: HistoryOverview["journal"] }) {
 	);
 }
 
-/** The journal, newest first, filtered by plugin and by who; new entries fade in at the top. */
+type Filters = { query: string; plugins: string[]; actors: HistoryActorFilter[]; outcomes: HistoryOutcome[]; kinds: HistoryKind[]; range: TimeRange };
+const NO_FILTERS: Filters = { query: "", plugins: [], actors: [], outcomes: [], kinds: [], range: null };
+
+function useDebounced<T>(value: T, ms: number) {
+	const [v, setV] = useState(value);
+	useEffect(() => {
+		const t = setTimeout(() => setV(value), ms);
+		return () => clearTimeout(t);
+	}, [value, ms]);
+	return v;
+}
+
+/** The journal, newest first, searchable and filtered by plugin, who, result, kind and time; new entries fade in at the top. */
 function Changes({ plugins, agents }: { plugins: HistoryPlugin[]; agents: string[] }) {
-	const [pluginFilter, setPluginFilter] = useState<string[]>([]);
-	const [actorFilter, setActorFilter] = useState<HistoryActorFilter[]>([]);
+	const [filters, setFilters] = useState<Filters>(NO_FILTERS);
 	const [rows, setRows] = useState<HistoryEntry[]>([]);
 	const [more, setMore] = useState(false);
 	const [loading, setLoading] = useState<"first" | "more" | null>("first");
@@ -188,8 +231,30 @@ function Changes({ plugins, agents }: { plugins: HistoryPlugin[]; agents: string
 	rowsRef.current = rows;
 	const now = useNow(30_000);
 	const names = useMemo(() => new Map(plugins.map((p) => [p.id, p.name])), [plugins]);
-	const filter = useMemo(() => ({ ...(pluginFilter.length ? { plugins: pluginFilter } : {}), ...(actorFilter.length ? { actors: actorFilter } : {}) }), [pluginFilter, actorFilter]);
-	const active = pluginFilter.length > 0 || actorFilter.length > 0;
+	const query = useDebounced(filters.query.trim(), 200);
+	const filter = useMemo<HistoryEntriesFilter>(
+		() => ({
+			...(query ? { query } : {}),
+			...(filters.plugins.length ? { plugins: filters.plugins } : {}),
+			...(filters.actors.length ? { actors: filters.actors } : {}),
+			...(filters.outcomes.length ? { outcomes: filters.outcomes } : {}),
+			...(filters.kinds.length ? { kinds: filters.kinds } : {}),
+			...rangeBounds(filters.range),
+		}),
+		[query, filters.plugins, filters.actors, filters.outcomes, filters.kinds, filters.range],
+	);
+	const active = filters.query !== "" || filters.plugins.length > 0 || filters.actors.length > 0 || filters.outcomes.length > 0 || filters.kinds.length > 0 || filters.range !== null;
+	const set = <K extends keyof Filters>(key: K, value: Filters[K]) => setFilters((f) => ({ ...f, [key]: value }));
+	// ⌘F or / goes to the search, as in plugins' screens.
+	const search = useRef<HTMLInputElement>(null);
+	useWindowKeys((e) => {
+		if (e.defaultPrevented || !((e.metaKey && !e.altKey && !e.ctrlKey && e.key === "f") || (e.key === "/" && !e.metaKey && !ownsKey(e) && !overlayOpen()))) return;
+		e.preventDefault();
+		search.current?.focus();
+		search.current?.select();
+	});
+	/** A renderer filter menu's `filter` event → this filter's values. */
+	const pick = (key: "plugins" | "actors" | "outcomes" | "kinds") => (_name: string, payload?: unknown) => set(key, ((payload as { values?: string[] })?.values ?? []) as never);
 
 	useEffect(() => {
 		const g = ++generation.current;
@@ -239,6 +304,21 @@ function Changes({ plugins, agents }: { plugins: HistoryPlugin[]; agents: string
 		};
 	}, [refresh]);
 
+	/** In the table, as in plugins' tables: ↑ ↓ move between changes that open, → opens one, ← closes it, Home and End go to the first and last. */
+	const rowKeys = (ev: React.KeyboardEvent) => {
+		const target = ev.target as HTMLElement;
+		if (!target.matches("[data-entry-toggle]") || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
+		const all = [...ev.currentTarget.querySelectorAll<HTMLElement>("[data-entry-toggle]")];
+		const at = all.indexOf(target);
+		const open = target.getAttribute("aria-expanded") === "true";
+		const next = ev.key === "ArrowDown" ? all[at + 1] : ev.key === "ArrowUp" ? all[at - 1] : ev.key === "Home" ? all[0] : ev.key === "End" ? all.at(-1) : undefined;
+		if (next) next.focus();
+		else if ((ev.key === "ArrowRight" && !open) || (ev.key === "ArrowLeft" && open)) target.click();
+		else if (!["ArrowDown", "ArrowUp", "Home", "End", "ArrowRight", "ArrowLeft"].includes(ev.key)) return;
+		ev.preventDefault();
+		next?.scrollIntoView({ block: "nearest" });
+	};
+
 	const loadMore = async () => {
 		const g = generation.current;
 		setLoading("more");
@@ -255,9 +335,9 @@ function Changes({ plugins, agents }: { plugins: HistoryPlugin[]; agents: string
 	};
 
 	const pluginOptions = useMemo(() => {
-		const ids = new Set([...plugins.map((p) => p.id), ...rows.map((r) => r.plugin), ...pluginFilter]);
+		const ids = new Set([...plugins.map((p) => p.id), ...rows.map((r) => r.plugin), ...filters.plugins]);
 		return [...ids].map((id) => ({ value: id, label: names.get(id) ?? id })).sort((a, b) => a.label.localeCompare(b.label));
-	}, [plugins, rows, pluginFilter, names]);
+	}, [plugins, rows, filters.plugins, names]);
 	const actorOptions = useMemo(() => {
 		const seen = new Set([...agents, ...rows.flatMap((r) => (r.actor.kind === "agent" ? [r.actor.client] : []))]);
 		return [
@@ -270,44 +350,63 @@ function Changes({ plugins, agents }: { plugins: HistoryPlugin[]; agents: string
 
 	return (
 		<section aria-label="Changes" className="min-w-0 space-y-3">
-			<div className="flex min-h-6 flex-wrap items-center justify-between gap-3 px-1">
-				<h2 className="text-base font-semibold">Changes</h2>
-			</div>
 			<p className="px-1 text-sm text-muted-foreground">Every change made through a plugin’s screens, by you, your paired devices and agents, newest first. Changes plugins make on their own aren’t listed.</p>
 			<div className="flex flex-wrap items-center gap-2">
-				<FilterMenu filter={{ id: "plugins", label: "Plugin", icon: "puzzle", options: pluginOptions, selected: pluginFilter }} emit={(_n, payload) => setPluginFilter(((payload as { values?: string[] })?.values ?? []) as string[])} />
-				<FilterMenu filter={{ id: "actors", label: "Who", icon: "users", options: actorOptions, selected: actorFilter }} emit={(_n, payload) => setActorFilter(((payload as { values?: string[] })?.values ?? []) as HistoryActorFilter[])} />
+				<InputGroup data-view-control data-filtering={!!filters.query} className={cn("h-8 min-w-40 flex-1 basis-full transition-colors duration-200 sm:basis-40", !!filters.query && ACTIVE_QUERY)}>
+					<InputGroupAddon>
+						<Search />
+					</InputGroupAddon>
+					<InputGroupInput ref={search} value={filters.query} onChange={(e) => set("query", e.target.value)} onKeyDown={(e) => e.key === "Escape" && filters.query && (e.preventDefault(), set("query", ""))} placeholder="Search changes" aria-label="Search changes" aria-keyshortcuts="Meta+F /" />
+					{filters.query && (
+						<InputGroupAddon align="inline-end">
+							<InputGroupButton size="icon-xs" onClick={() => set("query", "")} aria-label="Clear search">
+								<X />
+							</InputGroupButton>
+						</InputGroupAddon>
+					)}
+				</InputGroup>
+				<FilterMenu filter={{ id: "plugins", label: "Plugin", icon: "puzzle", options: pluginOptions, selected: filters.plugins }} emit={pick("plugins")} />
+				<FilterMenu filter={{ id: "actors", label: "Who", icon: "users", options: actorOptions, selected: filters.actors }} emit={pick("actors")} />
+				<FilterMenu filter={{ id: "outcomes", label: "Result", icon: "circle-check", options: RESULT_FILTER, selected: filters.outcomes }} emit={pick("outcomes")} />
+				<FilterMenu filter={{ id: "kinds", label: "Kind", icon: "tag", options: KIND_FILTER, selected: filters.kinds }} emit={pick("kinds")} />
+				<TimeRangeFilter value={filters.range} onChange={(range) => set("range", range)} />
 				{active && (
-					<Button variant="ghost" size="sm" onClick={() => (setPluginFilter([]), setActorFilter([]))}>
+					<Button variant="ghost" size="sm" onClick={() => setFilters(NO_FILTERS)}>
 						Clear filters
 					</Button>
 				)}
 			</div>
 			<RevertDialog entry={reverting} plugin={reverting ? (names.get(reverting.plugin) ?? reverting.plugin) : ""} onClose={() => setReverting(null)} onReverted={refresh} />
 			<div className="@container min-w-0 overflow-hidden rounded-xl border bg-card shadow-sm">
-				{error && <p className="border-b px-5 py-3 text-sm text-destructive">{error}</p>}
-				{loading === "first" && !rows.length ? (
+				{error && <p role="alert" className={cn("px-5 py-3 text-sm text-destructive", rows.length > 0 && "border-b")}>{error}</p>}
+				{loading === "first" && !rows.length && !error ? (
 					<p className="flex items-center gap-2 px-5 py-6 text-sm text-muted-foreground">
 						<Loader2 className="size-4 animate-spin" /> Reading the journal…
 					</p>
 				) : rows.length === 0 ? (
-					<div className="space-y-3 px-5 py-8 text-center">
+					// Unread (the error says why) isn't empty.
+					!error && <div className="space-y-3 px-5 py-8 text-center">
 						<p className="text-sm font-medium">{active ? "No changes match" : "No changes yet"}</p>
-						<p className="text-sm text-muted-foreground">{active ? "Try other filters." : "Changes appear here as you, your devices and agents make them."}</p>
+						<p className="text-sm text-muted-foreground">{active ? "Try other filters or a shorter search." : "Changes appear here as you, your devices and agents make them."}</p>
+						{active && (
+							<Button variant="ghost" size="sm" onClick={() => setFilters(NO_FILTERS)}>
+								Clear filters
+							</Button>
+						)}
 					</div>
 				) : (
 					<>
 						<Table aria-label="Changes" aria-busy={loading !== null} className={cn("transition-opacity duration-200", loading === "first" && "opacity-60")}>
 							<TableHeader className="bg-muted/40">
 								<TableRow className="hover:bg-transparent">
-									<TableHead className="w-32 pl-5">Time</TableHead>
-									<TableHead>Change</TableHead>
+									<TableHead className="hidden w-32 pl-5 @lg:table-cell">Time</TableHead>
+									<TableHead className="pl-5 @lg:pl-2">Change</TableHead>
 									<TableHead className="hidden @xl:table-cell">Plugin</TableHead>
 									<TableHead className="hidden @md:table-cell">Who</TableHead>
 									<TableHead className="w-24 pr-5 text-right">Outcome</TableHead>
 								</TableRow>
 							</TableHeader>
-							<TableBody>
+							<TableBody onKeyDown={rowKeys}>
 								{rows.map((e) => (
 									<EntryRow
 										key={e.seq}
@@ -353,15 +452,15 @@ function EntryRow({ entry: e, plugin, now, fresh, open, flash, onToggle, onRever
 	return (
 		<>
 			<TableRow data-entry-seq={e.seq} className={cn("align-top transition-colors duration-200", fresh && ENTERING, flash && "bg-accent", open && "border-b-0")} style={fresh ? enterStyle : undefined}>
-				<TableCell className="pl-5 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+				<TableCell className="hidden pl-5 text-xs whitespace-nowrap text-muted-foreground tabular-nums @lg:table-cell">
 					<time dateTime={new Date(e.at).toISOString()} title={new Date(e.at).toLocaleString()}>
 						{relative(e.at, now)}
 					</time>
 				</TableCell>
-				<TableCell className="max-w-0 min-w-40 whitespace-normal">
+				<TableCell className="max-w-0 min-w-40 pl-5 whitespace-normal @lg:pl-2">
 					<div className="flex min-w-0 items-start gap-1">
 						{opens ? (
-							<button type="button" onClick={onToggle} aria-expanded={open} aria-controls={open ? detailsId : undefined} className="-ml-1 flex min-w-0 items-start gap-1 rounded-md px-1 text-left font-medium break-words outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-ring">
+							<button type="button" data-entry-toggle onClick={onToggle} aria-expanded={open} aria-controls={open ? detailsId : undefined} className="-ml-1 flex min-w-0 items-start gap-1 rounded-md px-1 text-left font-medium break-words outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-ring">
 								<ChevronRight aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none", open && "rotate-90")} />
 								<span className="min-w-0">{what(e)}</span>
 							</button>
@@ -369,6 +468,7 @@ function EntryRow({ entry: e, plugin, now, fresh, open, flash, onToggle, onRever
 							<div className="pl-5 font-medium break-words">{what(e)}</div>
 						)}
 					</div>
+					{/* Narrow: the hidden Plugin and Who columns, under the change (the time goes under the outcome). */}
 					<div className="truncate pl-5 text-xs text-muted-foreground @xl:hidden">{[plugin, who(e.actor)].join(" · ")}</div>
 					<div className="mt-0.5 pl-5 text-xs break-words text-muted-foreground">
 						{[
@@ -390,6 +490,9 @@ function EntryRow({ entry: e, plugin, now, fresh, open, flash, onToggle, onRever
 				</TableCell>
 				<TableCell className="pr-5 text-right">
 					<span className={cn("inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", pillClass(outcome.tone))}>{outcome.label}</span>
+					<time className="mt-1 ml-auto block max-w-24 text-xs text-muted-foreground tabular-nums @lg:hidden" dateTime={new Date(e.at).toISOString()} title={new Date(e.at).toLocaleString()}>
+						{relative(e.at, now)}
+					</time>
 				</TableCell>
 			</TableRow>
 			{open && (
@@ -464,7 +567,7 @@ function EntryDetails({ entry: e, plugin, onOriginal, onRevert }: { entry: Histo
 				!e.reverted && e.actor.kind !== "agent" && <p className="text-muted-foreground">No record of what it changed.</p>
 			)}
 			{!!e.revertible && (
-				<Button variant="outline" size="xs" onClick={onRevert}>
+				<Button variant="outline" size="xs" data-revert-seq={e.seq} onClick={onRevert}>
 					<RotateCcw />
 					{e.revertible === e.records ? "Revert…" : `Revert ${e.revertible} of ${e.records}…`}
 				</Button>
@@ -537,7 +640,15 @@ function RevertDialog({ entry: open, plugin, onClose, onReverted }: { entry: His
 	const total = e?.records ?? 0;
 	return (
 		<Dialog open={!!open} onOpenChange={(o) => !o && !busy && onClose()}>
-			<DialogContent className="gap-4">
+			<DialogContent
+				className="gap-4"
+				// Revert… is gone once nothing is left to revert: focus goes back to the change's row then.
+				onCloseAutoFocus={(ev) => {
+					if (!e || document.querySelector(`[data-revert-seq="${e.seq}"]`)) return;
+					ev.preventDefault();
+					document.querySelector<HTMLElement>(`[data-entry-seq="${e.seq}"] [data-entry-toggle]`)?.focus();
+				}}
+			>
 				<DialogHeader>
 					<DialogTitle icon={<RotateCcw className="size-5" />} className="pr-7">
 						Revert “{e ? what(e) : ""}”?
@@ -700,28 +811,7 @@ function RestoreDialog({ plugin: open, onClose, onRestored }: { plugin: HistoryP
 									<label htmlFor="restore-time" className="text-sm font-medium">Restore to</label>
 									<DateTimeField id="restore-time" past field={{ type: "datetime", id: "restore-time", label: "Restore to", value, time: true, presets }} onChange={(v) => choose(v || fieldValue(points.at(-1)!.at))} />
 								</div>
-								{near.length > 1 && (
-									<div role="radiogroup" aria-label="Snapshot" className="space-y-1">
-										<p className="text-xs text-muted-foreground">Snapshots at or before that time</p>
-										<div className="flex flex-wrap gap-1.5">
-											{near.map((p) => {
-												const on = p.id === point?.id;
-												return (
-													<button
-														key={p.id}
-														type="button"
-														role="radio"
-														aria-checked={on}
-														onClick={() => setPicked(p.id)}
-														className={cn("rounded-md border px-2 py-1 text-xs tabular-nums outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring", on ? "border-transparent bg-selected text-selected-foreground" : "hover:bg-accent hover:text-accent-foreground")}
-													>
-														{new Date(p.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })} · {REASONS[p.reason]}
-													</button>
-												);
-											})}
-										</div>
-									</div>
-								)}
+								{near.length > 1 && <SnapshotChoices points={near} chosen={point?.id} onChoose={setPicked} />}
 								<div aria-live="polite" className="min-h-16 space-y-2 rounded-lg border bg-muted/30 px-3 py-2.5 text-sm">
 									{!point ? (
 										<p className="text-muted-foreground">No snapshot that early. The oldest is from {when(points[0]!.at)}.</p>
@@ -762,6 +852,34 @@ function RestoreDialog({ plugin: open, onClose, onRestored }: { plugin: HistoryP
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+/** The snapshots at or before the chosen time: one stop for Tab, arrows move and choose. */
+function SnapshotChoices({ points, chosen, onChoose }: { points: RestorePoint[]; chosen?: string; onChoose: (id: string) => void }) {
+	const group = useRef<HTMLDivElement>(null);
+	const roving = useRovingFocus(group, { items: "[role=radio]", orientation: "both", selectOnFocus: true });
+	return (
+		<div className="space-y-1">
+			<p id="snapshot-choices" className="text-xs text-muted-foreground">Snapshots at or before that time</p>
+			<div ref={group} role="radiogroup" aria-labelledby="snapshot-choices" onKeyDown={roving} className="flex flex-wrap gap-1.5">
+				{points.map((p) => {
+					const on = p.id === chosen;
+					return (
+						<button
+							key={p.id}
+							type="button"
+							role="radio"
+							aria-checked={on}
+							onClick={() => onChoose(p.id)}
+							className={cn("rounded-md border px-2 py-1 text-xs tabular-nums outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring", on ? "border-transparent bg-selected text-selected-foreground" : "hover:bg-accent hover:text-accent-foreground")}
+						>
+							{new Date(p.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })} · {REASONS[p.reason]}
+						</button>
+					);
+				})}
+			</div>
+		</div>
 	);
 }
 
