@@ -991,7 +991,7 @@ Enable/disable and destructive removal live in a compact action menu. Checking o
 Legal includes the app Privacy Policy and nested dependency notices. License notices include publisher repository links alongside exact published license files.
 Escape dismissal of the popover restores the application captured before activation; blur dismissal does not change focus. The popover window is larger than its visible panels (beside a shorter quick view or menu); a pointer-down whose target is that transparent background (the root box, `#root`, body or html) dismisses like Escape.
 Closing Settings restores a valid prior plugin route, otherwise a remembered installed plugin or the first installed plugin.
-Appearance separates illustrated Color scheme choices from Theme palettes. Legal notices filter live and highlight matches with the shared warm amber search style; links open the package license file in the default browser.
+Appearance is one Theme gallery with the Light/Dark/System scheme control beside its title; each theme previews only in the colors ToolBelt shows now (the `dark` class on the root), and the chosen card uses the `selected` tint. Legal notices filter live and highlight matches with the shared warm amber search style; links open the package license file in the default browser.
 About includes build version/source commit and dependency license acknowledgments generated from installed packages at UI build time.
 Plugin source commits are retained from verified release descriptors for new installations and updates; older records may omit them. Settings controls
 in both surfaces expose a Settings tooltip. Menu bar update badges use neutral contrast.

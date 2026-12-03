@@ -783,42 +783,66 @@ function ShortcutSetting() {
 	);
 }
 
-/** Color scheme and palette previews share the same visual vocabulary. */
-function AppearancePreview({theme, modes}: {theme: typeof THEMES[number]; modes: ("light" | "dark")[]}) {
-    return <div className="flex h-16 sm:h-20" aria-hidden="true">{modes.map(mode => {
-        const p = tokens(theme[mode]);
-        return <div key={mode} className="flex min-w-0 flex-1 gap-2 p-2.5" style={{background:p.background}}>
-            <div className="w-1/5 rounded-sm" style={{background:p.sidebar, border:`1px solid ${p.border}`}} />
-            <div className="flex flex-1 flex-col gap-1.5"><div className="h-1.5 w-3/4 rounded-full" style={{background:p.foreground}}/><div className="h-1.5 w-1/2 rounded-full" style={{background:p["muted-foreground"]}}/><div className="mt-auto h-3 rounded" style={{background:p.selected}}/></div>
-        </div>;
-    })}</div>;
+/** Whether ToolBelt is showing its dark colors now (System follows the Mac), from `lib/theme.ts`'s class. */
+function useShowingDark() {
+    const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
+    useEffect(() => {
+        const root = document.documentElement;
+        const observer = new MutationObserver(() => setDark(root.classList.contains("dark")));
+        observer.observe(root, { attributes: true, attributeFilter: ["class"] });
+        return () => observer.disconnect();
+    }, []);
+    return dark;
 }
+/** A small window in a palette: sidebar with the selected item, a heading, a selected row, buttons. */
+function AppearancePreview({palette}: {palette: typeof THEMES[number]["light"]}) {
+    const p = tokens(palette);
+    return <div className="flex aspect-[16/10] overflow-hidden rounded-lg ring-1 ring-foreground/10 transition-colors duration-200 ease-out" style={{background:p.background}} aria-hidden="true">
+        <div className="flex w-1/4 flex-col gap-1.5 px-1.5 py-2.5" style={{background:p.sidebar, borderRight:`1px solid ${p.border}`}}>
+            <div className="h-2 rounded-sm" style={{background:p.selected}}/>
+            <div className="h-1.5 w-4/5 rounded-full opacity-55" style={{background:p["muted-foreground"]}}/>
+            <div className="h-1.5 w-2/3 rounded-full opacity-55" style={{background:p["muted-foreground"]}}/>
+        </div>
+        <div className="flex flex-1 flex-col gap-1.5 p-2.5">
+            <div className="h-1.5 w-1/2 rounded-full" style={{background:p.foreground}}/>
+            <div className="h-1 w-4/5 rounded-full" style={{background:p["muted-foreground"]}}/>
+            <div className="h-2.5 rounded-sm" style={{background:p.selected}}/>
+            <div className="h-1 w-2/3 rounded-full" style={{background:p["muted-foreground"]}}/>
+            <div className="mt-auto flex justify-end gap-1"><div className="h-2.5 w-1/5 rounded" style={{background:p.border}}/><div className="h-2.5 w-1/5 rounded" style={{background:p.primary}}/></div>
+        </div>
+    </div>;
+}
+/**
+ * One gallery of themes, previewed in the colors ToolBelt shows now; the scheme switch sits beside its title.
+ * Columns follow the pane, not the window (beside both sidebars a wide window still has a narrow pane),
+ * at most four, so the seven themes never leave a lone card in a wide row.
+ */
 function AppearanceSetting() {
     const [settings, reload] = useSettings();
     const set = async (value: {theme?: string; mode?: string}) => { await rpc.request.setAppearance(value); reload(); };
-    const theme = THEMES.find(t => t.id === settings?.theme) ?? THEMES[0]!;
-    // Each choice is a radio group: one Tab stop, arrows move (and choose) through the cards.
+    const dark = useShowingDark();
+    // Two radio groups: one Tab stop each, arrows move (and choose); neither wraps at its ends.
     const schemes = useRef<HTMLDivElement>(null), palettes = useRef<HTMLDivElement>(null);
-    const schemeKeys = useRovingFocus(schemes, { items: "[role=radio]", orientation: "grid", selectOnFocus: true });
+    const schemeKeys = useRovingFocus(schemes, { items: "[role=radio]", orientation: "horizontal", selectOnFocus: true });
     const paletteKeys = useRovingFocus(palettes, { items: "[role=radio]", orientation: "grid", selectOnFocus: true });
-    const card = (active: boolean) => cn("min-w-0 overflow-hidden rounded-xl border text-left outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring", active ? "ring-2 ring-selected ring-offset-2 ring-offset-card" : "hover:bg-accent hover:shadow-sm");
-    return <div className="space-y-8">
-        <SettingsGroup title="Color scheme"><div className="p-5"><p className="mb-4 text-sm text-muted-foreground">Use light or dark colors, or follow your system setting.</p><div ref={schemes} role="radiogroup" aria-label="Color scheme" onKeyDown={schemeKeys} className="grid max-w-xl grid-cols-3 gap-2 sm:gap-3">
-            {([['light', 'Light', 'sun'], ['dark', 'Dark', 'moon'], ['system', 'System', 'monitor']] as const).map(([mode,label,icon]) => {
-                const active = (settings?.mode ?? "system") === mode;
-                return <button key={mode} role="radio" aria-checked={active} onClick={() => void set({mode})} className={card(active)}>
-                    <AppearancePreview theme={theme} modes={mode === "system" ? ["light", "dark"] : [mode]} />
-                    <div className="flex items-center gap-2 border-t px-2.5 py-2 text-sm sm:px-3"><Icon name={icon} className="size-4 shrink-0"/><span className="min-w-0 truncate">{label}</span>{active && <Check className="ml-auto size-4 shrink-0"/>}</div>
-                </button>;
-            })}
-        </div></div></SettingsGroup>
-        <SettingsGroup title="Theme"><div className="p-5"><p className="mb-4 text-sm text-muted-foreground">Choose the palette used for backgrounds, text, and controls.</p><div ref={palettes} role="radiogroup" aria-label="Theme" onKeyDown={paletteKeys} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+    // Looks like a segmented control, but a scheme is a choice, not a set of tabs with panels.
+    const scheme = <div ref={schemes} role="radiogroup" aria-label="Color scheme" onKeyDown={schemeKeys} className="inline-flex h-8 items-center gap-0.5 rounded-lg bg-muted p-[3px]">
+        {([['light', 'Light', 'sun'], ['dark', 'Dark', 'moon'], ['system', 'System', 'monitor']] as const).map(([mode, label, icon]) => {
+            const active = (settings?.mode ?? "system") === mode;
+            return <button key={mode} role="radio" aria-checked={active} onClick={() => void set({mode})} className={cn("inline-flex h-full items-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap outline-none transition-colors duration-200 ease-out focus-visible:ring-[3px] focus-visible:ring-ring [&_svg]:size-4 [&_svg]:shrink-0", active ? "bg-selected text-selected-foreground shadow-sm" : "text-foreground/60 hover:bg-accent hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground")}><Icon name={icon}/>{label}</button>;
+        })}
+    </div>;
+    return <SettingsGroup title="Theme" actions={scheme} description={`Use light or dark colors, or follow your system setting.${(settings?.mode ?? "system") === "system" ? ` This device is in ${dark ? "dark" : "light"} mode now.` : ""}`} separated>
+        <div ref={palettes} role="radiogroup" aria-label="Theme" onKeyDown={paletteKeys} className="grid grid-cols-[repeat(auto-fill,minmax(max(8rem,calc((100%_-_2.25rem)/4)),1fr))] gap-3 pt-1">
             {THEMES.map(t => {
                 const active = (settings?.theme ?? "graphite") === t.id;
-                return <button key={t.id} role="radio" aria-checked={active} onClick={() => void set({theme:t.id})} className={card(active)}><AppearancePreview theme={t} modes={["light", "dark"]}/><div className="flex items-center justify-between border-t px-3 py-2 text-sm"><span className="font-medium">{t.name}</span>{active && <Check className="size-4"/>}</div></button>;
+                return <button key={t.id} role="radio" aria-checked={active} onClick={() => void set({theme:t.id})} className={cn("min-w-0 rounded-xl p-1.5 text-left outline-none transition-colors duration-200 ease-out focus-visible:ring-2 focus-visible:ring-ring", active ? "bg-selected text-selected-foreground" : "hover:bg-accent")}>
+                    <AppearancePreview palette={t[dark ? "dark" : "light"]}/>
+                    <div className="flex items-center justify-between gap-2 px-1 pb-0.5 pt-2 text-sm"><span className={cn("min-w-0 truncate", active ? "font-semibold" : "font-medium")}>{t.name}</span>{active && <Check className="size-4 shrink-0"/>}</div>
+                </button>;
             })}
-        </div></div></SettingsGroup>
-    </div>;
+        </div>
+    </SettingsGroup>;
 }
 
 function AboutSettings() {
