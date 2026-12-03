@@ -1,6 +1,10 @@
 # SDK changelog
 
 ## Unreleased
+- `HOST_VERSION` is 0.16.0, the ToolBelt release that ships the additions below: plugin release tooling probes packages as it by default.
+- `Field.indent`: a field is a sub-field of the one before it; its label sits indented on a rail like History's (a dot each, the line joining a run of sub-fields), in a drawer's property sheet and in dialogs. Older hosts ignore it.
+- List items take `current` (the item standing for what's shown: `aria-current`, and a filled dot on a drawer section's rail), `planned` (an item that isn't there yet: dashed, title muted and italic, meta on a second line, actions as labeled buttons that always show, not openable) and `number` (a muted label first on the title line, such as `3.`). Older hosts ignore them.
+- A `card` in a row pane puts its content on History's rail: each node an entry with a dot, a `list` putting each item there; a section holding a `history` or `timeline` keeps that one's line. A property sheet shows a field's `description` on its label's hover.
 - `Manifest.tabs` (`"header" | "sidebar"`): `sidebar` shows a plugin's screen tabs as a column beside the content, like ToolBelt's Settings; on a phone they become a list that opens each screen as a page. ToolBelt 0.16.0 or newer; older hosts ignore it and show header tabs. Manifests with any other value are refused. See docs/plugins.md, "Manifest".
 
 ## 0.12.0 — 2026-12-01
