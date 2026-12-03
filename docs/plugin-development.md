@@ -41,8 +41,8 @@ profile directory.
 
 ## Switching modes
 
-**Settings → Plugins → Plugin development** relaunches into a named profile; existing profiles
-are offered by name. In development mode that group moves to the top of the Plugins tab with
+**Settings → Plugins → Development** relaunches into a named profile; existing profiles
+are offered by name. In development mode that tab holds the workspace with
 **Return to normal mode**, which the app menu also offers. The sidebar footer, popover header
 and an amber menu-bar glyph show the active profile, and the window title names it, each with
 "sandbox" when the profile is sandboxed.
@@ -98,7 +98,7 @@ included in update checks.
 ### Source archives and watching
 
 Each local plugin remembers the archive it was last installed from, its publisher and whether
-it is watched, in `<profile>/development-sources.json`. Its card under **Installed Plugins**
+it is watched, in `<profile>/development-sources.json`. Its Installed section under **Settings → Plugins → Installed**
 shows that archive with an **Install rebuilds automatically** switch. While the switch is on,
 changes to the archive file reinstall it (after a 300 ms settle) through the same path,
 without asking again: turning the switch on, or choosing **Open and watch**, is the approval.
@@ -107,7 +107,7 @@ Build the plugin in its own repository; only the archive file is watched.
 Opening an archive keeps the plugin's existing watch choice and moves the watch to the new
 path. Watches stop when the app quits or switches modes and resume when the same development
 profile opens again; a watch whose folder is gone is turned off and logged. Removing the plugin
-from Installed Plugins stops its watch instead of reinstalling it on the next rebuild.
+from the Installed tab stops its watch instead of reinstalling it on the next rebuild.
 
 ### Rebuilding the same version
 

@@ -4,6 +4,9 @@ import {
   canRecover,
   isActivePhase,
   pluginCheckResult,
+  matchesFilter,
+  matchesSearch,
+  hasIssue,
   type Candidate,
 } from "../src/ui/plugin-manager-model";
 test("publisher approval cannot bypass missing or incompatible compatibility review", () => {
@@ -78,4 +81,29 @@ test("a manual plugin check says what it found, including nothing new", () => {
   expect(pluginCheckResult([p("Processes", { availableVersion: "0.1.3" }), p("Upkeep")])).toEqual({ kind: "updates", title: "Update available for Processes", description: "Processes 0.1.3" });
   expect(pluginCheckResult([p("Processes", { updateFailure: { kind: "quota" } }), p("Upkeep")])).toEqual({ kind: "failed", title: "Couldn’t check Processes", description: "The other plugins are up to date." });
   expect(pluginCheckResult([p("Gone", { removed: true })]).kind).toBe("none");
+  // One plugin's own check names it when it fails.
+  expect(pluginCheckResult([p("Upkeep", { updateFailure: { kind: "quota" } })])).toEqual({ kind: "failed", title: "Couldn’t check Upkeep", description: undefined });
+  expect(pluginCheckResult([p("Processes", { updateFailure: { kind: "quota" } }), p("Upkeep", { updateFailure: { kind: "quota" } })]).title).toBe("Couldn’t check plugin updates");
+});
+
+test("the installed list's filters and search", () => {
+  const p = (extra: Record<string, unknown> = {}) => ({ id: "upkeep", repo: "tkarakai/toolbelt-upkeep", manifest: { name: "Upkeep" } as never, enabled: true, ...extra });
+  const old = { protocol: { ok: false } } as never, current = { protocol: { ok: true } } as never;
+  expect(matchesFilter(p(), "all")).toBe(true);
+  expect(matchesFilter(p({ availableVersion: "2.0.0" }), "updates")).toBe(true);
+  expect(matchesFilter(p(), "updates")).toBe(false);
+  expect(matchesFilter(p({ enabled: false }), "disabled")).toBe(true);
+  expect(matchesFilter(p({ local: true }), "local")).toBe(true);
+  expect(matchesFilter(p(), "local")).toBe(false);
+  // Issues: a failed check, a version this ToolBelt won't start (only while enabled), a failed plugin.
+  expect(hasIssue(p({ updateFailure: { kind: "quota" } }))).toBe(true);
+  expect(hasIssue(p({ inspection: old }))).toBe(true);
+  expect(hasIssue(p({ inspection: old, enabled: false }))).toBe(false);
+  expect(hasIssue(p({ inspection: current }))).toBe(false);
+  expect(hasIssue(p({ phase: "quarantined" }))).toBe(true);
+  expect(matchesFilter(p({ phase: "failed" }), "issues")).toBe(true);
+  expect(matchesSearch(p(), "")).toBe(true);
+  expect(matchesSearch(p(), "  UPK ")).toBe(true);
+  expect(matchesSearch(p(), "tkarakai/")).toBe(true);
+  expect(matchesSearch(p(), "ontrack")).toBe(false);
 });

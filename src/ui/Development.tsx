@@ -1,7 +1,7 @@
 // Plugin development mode in Settings → Plugins (docs/plugin-development.md): switch to a
 // development profile (sandboxed or not), open local archives (optionally watched), and read
 // diagnostics. Each local
-// plugin's card in Installed Plugins shows its archive and watch switch (LocalSourceControl).
+// plugin's details on the Installed tab show its archive and watch switch (LocalSourceControl).
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Box, Eye, FlaskConical, FolderOpen, FolderSearch, Loader2, LogOut } from "lucide-react";
@@ -25,7 +25,7 @@ async function run(request: DevelopmentRequest, success?: string) {
     return response;
 }
 
-/** Shown in Settings → Plugins: above the manager in development mode, below it otherwise. */
+/** The Development tab of Settings → Plugins. */
 export function DevelopmentSettings() {
     const state = useDevelopment();
     if (!state?.available) return null;
@@ -141,7 +141,7 @@ function DevelopmentWorkspace() {
                 Run this publisher’s plugin code with my user’s privileges
             </label>
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-muted-foreground">Watched archives reinstall whenever they’re rebuilt. Turn watching on or off for each plugin under Installed Plugins.</p>
+                <p className="text-xs text-muted-foreground">Watched archives reinstall whenever they’re rebuilt. Turn watching on or off in each plugin's details on the Installed tab.</p>
                 <div className="flex flex-wrap gap-2">
                     <Button type="button" variant="outline" disabled={!ready || !!loading} onClick={() => void open(true)}>{loading === "watch" ? <Loader2 className="animate-spin" /> : <Eye />}Open and watch</Button>
                     <Button type="submit" disabled={!ready || !!loading}>{loading === "open" ? <Loader2 className="animate-spin" /> : <FolderOpen />}Open archive</Button>
@@ -212,7 +212,7 @@ export function ResetDataDialog({ plugin, onClose }: { plugin?: { id: string; ma
     </Dialog>;
 }
 
-/** On a local plugin's card in Installed Plugins: its archive and the watch switch. */
+/** In a local plugin's details on the Installed tab: its archive and the watch switch. */
 export function LocalSourceControl({ id }: { id: string }) {
     const state = useDevelopment();
     const source = state?.sources.find(s => s.id === id);
