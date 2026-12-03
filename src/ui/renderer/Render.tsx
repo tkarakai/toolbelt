@@ -3439,7 +3439,7 @@ function ItemInput({ action, onSend, onCancel }: { action: Action; onSend: (text
 
 function Stats({ node }: { node: Extract<Node, { type: "stats" }> }) {
 	return (
-		<div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.min(node.items.length, 4)}, minmax(0, 1fr))` }}>
+		<div data-stats className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.min(node.items.length, 4)}, minmax(0, 1fr))` }}>
 			{node.items.map((s) => (
 				<Card key={s.label} className="gap-1 py-4">
 					<CardHeader className="px-4">
@@ -3999,7 +3999,7 @@ function Log({ node }: { node: Extract<Node, { type: "log" }> }) {
 function ProgressNode({ node }: { node: Extract<Node, { type: "progress" }> }) {
 	const known = typeof node.value === "number";
 	return (
-		<div className="space-y-1.5">
+		<div data-progress-tone={node.tone} className="space-y-1.5">
 			<div className="flex items-center gap-2 text-xs text-muted-foreground">
 				<span className={cn("min-w-0 flex-1 truncate", textClass(node.tone ?? "default"))}>{node.label ?? "Working…"}</span>
 				{known && <span className="tabular-nums">{Math.round(node.value! * 100)}%</span>}

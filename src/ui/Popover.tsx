@@ -6,19 +6,20 @@ import { FocusRescue, TabbableControls, overlayOpen } from "./lib/keyboard";
 // The menu-bar tool list stays visible beside the selected plugin's quick view.
 // ↑/↓ and plugin hotkeys select; Enter opens the window; Escape closes.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Box, ChevronLeft, ChevronRight, FlaskConical, Maximize2, Power, Settings } from "lucide-react";
-import { pillClass } from "@/renderer/colors";
+import { Box, FlaskConical, Maximize2, Power, Settings } from "lucide-react";
+import { dotClass, pillClass } from "@/renderer/colors";
 import { defaultScreen, floatingOnly } from "../shared/protocol";
 import { popoverLayout, type PopoverLayout } from "../shared/popover";
+import { pluginHues } from "../shared/glance";
+import type { Hue } from "../shared/protocol";
+import { GlanceLine, tileClass, usePluginGlance } from "./PopoverGlance";
 import { assignLetters } from "../shared/letters";
 import type { PluginInfo } from "../shared/rpc";
 import { Icon } from "@/lib/icon";
 import { resetInputModality } from "@/lib/input-modality";
 import { rpc, sendEvent, useDevelopment, usePlugins, usePopoverHiding, usePopoverShown, useSettings, useSurface } from "@/lib/store";
 import { SurfaceContext, isTyping, usePersisted } from "@/lib/uistate";
-import { Dot } from "@/renderer/Render";
 import { SafeRender as Render } from "@/renderer/SafeRender";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { KeyHint } from "@/components/key-hint";
@@ -59,6 +60,9 @@ export default function Popover() {
     const active = current ? plugins.indexOf(current) : -1;
     const [shown, setShown] = useState({ n: 0, closing: false });
     const [revealReady, setRevealReady] = useState(false);
+    // Rows read their plugins' quick views while the popover shows; hidden, they keep the last ones.
+    const [glancing, setGlancing] = useState(!native);
+    const hues = useMemo(() => pluginHues(all.map(p => p.manifest.id)), [all]);
     const [exits, setExits] = useState<QuickViewExit[]>([]);
     const [placedPlugin, setPlacedPlugin] = useState<string | null>(null);
     const exitNow = useRef<() => void>(() => {});
@@ -73,6 +77,7 @@ export default function Popover() {
         resetInputModality();
         refreshSharedSelection();
         setActivePane("menu");
+        setGlancing(true);
         mouseNavigation.current = false;
         setRevealReady(false);
         setExits([]);
@@ -86,6 +91,7 @@ export default function Popover() {
     usePopoverHiding(useCallback(() => {
         exitNow.current();
         pendingFocus.current = false;
+        if (native) setGlancing(false);
         setShown(s => ({ ...s, closing: true }));
     }, []));
     // Hidden WKWebViews can advance animation clocks before the compositor presents
@@ -298,7 +304,6 @@ export default function Popover() {
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
     }, [current, plugins, active, pick, letters, layout.side, activePane, focusDetails, openQuick]);
-    const SideChevron = layout.side === "left" ? ChevronLeft : ChevronRight;
     const menuLeft = layout.side === "left" ? layout.width - layout.menuWidth : 0;
     return (
         <div key={shown.n} ref={box} data-pointer-navigation="false"
@@ -347,27 +352,7 @@ export default function Popover() {
 								onClick={() => pick(p)}
 								className="group flex h-13 w-full items-center gap-3 rounded-lg px-2.5 text-left outline-none data-[active=true]:bg-selected data-[active=true]:text-selected-foreground"
 							>
-								<div className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-background text-foreground">
-									<Icon name={p.manifest.icon} className="size-4" />
-								</div>
-								<div className="min-w-0 flex-1">
-									<div className="flex items-center gap-2 text-sm font-medium">
-										<span className="truncate">{p.manifest.name}</span>
-										{p.state !== "running" && <Dot tone={p.state === "crashed" ? "danger" : "warning"} />}
-									</div>
-									<div className="truncate text-xs text-muted-foreground">{p.manifest.description}</div>
-								</div>
-								{p.badge !== null && (
-									<Badge variant="secondary" className="tabular-nums">
-										{p.badge}
-									</Badge>
-								)}
-								{letters.has(p.manifest.id) && (
-									<Kbd className="uppercase group-data-[active=true]:bg-selected-foreground/15 group-data-[active=true]:text-selected-foreground" title={`${letters.get(p.manifest.id)!.toUpperCase()} selects ${p.manifest.name}`}>
-										{letters.get(p.manifest.id)}
-									</Kbd>
-								)}
-								{p.manifest.quickView && <SideChevron className={cn("size-4 text-muted-foreground/50", i === active && "text-selected-foreground")} />}
+								<PluginRow info={p} hue={hues.get(p.manifest.id)} watch={glancing} letter={letters.get(p.manifest.id)} />
 							</button>
 						))}
 					</div>
@@ -393,10 +378,10 @@ export default function Popover() {
                         if (bookmark.collection) lastCollection.current.set(current.manifest.id, bookmark.collection);
                     }
                 }}
-                style={{ width: layout.detailWidth, height: layout.detailHeight, top: layout.detailTop, left: layout.side === "left" ? 0 : layout.menuWidth - layout.overlap }}
-                className={cn(panelStyle, "absolute z-20 outline-none transition-[top,left,width,height] duration-200 ease-out motion-reduce:transition-none")}>
+                style={{ width: layout.detailWidth, maxHeight: layout.detailHeight, top: layout.detailTop, left: layout.side === "left" ? 0 : layout.menuWidth - layout.overlap }}
+                className={cn(panelStyle, "absolute z-20 outline-none transition-[top,left,width] duration-200 ease-out motion-reduce:transition-none")}>
                 <div key={current.manifest.id} className="flex min-h-0 flex-1 flex-col">
-                    <PluginDetails info={current} onOpen={openQuick} />
+                    <PluginDetails info={current} hue={hues.get(current.manifest.id)} onOpen={openQuick} />
                 </div>
             </aside>}
             {!quitRequested && exits.map(snapshot => <QuickViewClosing key={snapshot.id} snapshot={snapshot}
@@ -413,15 +398,39 @@ export default function Popover() {
     );
 }
 
-function PluginDetails({ info, onOpen }: { info: PluginInfo; onOpen: () => void }) {
+/** A plugin's row: its colored icon, name and count, and under them its glance. */
+function PluginRow({ info, hue, watch, letter }: { info: PluginInfo; hue: Hue | undefined; watch: boolean; letter: string | undefined }) {
+    const m = info.manifest;
+    const glance = usePluginGlance(m.id, !!m.quickView, watch);
+    const attention = info.state === "crashed" ? "danger" : info.state === "running" ? glance?.attention ?? null : null;
+    return <>
+        <div className={cn("relative flex size-8 shrink-0 items-center justify-center rounded-lg", tileClass(hue))}>
+            <Icon name={m.icon} className="size-4" />
+            {attention && <span data-plugin-attention={attention} className={cn("absolute -top-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-popover group-data-[active=true]:ring-selected", dotClass(attention))} />}
+        </div>
+        <div className="min-w-0 flex-1">
+            <div className="flex h-5 items-center gap-1.5 text-sm font-medium">
+                <span className="truncate">{m.name}</span>
+                {info.state !== "running" && <span className={cn("shrink-0 rounded-full px-1.5 text-[11px] font-medium", pillClass(info.state === "crashed" ? "danger" : "warning"))}>{info.state}</span>}
+                <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
+                    {info.badge !== null && <span data-plugin-badge className={cn("rounded-full px-1.5 text-[11px] leading-4.5 font-medium tabular-nums", pillClass(attention ?? "default"))}>{info.badge}</span>}
+                    {letter && <Kbd className="uppercase group-data-[active=true]:bg-selected-foreground/15 group-data-[active=true]:text-selected-foreground" title={`${letter.toUpperCase()} selects ${m.name}`}>{letter}</Kbd>}
+                </span>
+            </div>
+            <GlanceLine glance={info.state === "running" ? glance : null} fallback={m.description ?? ""} />
+        </div>
+    </>;
+}
+
+function PluginDetails({ info, hue, onOpen }: { info: PluginInfo; hue: Hue | undefined; onOpen: () => void }) {
     const m = info.manifest;
     return <>
-        <div className="flex min-w-0 shrink-0 items-center gap-2 border-b px-3 py-2">
-            <Icon name={m.icon} className="size-4 shrink-0" />
+        <div className="flex min-w-0 shrink-0 items-center gap-2 border-b py-1.5 pr-1.5 pl-3">
+            <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md", tileClass(hue))}><Icon name={m.icon} className="size-3.5" /></span>
             <span className="min-w-0 flex-1 truncate text-sm font-semibold">{m.name}</span>
             <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground"
                 onClick={onOpen} title="Open in the ToolBelt window">
-                <Maximize2 /> Open
+                <Maximize2 /> Open <KeyHint keys="↵" />
             </Button>
         </div>
         <QuickContent key={m.id} info={info} />

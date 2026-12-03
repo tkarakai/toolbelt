@@ -30,6 +30,31 @@ and waits for a matching render. Buttons and action shortcuts continue to dispat
 normal actions. Only selection identity is shared between renderer surfaces; plugin code and other UI
 preferences remain separate.
 
+### What the popover's list shows
+
+Each tool's row in the popover shows a glance under its name, read from its quick view; there is
+nothing to declare. Build the quick view so that its summary is the right one:
+
+- Put the item that matters most first in the first list. The row shows its title, `dot` and
+  `meta`/`metaAt`, or "+N" for the items behind it. An item with a `danger` dot is shown ahead of
+  the first one.
+- `progress` nodes with a `value` become small meters (the first two), with the node's `tone`.
+  One without a value shows its label as something running.
+- `stats` figures show as "3 updates" (a number, then the label in lower case) or "next check in
+  2h" (the label, then other values and `at`). Rows with meters show no figures; beside an item
+  there is room for two.
+- With nothing listed, the row shows the first empty list's `empty.title`, or an `empty` node's
+  title. Keep it short ("Inbox zero").
+- A `danger` or `warning` tone on a figure or meter, or as an item's dot, puts a dot of that color
+  on the tool's icon and colors its badge. Use them for what needs the person; hues (`"sky"`,
+  `"violet"`) tell things apart and never count as a warning.
+
+The popover opens every listed plugin's `quick` surface while it shows, not only the selected
+one's, and closes them when it hides: render it cheaply, and stop polling for it on `close`. Until
+the first tree arrives, and for plugins without a quick view, the row shows the manifest's
+`description`. The quick view panel is as tall as its content (up to 520 px), so short quick views
+need no padding.
+
 ## Create a plugin
 
 Create a Bun TypeScript repository and pin a public SDK archive as a dependency. The

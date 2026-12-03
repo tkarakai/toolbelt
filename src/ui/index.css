@@ -458,6 +458,20 @@ html:not([data-input-modality="keyboard"]) :focus-visible:not(input:not([type="c
   --tw-ring-offset-shadow: 0 0 #0000 !important;
 }
 
+/* A quick view is as tall as what it shows: its empty states don't pad it out. */
+[data-quick-content] [data-slot="empty"] { padding-block: 1.75rem; }
+/* Figures there are a compact strip, not the window's tall cards. */
+[data-quick-content] [data-stats] { gap: 0.5rem; }
+[data-quick-content] [data-stats] [data-slot="card"] { padding-block: 0.625rem; gap: 0; border-radius: 0.625rem; }
+[data-quick-content] [data-stats] [data-slot="card-header"] { padding-inline: 0.75rem; gap: 0; }
+[data-quick-content] [data-stats] [data-slot="card-title"] { font-size: 1.25rem; line-height: 1.5rem; }
+[data-quick-content] [data-stats] [data-slot="card-content"] { padding-inline: 0.75rem; }
+/* There a meter's bar carries its tone too, so a nearly full disk shows before its label is read. */
+[data-quick-content] [data-progress-tone="warning"] [data-slot="progress-indicator"] { background: var(--color-amber-500); }
+[data-quick-content] [data-progress-tone="danger"] [data-slot="progress-indicator"] { background: var(--color-red-500); }
+[data-quick-content] [data-progress-tone="success"] [data-slot="progress-indicator"] { background: var(--color-emerald-500); }
+[data-quick-content] [data-progress-tone="info"] [data-slot="progress-indicator"] { background: var(--color-sky-500); }
+
 /* The pane border reinforces keyboard ownership without another outline inside the item. */
 [data-keyboard-pane] {
   transition: border-color 200ms ease-out, box-shadow 200ms ease-out;

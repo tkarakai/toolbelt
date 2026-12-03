@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- The menu-bar popover's list is a live status board: under each tool's name, where its description used to be, is what it has to say right now, read from its quick view. That's its most pressing item with its status dot and time or size (an overdue one first), small meters such as how full each disk is, figures such as "3 updates", or what it says when there's nothing ("Inbox zero"). A tool with more items shows how many wait behind the first. Tools without a quick view keep their description.
+- Each tool has its own color in the popover, on its icon in the list and in its quick view's header, so it's found by color. A small red or amber dot on the icon, and the same color on its count, means something in its quick view is flagged as a problem or a warning (or the plugin crashed).
+- A quick view is as tall as what it shows, instead of always the full height with empty space under a short list. Its figures are a compact strip, its empty states are smaller, and a meter's bar takes its warning color (amber, red) along with its label.
+- The quick view's Open button shows its key (↵), and the arrows beside the tools are gone: every tool with a quick view shows it.
 - Settings → About is reorganized: the App card has an Installed section (version, channel, build date) and an Updates section that holds the update status, when ToolBelt last checked (date, time and how long ago), the Check for updates button and any available update. The copyright line is gone.
 
 ## 0.16.0 — 2026-12-03

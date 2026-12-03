@@ -260,10 +260,14 @@ function suspendSurfaces() {
 /** A surface's latest tree, if this view has one (for keyboard shortcuts outside React). */
 export const treeOf = (plugin: string, surface: string): Node | null => state.trees[key(plugin, surface)] ?? null;
 
-/** Watch a surface while mounted; returns its latest UI tree (or null until the first one). */
-export function useSurface(plugin: string, surface: string): Node | null {
+/**
+ * Watch a surface while mounted; returns its latest UI tree (or null until the first one).
+ * `watch: false` only reads the last tree seen here, without keeping the surface open.
+ */
+export function useSurface(plugin: string, surface: string, watch = true): Node | null {
   const k = key(plugin, surface);
   useEffect(() => {
+    if (!watch) return;
     let live = true;
     const entry = watched.get(k);
     if (entry) entry.count++;
@@ -281,7 +285,7 @@ export function useSurface(plugin: string, surface: string): Node | null {
       watched.delete(k);
       void rpc.request.close({ plugin, surface }).catch(() => {});
     };
-  }, [plugin, surface, k]);
+  }, [plugin, surface, k, watch]);
   return useSyncExternalStore(subscribe, () => state.trees[k] ?? null);
 }
 

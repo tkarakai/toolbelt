@@ -293,7 +293,23 @@ Plugin navigation order is a profile-scoped renderer preference shared between t
 popover through local storage events. Dragging previews placement locally and saves on drop;
 new plugins append to the saved order, which also determines numbered navigation shortcuts.
 The popover keeps the selected plugin's quick view open in a neighboring panel. Plugins
-without a quick view show only the compact list. Native placement chooses the side with room
+without a quick view show only the compact list. Each row's second line is the plugin's glance
+(`shared/glance.ts`, drawn by `PopoverGlance.tsx`), a summary of its quick view tree: up to two
+`progress` values as meters, `stats` figures (none beside meters, two beside an item, else
+three), then a running `progress` label or the top list item (the first with a `danger` dot, else
+the first) with its dot and `meta`/`metaAt`, or "+N" for the items behind it; with nothing to list,
+the list's or `empty` node's title. Until a tree arrives, and for plugins without a quick view, the
+row shows the manifest description. The strongest `danger` or `warning` among figures' and meters'
+tones and items' dots (hues don't count) is the row's attention: a dot on its icon and the color of
+its badge; a crashed plugin shows `danger`. While the popover shows, every listed plugin's `quick`
+surface is open (the selected plugin's panel shares that subscription); hiding it closes them, and
+rows keep the last tree seen. The row height doesn't change, so glances never resize the menu.
+Plugins are told apart by a hue per id (`pluginHues`: a hash over `IDENTITY_HUES`, which leaves
+out the warm hues that mean warning or danger; a collision gives the alphabetically later id the
+next free hue), drawn as a solid tile under a white icon in the row and the quick view's header.
+The quick view panel is as tall as its content, up to the layout's `detailHeight`, which the native
+window still reserves. Inside `[data-quick-content]`, `stats` cards are compact, empty states
+shorter, and a `progress` bar takes its tone's color (`index.css`). Native placement chooses the side with room
 and fits both panels within the work area, with a slight overlap and the quick view aligned
 to the selected plugin row (clamped above the work-area bottom). Hover, Up/Down, and plugin letter/number
 hotkeys select. The arrow toward the quick view transfers focus to its remembered collection
@@ -312,7 +328,7 @@ Enter on a quick-view collection carries its selected item ID to the main screen
 scrolled into view, opening ancestor rows/groups where needed. Handoff is delivered to both
 existing and newly created windows; it applies once after a matching tree arrives. Manual
 navigation or input cancels a pending handoff. It does not dispatch a plugin action or infer
-item identity from labels. Quick-view subscriptions close when the selected plugin changes. One profile-scoped selected item per plugin is
+item identity from labels. The panel's quick-view subscription closes when the selected plugin changes (the row's stays while the popover shows). One profile-scoped selected item per plugin is
 shared between the main and quick surfaces through local-storage events and a host message
 relay (hidden native WebKit views also refresh on focus/show). Collections map
 that stable ID into their own tree; an unavailable item has no visible selection there but
