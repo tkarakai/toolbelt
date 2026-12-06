@@ -17,15 +17,23 @@ describe.each(THEMES.flatMap((t) => (["light", "dark"] as const).map((mode) => [
 });
 
 describe.each(THEMES.flatMap(t => [t.light,t.dark]))("selection semantics", palette => {
-    test("all semantic colors retain AA contrast on the selection and their pills", () => {
+    test("all semantic colors retain AA contrast on the selection", () => {
         const values = tokens(palette);
         for (const tone of ["default", "muted", "success", "warning", "danger", "info", ...HUES]) {
-            const name = `selected-${tone}`;
-            const color = values[name];
+            const color = values[`selected-${tone}`];
             expect(color).toMatch(/^#[0-9a-f]{6}$/);
-            expect(values[`${name}-pill`]).toMatch(/^#[0-9a-f]{6}$/);
             expect(contrast(color,palette.selected)).toBeGreaterThanOrEqual(4.5);
-            expect(contrast(color,values[`${name}-pill`])).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+    // A pill on a selected row keeps its own tint: readable on itself, and set apart from the
+    // selection by its hairline.
+    test("pills keep AA text and stand apart from the selection", () => {
+        const values = tokens(palette);
+        for (const tone of ["default", "muted", "success", "warning", "danger", "info", ...HUES]) {
+            const [fill, text, ring] = [values[`pill-${tone}`], values[`pill-${tone}-foreground`], values[`pill-${tone}-ring`]];
+            expect(contrast(text, fill)).toBeGreaterThanOrEqual(4.5);
+            for (const selection of [palette.selected, values["inactive-selected"]])
+                expect(contrast(ring, selection)).toBeGreaterThanOrEqual(1.6);
         }
     });
 });
@@ -39,7 +47,6 @@ describe.each(THEMES.flatMap(theme => [theme.light, theme.dark]))("inactive sele
         for (const tone of ["default", "muted", "success", "warning", "danger", "info", ...HUES]) {
             const foreground = values[`inactive-selected-${tone}`];
             expect(contrast(foreground, background)).toBeGreaterThanOrEqual(4.5);
-            expect(contrast(foreground, values[`inactive-selected-${tone}-pill`])).toBeGreaterThanOrEqual(4.5);
         }
     });
 });
