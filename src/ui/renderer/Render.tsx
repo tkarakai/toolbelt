@@ -73,7 +73,11 @@ import { RailContext, RailMarks, subFieldPlaces, type RailPlace } from "./Rail";
 const TerminalView = lazy(() => import("./Terminal").then((m) => ({ default: m.TerminalView })));
 
 /** How a search box or filter that is narrowing the view looks. */
-export const ACTIVE_QUERY = "border-primary! bg-primary/10! ring-1 ring-primary/30";
+/**
+ * A control that narrows what's shown (a search term, a filter's choice): a solid outline and a
+ * tint in the theme's accent (`group`), which stands out even where `primary` is near-black.
+ */
+export const ACTIVE_QUERY = "border-group! bg-group/15! hover:bg-group/20! ring-1 ring-group";
 
 export type Emit = (name: string, payload?: unknown) => void;
 
@@ -671,7 +675,9 @@ export function FilterMenu({ filter, emit, arranged }: { filter: Filter; emit: E
 							e.preventDefault();
 							arranged.press(e);
 						} : undefined}
-					onClick={arranged ? () => {
+					onClick={arranged ? (e) => {
+						// This handler owns opening; the trigger's tap-to-open stands aside.
+						e.preventDefault();
 						if (arranged.dragged() || openAtPress.current) return;
 						setOpen(true);
 					} : undefined}
