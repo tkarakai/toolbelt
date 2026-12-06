@@ -37,8 +37,19 @@ export function findTailscaleCli(
 	return candidates.find((candidate) => isExecutable(candidate)) ?? null;
 }
 
+/**
+ * The app bundle's `Tailscale` binary acts as the CLI only when it believes a shell started it
+ * (it looks at `SHLVL`) or when `TAILSCALE_BE_CLI` is set. Started from Finder, ToolBelt has
+ * neither, and the binary instead tries to open the GUI, prints an error and exits 0.
+ */
+export const cliEnv = (env: Record<string, string | undefined> = process.env): Record<string, string | undefined> => ({
+	...env,
+	TAILSCALE_BE_CLI: "1",
+});
+
 export const defaultRunner: Runner = async (cli, args) => {
 	const child = Bun.spawn([cli, ...args], {
+		env: cliEnv(),
 		stdin: "ignore",
 		stdout: "pipe",
 		stderr: "pipe",
@@ -162,7 +173,9 @@ export class Tailscale {
 
 	private async json(args: string[]) {
 		const result = await this.run(this.cli, args);
-		if (result.code !== 0) throw failure(args, result);
+		// A successful exit with nothing on stdout but an error on stderr is still a failure
+		// (for example the app bundle's binary when it doesn't run as the CLI).
+		if (result.code !== 0 || (!result.stdout.trim() && result.stderr.trim())) throw failure(args, result);
 		return result.stdout;
 	}
 

@@ -209,6 +209,11 @@ Tailscale doesn't put `tailscale` on `PATH` at all. `findTailscaleCli` checks `P
 and the tab shows which one it uses. Without one, the tab explains how to install it and nothing
 Tailscale-dependent is offered.
 
+The app bundle's binary acts as the CLI only when it believes a shell started it (`SHLVL` is
+set) or when `TAILSCALE_BE_CLI` is set; otherwise it tries to open the Tailscale GUI, prints an
+error and exits 0. ToolBelt opened from Finder has no `SHLVL`, so every call sets
+`TAILSCALE_BE_CLI=1`. An exit 0 with empty output and an error on stderr counts as a failure.
+
 Calling the CLI from another app can trigger a macOS privacy prompt with the App Store build,
 so ToolBelt runs it only while remote access is on (a status refresh every 30 seconds) or when
 the Remote Control tab reads or refreshes. Every call has a 15-second timeout. Tests inject a

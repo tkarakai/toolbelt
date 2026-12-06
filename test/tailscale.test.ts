@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { findTailscaleCli, parseServeRule, parseStatus, Tailscale, type Runner } from "../src/bun/tailscale";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cliEnv, defaultRunner, findTailscaleCli, parseServeRule, parseStatus, Tailscale, type Runner } from "../src/bun/tailscale";
 
 const STATUS = JSON.stringify({
 	BackendState: "Running",
@@ -110,5 +113,27 @@ describe("creating and removing the rule", () => {
 	test("CLI failures surface their message", async () => {
 		const cli = new Tailscale("/fake/tailscale", async () => ({ code: 1, stdout: "", stderr: "Tailscale is stopped." }));
 		await expect(cli.status()).rejects.toThrow("Tailscale is stopped.");
+	});
+
+	test("an empty answer with an error is a failure, not an empty status or a missing rule", async () => {
+		const gui = "The Tailscale GUI failed to start: The operation couldn’t be completed. (Tailscale.CLIError error 3.)";
+		const cli = new Tailscale("/fake/tailscale", async () => ({ code: 0, stdout: "", stderr: gui }));
+		await expect(cli.status()).rejects.toThrow(gui);
+		await expect(cli.rule(47380)).rejects.toThrow(gui);
+	});
+});
+
+describe("running the CLI", () => {
+	test("the app bundle's binary is told to act as the CLI, even without a shell's environment", async () => {
+		expect(cliEnv({ PATH: "/usr/bin:/bin" })).toEqual({ PATH: "/usr/bin:/bin", TAILSCALE_BE_CLI: "1" });
+		const dir = mkdtempSync(join(tmpdir(), "toolbelt-tailscale-"));
+		try {
+			const fakeCli = join(dir, "tailscale");
+			writeFileSync(fakeCli, '#!/bin/sh\nprintf "%s %s" "$TAILSCALE_BE_CLI" "$*"\n');
+			chmodSync(fakeCli, 0o755);
+			expect(await defaultRunner(fakeCli, ["status", "--json"])).toEqual({ code: 0, stdout: "1 status --json", stderr: "" });
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
