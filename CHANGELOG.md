@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.16.2 — 2026-12-06
 - Remote Control works again when ToolBelt is opened from Finder and uses the Tailscale CLI inside Tailscale.app. That copy of the CLI could stop answering ToolBelt (it tried to open the Tailscale app instead), and paired devices then showed only “Unknown host”. The Remote Control tab now also shows the error Tailscale reports instead of a JSON parse error.
 - A row's history (the timeline in a details drawer, such as a task's in OnTrack) is easier to read. Each change is one line under its day: the field, its new value and when. Click a line to open it: the old value, struck through, sits above the new one with an arrow between them, and **Revert** is there. The dot on the line says who made the change (you, a paired device, or an agent, each agent in its own color), and a legend above names the dots and counts each one's changes.
 - The legend filters a row's history by who made each change: when more than one of you, your paired devices and agents changed the row, click one or more of them to see only their changes. It finds their changes however far back they are, and **Show more** then pages through theirs only.
