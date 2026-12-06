@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.13.1 — 2026-12-06
 - `HOST_VERSION` is 0.16.2, the ToolBelt release that ships `ui.cell-suffix`: plugin release tooling probes packages as it by default.
 - Add `ui.cell-suffix`: `Cell.suffix` and a list item's `suffix` (a `Tag`) are a pill right after the text or title, on its line and before any `marks`: an outline, a hairline border with no fill, unless it has a `color`, and kept whole while the text truncates. A list item's needs no `open`. Agents read it after the title, in brackets.
 
