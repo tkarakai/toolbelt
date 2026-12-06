@@ -76,6 +76,7 @@ export function tokens(p: Palette): Record<string, string> {
         ...selectionTokens(p),
         ...inactiveSelectionTokens(p),
         ...shadeTokens(p),
+        ...pillTokens(p),
 		background: p.bg,
 		foreground: p.fg,
 		card: p.surface,
@@ -160,34 +161,53 @@ export function selectionTokens(p: Palette): Record<string,string> {
     const out: Record<string,string> = {};
     for (const [name, base] of Object.entries(SELECTION_HUES)) {
         let foreground = base;
-        for(let step=0; step<=100; step++) {
-            foreground = mix(p.selectedFg, base, step/100);
-            const background = mix(foreground, p.selected, .10);
-            if(contrast(foreground,p.selected)>=4.5 && contrast(foreground,background)>=4.5) break;
-        }
-        let pill = mix(foreground, p.selected, .10);
-        for (let tint = 9; contrast(foreground, pill) < 4.5 && tint >= 0; tint--)
-            pill = mix(foreground, p.selected, tint / 100);
+        for (let step = 0; step <= 100 && contrast(foreground, p.selected) < 4.5; step++)
+            foreground = mix(p.selectedFg, base, step / 100);
         out[`selected-${name}`] = foreground;
-        out[`selected-${name}-pill`] = pill;
     }
-    // Neutral pills need both colors adapted too: a normal muted background can be
-    // the opposite polarity of the selected row (for example dark idle on light selection).
-    let neutralBackground = mix(p.selectedFg, p.selected, .10);
-    for (let tint = 9; contrast(p.selectedFg, neutralBackground) < 4.5 && tint >= 0; tint--)
-        neutralBackground = mix(p.selectedFg, p.selected, tint / 100);
     let neutralMuted = p.selectedFg;
     for (let strength = 75; strength <= 100; strength++) {
         neutralMuted = mix(p.selectedFg, p.selected, strength / 100);
-        if (contrast(neutralMuted, p.selected) >= 4.5 && contrast(neutralMuted, neutralBackground) >= 4.5) break;
+        if (contrast(neutralMuted, p.selected) >= 4.5) break;
     }
     out["selected-default"] = p.selectedFg;
-    out["selected-default-pill"] = neutralBackground;
     out["selected-muted"] = neutralMuted;
-    out["selected-muted-pill"] = neutralBackground;
     return out;
 }
 
+/** How strongly a tinted pill shows its hue over the page. */
+export const PILL_TINT = 0.16;
+
+/**
+ * Tinted pills inside a selected row or active item (index.css): the hue over the page, opaque,
+ * so a pill keeps its color on any selection fill instead of blending into it. Its text is the
+ * hue pushed toward the body text only as far as AA on the pill requires, and a hairline between
+ * text and fill (`-ring`) outlines it against the selection. They don't depend on the selection,
+ * so active and remembered selections share them.
+ */
+export function pillTokens(p: Palette): Record<string, string> {
+    const out: Record<string, string> = {};
+    const pill = (name: string, background: string, start: string) => {
+        let foreground = start;
+        for (let step = 0; step <= 100 && contrast(foreground, background) < 4.5; step++)
+            foreground = mix(p.fg, start, step / 100);
+        out[`pill-${name}`] = background;
+        out[`pill-${name}-foreground`] = foreground;
+        // The hairline starts between text and fill and moves toward the text until it shows on
+        // both the active and the remembered selection.
+        let ring = foreground;
+        for (let t = 40; t <= 100; t += 5) {
+            ring = mix(foreground, background, t / 100);
+            if (Math.min(contrast(ring, p.selected), contrast(ring, quietSelectionColor(p))) >= 1.6) break;
+        }
+        out[`pill-${name}-ring`] = ring;
+    };
+    for (const [name, base] of Object.entries(SELECTION_HUES)) pill(name, mix(base, p.bg, PILL_TINT), base);
+    const neutral = mix(p.fg, p.bg, 0.1);
+    pill("default", neutral, p.fg);
+    pill("muted", neutral, p.mutedFg);
+    return out;
+}
 
 /** Remembered selections use a neutral fill with a legible foreground, independently of the
  * active selection's polarity, twice as strong as hover so the two stay apart. Semantic colors

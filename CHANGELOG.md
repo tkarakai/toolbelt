@@ -4,6 +4,7 @@
 - A row's history (the timeline in a details drawer, such as a task's in OnTrack) is easier to read. Each change is one line under its day: the field, its new value and when. Click a line to open it: the old value, struck through, sits above the new one with an arrow between them, and **Revert** is there. The dot on the line says who made the change (you, a paired device, or an agent, each agent in its own color), and a legend above names the dots and counts each one's changes.
 - The legend filters a row's history by who made each change: when more than one of you, your paired devices and agents changed the row, click one or more of them to see only their changes. It finds their changes however far back they are, and **Show more** then pages through theirs only.
 - Plugins can show a small pill right after a row's or list item's title, which stays whole when the title is cut short (OnTrack: each occurrence of a repeating task names its year, month or day).
+- Colored pills keep their colors in a selected row or item. Each keeps the tint it has in an unselected row, with a thin outline in its own hue so it stands out from the selection, in every theme, light and dark. Before, most of them faded to near-gray on the selection.
 - The Add plugin dialog's fields have more room between each label and its box, “(optional)” is set apart from the Release tag label, and the prereleases checkbox matches the app's other checkboxes.
 
 ## 0.16.1 — 2026-12-03
