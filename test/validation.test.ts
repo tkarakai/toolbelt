@@ -490,3 +490,24 @@ test("protocol 3 messages: declarations, results, tags and view refusals", () =>
   expect(() => validateMessage({ type: "view", surface: "screen:a", instance: "person", view: { sort: { t: null } }, refused: "the plugin refused this view" })).not.toThrow();
   expect(() => validateViewState({ sort: { t: null } })).not.toThrow();
 });
+test("a card can carry segments and a description tone, and a list item a rail dot", () => {
+  const card = (extra: Record<string, unknown>) => ({ type: "card", id: "children", title: "Children", description: "1 of 3 settled", children: [], ...extra });
+  expect(() => validateTree(card({ segments: [{ color: "success" }, {}, { hollow: true }], descriptionTone: "warning" }))).not.toThrow();
+  expect(() => validateTree(card({ segments: [] }))).not.toThrow();
+  expect(() => validateTree(card({ segments: ["success"] }))).toThrow();
+  expect(() => validateTree(card({ segments: [{ color: "chartreuse" }] }))).toThrow();
+  expect(() => validateTree(card({ descriptionTone: "red" }))).toThrow();
+  const list = (railDot: unknown) => ({ type: "list", id: "children", items: [{ id: "rel:2", title: "Write notes", railDot }] });
+  expect(() => validateTree(list({ color: "danger" }))).not.toThrow();
+  expect(() => validateTree(list({ hollow: true }))).not.toThrow();
+  expect(() => validateTree(list("danger"))).toThrow();
+  expect(() => validateTree(list({ hollow: "yes" }))).toThrow();
+});
+test("a tags field can be add-only, and an action can name the key its focus opens", () => {
+  const form = (addOnly: unknown) => ({ type: "form", id: "f", fields: [{ type: "tags", id: "related", label: "Related", value: [], keys: [{ key: "parent", label: "Parent" }], addOnly }] });
+  expect(() => validateTree(form(true))).not.toThrow();
+  expect(() => validateTree(form("yes"))).toThrow();
+  const card = (focusKey: unknown) => ({ type: "card", id: "children", title: "Children", children: [], actions: [{ id: "add-child", label: "Add child…", icon: "plus", focus: "related", focusKey }] });
+  expect(() => validateTree(card("~parent"))).not.toThrow();
+  expect(() => validateTree(card(7))).toThrow();
+});

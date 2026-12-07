@@ -621,7 +621,7 @@ explicit targets such as `darwin-arm64` or `darwin-x64`; ship every required bin
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards` ([collapsible cards](#collapsible-cards)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
+`ui.collapsible-cards` and `ui.card-segments` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1425,6 +1425,19 @@ selection color, showing they're the same thing.
   renders the field again with the new pill. ↵ still picks the highlighted value; flag keys and
   a pill's own value picker don't offer it. Older hosts refuse the field, so require the
   capability before sending `create`.
+- `ui.tag-add-only`: a `tags` field with `addOnly: true` is only its Add button, for values the
+  screen already shows elsewhere as a list of their own (a task's relations, each in a section).
+  It draws no pills and ignores `value`; every key stays on offer, a single-valued one too; and
+  each pick sends the field's change with just that tag, `[{ key, value }]`, for the plugin to
+  add to what it holds. An agent setting the field adds each tag it names. Older hosts draw
+  `value` as pills and send the whole list, so require the capability.
+- `ui.focus-tag-key`: an action's `focusKey`, beside a `focus` that names a `tags` field, opens
+  that field's Add picker at the key's values, as if the person had pressed Add and picked the
+  key: "Add child…" on a section of children. A key the field doesn't offer opens the picker at
+  its keys. With this capability a drawer section's own actions (a `card`'s, in a row's pane)
+  honor `focus` too, going to that element of the same pane instead of being sent; they're sent
+  as usual when the pane has no such element. Older hosts send a card's action and only focus
+  the field for a row's.
 
 - `ui.list-open`: a `list`'s `open` (an `Action`) makes its items links: clicking an item, or ↵
   on it, sends that action with `{ list, item }` instead of only selecting it (its own actions
@@ -1433,6 +1446,11 @@ selection color, showing they're the same thing.
   the pane's `rowId` too; to go to another row, answer with `navigate(screen, { select })`.
 - `ui.list-inset`: a `list`'s `inset: true` keeps an icon's space before items without an
   `icon`, so their text starts where it would after one and the list reads as indented.
+- `ui.list-rail-dot`: a list item's `railDot` (a `Segment`: `{ color?, hollow? }`) draws its dot
+  on a drawer section's rail in that color, or with `hollow` as an outline, instead of the plain
+  gray one. Send the same segments as the section's `segments` (`ui.card-segments`), in the
+  same order, and each item reads as its place in the bar. `current` and `planned` items keep
+  their own dots; a list outside a drawer section has no rail and shows nothing.
 - `ui.duration-field`: forms accept a `duration` field, a length of time in whole minutes:
   `{ type: "duration", id, label, value, min?, max?, presets?, none?, description? }`. It's
   edited in place as days, hours and minutes, like a native time field: each part is a
@@ -1498,6 +1516,16 @@ points to it, and otherwise leaves the person's choice alone. To open it from an
 as a Test button whose check failed, leave `open` out until then and send `open: true` in the
 render that reports the failure; to be able to open it again after the person closes it, drop
 `open` again (such as when the next check starts): dropping it changes nothing on screen.
+
+With `ui.card-segments`, a card's header can summarize what it holds while it's closed:
+`segments` is a small bar between the title and the description, one `Segment`
+(`{ color?, hollow? }`) per thing in the card, in their order: filled in its `color` (a muted
+gray without one) or, with `hollow`, an outline for what hasn't started. Up to ten are drawn one
+by one; past that, neighbors that look the same merge into stretches as wide as their share and
+the bar keeps its width, so send them grouped. The bar is decoration, hidden from assistive
+technology and agents: say what it shows in `description` ("1 of 3 settled"), which
+`descriptionTone` colors (a `Tone`: `warning` when something is late, `success` when all is
+done). Neither needs `collapsible`.
 Children stay mounted while closed (their state is kept) but can't be focused. Opening animates
 the height over 200 ms and closing over 150 ms, except with reduced motion and on first paint.
 

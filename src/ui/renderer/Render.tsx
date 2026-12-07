@@ -26,8 +26,8 @@ import type { ApprovalDetails } from "../../shared/agents";
 // back to the list, toolbar actions' own keys. Dialogs: the first field has focus; ↵ / ⌘↵ save.
 import { createContext, Fragment, lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Copy, Maximize2, Minimize2, MoreHorizontal, PanelRight, PanelRightClose, PanelRightOpen, RotateCcw, Search, X } from "lucide-react";
-import type { EnvironmentEntry, FilledHistory, Action, Cell, Column, DetailItem, Dialog as DialogNode, Dot as DotNode, Field, Filter, GroupLabel, Mark, Node, Row, Section, Tag, TagValue, OptionItem, Target, Tone } from "../../shared/protocol";
-import { dotClass, dotSpec, pillClass, shadeStyle, styleClass, textClass } from "./colors";
+import type { EnvironmentEntry, FilledHistory, Action, Cell, Column, DetailItem, Dialog as DialogNode, Dot as DotNode, Field, Filter, GroupLabel, Mark, Node, Row, Section, Segment, Tag, TagValue, OptionItem, Target, Tone } from "../../shared/protocol";
+import { dotClass, dotSpec, pillClass, segmentClass, shadeStyle, styleClass, textClass } from "./colors";
 import { duration, refreshEvery, relative } from "../../shared/time";
 import { selectionKey } from "../../shared/navigation";
 import { flatSections, sectionAncestors, sectionGroup } from "../../shared/sections";
@@ -38,7 +38,7 @@ import { Icon, isFileIcon } from "@/lib/icon";
 import { openUrl, useCommand } from "@/lib/store";
 import { SurfaceContext, uiState, usePersisted, useUIState } from "@/lib/uistate";
 import { ariaShortcut, stepIndex } from "@/lib/keys";
-import { cardOpen, type CardOpen, allowsSequence, arrangesFilters, atFilterDefault, COMPACT_TOOLBAR, STACK_TOOLBAR, edgeScrollSpeed, FILTER_DIVIDER, filterOptionGroups, filterSequence, keyboardMove, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup } from "./pure";
+import { cardOpen, type CardOpen, segmentRuns, SEGMENTS_EACH, TAG_ADD_EVENT, allowsSequence, arrangesFilters, atFilterDefault, COMPACT_TOOLBAR, STACK_TOOLBAR, edgeScrollSpeed, FILTER_DIVIDER, filterOptionGroups, filterSequence, keyboardMove, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup } from "./pure";
 import { contextRows, hiddenCount, movedOutOfSight, pruneChecked, reorderPayload, actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_SLOT, ROW_STEP, menuActionForEvent, applyMove, formatKey, isNoopMove, resolveDrop, rowSection, type DropSlot, type RowMove, detailSections, dragBoundary, groupActions, withAlternatives, groupSummaryLayout, growOf, hasBoundary, isReorderable, layoutColumns, moveColumn, orderColumns, readSavedLayout, type SavedLayout } from "./pure";
 import { createPortal } from "react-dom";
 import { ConversationView } from "./Conversation";
@@ -3336,7 +3336,7 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 		onFocusCapture={restoreSelection} className="flex flex-col outline-none">
 			{motion.rows.map((it, i) => (
 				<Fragment key={it.id}>
-				<OnRail rail={rail} first={i === 0} last={i === motion.rows.length - 1} current={it.current} planned={it.planned} plannedNext={motion.rows[i + 1]?.planned}>
+				<OnRail rail={rail} first={i === 0} last={i === motion.rows.length - 1} current={it.current} planned={it.planned} plannedNext={motion.rows[i + 1]?.planned} dot={it.railDot && segmentClass(it.railDot, true)}>
 				<div id={itemDomId(domPrefix, it.id)} aria-current={it.current || undefined} role={keyboard ? "option" : "listitem"} aria-selected={keyboard ? it.id === active : undefined} data-item-id={it.id} data-active={it.id === active} data-mark={markOf(it.id)?.kind} {...(it.leaving ? leavingProps : motion.entering.has(it.id) ? { style: enterStyle } : {})} onMouseEnter={(e) => { if (canHoverNavigate(self.current) && pointerMoved(e)) { focusPopoverCollection(self.current); setActive(it.id); } }}
                     onMouseMove={(e) => { if (canHoverNavigate(self.current) && pointerMoved(e) && (active !== it.id || !self.current?.contains(document.activeElement))) { focusPopoverCollection(self.current); setActive(it.id); } }}
                     onPointerDown={() => { focusPopoverCollection(self.current); setActive(it.id); }}
@@ -3420,11 +3420,11 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 }
 
 /** A list item on its drawer section's rail (the line through it and its dot), or as it is. */
-function OnRail({ rail, first, last, current, planned, plannedNext, children }: { rail: RailPlace | null; first: boolean; last: boolean; current?: boolean; planned?: boolean; plannedNext?: boolean; children: ReactNode }) {
+function OnRail({ rail, first, last, current, planned, plannedNext, dot, children }: { rail: RailPlace | null; first: boolean; last: boolean; current?: boolean; planned?: boolean; plannedNext?: boolean; dot?: string; children: ReactNode }) {
 	if (!rail) return <>{children}</>;
 	return (
 		<div role="none" className="relative pl-7">
-			<RailMarks first={rail.first && first} last={rail.last && last} current={current} planned={planned} plannedNext={plannedNext} />
+			<RailMarks first={rail.first && first} last={rail.last && last} current={current} planned={planned} plannedNext={plannedNext} dot={dot} />
 			{children}
 		</div>
 	);
@@ -3845,12 +3845,50 @@ function CardCollapse({ id, open, className, children }: { id: string; open: boo
 	);
 }
 
+/** A card's `segments` (`ui.card-segments`): a small bar of marks, which its description puts in words. */
+function Segments({ segments }: { segments?: Segment[] }) {
+	if (!segments?.length) return null;
+	const runs = segmentRuns(segments);
+	const merged = segments.length > SEGMENTS_EACH;
+	return (
+		<span aria-hidden data-segments className={cn("flex shrink-0 items-center gap-0.5", merged && "w-[6.125rem]")}>
+			{runs.map((s, i) => (
+				<span key={i} style={merged ? { flexGrow: s.count } : undefined} className={cn("block h-[5px] rounded-[2px]", merged ? "min-w-1 basis-0" : "w-2", segmentClass(s))} />
+			))}
+		</span>
+	);
+}
+
+/**
+ * A drawer section's action with `focus`: goes to that pane element instead of being sent, and
+ * with `focusKey` opens a `tags` field's Add picker at that key. False when the element isn't
+ * in this pane, and the action is sent as usual.
+ */
+function focusInThisPane(from: HTMLElement, a: Action): boolean {
+	if (!a.focus) return false;
+	const box = from.closest("[data-pane]")?.querySelector<HTMLElement>(`[data-pane-id="${CSS.escape(a.focus)}"]`);
+	if (!box) return false;
+	const add = a.focusKey !== undefined ? box.querySelector<HTMLElement>("[data-tag-add]") : null;
+	if (add) {
+		add.scrollIntoView({ block: "nearest" });
+		add.dispatchEvent(new CustomEvent(TAG_ADD_EVENT, { detail: { key: a.focusKey } }));
+		return true;
+	}
+	const el = box.matches(PANE_FOCUS) ? box : box.querySelector<HTMLElement>(PANE_FOCUS);
+	if (!el) return false;
+	el.scrollIntoView({ block: "nearest" });
+	el.focus();
+	return true;
+}
+
 function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit: Emit }) {
 	const { run, dialog } = useConfirm(emit);
 	const paneRow = useContext(PaneRow);
 	const collapsible = !!(node.collapsible && node.id && node.title);
 	const [open, toggle] = useCardOpen(`card:${paneRow ?? ""}:${node.id ?? ""}`, node.open, collapsible);
 	const contentId = useId();
+	// The description in its tone (`descriptionTone`): muted unless the plugin says otherwise.
+	const descriptionClass = node.descriptionTone && node.descriptionTone !== "default" ? textClass(node.descriptionTone) : "text-muted-foreground";
 	// Drawer sections key children by id, boxes by position (as before collapsing existed).
 	const children = node.children.map((c, i) => <Render key={paneRow !== undefined ? ((c as { id?: string }).id ?? `${c.type}${i}`) : i} node={c} emit={emit} />);
 	// In a drawer, a card is a titled section, not a box, its content set in beside a dim line
@@ -3878,7 +3916,7 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 		) : (
 			children
 		);
-		const titleClass = "text-[11px] font-medium tracking-wide text-muted-foreground uppercase";
+		const titleClass = "shrink-0 text-[11px] font-medium tracking-wide text-muted-foreground uppercase";
 		return (
 			<section className={cn(!collapsible && "space-y-2")} data-pane-id={node.id}>
 				{!!(node.title || node.actions?.length) && (
@@ -3886,23 +3924,25 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 						{collapsible ? (
 							// The heading holds the button (a button holds phrasing content only).
 							<h3 className="flex min-w-0">
-								<button type="button" aria-expanded={open} aria-controls={contentId} onClick={toggle} className="group/toggle -mx-1 flex min-w-0 items-center gap-1 rounded-sm px-1 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
+								<button type="button" aria-expanded={open} aria-controls={contentId} onClick={toggle} className="group/toggle -mx-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
 									<ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none group-hover/toggle:text-foreground", open && "rotate-90")} />
 									<span className={titleClass}>{node.title}</span>
-									{node.description && <span className="truncate text-xs font-normal text-muted-foreground">{node.description}</span>}
+									<Segments segments={node.segments} />
+									{node.description && <span className={cn("truncate text-xs font-normal", descriptionClass)}>{node.description}</span>}
 								</button>
 							</h3>
 						) : (
 							<>
 								{node.title && <h3 className={titleClass}>{node.title}</h3>}
-								{node.description && <span className="truncate text-xs text-muted-foreground">{node.description}</span>}
+								<Segments segments={node.segments} />
+								{node.description && <span className={cn("truncate text-xs", descriptionClass)}>{node.description}</span>}
 							</>
 						)}
 						<div className="ml-auto flex items-center gap-0.5">
 							{node.actions?.map((a) => (
 								<Tooltip key={a.id}>
 									<TooltipTrigger asChild>
-										<Button variant="ghost" size="icon-xs" aria-label={a.label} disabled={a.disabled} className="text-muted-foreground hover:text-foreground" onClick={() => run(a)}>
+										<Button variant="ghost" size="icon-xs" aria-label={a.label} disabled={a.disabled} className="text-muted-foreground hover:text-foreground" onClick={(e) => focusInThisPane(e.currentTarget, a) || run(a)}>
 											<Icon name={a.icon ?? "circle"} />
 										</Button>
 									</TooltipTrigger>
@@ -3927,7 +3967,12 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 	const heading = (
 		<>
 			{node.title && <CardTitle className="text-sm">{node.title}</CardTitle>}
-			{node.description && <CardDescription className="text-xs">{node.description}</CardDescription>}
+			{(node.description || node.segments?.length) && (
+				<CardDescription className={cn("flex items-center gap-2 text-xs", descriptionClass)}>
+					<Segments segments={node.segments} />
+					{node.description}
+				</CardDescription>
+			)}
 		</>
 	);
 	return (
@@ -3947,7 +3992,12 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 							{/* Spans: a button holds phrasing content only. */}
 							<span className="block min-w-0 space-y-1">
 								<span className="block font-heading text-sm leading-snug font-medium">{node.title}</span>
-								{node.description && <span className="block text-xs text-muted-foreground">{node.description}</span>}
+								{(node.description || node.segments?.length) && (
+									<span className={cn("flex items-center gap-2 text-xs", descriptionClass)}>
+										<Segments segments={node.segments} />
+										{node.description}
+									</span>
+								)}
 							</span>
 						</button>
 					) : (

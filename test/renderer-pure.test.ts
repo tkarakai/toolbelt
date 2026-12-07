@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HUES, type Action, type Column, type Message, type Node, type Row, type TimelineEntry } from "../src/shared/protocol";
-import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, type Placement, type Sent } from "../src/ui/renderer/pure";
+import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, segmentRuns, SEGMENTS_EACH, type Placement, type Sent } from "../src/ui/renderer/pure";
 
 const cols: Column[] = [
 	{ key: "name", title: "Process", grow: true, minWidth: 260 },
@@ -743,5 +743,19 @@ describe("reorder payloads name real rows (contextSelect)", () => {
 		const to = standFor(contextRows(rows, false));
 		expect(JSON.stringify(reorderPayload("tasks", { rowId: "2", section: "later", before: "c1@later" }, to))).toBe(`{"table":"tasks","rowId":"2","section":"later","before":"c1@later"}`);
 		expect(JSON.stringify(reorderPayload("tasks", { rowId: "2", section: "later", before: "1" }))).toBe(`{"table":"tasks","rowId":"2","section":"later","before":"1"}`);
+	});
+});
+
+describe("a card's segments", () => {
+	test("few segments are drawn one by one, like neighbors too", () => {
+		expect(segmentRuns([{ color: "success" }, { color: "success" }, { hollow: true }])).toEqual([{ color: "success", count: 1 }, { color: "success", count: 1 }, { hollow: true, count: 1 }]);
+		expect(segmentRuns([])).toEqual([]);
+	});
+	test("more than ten merge neighbors that look the same into stretches", () => {
+		const many = [...Array(9).fill({ color: "success" }), {}, {}, { color: "danger" }, ...Array(5).fill({ hollow: true })];
+		expect(many.length).toBeGreaterThan(SEGMENTS_EACH);
+		expect(segmentRuns(many)).toEqual([{ color: "success", count: 9 }, { count: 2 }, { color: "danger", count: 1 }, { hollow: true, count: 5 }]);
+		// A hollow segment and a filled one of the same color stay apart, as do like stretches that aren't neighbors.
+		expect(segmentRuns([...Array(6).fill({ color: "info" }), { color: "info", hollow: true }, ...Array(6).fill({ color: "info" })]).map((r) => r.count)).toEqual([6, 1, 6]);
 	});
 });

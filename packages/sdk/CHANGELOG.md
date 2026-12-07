@@ -1,6 +1,11 @@
 # SDK changelog
 
 ## Unreleased
+- `HOST_VERSION` is 0.17.0, the ToolBelt release that ships the additions below: plugin release tooling probes packages as it by default.
+- Add `ui.card-segments`: a card's `segments` is a small bar in its header, between the title and the description, one `Segment` (`{ color?, hollow? }`) per thing the card holds; past ten, like neighbors merge into stretches. `descriptionTone` colors the description. Both work with or without `collapsible`.
+- Add `ui.list-rail-dot`: a list item's `railDot` (a `Segment`) draws its dot on a drawer section's rail in that color or as an outline, matching its segment in the section's bar.
+- Add `ui.tag-add-only`: a `tags` field with `addOnly` is only its Add button. It draws no pills, keeps every key on offer and sends each pick on its own (`[{ key, value }]`) for the plugin to add.
+- Add `ui.focus-tag-key`: an action's `focusKey`, with a `focus` naming a `tags` field, opens that field's Add picker at the key's values. A drawer section's own actions now honor `focus`.
 
 ## 0.13.1 — 2026-12-06
 - `HOST_VERSION` is 0.16.2, the ToolBelt release that ships `ui.cell-suffix`: plugin release tooling probes packages as it by default.
