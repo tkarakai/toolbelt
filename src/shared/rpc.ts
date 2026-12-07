@@ -102,6 +102,8 @@ export type ToolbeltRPC = {
 			confirmQuit: {};
 			/** Main window: switch to this plugin/screen. */
 			navigate: import("./navigation").WindowNavigation;
+			/** The person is done with this row (`moveOn`): a table where it's selected moves on. */
+			moveOn: { plugin: string; row: string };
 			/** Popover: it was just shown (reset to the list, focus search). */
 			popoverShown: {};
 			/** Popover: it's about to be hidden — play the closing animation. */

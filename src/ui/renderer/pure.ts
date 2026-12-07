@@ -1036,3 +1036,24 @@ export function pickerSections(values: readonly string[], catalog: TagCatalog | 
 	if (off.length) sections.push({ id: "unavailable", label: "Can't add", rows: off });
 	return sections;
 }
+
+/** A shown table item, as `followingRow` sees it: null for a group header. */
+export type ShownRow = { id: string; depth: number; section?: string } | null;
+
+/**
+ * Where the selection goes when the person is done with row `row` (`moveOn`): the next row
+ * after it (and the rows nested under it) in its section, else the previous row in that section,
+ * else the next row anywhere, else the previous one. Group headers are skipped. Null when no
+ * other row shows, or `row` isn't shown.
+ */
+export function followingRow(items: ShownRow[], row: string): string | null {
+	const at = items.findIndex((it) => it?.id === row);
+	if (at < 0) return null;
+	const self = items[at]!;
+	let end = at + 1;
+	while (end < items.length && (items[end] === null ? false : items[end]!.depth > self.depth)) end++;
+	const after = items.slice(end).filter((it): it is NonNullable<ShownRow> => it !== null);
+	const before = items.slice(0, at).filter((it): it is NonNullable<ShownRow> => it !== null).reverse();
+	const same = (it: NonNullable<ShownRow>) => it.section === self.section;
+	return (after.find(same) ?? before.find(same) ?? after[0] ?? before[0])?.id ?? null;
+}

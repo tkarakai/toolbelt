@@ -25,10 +25,10 @@ type Preview = Extract<PluginMessage, { type: "preview" }>;
 
 /** A preview's answer: prose and marks, `unavailable` with a reason, or neither (no preview). */
 export type FakePreview = Omit<Preview, "type" | "id">;
-type Tagged = Extract<PluginMessage, { type: "toast" | "clipboard" | "navigate" }>;
+type Tagged = Extract<PluginMessage, { type: "toast" | "clipboard" | "navigate" | "moveOn" }>;
 
 /**
- * An event's (or a revert's) answer, with the toasts, clipboard text and navigation the plugin
+ * An event's (or a revert's) answer, with the toasts, clipboard text, navigation and rows moved on from (`moveOn`) the plugin
  * tagged with it, and the records it carried as the host keeps them (`ctx.recorded`, checked;
  * none when it wasn't handled).
  */
@@ -37,6 +37,7 @@ export type FakeResult = Omit<Result, "records"> & {
 	toasts: Extract<PluginMessage, { type: "toast" }>[];
 	clipboard: string[];
 	navigations: { screen: string; select?: string }[];
+	movedOn: string[];
 };
 
 /** What a plugin sent a voice session (`fakeHost().voice(session)`). */
@@ -120,7 +121,7 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 		send(message);
 		const { records: raw, ...r } = await answer;
 		await host.idle();
-		const tagged = messages.slice(from).filter((m): m is Tagged => (m.type === "toast" || m.type === "clipboard" || m.type === "navigate") && m.event === id);
+		const tagged = messages.slice(from).filter((m): m is Tagged => (m.type === "toast" || m.type === "clipboard" || m.type === "navigate" || m.type === "moveOn") && m.event === id);
 		const checked = r.handled ? checkRecords(raw) : { records: [], problems: [] };
 		for (const reason of checked.problems) invalid.push({ message: { type: "result", id, records: raw }, reason: `a record the host drops: ${reason}` });
 		return {
@@ -129,6 +130,7 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 			toasts: tagged.filter((m) => m.type === "toast"),
 			clipboard: tagged.flatMap((m) => (m.type === "clipboard" ? [m.text] : [])),
 			navigations: tagged.flatMap((m) => (m.type === "navigate" ? [{ screen: m.screen, ...(m.select !== undefined ? { select: m.select } : {}) }] : [])),
+			movedOn: tagged.flatMap((m) => (m.type === "moveOn" ? [m.row] : [])),
 		};
 	};
 	const host = {

@@ -621,7 +621,7 @@ explicit targets such as `darwin-arm64` or `darwin-x64`; ship every required bin
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1131,6 +1131,24 @@ Keys the system or host own with ⌘ (A, C, F, H, M, Q, V, W, X) are refused. Ol
 `key` and show the plain button, so it needs no fallback; mention the key in the toast's text
 only when the capability is present.
 Without the `navigate` capability, the SDK method returns false and sends nothing.
+
+### Moving on from a row
+
+`Context.moveOn(row)` sends `{type: "moveOn", row, event}` (capability `move-on`). Use it when a
+change takes the row out of the person's way, such as watching, scheduling or settling a task, so
+they are done with it even if it stays in view. Like navigation, the host honors it only when it's
+tagged with an event it sent within the last 10 s, and it goes only to the view that sent that
+event. It is never honored for an agent's events. There, any table where `row` is selected (or a
+context row standing for it, `contextSelect`) moves on:
+- where the row's details show beside the table (the drawer) or there are none, the selection goes
+  to the row that took its place: the next row after it (and the rows nested under it) in its
+  section, else the previous row in that section, else the next or previous row anywhere;
+- where details open in a sheet over the list (a phone or touch screen too narrow for the drawer),
+  the sheet closes and nothing stays selected, so no other row is selected (and read) unseen.
+
+A row that isn't selected is left alone. Without the capability, the method returns false and sends
+nothing, and the plugin's change still happens; only the selection stays where it was. Test kits
+list the rows an event moved on from in `movedOn`.
 
 ### Secrets
 

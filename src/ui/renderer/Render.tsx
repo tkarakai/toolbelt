@@ -35,11 +35,11 @@ import { inPane, payloadFor, type ActionAddress } from "../../shared/actions";
 import { changesView, ENTER_MS, ENTERING, enterStyle, LEAVING, leavingProps, useRowMotion } from "./row-motion";
 import { cn } from "@/lib/utils";
 import { Icon, isFileIcon } from "@/lib/icon";
-import { openUrl, useCommand } from "@/lib/store";
+import { moveOnListeners, openUrl, useCommand } from "@/lib/store";
 import { SurfaceContext, uiState, usePersisted, useUIState } from "@/lib/uistate";
 import { ariaShortcut, stepIndex } from "@/lib/keys";
 import { cardOpen, type CardOpen, segmentRuns, SEGMENTS_EACH, TAG_ADD_EVENT, allowsSequence, arrangesFilters, atFilterDefault, COMPACT_TOOLBAR, STACK_TOOLBAR, edgeScrollSpeed, FILTER_DIVIDER, filterOptionGroups, filterSequence, keyboardMove, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup } from "./pure";
-import { fitDock, type DockLayout, type DockPiece, type DockWidths, contextRows, hiddenCount, movedOutOfSight, pruneChecked, reorderPayload, actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_SLOT, ROW_STEP, menuActionForEvent, applyMove, formatKey, isNoopMove, resolveDrop, rowSection, type DropSlot, type RowMove, detailSections, dragBoundary, groupActions, withAlternatives, groupSummaryLayout, growOf, hasBoundary, isReorderable, layoutColumns, moveColumn, orderColumns, readSavedLayout, type SavedLayout } from "./pure";
+import { followingRow, fitDock, type DockLayout, type DockPiece, type DockWidths, contextRows, hiddenCount, movedOutOfSight, pruneChecked, reorderPayload, actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_SLOT, ROW_STEP, menuActionForEvent, applyMove, formatKey, isNoopMove, resolveDrop, rowSection, type DropSlot, type RowMove, detailSections, dragBoundary, groupActions, withAlternatives, groupSummaryLayout, growOf, hasBoundary, isReorderable, layoutColumns, moveColumn, orderColumns, readSavedLayout, type SavedLayout } from "./pure";
 import { createPortal } from "react-dom";
 import { ConversationView } from "./Conversation";
 import { ScrollStrip, SCROLL_STRIP } from "./ScrollStrip";
@@ -2421,6 +2421,27 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 		if (fits) setDrawerOpen(true);
 		else if (tapScreen) setSheetOpen(true);
 	}, [handoff, node.id, node.rows, drawerFits, setDrawerOpen, tapScreen]);
+
+	// The person is done with a row (`moveOn`, sent by the plugin for this view): where it's
+	// selected, a table beside its drawer selects the row that took its place; a phone's sheet
+	// closes and nothing stays selected, so no row is read unseen.
+	const moveOnLive = useRef({ selected, items, sections, standFor, select });
+	moveOnLive.current = { selected, items, sections, standFor, select };
+	useEffect(() => {
+		const plugin = surface.split("/")[0];
+		const onMoveOn = (from: string, row: string) => {
+			const { selected, items, sections, standFor, select } = moveOnLive.current;
+			if (from !== plugin || !selected || (selected !== row && standFor(selected) !== row)) return;
+			if (tapLive.current.narrow) {
+				setSheetOpen(false);
+				select(null);
+				return;
+			}
+			select(followingRow(items.map((it) => (it.kind === "row" ? { id: it.id, depth: it.v.depth, section: rowSection(it.v.row, sections) } : null)), selected));
+		};
+		moveOnListeners.add(onMoveOn);
+		return () => void moveOnListeners.delete(onMoveOn);
+	}, [surface]);
 
 	// The table takes the keyboard when it appears, unless something else already has it.
 	useEffect(() => {

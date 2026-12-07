@@ -256,6 +256,8 @@ type Listener = {
    * event the host sent within `NAVIGATE_GRACE_MS`, once per event).
    */
   navigate?(plugin: string, screen: string, select: string | undefined, event: EventTag): void;
+  /** The person is done with `row`, on the view that sent `event` (already checked: an event the host sent within `NAVIGATE_GRACE_MS`). */
+  moveOn?(plugin: string, row: string, event: EventTag): void;
   /** An event's result arrived, or the wait for it ended. */
   settled?(event: EventSettled): void;
   /** The plugin refused a view change; the instance keeps `view`. */
@@ -1038,6 +1040,13 @@ export class PluginProcess {
           event.navigated = true; // one navigation per event
           this.listener.navigate?.(this.manifest.id, msg.screen, msg.select, { id: msg.event!, actor: event.actor });
         }
+        break;
+      }
+      case "moveOn": {
+        // Like navigation, it goes back to the view that sent the event being handled.
+        const event = msg.event !== undefined ? this.events.get(msg.event) : undefined;
+        if (!event || Date.now() - event.sentAt > NAVIGATE_GRACE_MS) this.log("moveOn ignored: not in response to a recent event");
+        else this.listener.moveOn?.(this.manifest.id, msg.row, { id: msg.event!, actor: event.actor });
         break;
       }
     }
@@ -1998,6 +2007,12 @@ export class PluginHost {
           this.listeners.forEach((l) => {
             try {
               l.navigate?.(plugin, screen, select, event);
+            } catch {}
+          }),
+        moveOn: (plugin, row, event) =>
+          this.listeners.forEach((l) => {
+            try {
+              l.moveOn?.(plugin, row, event);
             } catch {}
           }),
         settled: (event) => {

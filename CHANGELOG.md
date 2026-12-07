@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A plugin can now say you're done with a row, for example a task you just watched, scheduled or settled. If that row is selected, the table moves on: beside the details drawer, the next row in the same section is selected (or the previous one if it was last); on a phone, the details sheet closes instead of staying open on a row you're finished with.
 
 ## 0.18.2 — 2026-12-07
 - The ToolBelt window opens where you left it, at the size you left it, after you close it or restart. If that place no longer fits your screens (a monitor unplugged, a smaller display), it's moved back onto one, or opens centered.

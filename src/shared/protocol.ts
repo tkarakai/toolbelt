@@ -1341,6 +1341,15 @@ export type PluginMessage =
 	 */
 	| { type: "navigate"; screen: string; select?: string; event?: string }
 	/**
+	 * The person is done with row `row` (it went somewhere out of their way: watched, scheduled,
+	 * settled). On the view that sent the event, a table where it's selected moves on: where its
+	 * details show beside the table, the selection goes to the row that took its place; where they
+	 * show in a sheet over the list (a phone), the sheet closes and nothing stays selected.
+	 * Honored only when tagged with an event the host sent shortly before, and never for an
+	 * agent's event. Needs the `move-on` capability.
+	 */
+	| { type: "moveOn"; row: string; event?: string }
+	/**
 	 * Read, write or delete one of the plugin's secrets in the Keychain (capability `secrets`,
 	 * declared in the manifest). `value` only for `set`. Answered by a host `secret` message.
 	 */

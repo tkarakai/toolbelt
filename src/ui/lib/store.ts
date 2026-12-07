@@ -51,6 +51,8 @@ const settingsListeners = new Set<() => void>();
 const commandListeners = new Set<(name: string) => void>();
 /** The History screen and Settings' history controls reload on `historyChanged`. */
 export const historyListeners = new Set<() => void>();
+/** Rows the person is done with (`moveOn`): tables where they're selected move on. */
+export const moveOnListeners = new Set<(plugin: string, row: string) => void>();
 export const selectionListeners = new Set<(payload: { plugin: string; selection: NavigationSelection | null; at?: number }) => void>();
 /** Pushed update states (src/ui/Updates.tsx subscribes). */
 export const updateListeners = new Set<(s: UpdateState) => void>();
@@ -105,6 +107,7 @@ const handlers: { [K in keyof Messages]: (p: Messages[K]) => void } = {
   },
   navigate: ({ plugin, screen, selection }) =>
     navListeners.forEach((l) => l(plugin, screen, selection)),
+  moveOn: ({ plugin, row }) => moveOnListeners.forEach((l) => l(plugin, row)),
   popoverShown: () => shownListeners.forEach((l) => l()),
   popoverHiding: () => hidingListeners.forEach((l) => l()),
   settingsChanged: () => settingsListeners.forEach((l) => l()),
