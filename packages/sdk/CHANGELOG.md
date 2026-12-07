@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.15.0 — 2026-12-07
 - `HOST_VERSION` is 0.18.0, the ToolBelt release that ships the additions below: plugin release tooling probes packages as it by default.
 - Add `ui.card-pinned`: a card's `pinned` nodes show under its header whether a `collapsible` card is open or closed, ahead of its `children` (a composer that stays while the section listing its updates is closed). Agents read and use them like children.
 - Add `ui.card-description-at`: a card's `descriptionAt` (epoch ms) is written after its description as the history element writes times ("Last updated 3h ago", "Last updated yesterday 14:05") and kept current; agents read it as an absolute time.
