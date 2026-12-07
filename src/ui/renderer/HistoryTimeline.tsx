@@ -1,5 +1,5 @@
 // The `history` node (capability `ui.history`; docs/plugins.md, "The history element"): a row's
-// records as the host filled them, newest first, down a rail like a timeline, under day headings.
+// records as the host filled them, newest first, down a rail like a timeline, a stretch of it for each day under its heading.
 // Each record is one line: its dot says who made it (you solid, a paired device hollow, each agent
 // in a color of its own), then the field, the new value and when. A line opens to the old value
 // (struck through) above the new one, with Revert for records the host marked `revertible` (the
@@ -22,7 +22,7 @@ import { relative, useNow } from "@/lib/time";
 import { PaneRow } from "./compose";
 import { ReadOnly } from "./read-only";
 import { ENTERING, enterStyle, LEAVING, leavingProps, useRowMotion } from "./row-motion";
-import { RAIL_LINE_X, RAIL_PAD, RAIL_PULL, RailMarks } from "./Rail";
+import { RAIL_PAD, RAIL_PULL, RailMarks } from "./Rail";
 import { historyStart } from "./pure";
 
 type Shown = HistoryNodeRecord & { id: number };
@@ -93,19 +93,23 @@ function Curve() {
 	);
 }
 
+/**
+ * A day's heading: the header of that day's records, out at the rail (under the section title's
+ * first letter) rather than set in with them. Each day is its own stretch of the rail, so the
+ * line stops at the day's last record and starts again at the next day's first.
+ */
+function DayHeading({ label, first }: { label: string; first: boolean }) {
+	return <div className={cn("pb-0.5 pl-[calc(var(--rail-x,0.6875rem)-0.1875rem)] text-[0.6875rem] font-medium text-muted-foreground", RAIL_PULL, !first && "pt-3")}>{label}</div>;
+}
+
 /** Where a row's history starts (`created`): "Created" at its time, under its day, the line's last entry. */
 function CreatedEntry({ at, now, first, newDay }: { at: number; now: number; first: boolean; newDay: boolean }) {
 	return (
 		<li data-created title={new Date(at).toLocaleString()} className={cn("relative", RAIL_PAD)}>
-			{newDay && (
-				<div className={cn("relative pb-0.5 text-[0.6875rem] font-medium text-muted-foreground", RAIL_PULL, RAIL_PAD, !first && "pt-3")}>
-					{!first && <span aria-hidden className={cn("absolute top-0 bottom-0 w-px bg-border", RAIL_LINE_X)} />}
-					{dayLabel(at, now)}
-				</div>
-			)}
+			{newDay && <DayHeading label={dayLabel(at, now)} first={first} />}
 			<div className={cn("relative", RAIL_PULL, RAIL_PAD)}>
 				{/* Hollow: the row came to be here; who made it isn't recorded. */}
-				<RailMarks first={first} last dot="border border-muted-foreground bg-background" />
+				<RailMarks first={first || newDay} last dot="border border-muted-foreground bg-background" />
 				<div className="-ml-1 flex w-[calc(100%+0.25rem)] min-w-0 items-baseline gap-2 py-1.5 pr-1.5 pl-1 text-sm">
 					<span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">Created</span>
 					<time dateTime={new Date(at).toISOString()} className="shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -324,6 +328,9 @@ export function HistoryTimeline({ node }: { node: FilledHistory }) {
 						const detailsId = `${key}-${node.row}-record-${r.id}`;
 						const day = dayLabel(r.at, now);
 						const newDay = i === 0 || dayLabel(motion.rows[i - 1]!.record.at, now) !== day;
+						// The day's last record ends its stretch of the rail (the next day's heading interrupts it).
+						const next = motion.rows[i + 1]?.record.at ?? origin;
+						const dayEnds = next === undefined || dayLabel(next, now) !== day;
 						const lineClass = "-ml-1 flex w-[calc(100%+0.25rem)] min-w-0 items-baseline gap-2 rounded-md py-1.5 pr-1.5 pl-1 text-left text-sm";
 						const inside = (
 							<>
@@ -358,15 +365,9 @@ export function HistoryTimeline({ node }: { node: FilledHistory }) {
 								title={`${byWho(r.by)} · ${new Date(r.at).toLocaleString()}`}
 								className={cn("relative", RAIL_PAD, item.leaving ? LEAVING : motion.entering.has(item.id) && ENTERING)}
 							>
-								{newDay && (
-									// The day's heading sits on the rail without a dot: the line runs through it, except above the first record.
-									<div className={cn("relative pb-0.5 text-[0.6875rem] font-medium text-muted-foreground", RAIL_PULL, RAIL_PAD, i > 0 && "pt-3")}>
-										{i > 0 && <span aria-hidden className={cn("absolute top-0 bottom-0 w-px bg-border", RAIL_LINE_X)} />}
-										{day}
-									</div>
-								)}
+								{newDay && <DayHeading label={day} first={i === 0} />}
 								<div className={cn("relative", RAIL_PULL, RAIL_PAD)}>
-									<RailMarks first={i === 0} last={i === motion.rows.length - 1 && origin === undefined} dot={dotClass(actorGroup(r.by), groups)} />
+									<RailMarks first={newDay} last={dayEnds} dot={dotClass(actorGroup(r.by), groups)} />
 									{opens ? (
 										<button
 											type="button"

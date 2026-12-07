@@ -720,7 +720,8 @@ popover as is; paired devices through `forDevice` (`index.ts` `treeFor`, the pre
 connection), a copy made once per tree without `revertible`; agents through `snapshot`, read by
 `serialize.ts` (masked, newest first, pointing to `read_history` for older ones). The renderer
 (`renderer/HistoryTimeline.tsx`) draws a rail of records under day headings (Today, Yesterday, a
-date). A record is one line: its dot says who made it (`RailMarks`' `dot`: you solid, a paired
+date): each heading sits out at the rail as its day's header and each day is its own stretch of
+the line. A record is one line: its dot says who made it (`RailMarks`' `dot`: you solid, a paired
 device hollow, each agent a color of its own, every other one square), then the field, the new
 value and when (how long ago within six hours, else the time of day). A change's line opens to the
 old value, struck through, above the new one, joined by a curve in the gutter; opened, the line
