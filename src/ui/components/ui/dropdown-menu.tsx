@@ -3,10 +3,32 @@ import { cn } from "@/lib/utils"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
 
+// Radix opens a menu on pointer down. With touch or a pen that press may be the start of a
+// swipe (a toolbar or tab strip scrolling sideways), so there the menu opens on the tap's
+// release instead: the browser sends no click once a touch turns into a scroll.
+const TouchToggle = React.createContext<(() => void) | null>(null)
+
 function DropdownMenu({
+  open: openProp,
+  defaultOpen = false,
+  onOpenChange,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
-  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />
+  const [uncontrolled, setUncontrolled] = React.useState(defaultOpen)
+  const open = openProp ?? uncontrolled
+  const setOpen = React.useCallback(
+    (next: boolean) => {
+      if (openProp === undefined) setUncontrolled(next)
+      onOpenChange?.(next)
+    },
+    [openProp, onOpenChange]
+  )
+  const toggle = React.useCallback(() => setOpen(!open), [setOpen, open])
+  return (
+    <TouchToggle.Provider value={toggle}>
+      <DropdownMenuPrimitive.Root data-slot="dropdown-menu" open={open} onOpenChange={setOpen} {...props} />
+    </TouchToggle.Provider>
+  )
 }
 
 function DropdownMenuPortal({
@@ -18,11 +40,29 @@ function DropdownMenuPortal({
 }
 
 function DropdownMenuTrigger({
+  onPointerDown,
+  onClick,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) {
+  const toggle = React.useContext(TouchToggle)
+  const touched = React.useRef(false)
   return (
     <DropdownMenuPrimitive.Trigger
       data-slot="dropdown-menu-trigger"
+      onPointerDown={(e) => {
+        onPointerDown?.(e)
+        // A press something already refused (a busy control) doesn't open on its click either.
+        touched.current = e.pointerType !== "mouse" && !e.defaultPrevented
+        // A prevented pointer down skips Radix's open-on-press; the click below opens instead.
+        if (touched.current && toggle) e.preventDefault()
+      }}
+      onClick={(e) => {
+        onClick?.(e)
+        const tap = touched.current
+        touched.current = false
+        // A handler that prevented the click (e.g. one that opens the menu itself) owns it.
+        if (tap && toggle && !e.defaultPrevented && !props.disabled) toggle()
+      }}
       {...props}
     />
   )

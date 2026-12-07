@@ -11,6 +11,10 @@ describe.each(THEMES.flatMap((t) => (["light", "dark"] as const).map((mode) => [
 	test("focus ring ≥ 3:1 on the page", () => {
 		expect(contrast(palette.ring, palette.bg)).toBeGreaterThanOrEqual(3);
 	});
+	// The outline that marks a control narrowing what's shown (a search, a filter) uses `group`.
+	test("filtering outline ≥ 3:1 on the page", () => {
+		expect(contrast(palette.group, palette.bg)).toBeGreaterThanOrEqual(3);
+	});
 	test("defines every token as a hex color", () => {
 		for (const v of Object.values(tokens(palette))) expect(v).toMatch(/^#[0-9a-f]{6}$/);
 	});

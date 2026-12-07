@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- On a phone or other touch screen, swiping a toolbar or tab bar sideways no longer opens the filter or menu you first touched. Menus there open when you lift your finger after a tap, so a swipe only scrolls. With a mouse they still open on press.
+- A search box or filter that's narrowing what you see stands out more: it gets a solid outline and a tint in the theme's accent color in every theme, light and dark. Before, in the default theme the outline was nearly black and the tint barely showed.
 
 ## 0.16.2 — 2026-12-06
 - Remote Control works again when ToolBelt is opened from Finder and uses the Tailscale CLI inside Tailscale.app. That copy of the CLI could stop answering ToolBelt (it tried to open the Tailscale app instead), and paired devices then showed only “Unknown host”. The Remote Control tab now also shows the error Tailscale reports instead of a JSON parse error.
