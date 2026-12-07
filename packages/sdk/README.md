@@ -88,6 +88,10 @@ makes a `tags` field's pill values links (`open`); the key still opens the picke
 `ui.collapsible-cards` lets a `card` with an `id` and a `title` fold its children under its
 header (`collapsible`); `open` sets how it starts and, when it changes between renders, opens
 or closes it (such as `open: true` after a failed check); otherwise the person's choice stands.
+`ui.card-segments` adds a card's `segments`, a small bar in its header with one `Segment`
+(`{ color?, hollow? }`) per thing it holds, and `descriptionTone`, its description's color.
+`ui.list-rail-dot` adds a list item's `railDot`, the same `Segment` as its dot on a drawer
+section's rail, so an item reads as its place in the bar.
 `ui.duration-field` adds the `duration` form field: whole minutes edited as days, hours and
 minutes, with presets and an optional none value (`null`). `ui.filter-sections` groups a
 filter's menu by each option's `section`.
@@ -99,6 +103,10 @@ so a plugin's dates match the field's preview.
 `ui.tag-multiple` lets a `tags` key hold several values (`TagKey.multiple`).
 `ui.tag-create` puts a `tags` field's `create` action under each Add value picker: it sends
 `{ form, field, key }`, plus the typed search as `text`, for the plugin to make a new value.
+`ui.tag-add-only` makes a `tags` field only its Add button (`addOnly`): no pills, and each pick
+is sent on its own for the plugin to add. `ui.focus-tag-key` adds an action's `focusKey`, which
+opens the `tags` field its `focus` names at that key's values, and lets a drawer section's own
+actions use `focus`.
 `ui.pane-buttons` puts a pane row's actions in buttons at the bottom of its drawer (table
 `paneButtons`).
 `ui.options-field` adds the `options` form field, an editable list of choices (`OptionItem`)

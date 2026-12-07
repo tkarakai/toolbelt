@@ -2,7 +2,7 @@
 // Tailwind sees every class. Hue shades: -700 text on light, -400 on dark; pills tint the
 // background and use -800 / -300 text, which keeps them readable in every theme.
 import type { CSSProperties } from "react";
-import type { Dot, DotColor, Hue, TextStyle, Tone } from "../../shared/protocol";
+import type { Dot, DotColor, Hue, Segment, TextStyle, Tone } from "../../shared/protocol";
 import { shadeStep } from "../themes";
 
 const DOT: Record<Tone | Hue, string> = {
@@ -148,3 +148,9 @@ export function shadeStyle(c: Tone | Hue | undefined, shade: number | undefined)
 	const step = shadeStep(shade);
 	return { background: `var(--shade-${c}-${step})`, color: `var(--shade-${c}-${step}-foreground)` };
 }
+
+/**
+ * A `Segment`'s fill: its color, a muted gray without one, or with `hollow` an outline. `cover`
+ * (a dot on a rail) fills a hollow one with the background, hiding the line behind it.
+ */
+export const segmentClass = (s: Segment, cover = false) => (s.hollow ? `border border-muted-foreground/70 ${cover ? "bg-background" : "bg-transparent"}` : s.color ? DOT[s.color] : "bg-muted-foreground/50");

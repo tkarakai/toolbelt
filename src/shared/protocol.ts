@@ -323,6 +323,14 @@ export type Tag = { text: string; color?: Tone | Hue; icon?: string; tooltip?: s
  */
 export type TextStyle = { color?: Tone | Hue; bold?: boolean; italic?: boolean };
 
+/**
+ * One mark standing for one thing among several (a subtask in a bar of subtasks, an item's dot on
+ * a section's rail): filled in its `color` (a muted gray without one), or with `hollow` an
+ * outline with no fill, for what hasn't started. Using the same marks in a card's `segments` and
+ * on its list's items (`railDot`) ties each item to its place in the bar.
+ */
+export type Segment = { color?: Tone | Hue; hollow?: boolean };
+
 /** A small icon after a cell's text, with an instant tooltip (a bookmark: "kept as …"). */
 export type Mark = { icon: string; tooltip: string; color?: Tone | Hue };
 
@@ -461,6 +469,13 @@ export type Action = {
 	 * of a pane form), opening the drawer. Sent as usual when the drawer can't show.
 	 */
 	focus?: string;
+	/**
+	 * With `focus` naming a `tags` field (capability `ui.focus-tag-key`): open that field's Add
+	 * picker at this key's values, as if the person had pressed Add and picked the key ("Add
+	 * child…" beside a list of children). A key the field doesn't offer opens the picker at its
+	 * keys. Older hosts only focus the field.
+	 */
+	focusKey?: string;
 	/**
 	 * Ask for text before sending (capability `ui.composer`): a line under the list item, or a
 	 * small editor elsewhere. The action's event carries `text`. ↵ (⌘↵ in an editor) sends, Esc
@@ -718,7 +733,14 @@ export type Field = (
 	 * dialog) and renders the field again with the new pill. Flag keys and a pill's own value
 	 * picker don't offer it.
 	 */
-	| { type: "tags"; id: string; label: string; value: TagValue[]; keys: TagKey[]; description?: string; open?: Action; create?: Action }
+	/**
+	 * With `addOnly` (capability `ui.tag-add-only`), the field is only its Add button: it draws no
+	 * pills (what was added shows elsewhere, as a list of its own), every key stays on offer, and
+	 * each pick sends the field's change with just that one tag, `[{ key, value }]`, which the
+	 * plugin adds to what it holds. `value` is ignored. Older hosts draw `value` as pills and send
+	 * the whole list, so require the capability.
+	 */
+	| { type: "tags"; id: string; label: string; value: TagValue[]; keys: TagKey[]; description?: string; open?: Action; create?: Action; addOnly?: boolean }
 	/**
 	 * An editable list of choices (capability `ui.options-field`): add, rename, remove and, with
 	 * `reorder`, move items; with `colors`, each item has a color of its own. See `OptionItem`.
@@ -966,9 +988,12 @@ export type Node =
 			 * yet (the next of a series): dashed, its title muted and italic, its meta on a second
 			 * line, a hollow dot and dashed line in a drawer section, and its actions as labeled
 			 * buttons that always show, on the right (older
-			 * hosts ignore both).
+			 * hosts ignore both). `railDot` (capability `ui.list-rail-dot`) draws the item's dot on a
+			 * drawer section's rail as that `Segment` instead of the plain gray one; `current` and
+			 * `planned` items keep their own dots. Outside a drawer section there's no rail, so
+			 * nothing shows. Older hosts ignore it.
 			 */
-			items: { id: string; title: string; titleStyle?: TextStyle; subtitle?: string; icon?: string; dot?: Dot; meta?: string; metaAt?: number; actions?: Action[]; unread?: boolean; prefix?: Tag; suffix?: Tag; tags?: Tag[]; current?: boolean; number?: string; planned?: boolean }[];
+			items: { id: string; title: string; titleStyle?: TextStyle; subtitle?: string; icon?: string; dot?: Dot; meta?: string; metaAt?: number; actions?: Action[]; unread?: boolean; prefix?: Tag; suffix?: Tag; tags?: Tag[]; current?: boolean; number?: string; planned?: boolean; railDot?: Segment }[];
 			empty?: { title: string; description?: string; icon?: string };
 			/**
 			 * Capability `ui.list-open`: clicking an item (or ↵ on it) sends this action with
@@ -1020,6 +1045,16 @@ export type Node =
 			 * the card; otherwise the person's choice stands. Dropping `open` changes nothing.
 			 */
 			open?: boolean;
+			/**
+			 * Capability `ui.card-segments`: a small bar in the header, between the title and the
+			 * description, one `Segment` per thing the card holds, in their order (a subtask each:
+			 * settled ones green, the rest gray or hollow). Past ten segments, neighbors that look
+			 * the same merge into one stretch as wide as their share, and the bar keeps its width.
+			 * It's decoration: say what it shows in `description`. Older hosts ignore it.
+			 */
+			segments?: Segment[];
+			/** With capability `ui.card-segments`: the description's color (a warning, all done). */
+			descriptionTone?: Tone;
 	  }
 	/** Label / value pairs. */
 	| { type: "details"; items: { label: string; value: string; mono?: boolean; tone?: Tone }[] }

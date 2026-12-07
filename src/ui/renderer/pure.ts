@@ -1,6 +1,6 @@
 // The renderer's pure parts — layout decisions and text helpers — kept free of React and the
 // web view, so the tests can import them.
-import type { Action, Column, DetailItem, Filter, Message, Node, Row, Section, TimelineEntry, ToolStatus } from "../../shared/protocol";
+import type { Action, Column, DetailItem, Filter, Message, Node, Row, Section, Segment, TimelineEntry, ToolStatus } from "../../shared/protocol";
 import { flatSections, rowSection, sectionAncestors, sectionDepth, sectionGroup } from "../../shared/sections";
 import { payloadFor, withAlternatives } from "../../shared/actions";
 export { rowSection };
@@ -895,3 +895,24 @@ export function entryEditPayload(node: Extract<Node, { type: "timeline" }>, entr
 	if (!node.edit || text === null || !text.trim() || text === entry.text) return null;
 	return payloadFor({ kind: "action", action: node.edit.id, timeline: node.id, entry: entry.id, text: text.trim() });
 }
+
+/** How many of a card's `segments` are drawn one by one; more than this merge into stretches. */
+export const SEGMENTS_EACH = 10;
+
+/**
+ * A card's `segments` as they're drawn: each on its own while they're few, otherwise neighbors
+ * that look the same (color and `hollow`) merged into one stretch, `count` segments wide.
+ */
+export function segmentRuns(segments: readonly Segment[]): (Segment & { count: number })[] {
+	if (segments.length <= SEGMENTS_EACH) return segments.map((s) => ({ ...s, count: 1 }));
+	const runs: (Segment & { count: number })[] = [];
+	for (const s of segments) {
+		const last = runs.at(-1);
+		if (last && last.color === s.color && !!last.hollow === !!s.hollow) last.count++;
+		else runs.push({ ...s, count: 1 });
+	}
+	return runs;
+}
+
+/** The event that opens a `tags` field's Add picker at a key (`Action.focusKey`), sent to its Add button. */
+export const TAG_ADD_EVENT = "toolbelt:tag-add";

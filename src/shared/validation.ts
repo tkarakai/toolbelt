@@ -109,6 +109,7 @@ const dot = union(
     dim: optional(bool),
   }),
 );
+const segment = object({ color: optional(color), hollow: optional(bool) });
 const actionFields = {
   id: text,
   label: text,
@@ -125,6 +126,7 @@ const actionFields = {
     if (!ACTION_KEY.test(v as string)) fail(p);
   }),
   focus: optional(text),
+  focusKey: optional(text),
   input: optional(object({ placeholder: optional(text) })),
 };
 /** A split button's alternatives: plain actions, one level deep. */
@@ -419,6 +421,7 @@ const field: Schema = (v, p) => {
         type: literal("tags"),
         open: optional(action),
         create: optional(action),
+        addOnly: optional(bool),
         value: array(object({ key: text, value: optional(text) })),
         keys: array(
           object({
@@ -601,6 +604,7 @@ const node: Schema = (v, p) => {
           current: optional(bool),
           number: optional(text),
           planned: optional(bool),
+          railDot: optional(segment),
         }),
       ),
       empty: optional(empty),
@@ -645,6 +649,8 @@ const node: Schema = (v, p) => {
         children,
         collapsible: optional(bool),
         open: optional(bool),
+        segments: optional(array(segment)),
+        descriptionTone: optional(tone),
       })(v, p);
       // A collapsible card's open state is kept by its id, and its title is what opens it.
       if ((v as any).collapsible) {

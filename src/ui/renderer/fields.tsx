@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { dotClass, pillClass, pillTint, shadeStyle } from "./colors";
-import { freshCommit, type Sent } from "./pure";
+import { freshCommit, TAG_ADD_EVENT, type Sent } from "./pure";
 
 type Of<T extends Field["type"]> = Extract<Field, { type: T }>;
 
@@ -204,6 +204,15 @@ export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: strin
 	useEffect(() => setTags(field.value), [JSON.stringify(field.value)]);
 	const commit = (next: TagValue[]) => (setTags(next), onChange(next));
 	const keyOf = (key: string) => field.keys.find((k) => k.key === key);
+	// `addOnly`: only the Add button. Every key stays on offer, and a pick is sent on its own.
+	if (field.addOnly) {
+		const add = (key: string, value?: string) => onChange([keyOf(key)!.flag ? { key } : { key, value: value ?? "" }]);
+		return (
+			<div id={id} role="group" aria-label={field.label} className="flex flex-wrap items-center gap-1.5">
+				{field.keys.length > 0 ? <AddTag keys={field.keys} onAdd={add} create={onCreate && field.create && { label: field.create.label, onCreate }} /> : <span className="text-sm text-muted-foreground">No keys to add</span>}
+			</div>
+		);
+	}
 	// Sets the value of the pill at `at`, or adds one; a key that isn't `multiple` has one pill.
 	const set = (key: string, value?: string, at?: number) => {
 		const k = keyOf(key)!;
@@ -279,10 +288,26 @@ function TagPillEditor({ k, tag, onSet, onOpen, onRemove }: { k: TagKey; tag: Ta
 function AddTag({ keys, onAdd, create }: { keys: TagKey[]; onAdd: (key: string, value?: string) => void; create?: { label: string; onCreate: (key: string, text: string) => void } }) {
 	const [open, setOpen] = useState(false);
 	const [key, setKey] = useState<TagKey | null>(null);
+	// `Action.focusKey`: an action elsewhere opens this picker, at a key's values when it's on offer.
+	const trigger = useRef<HTMLButtonElement>(null);
+	const offered = useRef(keys);
+	offered.current = keys;
+	useEffect(() => {
+		const el = trigger.current;
+		if (!el) return;
+		const onAsk = (e: Event) => {
+			const wanted = (e as CustomEvent<{ key?: string }>).detail?.key;
+			const k = offered.current.find((x) => x.key === wanted);
+			setKey(k && !k.flag ? k : null);
+			setOpen(true);
+		};
+		el.addEventListener(TAG_ADD_EVENT, onAsk);
+		return () => el.removeEventListener(TAG_ADD_EVENT, onAsk);
+	}, []);
 	return (
 		<Popover open={open} onOpenChange={(o) => (setOpen(o), !o && setKey(null))}>
 			<PopoverTrigger asChild>
-				<Button type="button" variant="outline" size="sm" className="h-7 gap-1 border-dashed text-xs">
+				<Button ref={trigger} data-tag-add type="button" variant="outline" size="sm" className="h-7 gap-1 border-dashed text-xs">
 					<Plus className="size-3.5" /> Add
 				</Button>
 			</PopoverTrigger>
