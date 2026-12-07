@@ -146,7 +146,7 @@ curl http://127.0.0.1:47811/state
 curl -X POST 'http://127.0.0.1:47811/eval?target=window' -d 'document.title'
 ```
 
-App controls include `/popover`, `/hide`, `/window?plugin=<id>&screen=<id>` and `/close`.
+App controls include `/popover`, `/hide`, `/window?plugin=<id>&screen=<id>`, `/window-frame?x=&y=&width=&height=` (moves and sizes the open window, as dragging it would) and `/close`.
 The debug channel is local and enabled for development, or stable runs with an explicit
 update feed/debug setting. `window.__tbEvent(plugin, surface, name, payload)` sends plugin
 events; `window.__tbPerf` records render timing. Hidden windows are throttled by WebKit.

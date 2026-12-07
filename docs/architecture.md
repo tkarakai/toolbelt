@@ -74,6 +74,7 @@ A development profile's `profile.json` records whether it is sandboxed.
 | `journal/changes-<YYYY-MM>.jsonl` | Every change made through a plugin's screens, one file per month, append-only and hash-chained across files; `journal/changes.jsonl`, from before monthly files, is the first file (see "Change journal") |
 | `history/<id>/` | Snapshots of the plugin's data folder: `pieces/`, `snapshots/`, `restore.json` (the latest restore) and, while one is taken, `staging/`; per-record history in `records.sqlite` (mode 0600, with its `-wal` and `-shm`) (mode 0700; see "History") |
 | `views.json` | The person's view (search, filters, sort, controls) of each plugin surface, saved by the host ([plugins.md](plugins.md#views)) |
+| `window.json` | The main window's place and size, saved as it's moved or resized and used when it opens again; a frame that no longer fits the displays is brought back onto one or dropped for the default (`src/bun/window-frame.ts`) |
 | `plugins/registry.json` | Source bindings, active selections, channel, enabled/removal/data state, history and update schedule |
 | `plugins/packages/<id>/<version>-<hash>/` | Verified package files; plugins treat them as immutable |
 | `plugins/staging/` | Incomplete package extraction; never runtime discovery |
