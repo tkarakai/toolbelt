@@ -1,6 +1,6 @@
 // The renderer's pure parts — layout decisions and text helpers — kept free of React and the
 // web view, so the tests can import them.
-import type { Action, Column, DetailItem, Filter, Message, Node, Row, Section, Segment, TimelineEntry, ToolStatus } from "../../shared/protocol";
+import type { Action, Column, DetailItem, Filter, Message, Node, Row, Section, Segment, TagCatalog, TagValueDetail, TimelineEntry, ToolStatus } from "../../shared/protocol";
 import { flatSections, rowSection, sectionAncestors, sectionDepth, sectionGroup } from "../../shared/sections";
 import { payloadFor, withAlternatives } from "../../shared/actions";
 export { rowSection };
@@ -927,4 +927,112 @@ export function historyStart(records: readonly { id: number; kind: string; field
 	if (created === undefined || !complete) return {};
 	const oldest = records.at(-1);
 	return oldest?.kind === "add" && !oldest.field ? { createdBy: oldest.id } : { origin: created };
+}
+
+// ── the details drawer's dock ─────────────────────────────────────────────
+
+/** A dock piece's measured widths (px): as an icon button and with its label. */
+export type DockWidths = { main: number; more: number; sep: number; gap: number; pad: number; icon: Record<string, number>; label: Record<string, number> };
+/** An action the dock may show: its id, its group's index and whether it's destructive. */
+export type DockPiece = { id: string; group: number; destructive?: boolean };
+/** What the dock shows after its main action, in order (`label`: with its text), and what goes under ⋯. */
+export type DockLayout = { items: { id: string; label: boolean }[]; overflow: string[] };
+
+/** The dock's width for a layout: padding, the main action, its items with a separator between groups, then ⋯ when anything overflows. */
+export function dockWidth(main: DockPiece, items: { piece: DockPiece; label: boolean }[], overflows: boolean, w: DockWidths): number {
+	let width = w.pad + w.main;
+	let group = main.group;
+	for (const { piece, label } of items) {
+		if (piece.group !== group) (width += w.sep + w.gap), (group = piece.group);
+		width += w.gap + ((label ? w.label[piece.id] : w.icon[piece.id]) ?? 0);
+	}
+	return overflows ? width + w.gap + w.sep + w.gap + w.more : width;
+}
+
+/**
+ * Fits the drawer's dock to `room` px. The main action always shows, labeled. Then, in order of
+ * preference, the first layout that fits wins: as many of the main action's own group as fit (in
+ * order), as many of those labeled as fit (from the first), then the later groups' actions as
+ * icons, in order. A destructive action joins only when every action fits; what doesn't show goes
+ * under ⋯.
+ */
+export function fitDock(main: DockPiece, first: DockPiece[], later: DockPiece[], w: DockWidths, room: number): DockLayout {
+	const all = [...first, ...later];
+	const layout = (n0: number, k: number, m: number): DockLayout => {
+		const shown = [...first.slice(0, n0).map((p, i) => ({ id: p.id, label: i < k })), ...later.slice(0, m).map((p) => ({ id: p.id, label: false }))];
+		const ids = new Set(shown.map((s) => s.id));
+		return { items: shown, overflow: all.filter((p) => !ids.has(p.id)).map((p) => p.id) };
+	};
+	for (let n0 = first.length; n0 >= 0; n0--)
+		for (let k = n0; k >= 0; k--)
+			for (let m = n0 === first.length ? later.length : 0; m >= 0; m--) {
+				if (m < later.length && later.slice(0, m).some((p) => p.destructive)) continue;
+				const items = [...first.slice(0, n0).map((piece, i) => ({ piece, label: i < k })), ...later.slice(0, m).map((piece) => ({ piece, label: false }))];
+				if (dockWidth(main, items, items.length < all.length, w) <= room) return layout(n0, k, m);
+			}
+	return layout(0, 0, 0);
+}
+
+// ── rich tag pickers ──────────────────────────────────────────────────────
+
+/** A row of a rich tag picker: the value, how it shows, why it's suggested or why it can't be picked. */
+export type PickerRow = { value: string; detail?: TagValueDetail; reason?: string; unavailable?: string };
+/** A heading and its rows; no `label` for rows that aren't headed. `suggested` marks the Suggested group. */
+export type PickerSection = { id: string; label?: string; suggested?: boolean; rows: PickerRow[] };
+
+/** How well a value matches every word of `query` (0: it doesn't), favoring its title's start. */
+function pickerScore(value: string, d: TagValueDetail | undefined, words: string[]): number {
+	const title = (d?.title ?? value).toLowerCase();
+	const plain = [value, d?.prefix?.text ?? "", d?.sub ?? "", ...(d?.tags ?? []).map((t) => t.text)].join(" ").toLowerCase();
+	const hidden = (d?.search ?? "").toLowerCase();
+	let score = 0;
+	for (const w of words) {
+		if (title.startsWith(w)) score += 4;
+		else if (title.includes(w)) score += 3;
+		else if (plain.includes(w)) score += 2;
+		else if (hidden.includes(w)) score += 1;
+		else return 0;
+	}
+	return score;
+}
+
+/**
+ * A rich picker's rows for a key (`ui.rich-tag-picker`). Without a query: Suggested first (best
+ * first), then the catalog's groups in order, then values without a group, then what the key
+ * can't take ("Can't add"). With one: a single list of the values matching every word, those the
+ * key can take first, suggestions before the rest, then by how well they match.
+ */
+export function pickerSections(values: readonly string[], catalog: TagCatalog | undefined, suggested: readonly { value: string; reason?: string }[] = [], unavailable: Readonly<Record<string, string>> = {}, query = ""): PickerSection[] {
+	const known = new Set(values);
+	const row = (value: string): PickerRow => ({
+		value,
+		...(catalog?.details[value] && { detail: catalog.details[value] }),
+		...(suggested.find((s) => s.value === value)?.reason !== undefined && { reason: suggested.find((s) => s.value === value)!.reason }),
+		...(unavailable[value] !== undefined && { unavailable: unavailable[value] }),
+	});
+	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+	const sugg = suggested.map((s) => s.value).filter((v) => known.has(v) && unavailable[v] === undefined);
+	if (words.length) {
+		const order = new Map(values.map((v, i) => [v, i]));
+		const hits = values
+			.map((v) => ({ v, score: pickerScore(v, catalog?.details[v], words) }))
+			.filter((h) => h.score > 0)
+			.sort((a, b) => Number(unavailable[a.v] !== undefined) - Number(unavailable[b.v] !== undefined) || Number(!sugg.includes(a.v)) - Number(!sugg.includes(b.v)) || b.score - a.score || order.get(a.v)! - order.get(b.v)!);
+		return hits.length ? [{ id: "matches", rows: hits.map((h) => row(h.v)) }] : [];
+	}
+	const taken = new Set([...sugg, ...Object.keys(unavailable)]);
+	const sections: PickerSection[] = [];
+	if (sugg.length) sections.push({ id: "suggested", label: "Suggested", suggested: true, rows: sugg.map(row) });
+	const groupOf = (v: string) => catalog?.details[v]?.group;
+	const groups = catalog?.groups ?? [];
+	for (const g of groups) {
+		const rows = values.filter((v) => !taken.has(v) && groupOf(v) === g.id).map(row);
+		if (rows.length) sections.push({ id: `group:${g.id}`, label: g.label, rows });
+	}
+	const ids = new Set(groups.map((g) => g.id));
+	const rest = values.filter((v) => !taken.has(v) && !ids.has(groupOf(v) ?? "\u0000")).map(row);
+	if (rest.length) sections.push({ id: "rest", rows: rest });
+	const off = values.filter((v) => unavailable[v] !== undefined).map(row);
+	if (off.length) sections.push({ id: "unavailable", label: "Can't add", rows: off });
+	return sections;
 }

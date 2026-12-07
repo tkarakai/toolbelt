@@ -793,7 +793,63 @@ export type Field = (
  * `color`, the key itself shows a rainbow dot. With `multiple` (capability `ui.tag-multiple`), the
  * key can be added again for each of several values (Blocks: #3, Blocks: #7); each value once.
  */
-export type TagKey = { key: string; label: string; color?: Tone | Hue; values?: string[]; freeform?: boolean; flag?: boolean; shades?: Record<string, number>; colors?: Record<string, Hue>; multiple?: boolean };
+export type TagKey = {
+	key: string;
+	label: string;
+	color?: Tone | Hue;
+	values?: string[];
+	freeform?: boolean;
+	flag?: boolean;
+	shades?: Record<string, number>;
+	colors?: Record<string, Hue>;
+	multiple?: boolean;
+	/**
+	 * Capability `ui.rich-tag-picker`: the id of one of the page's `tagCatalogs`, whose details
+	 * draw this key's values in its pickers as rich rows (see `TagCatalog`). `values` still lists
+	 * what the key takes.
+	 */
+	catalog?: string;
+	/**
+	 * With `catalog`: values to offer first, under "Suggested", best first, each with why (a
+	 * short line: "Named in this description"). Leave it out, or empty, when nothing is worth
+	 * suggesting: the picker shows no Suggested group then.
+	 */
+	suggested?: { value: string; reason?: string }[];
+	/**
+	 * With `catalog`: values the key lists but can't take right now, each with why ("Already
+	 * its child", "Would make a loop"). They show dimmed, last, under "Can't add", and can't be
+	 * picked.
+	 */
+	unavailable?: Record<string, string>;
+};
+
+/**
+ * Capability `ui.rich-tag-picker`: how a set of values shows in a `tags` field's pickers, given
+ * once on the page (`tagCatalogs`) and named by each key that uses it (`TagKey.catalog`), so a
+ * page with many fields that take the same values (a task's relations, on every row) sends their
+ * details once. `details` is by value; `groups` heads the values by their detail's `group`, in
+ * this order (values without one come after them, unheaded).
+ */
+export type TagCatalog = { details: Record<string, TagValueDetail>; groups?: { id: string; label: string }[] };
+
+/**
+ * A value as a rich picker row: `prefix` (a pill, such as an id) and `title` (shown instead of the
+ * value) on the first line, with `icon` before them and `meta` (a date) on the right; `sub` and
+ * `tags` on the second line. `search` is more text the picker's search matches (a description),
+ * never shown. `iconTone` and `metaTone` color the icon and meta (`danger` for overdue).
+ */
+export type TagValueDetail = {
+	title?: string;
+	prefix?: Tag;
+	icon?: string;
+	iconTone?: Tone;
+	meta?: string;
+	metaTone?: Tone;
+	sub?: string;
+	tags?: Tag[];
+	group?: string;
+	search?: string;
+};
 
 /**
  * One item of an `options` field. `key` is the plugin's stable id for it: renaming keeps the key,
@@ -905,6 +961,11 @@ export type Node =
 			children: Node[];
 			/** A modal over the page, while present. */
 			dialog?: Dialog;
+			/**
+			 * Capability `ui.rich-tag-picker`: value catalogs, by id, that `tags` fields anywhere on
+			 * the page (row panes and the dialog included) use through `TagKey.catalog`.
+			 */
+			tagCatalogs?: Record<string, TagCatalog>;
 	  }
 	| {
 			type: "table";
@@ -956,10 +1017,9 @@ export type Node =
 			 */
 			contextSelect?: boolean;
 			/**
-			 * Capability `ui.pane-buttons`: a row's drawer (`Row.pane`) shows its actions as buttons
-			 * at the bottom, as a details drawer does (the first group as buttons, the ↵ action
-			 * filled; other groups as quieter rows; destructive ones last, apart), instead of the
-			 * slim bar of icons and ⋯ on top.
+			 * Capability `ui.pane-buttons`: accepted for compatibility. Since ToolBelt 0.18.0 every
+			 * details drawer shows its row's actions in the dock (docs/plugins.md, "The drawer's
+			 * dock"), so it no longer changes the layout.
 			 */
 			paneButtons?: boolean;
 			/**

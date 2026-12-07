@@ -3,16 +3,20 @@
 // theme color, a searchable choice and key/value pills. The `options` list editor
 // (capability `ui.options-field`) is in OptionsField.tsx. Typing stays here; the plugin hears
 // committed values (blur, ⌘↵, a pick).
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { ArrowUpRight, Check, ChevronsUpDown, Plus, X } from "lucide-react";
-import { HUES, type Field, type Hue, type TagKey, type TagValue } from "../../shared/protocol";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { ArrowUpRight, Check, ChevronsUpDown, Plus, Sparkles, X } from "lucide-react";
+import { HUES, type Field, type Hue, type Tag, type TagCatalog, type TagKey, type TagValue } from "../../shared/protocol";
+import { Icon } from "@/lib/icon";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { dotClass, pillClass, pillTint, shadeStyle } from "./colors";
-import { freshCommit, TAG_ADD_EVENT, type Sent } from "./pure";
+import { dotClass, pillClass, pillTint, shadeStyle, textClass } from "./colors";
+import { freshCommit, pickerSections, TAG_ADD_EVENT, type PickerRow, type Sent } from "./pure";
+
+/** The page's value catalogs (`ui.rich-tag-picker`), for the `tags` fields on it (its rows' panes and its dialog). */
+export const TagCatalogs = createContext<Record<string, TagCatalog> | undefined>(undefined);
 
 type Of<T extends Field["type"]> = Extract<Field, { type: T }>;
 
@@ -191,6 +195,130 @@ export function ComboboxField({ id, field, onChange, className }: { id: string; 
 	);
 }
 
+// ── rich tag pickers ────────────────────────────────────────────────────
+
+/** A pill in a rich picker row (an id before the title, a label on the second line). */
+function RowPill({ tag }: { tag: Tag }) {
+	const shaded = shadeStyle(tag.color, tag.shade);
+	return (
+		<span style={shaded} className={cn("inline-flex h-4 shrink-0 items-center gap-1 rounded px-1.5 text-[10.5px] leading-none font-medium whitespace-nowrap", !shaded && pillClass(tag.color))}>
+			{tag.icon && <Icon name={tag.icon} className="size-2.5" />}
+			{tag.text}
+		</span>
+	);
+}
+
+/**
+ * A key's values as rich rows (`ui.rich-tag-picker`): each as its catalog draws it, Suggested
+ * first with why, then the catalog's groups, then what the key can't take, dimmed with why
+ * (`pickerSections`). Typing folds them into one list ranked by match. ↵ picks; with
+ * `onPickKeep`, ⌘↵ picks and keeps the picker open for the next one.
+ */
+function RichPicker({ k, catalog, placeholder, onPick, onPickKeep, create }: { k: TagKey; catalog?: TagCatalog; placeholder: string; onPick: (v: string) => void; onPickKeep?: (v: string) => void; create?: Create }) {
+	const [query, setQuery] = useState("");
+	const typed = query.trim();
+	const sections = useMemo(() => pickerSections(k.values ?? [], catalog, k.suggested, k.unavailable, typed), [k, catalog, typed]);
+	// Items are keyed by position: cmdk compares values as given, and a value is any text.
+	const rows = sections.flatMap((s) => s.rows);
+	const idOf = (r: PickerRow) => `v${rows.indexOf(r)}`;
+	const firstPickable = rows.find((r) => r.unavailable === undefined);
+	const [active, setActive] = useState("");
+	useEffect(() => setActive(firstPickable ? idOf(firstPickable) : ""), [typed, sections]);
+	const pickActive = (keep: boolean) => {
+		const r = rows[Number(active.slice(1))];
+		if (!r || r.unavailable !== undefined) return false;
+		(keep && onPickKeep ? onPickKeep : onPick)(r.value);
+		return true;
+	};
+	return (
+		<Command
+			shouldFilter={false}
+			loop
+			value={active}
+			onValueChange={setActive}
+			onKeyDown={(e) => {
+				if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && onPickKeep && pickActive(true)) e.preventDefault();
+			}}
+		>
+			<CommandInput autoFocus placeholder={placeholder} value={query} onValueChange={setQuery} />
+			{/* No scrollbar of its own: the app shows a slim one only while it scrolls (scroll-activity.ts). */}
+			<CommandList className="max-h-[min(22rem,50vh)]">
+				<CommandEmpty>No matches</CommandEmpty>
+				{sections.map((s) => (
+					<CommandGroup
+						key={s.id}
+						heading={
+							s.label ? (
+								<span className="flex items-center gap-1.5 text-[10px] tracking-[0.07em] uppercase">
+									{s.suggested && <Sparkles className="size-3 text-amber-500" />}
+									<span className={cn(s.suggested && "text-foreground")}>{s.label}</span>
+									<span className="ml-auto tracking-normal tabular-nums">{s.rows.length}</span>
+								</span>
+							) : undefined
+						}
+					>
+						{s.rows.map((r) => {
+							const d = r.detail;
+							return (
+								<CommandItem
+									key={r.value}
+									value={idOf(r)}
+									disabled={r.unavailable !== undefined}
+									onSelect={() => onPick(r.value)}
+									className="grid grid-cols-[1.125rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md py-1.5 data-[disabled=true]:opacity-45 [&>svg:last-child]:hidden"
+								>
+									<span className="flex size-[1.125rem] items-center justify-center">{d?.icon && <Icon name={d.icon} className={cn("size-3.5", d.iconTone ? textClass(d.iconTone) : "text-muted-foreground")} />}</span>
+									<span className="flex min-w-0 items-center gap-1.5">
+										{d?.prefix && <RowPill tag={d.prefix} />}
+										<span className="truncate font-medium">{d?.title ?? r.value}</span>
+									</span>
+									{r.unavailable !== undefined ? (
+										<span className="rounded bg-muted px-1.5 py-0.5 text-[10.5px] whitespace-nowrap text-muted-foreground">{r.unavailable}</span>
+									) : (
+										d?.meta && <span className={cn("text-xs whitespace-nowrap tabular-nums", d.metaTone ? textClass(d.metaTone) : "text-muted-foreground")}>{d.meta}</span>
+									)}
+									{(r.reason || d?.sub || d?.tags?.length) && (
+										<span className="col-start-2 col-end-4 flex min-w-0 items-center gap-1.5 overflow-hidden text-[11px] whitespace-nowrap text-muted-foreground">
+											{r.reason ? (
+												<span className="flex min-w-0 items-center gap-1 text-foreground/80">
+													<Sparkles className="size-3 shrink-0 text-amber-500" />
+													<span className="truncate">{r.reason}</span>
+												</span>
+											) : (
+												<>
+													{d?.sub && <span className="truncate">{d.sub}</span>}
+													{d?.tags?.map((t) => <RowPill key={t.text} tag={t} />)}
+												</>
+											)}
+										</span>
+									)}
+								</CommandItem>
+							);
+						})}
+					</CommandGroup>
+				))}
+			</CommandList>
+			<div className="flex items-center gap-3 border-t px-2.5 py-1.5 text-[11px] text-muted-foreground">
+				<span className="flex items-center gap-1">
+					<kbd className="rounded bg-foreground/10 px-1 font-mono text-[10px]">↵</kbd> add
+				</span>
+				{onPickKeep && (
+					<span className="flex items-center gap-1">
+						<kbd className="rounded bg-foreground/10 px-1 font-mono text-[10px]">⌘↵</kbd> add, keep open
+					</span>
+				)}
+				{create && (
+					<button type="button" onClick={() => create.onCreate(typed)} className="ml-auto flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-foreground hover:bg-foreground/10">
+						<Plus className="size-3 shrink-0" />
+						<span className="shrink-0">{create.label}</span>
+						{typed && <span className="min-w-0 truncate text-muted-foreground">“{typed}”</span>}
+					</button>
+				)}
+			</div>
+		</Command>
+	);
+}
+
 // ── key/value pills ─────────────────────────────────────────────────────
 
 const anyText = (k: TagKey) => !!k.freeform || !k.values?.length;
@@ -209,7 +337,7 @@ export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: strin
 		const add = (key: string, value?: string) => onChange([keyOf(key)!.flag ? { key } : { key, value: value ?? "" }]);
 		return (
 			<div id={id} role="group" aria-label={field.label} className="flex flex-wrap items-center gap-1.5">
-				{field.keys.length > 0 ? <AddTag keys={field.keys} onAdd={add} create={onCreate && field.create && { label: field.create.label, onCreate }} label={field.add?.label} primary={field.add?.primary} /> : <span className="text-sm text-muted-foreground">No keys to add</span>}
+				{field.keys.length > 0 ? <AddTag keys={field.keys} onAdd={add} create={onCreate && field.create && { label: field.create.label, onCreate }} label={field.add?.label} primary={field.add?.primary} keepOpen /> : <span className="text-sm text-muted-foreground">No keys to add</span>}
 			</div>
 		);
 	}
@@ -241,6 +369,8 @@ const LINK = "flex h-full items-center gap-1 pl-2 outline-none hover:underline f
 
 function TagPillEditor({ k, tag, onSet, onOpen, onRemove }: { k: TagKey; tag: TagValue; onSet: (v: string) => void; onOpen?: () => void; onRemove: () => void }) {
 	const [open, setOpen] = useState(false);
+	const catalogs = useContext(TagCatalogs);
+	const catalog = k.catalog ? catalogs?.[k.catalog] : undefined;
 	const text = k.flag ? k.label : `${k.label}: ${tag.value ?? ""}`;
 	const color = valueColor(k, tag.value);
 	const shaded = tag.value === undefined ? undefined : shadeStyle(color, k.shades?.[tag.value]);
@@ -265,8 +395,12 @@ function TagPillEditor({ k, tag, onSet, onOpen, onRemove }: { k: TagKey; tag: Ta
 								{onOpen ? `${k.label}:` : text}
 							</button>
 						</PopoverTrigger>
-						<PopoverContent className="w-64 p-0" align="start">
-							<Picker options={valueOptions(k)} value={tag.value ?? ""} freeform={anyText(k)} placeholder={`${k.label}…`} onPick={(v) => (setOpen(false), onSet(v))} />
+						<PopoverContent className={cn("p-0", catalog ? "w-[21rem] max-w-[calc(100vw-1rem)]" : "w-64")} align="start">
+							{catalog ? (
+								<RichPicker k={k} catalog={catalog} placeholder={`${k.label}…`} onPick={(v) => (setOpen(false), onSet(v))} />
+							) : (
+								<Picker options={valueOptions(k)} value={tag.value ?? ""} freeform={anyText(k)} placeholder={`${k.label}…`} onPick={(v) => (setOpen(false), onSet(v))} />
+							)}
 						</PopoverContent>
 					</Popover>
 					{onOpen && (
@@ -288,9 +422,14 @@ function TagPillEditor({ k, tag, onSet, onOpen, onRemove }: { k: TagKey; tag: Ta
  * + Add: a key, then its value. With `create`, the value picker also offers making a new one
  * (`ui.tag-create`). `label` and `primary` dress the button (`ui.tag-add-button`).
  */
-function AddTag({ keys, onAdd, create, label, primary }: { keys: TagKey[]; onAdd: (key: string, value?: string) => void; create?: { label: string; onCreate: (key: string, text: string) => void }; label?: string; primary?: boolean }) {
+function AddTag({ keys, onAdd, create, label, primary, keepOpen }: { keys: TagKey[]; onAdd: (key: string, value?: string) => void; create?: { label: string; onCreate: (key: string, text: string) => void }; label?: string; primary?: boolean; keepOpen?: boolean }) {
 	const [open, setOpen] = useState(false);
-	const [key, setKey] = useState<TagKey | null>(null);
+	// The chosen key by name, so a render that changes its values (after an add that kept the picker open) shows them.
+	const [keyId, setKeyId] = useState<string | null>(null);
+	const key = keyId === null ? null : (keys.find((k) => k.key === keyId) ?? null);
+	const setKey = (k: TagKey | null) => setKeyId(k?.key ?? null);
+	const catalogs = useContext(TagCatalogs);
+	const catalog = key?.catalog ? catalogs?.[key.catalog] : undefined;
 	// `Action.focusKey`: an action elsewhere opens this picker, at a key's values when it's on
 	// offer, and at that action's button (`from`) rather than here.
 	const trigger = useRef<HTMLButtonElement | null>(null);
@@ -333,7 +472,7 @@ function AddTag({ keys, onAdd, create, label, primary }: { keys: TagKey[]; onAdd
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent
-				className="w-64 p-0"
+				className={cn("p-0", catalog ? "w-[21rem] max-w-[calc(100vw-1rem)]" : "w-64")}
 				align={from.current ? "end" : "start"}
 				// Opened from another button, the keyboard goes back there.
 				onCloseAutoFocus={(e) => {
@@ -344,7 +483,16 @@ function AddTag({ keys, onAdd, create, label, primary }: { keys: TagKey[]; onAdd
 					}
 				}}
 			>
-				{key ? (
+				{key && catalog ? (
+					<RichPicker
+						k={key}
+						catalog={catalog}
+						placeholder={`${key.label}…`}
+						onPick={(v) => (setOpen(false), setKey(null), onAdd(key.key, v))}
+						{...(keepOpen && { onPickKeep: (v: string) => onAdd(key.key, v) })}
+						create={create && { label: create.label, onCreate: (text) => (setOpen(false), setKey(null), create.onCreate(key.key, text)) }}
+					/>
+				) : key ? (
 					<Picker options={valueOptions(key)} value="" freeform={anyText(key)} placeholder={`${key.label}…`} onPick={(v) => (setOpen(false), setKey(null), onAdd(key.key, v))}
 						create={create && { label: create.label, onCreate: (text) => (setOpen(false), setKey(null), create.onCreate(key.key, text)) }}
 					/>

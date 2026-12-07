@@ -75,6 +75,8 @@ export type {
   Target,
   Section,
   TagKey,
+  TagCatalog,
+  TagValueDetail,
   TagValue,
   OptionItem,
   Filter,

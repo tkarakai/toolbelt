@@ -528,3 +528,16 @@ test("a card can pin nodes and time its description; a tags field can dress its 
   expect(() => validateTree(history(1_765_000_000_000))).not.toThrow();
   expect(() => validateTree(history("Nov 27"))).toThrow();
 });
+test("a page can carry tag catalogs, and a tags key can name one with suggestions and what it can't take", () => {
+  const page = (extra: Record<string, unknown>, key: Record<string, unknown> = {}) => ({
+    type: "page",
+    children: [{ type: "form", id: "f", fields: [{ type: "tags", id: "related", label: "Related", value: [], keys: [{ key: "parent", label: "Parent", values: ["#1 A"], ...key }] }] }],
+    ...extra,
+  });
+  const catalogs = { tasks: { details: { "#1 A": { title: "A", prefix: { text: "#1" }, icon: "circle", iconTone: "info", meta: "Dec 9", metaTone: "danger", sub: "To do", tags: [{ text: "High", color: "orange" }], group: "open", search: "notes" } }, groups: [{ id: "open", label: "Open" }] } };
+  expect(() => validateTree(page({ tagCatalogs: catalogs }, { catalog: "tasks", suggested: [{ value: "#1 A", reason: "Named here" }], unavailable: { "#1 A": "Already its parent" } }))).not.toThrow();
+  expect(() => validateTree(page({ tagCatalogs: { tasks: { details: { x: { iconTone: "red" } } } } }))).toThrow();
+  expect(() => validateTree(page({ tagCatalogs: { tasks: { groups: [] } } }))).toThrow();
+  expect(() => validateTree(page({}, { suggested: ["#1 A"] }))).toThrow();
+  expect(() => validateTree(page({}, { unavailable: { "#1 A": 3 } }))).toThrow();
+});

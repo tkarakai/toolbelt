@@ -111,7 +111,10 @@ so a plugin's dates match the field's preview.
 is sent on its own for the plugin to add. `ui.focus-tag-key` adds an action's `focusKey`, which
 opens the `tags` field its `focus` names at that key's values, at the button that asked, and
 lets a drawer section's own actions use `focus`. `ui.tag-add-button` dresses an add-only field's
-button (`add`: `label`, `primary`).
+button (`add`: `label`, `primary`). `ui.rich-tag-picker` draws a key's values as rich rows
+(id, title, icon, date, a second line), from a catalog the page sends once (`tagCatalogs`) and
+the key names (`catalog`), with the key's `suggested` values first and its `unavailable` ones
+dimmed with why.
 `ui.pane-buttons` puts a pane row's actions in buttons at the bottom of its drawer (table
 `paneButtons`).
 `ui.options-field` adds the `options` form field, an editable list of choices (`OptionItem`)

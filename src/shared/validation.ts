@@ -157,6 +157,23 @@ const tag = object({
   tooltip: optional(text),
   shade: optional(shade),
 });
+const tagCatalog = object({
+  details: record(
+    object({
+      title: optional(text),
+      prefix: optional(tag),
+      icon: optional(text),
+      iconTone: optional(tone),
+      meta: optional(text),
+      metaTone: optional(tone),
+      sub: optional(text),
+      tags: optional(array(tag)),
+      group: optional(text),
+      search: optional(text),
+    }),
+  ),
+  groups: optional(array(object({ id: text, label: text }))),
+});
 const textStyle = object({ color: optional(color), bold: optional(bool), italic: optional(bool) });
 const mark = object({ icon: text, tooltip: text, color: optional(color) });
 const cell = union(
@@ -435,6 +452,9 @@ const field: Schema = (v, p) => {
             shades: optional(record(shade)),
             colors: optional(record(hue)),
             multiple: optional(bool),
+            catalog: optional(text),
+            suggested: optional(array(object({ value: text, reason: optional(text) }))),
+            unavailable: optional(record(text)),
           }),
         ),
       })(v, p);
@@ -563,6 +583,7 @@ const node: Schema = (v, p) => {
       highlight: optional(array(text)),
       children,
       dialog: optional(dialog),
+      tagCatalogs: optional(record(tagCatalog)),
     }),
     table: object({
       ...base,
