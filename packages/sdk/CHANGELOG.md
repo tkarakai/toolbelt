@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.16.0 — 2026-12-07
 - `HOST_VERSION` is 0.19.0, the ToolBelt release that ships `move-on`: plugin release tooling probes packages as it by default.
 - Add `move-on` and `Context.moveOn(row)`: the person is done with a row. On the view that sent the event being handled, a table where it's selected selects the row that took its place (the next in its section, else the previous), or, where details open in a sheet (a phone), closes the sheet and clears the selection. Tagged with the event like `navigate`, and never honored for an agent's events. Test kits report it as `movedOn`.
 
