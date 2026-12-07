@@ -156,7 +156,8 @@ export default function App() {
     useNavigate(show);
 
 	// Default route: the remembered plugin, else the first.
-	const forYou = route.plugin === FOR_YOU && remoteClient;
+	// The sidebar offers it on paired devices only (the Mac has the popover); the route works anywhere.
+	const forYou = route.plugin === FOR_YOU;
 	const pluginId = route.plugin ?? (plugins.some(p => p.manifest.id === lastPlugin) ? lastPlugin ?? undefined : plugins[0]?.manifest.id);
 	useEffect(() => {
 		if (pluginId && !HOST_PAGES.includes(pluginId)) setLastPlugin(pluginId);

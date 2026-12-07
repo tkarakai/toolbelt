@@ -314,7 +314,10 @@ it opened and closes them when it goes away.
 Plugins don't learn that a client is remote or touch-based, and the protocol doesn't change.
 
 1. **Main window only.** Remote clients (a browser not on `localhost`) and touch-first devices
-   never get the popover: `#popover` is replaced by the main window.
+   never get the popover: `#popover` is replaced by the main window. A remote client's sidebar
+   starts with **For you** (`#/_foryou`) instead: every plugin's lines as the Mac's popover
+   shows them (docs/architecture.md, "Lines"), with its count beside it. A line's buttons work
+   there as on the Mac; one that leaves the line opens the plugin's screen on that device.
 2. **No key hints without a keyboard.** When the primary pointer is touch
    (`(hover: none) and (pointer: coarse)`), `html[data-keyboard="none"]` hides `Kbd`, `KeyHint`
    and menu shortcuts. The Keyboard settings tab's reference list keeps them (`data-keep-keys`).

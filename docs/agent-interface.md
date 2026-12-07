@@ -48,7 +48,7 @@ in [plans/agent-interface.md](../plans/agent-interface.md) and
 - **Not offered to agents at any level:** actions declared `agent: false` (left out of reads,
   text and JSON, and refused), secret fields (Keychain `secret` text fields, `secretPrefix`
   environment entries) and `sensitive` text fields, which reads mask and fills refuse, `select`,
-  `reorder` and toast actions, and the `quick` and `floating` surfaces: agents act on screens only.
+  `reorder`, toast actions and lines' buttons, and the `floating` surface: agents act on screens only.
 - Remote access, plugin development mode and Settings → Agent Access itself are not reachable by
   agents. Paired remote devices are trusted like the Mac: they show Settings → Agent Access and use
   the same `agents` RPC and `agentsState` updates, so they can turn agents on or off and change
@@ -154,7 +154,7 @@ Capabilities, in both eras: `tools` with `listChanged: false` (the tool list nev
 
 | Tool | What it returns |
 | --- | --- |
-| `toolbelt_status` | The runtime view, where agents start: app name, version, channel and development profile, the app bundle answering and its process id (two builds of one version on one profile are otherwise indistinguishable; the second can't serve the socket and says so in Settings → Agent Access), app update availability, visible plugins with state, badge (only while running; the description says a badge is the plugin's own attention signal, not a total), screens and available update, what the agent may do with it (`Access: you can read`, `you can read and act`, or that it supports acting but the person allows only reading; JSON `access` and `ceiling`), and the count of hidden plugins |
+| `toolbelt_status` | The runtime view, where agents start: app name, version, channel and development profile, the app bundle answering and its process id (two builds of one version on one profile are otherwise indistinguishable; the second can't serve the socket and says so in Settings → Agent Access), app update availability, visible plugins with state, badge (only while running; the description says a badge is the plugin's own attention signal, not a total), screens, available update and lines (what the plugin says needs the person now, as the menu bar popover shows them: id, title, reason, urgency now, time, tag, note, facts, screen and button labels; read-only, since an agent acts on the line's row through the plugin's screen), what the agent may do with it (`Access: you can read`, `you can read and act`, or that it supports acting but the person allows only reading; JSON `access` and `ceiling`), and the count of hidden plugins |
 | `list_screens` | Readable screens as plugin and screen ids, optionally for one plugin, each with its view schema: search, filters with option values (once the screen has rendered) and defaults, sortable tables with their column keys, page controls |
 | `read_screen` | One screen as text (default) or redacted JSON, with `max_rows`, `table` and `offset` paging and `details` (rows' inspector content, off by default), read through the agent's own instance with an optional `view`, or `view: "person"` for the person's |
 | `show_screen` | Shows the person a screen, optionally with a view and a row selected with its details open, on every person's screen that is open, after the person allows it; reports devices that don't show it (see Showing the person a screen) |

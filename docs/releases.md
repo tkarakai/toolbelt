@@ -54,7 +54,7 @@ publication verification remain required.
 
 The Release workflow installs frozen dependencies and builds the exact authorized merged source.
 It runs tests, validates archives with the host's bounded extractor/schema and real child-process
-readiness, screens, quick view and probe preparation. Plugin smoke processes receive temporary
+readiness, screens and probe preparation. Plugin smoke processes receive temporary
 homes/data and no GitHub credentials. Planning and publication run on Linux, as does the SDK
 candidate build; only the app build (Electrobun, DMG) and plugin target checks use macOS runners.
 Native package execution runs on each declared target's

@@ -1,8 +1,8 @@
 # Plugin authoring and updates
 
 A ToolBelt plugin is an independently built Bun program with a runtime manifest. It sends
-declarative UI trees; ToolBelt renders them in the main window and optional menu-bar quick
-view. The plugin owns its dependencies, data schema, migrations, assets, helpers, tests and
+declarative UI trees; ToolBelt renders them in the main window. What it has for the person
+right now, it sends as [lines](#lines), which ToolBelt shows in the menu bar popover. The plugin owns its dependencies, data schema, migrations, assets, helpers, tests and
 GitHub releases. The host never builds plugin source or installs its dependencies.
 
 Use [SDK Explorer](https://github.com/tkarakai/toolbelt-sdk-demo) for UI/capability examples,
@@ -10,25 +10,77 @@ Use [SDK Explorer](https://github.com/tkarakai/toolbelt-sdk-demo) for UI/capabil
 [Upkeep](https://github.com/tkarakai/toolbelt-upkeep) for background work and safe upgrade
 preparation. Each repository documents its own architecture and maintenance commands.
 
-## Quick-view navigation
+## Lines
 
-The popover previews a selected plugin's declared quick view beside the plugin list. Plugin
-hotkeys select without opening a window. Side arrows move keyboard focus between panes;
-one selected item per plugin is shared with the main window using stable item IDs. The
-active item has a stronger fill, while inactive selections have an intermediate fill.
-Quick-view action shortcuts operate only in the focused collection. Inputs and dialogs keep
-their standard keyboard behavior.
+Lines are what a plugin has for the person right now: a task that is overdue, an update that
+needs a password, a coding agent waiting for an answer (capability `ui.lines`, ToolBelt 0.20.0
+or newer). ToolBelt gathers every plugin's lines into one sheet, most pressing first: the menu
+bar popover, the number beside the menu bar icon, "For you" on a paired device, and (read-only)
+`toolbelt_status` for agents. A plugin without lines shows in the popover only as its icon in the
+row of tools.
 
-Enter on either pane opens the plugin's main screen with the shared item selected.
-Fresh quick views have no selected item until one is chosen. A main-window selection
-preselects the matching quick-view item, and changes or clears in either surface update the
-other. If a surface does not contain that item, it shows no selection without clearing the
-shared ID. Use stable item IDs across quick and main surfaces to support this handoff; list
-and table collection IDs may differ. The host matches IDs, opens ancestor rows/groups and
-scrolls to the item. If the item is absent, it preserves the main screen's existing selection
-and waits for a matching render. Buttons and action shortcuts continue to dispatch their
-normal actions. Only selection identity is shared between renderer surfaces; plugin code and other UI
-preferences remain separate.
+```ts
+ctx.lines([
+  {
+    id: "41",                       // the id your screens use for the same row or item
+    title: "Renew developer certificate",
+    reason: "Due yesterday",        // why it's here now
+    urgency: "late",                // waiting | late | soon | later
+    at: dueAt,                      // optional epoch ms: since when, or due when
+    tag: "Release",                 // optional, your own label
+    detail: { note: "Expires 9 Dec.", facts: [{ label: "Estimate", value: "20 min" }] },
+    actions: [{ id: "work", label: "Work" }, { id: "done", label: "Done" }, { id: "edit", label: "Edit…", leaves: true }],
+  },
+]);
+```
+
+- **Push, don't wait to be asked.** Each `ctx.lines(...)` replaces the plugin's whole set; `[]`
+  clears it. Call it when something changes (and once in `start`), not on a timer. It returns
+  false and sends nothing on a host without `ui.lines`, so declare the capability optional and
+  call it freely. Lines end when the plugin stops.
+- **Urgency** is the plugin's claim. `waiting`: something is stopped until the person acts.
+  `late`: already a problem (overdue, failing, nearly out of something). `soon`: coming up.
+  `later`: when they have a minute. ToolBelt orders by it, and the person chooses what gets in
+  (Settings → For You), per plugin too. Send only what's worth a look: at most
+  `LINE_LIMITS.lines` (20) are kept.
+- **`at`** is shown relative to now beside the reason ("12m", "in 56m"). A `soon` line whose `at`
+  has passed is shown as `late` without another message.
+- **A closed line** shows `title`, `reason` and `tag`. **Opened**, it also shows `detail` (a short
+  note and up to six facts: nothing to fill in) and then its buttons, so nothing runs from a
+  line the person hasn't opened.
+- **Buttons** (at most three; the first is the main one, pressed by ↵) are declared actions.
+  Pressing one sends its `id` as an event with surface `"lines"` and `{ rowId }`: the line's id.
+  Handle it like the same action from a screen. An action declared `destructive`, or not
+  declared, never shows as a button: nothing that deletes or can't be taken back runs from a
+  line.
+- **Say what happened with a toast.** The toast sent while handling the event shows on the
+  handled line instead of the button's label, and its button (Undo) shows there for as long as a
+  toast would. An error toast shows under the line, which stays.
+- **`leaves: true`** marks a button that finishes somewhere else: ToolBelt draws it with ↗ and
+  keeps the line until the plugin drops it. Use it for anything that needs choices or a
+  confirmation: call `ctx.navigate(screen, { select: id })` while handling the event and open
+  your own dialog, exactly as if the person had started on that screen. From the popover the
+  main window opens there; on a paired device the screen opens on that device. An action that
+  brings another app forward (`handoffActions`) is a `leaves` button too.
+- **`screen`** names the screen that shows the line's row when it isn't the default one: every
+  open line has a link that opens that screen with `id` selected (the stable-id handoff below).
+- Text over the limits (`LINE_LIMITS`) is cut with …; a line that doesn't fit (no title, an
+  unknown urgency, a repeated id) is dropped and logged, never the others.
+
+Test them with the fake host: `host.lines` is what people see, and
+`await host.line("41", "done")` presses a button.
+
+`quickView` and the `quick` surface are gone since ToolBelt 0.20.0: the manifest field is
+accepted and ignored, and a `quick` render is never asked for. Remove both when the plugin
+requires that host.
+
+### Selecting an item from a line or a link
+
+`ctx.navigate(screen, { select })` and a line's link carry a stable item id to the main screen:
+matching list and table items are selected and scrolled into view, opening ancestor rows and
+groups where needed. Use the same id for the same thing on every screen and in its line; list
+and table collection ids may differ. If the item is absent, the screen keeps its selection and
+waits for a matching render. The handoff selects only: it never dispatches a plugin action.
 
 ## Create a plugin
 
@@ -61,10 +113,6 @@ definePlugin({
   actions: { increment: { effect: "write" } },
   render: {
     "screen:main": view,
-    quick: () => ({
-      type: "stats",
-      items: [{ label: "Count", value: String(count) }],
-    }),
   },
   onEvent: (_surface, name, _payload, context) => {
     if (name === "increment") {
@@ -166,7 +214,7 @@ host only sees the id. Agents, the change journal and selection all hold on to r
 them as a contract:
 
 - **Unique within a tree.** Actions, checked rows and the details drawer find rows by id.
-- **Stable.** The same thing keeps the same id across renders, restarts and surfaces (a quick view
+- **Stable.** The same thing keeps the same id across renders, restarts and surfaces (a line
   and the main screen use the same id for the same item). An agent reads a screen and acts on a
   row id seconds later; a journal entry names row ids that must still mean something later.
 - **Not reused.** When a record is deleted, don't give its id to a different record later. Use
@@ -499,8 +547,8 @@ them. An ask bar's sheet is as tall as its content; a panel's opens over the low
 and grows to full height when its grabber is tapped or dragged up. Swiping it down (or Esc, or its
 close button) minimizes it, as Esc does on the Mac. While the on-screen keyboard is open the sheet
 sits on top of it. The menu-bar
-popover doesn't list floating plugins (unless they also declare `quickView`): they belong with the
-screens they float over.
+popover's row of tools doesn't list floating plugins: they belong with the
+screens they float over. Their [lines](#lines) show there like any plugin's.
 
 A plugin that starts an AI agent can give it ToolBelt's MCP server: `agentCommand()` (from
 `TOOLBELT_AGENT_COMMAND`) is `[bun, cli, "--socket", path]` for this ToolBelt; append `"mcp"`
@@ -592,8 +640,7 @@ Place `toolbelt.json` at the archive root beside the bundled entrypoint:
   "data": { "schema": 1 },
   "screens": [
     { "id": "main", "title": "Counter", "default": true, "shortcut": "c" }
-  ],
-  "quickView": true
+  ]
 }
 ```
 
@@ -621,7 +668,7 @@ explicit targets such as `darwin-arm64` or `darwin-x64`; ship every required bin
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1000,7 +1047,7 @@ Do not include links, special files, PAX/extended headers, duplicate paths or tr
 Use safe relative paths for entry, migration, CLI and assets. Respect 64 MiB compressed,
 256 MiB expanded and 10,000 entry limits. Keep protocol frames/trees/rates within the SDK's
 exported limits. Test the exact `.tar.gz` in ToolBelt's [plugin development mode](plugin-development.md)
-(ToolBelt 0.4.0 or later), not just the unpacked author folder. Check every screen and quick view, keyboard actions,
+(ToolBelt 0.4.0 or later), not just the unpacked author folder. Check every screen, its lines in the popover, keyboard actions,
 assets, themes, narrow layouts, zoom/motion, prepare refusal and migration failure/recovery.
 Mutating tests use disposable resources and temporary homes only.
 
@@ -1118,7 +1165,7 @@ sort, filter, dialog or toast-button event), and once per event. Untagged naviga
 Rejected calls are logged as diagnostics. An honored call goes to the screen that sent the event:
 from the window or the menu bar it opens or focuses the main window; from a paired device it
 navigates that device only. It shows the screen and selects `select` there through the same
-stable-ID handoff as quick-view Enter. A toast button reaches the plugin as an event with
+stable-ID handoff as a [line's link](#selecting-an-item-from-a-line-or-a-link). A toast button reaches the plugin as an event with
 `surface: "toast"`, so the plugin can respond to it by navigating.
 
 With `ui.toast-key`, a toast button can have a ⌘ shortcut: `key` is `cmd+`, optionally
@@ -1126,7 +1173,8 @@ With `ui.toast-key`, a toast button can have a ⌘ shortcut: `key` is `cmd+`, op
 window shows the key on the button (Undo ⌘Z) and pressing it sends the button's event, as a
 click would, and dismisses the toast. The newest toast with that key wins, and it wins over
 screen shortcuts. It doesn't fire while focus is in a text field, menu or dialog, so ⌘Z there
-still undoes typing, and it never fires in the menu-bar quick view, which shows no toasts.
+still undoes typing. The menu bar popover shows no toasts: the answer to a line's button shows on
+that line, where ⌘Z presses its Undo.
 Keys the system or host own with ⌘ (A, C, F, H, M, Q, V, W, X) are refused. Older hosts ignore
 `key` and show the plain button, so it needs no fallback; mention the key in the toast's text
 only when the capability is present.
@@ -1730,8 +1778,7 @@ With `ui.composer`, a `composer` node is a box for writing something new: an upd
 a quick task. Sending runs its `action` as an event named by the action id with
 `{composer, text}` (plus `rowId` in a row pane) and empties the box; an unsent draft is kept,
 per row, while the window is open. By default it's a Markdown editor that grows when focused
-and sends with ⌘↵. With `single: true` it's one line sent with ↵, which suits quick views (the
-menu-bar popover keeps ⌘↵ for itself). `key` (one letter or digit) focuses it from the rest of
+and sends with ⌘↵. With `single: true` it's one line sent with ↵, which suits compact lists. `key` (one letter or digit) focuses it from the rest of
 the surface when nothing is being typed. Esc, or ↓ in a one-line composer, goes back to the list
 or table.
 
@@ -1739,8 +1786,7 @@ A `timeline` with `edit` (an action) lets people edit an entry's text in place: 
 its button, ↵ or a double-click turns the entry into an editor; ⌘↵ or leaving saves and sends the
 action with `{timeline, entryId, text}` (only when the text changed), and Esc cancels.
 
-`Action.input` asks for text before the action is sent; its event carries `text`. In a list (a
-quick view) a line opens under the item: ↵ sends, Esc cancels. Elsewhere a small Markdown editor
+`Action.input` asks for text before the action is sent; its event carries `text`. In a list a line opens under the item: ↵ sends, Esc cancels. Elsewhere a small Markdown editor
 asks, sent with ⌘↵. `input.placeholder` prompts what to write. `confirm` still applies after.
 
 ### Markdown and targeted details
@@ -1772,7 +1818,7 @@ a key's values to shades for the `tags` field: its pills and its value picker us
 `Cell.style` and list items' `titleStyle` (`TextStyle`) draw text in a `color` (any `Tone` or
 `Hue`), `bold` or `italic`, in any combination: an overdue task's title in red, a draft in
 italics. A style's `color` wins over a cell's `tone`. Colors stay readable on a selected row or
-an active quick-view item. Older hosts ignore both fields.
+an active list item. Older hosts ignore both fields.
 
 A list item's `dot` sits right before its title, after its icon, as a cell's `dot` sits before
 its text; with `unread` the unread dot comes first.

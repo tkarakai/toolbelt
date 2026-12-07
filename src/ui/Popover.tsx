@@ -50,6 +50,9 @@ export default function Popover() {
 	const [shown, setShown] = useState({ n: 0, closing: false });
 	const [overlay, setOverlay] = useState(false);
 	const [quitRequested, setQuitRequested] = useState(false);
+	// The confirmation opens once the window has room for it.
+	const [quitRoom, setQuitRoom] = useState(false);
+	const prepareQuit = useCallback((open: boolean) => { setQuitRequested(open); setQuitRoom(false); }, []);
 	const [enterHint, setEnterHint] = useState<string | null>(null);
 	const [height, setHeight] = useState(520);
 	const box = useRef<HTMLDivElement>(null);
@@ -96,8 +99,8 @@ export default function Popover() {
 			const next = Math.min(POPOVER_MAX_HEIGHT, Math.max(wanted, overlay || quitRequested ? 300 : 0));
 			if (next === last) return;
 			last = next;
-			if (native) void rpc.request.popoverLayout({ height: next }).then((layout) => { if (live) setHeight(layout.height); });
-			else setHeight(Math.min(next, window.innerHeight));
+			if (native) void rpc.request.popoverLayout({ height: next }).then((layout) => { if (live) { setHeight(layout.height); if (quitRequested) setQuitRoom(true); } });
+			else { setHeight(Math.min(next, window.innerHeight)); if (quitRequested) setQuitRoom(true); }
 		};
 		report();
 		const observer = new ResizeObserver(report);
@@ -280,7 +283,7 @@ export default function Popover() {
 			<FocusRescue fallback="[data-keyboard-pane=menu]" />
 			<TabbableControls />
 			{/* Quitting hides the sheet; the confirmation takes its place. */}
-			<QuitDialog onRequestChange={setQuitRequested} inPlace={{
+			<QuitDialog onRequestChange={prepareQuit} ready={quitRequested && quitRoom} inPlace={{
 				container: box.current, style: { top: 0, left: 0, width: POPOVER_WIDTH },
 				onOutside: () => rpc.send.hidePopover({}),
 			}} />

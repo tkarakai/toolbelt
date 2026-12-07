@@ -12,7 +12,7 @@ import { definePlugin, dataDir, packageRoot, payload, asset } from "@toolbelt/sd
 
 | Export | Purpose |
 | --- | --- |
-| `definePlugin`, `Context`, UI/protocol types | Render open screens/quick view and handle actions/lifecycle |
+| `definePlugin`, `Context`, UI/protocol types | Render open screens, send lines and handle actions/lifecycle |
 | `dataDir()`, `packageRoot()`, `payload(relative)`, `asset(name)` | Separate writable data from immutable package files and declared assets |
 | `defineMigration` | Initialize/migrate staged managed data and report bounded completion |
 | `validatePackage(root)` | Check a built output directory before archiving |
@@ -21,8 +21,15 @@ import { definePlugin, dataDir, packageRoot, payload, asset } from "@toolbelt/sd
 | `@toolbelt/sdk/testing` | `fakeHost`: the production SDK in memory with the host's checks (results, tags, refusals, undeclared ids, side-effect-free previews) |
 | `@toolbelt/sdk/search` | Search, edit distance and highlighting helpers |
 
-Render keys are `screen:<manifest-screen-id>` and optional `quick`. `Context.invalidate()`
-coalesces renders; unchanged trees are not resent.
+Render keys are `screen:<manifest-screen-id>` (and `floating` for a floating plugin).
+`Context.invalidate()` coalesces renders; unchanged trees are not resent.
+
+`Context.lines(lines)` (capability `ui.lines`) says what the plugin has for the person right now:
+ToolBelt shows every plugin's lines in the menu bar popover and on paired devices, most pressing
+first. Each call replaces the set. A line's button sends a declared, non-destructive action as an
+event with surface `"lines"` and `{ rowId }`; a `leaves` button finishes on the plugin's screen
+(`navigate`). In tests, `fakeHost().lines` is what people see and `line(id, action)` presses a
+button. See "Lines" in docs/plugins.md.
 
 `views` declares each surface's search, filters, sort and page controls with their starting
 values. The SDK keeps one view per open instance (every person's screen shares `PERSON`, each
