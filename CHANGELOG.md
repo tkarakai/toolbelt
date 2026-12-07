@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.18.1 — 2026-12-07
 - A details drawer highlights at most one item at a time, however many sections with lists it has. Hovering or picking an item in one section clears the others, and a section shows nothing highlighted once the pointer or keyboard leaves it.
 
 ## 0.18.0 — 2026-12-07
