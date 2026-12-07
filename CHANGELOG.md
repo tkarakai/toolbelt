@@ -3,6 +3,7 @@
 ## Unreleased
 - The ToolBelt window opens where you left it, at the size you left it, after you close it or restart. If that place no longer fits your screens (a monitor unplugged, a smaller display), it's moved back onto one, or opens centered.
 - Clicking or tapping a toolbar filter or menu button again closes its menu. With touch, a second tap used to close it and open it again straight away.
+- In a details drawer's History, each day's heading now stands out at the line as the header for that day's changes, and the line breaks at it, instead of running through it at the same indent as the changes.
 
 ## 0.18.1 — 2026-12-07
 - A details drawer highlights at most one item at a time, however many sections with lists it has. Hovering or picking an item in one section clears the others, and a section shows nothing highlighted once the pointer or keyboard leaves it.
