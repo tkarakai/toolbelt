@@ -73,11 +73,6 @@ definePlugin({
 	},
 	forms: { task: { effect: "write" }, prefs: { effect: "write" } },
 	render: {
-		// The popover's quick view (the preview demo declares `quickView`): each task's newest changes.
-		quick: (ctx): Node => ({
-			type: "stack",
-			children: [...tasks.values()].map((t) => ({ type: "card", title: t.title, children: ctx.capabilities.has("ui.history") ? [{ type: "history", row: t.id, empty: "No changes yet." }] : [] }) as Node),
-		}),
 		"screen:main": (ctx): Node => ({
 			type: "page",
 			actions: [{ id: "retitle", label: "Retitle" }, { id: "leak", label: "Leak" }, { id: "peek", label: "Peek" }, { id: "save", label: "Save" }, { id: "noop", label: "Nothing" }],

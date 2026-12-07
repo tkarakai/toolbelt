@@ -33,6 +33,7 @@ import { KeychainBackend, MemorySecretBackend, SecretStore, profileKey } from ".
 import { cleanView } from "../src/shared/views";
 import { actorFilters } from "../src/shared/history";
 import { PERSON } from "../src/shared/protocol";
+import { popoverSettings } from "../src/shared/lines";
 import { forDevice } from "../src/bun/history-node";
 import { isDevice, previewActor } from "../src/bun/preview-actor";
 import type { EventSettled, PersonActor } from "../src/bun/host";
@@ -235,7 +236,7 @@ host.subscribe({
   // text and navigation never.
   toast: (plugin, text, tone, action, event) => {
     const route = agents.routing.toast(event);
-    if (route.show) broadcast("toast", { plugin, text, tone, action, ...(route.source ? { source: route.source } : {}) });
+    if (route.show) broadcast("toast", { plugin, text, tone, action, ...(route.source ? { source: route.source } : {}), ...(event ? { event: event.id } : {}) });
   },
   clipboard: (_plugin, text, event) => {
     if (!agents.routing.clipboard(event)) return;
@@ -492,6 +493,11 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
     eventClients.record(host.event(p.plugin, p.surface, p.name, p.payload, previewActor(client)), client);
     return true;
   },
+  lineAction: (p, client) => {
+    const event = host.event(p.plugin, "lines", p.action, { rowId: p.line }, previewActor(client));
+    eventClients.record(event, client);
+    return { event };
+  },
   voiceStart: (p, client) => voice.start(client, actorOf(client), p),
   restartPlugin: async (p) => (await host.restart(p.plugin), true),
   settings: () => ({
@@ -500,6 +506,11 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
     shortcutError: null,
     badgePlugins: settings.remote.badgePlugins,
   }),
+  setPopover: (p) => {
+    settings = { ...settings, popover: popoverSettings({ ...settings.popover, ...p }) };
+    broadcast("settingsChanged", {});
+    return true;
+  },
   setAppearance: (p) => {
     settings = {
       ...settings,

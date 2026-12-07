@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { REMOTE_DEFAULT_PORT, validPort, type RemoteSettings } from "../shared/remote";
 import { AGENT_DEFAULTS, agentSettings, type AgentSettings } from "../shared/agents";
+import { POPOVER_DEFAULTS, popoverSettings, type PopoverSettings } from "../shared/lines";
 
 export type Settings = {
 	/** Global shortcut for the menu bar popover, Electron-style ("Control+Option+Shift+T"). */
@@ -18,6 +19,8 @@ export type Settings = {
 	agents: AgentSettings;
 	/** Plugin data snapshots (docs/architecture.md, "History"). */
 	history: HistorySettings;
+	/** How the menu bar popover shows plugins' lines (docs/architecture.md, "Lines"). */
+	popover: PopoverSettings;
 };
 
 export type HistorySettings = {
@@ -32,6 +35,7 @@ export const DEFAULTS: Settings = {
 	remote: { enabled: false, port: REMOTE_DEFAULT_PORT, badgePlugins: [] },
 	agents: AGENT_DEFAULTS,
 	history: { capBytes: 1024 ** 3 },
+	popover: POPOVER_DEFAULTS,
 };
 
 /** Saved history settings; a cap that isn't a whole number of bytes, at least 1 MiB, takes the default. */
@@ -59,7 +63,7 @@ export function remoteSettings(saved: unknown, defaults: RemoteSettings): Remote
 export function loadSettings(defaults: Settings = DEFAULTS): Settings {
 	try {
 		const saved = JSON.parse(readFileSync(file(), "utf8"));
-		return { ...defaults, ...saved, remote: remoteSettings(saved.remote, defaults.remote), agents: agentSettings(saved.agents), history: historySettings(saved.history, defaults.history) };
+		return { ...defaults, ...saved, remote: remoteSettings(saved.remote, defaults.remote), agents: agentSettings(saved.agents), history: historySettings(saved.history, defaults.history), popover: popoverSettings(saved.popover, defaults.popover) };
 	} catch {
 		return { ...defaults };
 	}

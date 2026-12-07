@@ -11,10 +11,11 @@
 //                   {"type":"render","surface":"…","tree":{…}}  the surface's whole UI tree
 //                   {"type":"result","id":"…", …}  once per event, after the plugin handled it
 //                   {"type":"badge","value":…}     the count next to the plugin's name
+//                   {"type":"lines","lines":[…]}   what it has for the person right now
 //                   {"type":"toast", …}            a short notification in the window
 //
-// Surfaces are `screen:<id>` (a tab in the window), `quick` (the menu bar quick view) and
-// `floating` (a floating plugin's window over the main screen, rendered as a `floating` node).
+// Surfaces are `screen:<id>` (a tab in the window) and `floating` (a floating plugin's window
+// over the main screen, rendered as a `floating` node).
 // The plugin describes *what* to show with the nodes below; Toolbelt decides *how* — every
 // node maps to shadcn/ui components, so all plugins look like one app. UI state that has to
 // feel instant (typing, selection, scroll, column widths) stays in Toolbelt; the plugin only
@@ -268,7 +269,11 @@ export type Manifest = {
 	 * `header` tabs are a bar along the bottom. ToolBelt 0.16.0 or newer; older ones ignore it.
 	 */
 	tabs?: "header" | "sidebar";
-	/** The plugin offers a compact view in the menu bar popover. */
+	/**
+	 * Ignored since ToolBelt 0.20.0: the menu bar popover shows plugins' lines (`ctx.lines`,
+	 * capability `ui.lines`) and no longer opens a `quick` surface. Older ToolBelts show the
+	 * plugin's `quick` render beside the tools list.
+	 */
 	quickView?: boolean;
 	/**
 	 * A floating plugin (capability `ui.floating`): its `floating` surface is a window over the
@@ -379,6 +384,57 @@ export type Cell =
  * (Undo ⌘Z) and leaves it to text fields and dialogs that have focus. Older hosts ignore `key`.
  */
 export type ToastAction = { id: string; label: string; payload?: unknown; key?: string };
+
+/** How pressing a line is, most pressing first. */
+export const LINE_URGENCIES = ["waiting", "late", "soon", "later"] as const;
+/**
+ * `waiting`: something is stopped until the person acts. `late`: already a problem (overdue,
+ * failing, nearly out of something). `soon`: coming up. `later`: when they have a minute.
+ */
+export type LineUrgency = (typeof LINE_URGENCIES)[number];
+
+/**
+ * Lines' limits: lines a plugin may have at once, characters of ids, titles, reasons, tags and
+ * notes (longer text is cut with …), facts per line with their label and value lengths, and
+ * buttons per line with their label length.
+ */
+export const LINE_LIMITS = { lines: 20, id: 256, title: 120, reason: 160, tag: 24, note: 600, facts: 6, factLabel: 40, factValue: 160, actions: 3, actionLabel: 32 } as const;
+
+/**
+ * A button on a line. Pressing it sends the plugin the event `id` (a declared action whose effect
+ * isn't `destructive`) with surface "lines" and `{ rowId }`: the line's id. `leaves`: the action
+ * finishes somewhere else (the plugin shows its screen with `ctx.navigate`, or brings another app
+ * forward), so ToolBelt marks the button and keeps the line until the plugin drops it.
+ */
+export type LineAction = { id: string; label: string; leaves?: boolean };
+
+/**
+ * One thing a plugin has for the person right now (capability `ui.lines`, docs/plugins.md,
+ * "Lines"), sent with `ctx.lines`. ToolBelt shows every plugin's lines together where the person
+ * looks first: the menu bar popover, the number on the menu bar icon, "For you" on a paired
+ * device. A closed line shows `title`, `reason` and `tag`; opened, also `detail` and `actions`.
+ */
+export type Line = {
+	/** Stable, and the id the plugin's screens use for the same thing (a row or list item). */
+	id: string;
+	title: string;
+	/** Why it's here now ("Due yesterday", "Needs your password"). */
+	reason?: string;
+	urgency: LineUrgency;
+	/**
+	 * When (epoch ms): since when it's waiting or late, or when a `soon` line is due. ToolBelt shows
+	 * it relative to now, and treats a `soon` line whose time has passed as `late`.
+	 */
+	at?: number;
+	/** A short label of the plugin's own ("Release"); ToolBelt gives it no meaning. */
+	tag?: string;
+	/** What the person reads before acting: a short note and a few facts. Nothing to fill in. */
+	detail?: { note?: string; facts?: { label: string; value: string }[] };
+	/** At most `LINE_LIMITS.actions`; the first is the main one. */
+	actions?: LineAction[];
+	/** The plugin's screen that shows it (a screen id); the default screen when absent. */
+	screen?: string;
+};
 
 export type Column = {
 	key: string;
@@ -1329,6 +1385,12 @@ export type PluginMessage =
 	 */
 	| { type: "preview"; id: string; text?: string; marks?: PreviewMark[]; unavailable?: string }
 	| { type: "badge"; value: number | string | null }
+	/**
+	 * Everything the plugin has for the person right now (`Line`, capability `ui.lines`); each
+	 * message replaces the ones before it, and an empty list clears them. The host keeps the lines
+	 * that fit (`checkLines`) and drops the others.
+	 */
+	| { type: "lines"; lines: Line[] }
 	/** `event`: the event being handled when it was sent (as on clipboard and navigate). */
 	| { type: "toast"; text: string; tone?: "default" | "success" | "error"; action?: ToastAction; event?: string }
 	/** Put text on the clipboard. */

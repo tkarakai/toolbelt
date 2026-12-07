@@ -15,9 +15,9 @@
 //   const back = await host.revert({ row: "1", name: "done", revert: { status: "open" } });
 //   expect(back).toMatchObject({ handled: true });
 import { definePlugin, type PluginDefinition } from "./index";
-import { PERSON, PROTOCOL_VERSION, type Declarations, type HostMessage, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState } from "../shared/protocol";
+import { PERSON, PROTOCOL_VERSION, type Declarations, type HostMessage, type Line, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState } from "../shared/protocol";
 import { CAPABILITIES } from "../shared/package";
-import { checkRecords, validateMessage } from "../shared/validation";
+import { checkLines, checkRecords, offeredLines, validateMessage } from "../shared/validation";
 import { undeclared } from "../shared/actions";
 
 type Result = Extract<PluginMessage, { type: "result" }>;
@@ -60,6 +60,7 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 	const rejected: { surface: string; instance: string; reason: string }[] = [];
 	const refusals: FakeRefusal[] = [];
 	const trees = new Map<string, Node>();
+	let sentLines: Line[] = [];
 	let declarations: Declarations = { views: {}, actions: {}, forms: {} };
 	const waiting = new Map<string, (r: Result) => void>();
 	const previews = new Map<string, { resolve: (p: Preview) => void; reject: (reason: string) => void }>();
@@ -88,6 +89,11 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 			const id = (m as { type?: unknown; id?: unknown })?.type === "preview" ? String((m as { id?: unknown }).id) : null;
 			if (id !== null) previews.get(id)?.reject(reason);
 			return;
+		}
+		if (m.type === "lines") {
+			const checked = checkLines(m.lines);
+			for (const reason of checked.problems) invalid.push({ message: m, reason: `a line the host drops: ${reason}` });
+			sentLines = checked.lines;
 		}
 		if (m.type === "hello") declarations = m.declarations;
 		else if (m.type === "declarations") declarations = m.declarations;
@@ -171,6 +177,21 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 		async setView(surface: string, instance: string, view: ViewState) {
 			send({ type: "view", surface, instance, view });
 			await host.idle();
+		},
+		/**
+		 * The plugin's lines (`ctx.lines`) as people see them: the ones that fit, without buttons whose
+		 * action isn't declared or is `destructive`. Lines the host drops are in `invalid`.
+		 */
+		get lines(): Line[] {
+			return offeredLines(sentLines, declarations.actions).lines;
+		},
+		/**
+		 * Presses a line's button, as the person does in the popover: the event `action` with surface
+		 * "lines" and the line's id as `rowId`. It throws when no line offers that button.
+		 */
+		async line(id: string, action: string, options: { timeout?: number } = {}): Promise<FakeResult> {
+			if (!host.lines.find((l) => l.id === id)?.actions?.some((a) => a.id === action)) throw new Error(`no line ${JSON.stringify(id)} offers ${JSON.stringify(action)}`);
+			return host.event("lines", action, { rowId: id }, options);
 		},
 		/** The latest accepted tree of an instance. */
 		tree(surface: string, instance: string = PERSON): Node | undefined {

@@ -184,7 +184,6 @@ export async function verifyPlugin(
       throw Error("Use a native runner for this package target");
     checkCompatibility(m, hostVersion);
     const surfaces = m.screens.map((s) => `screen:${s.id}`);
-    if (m.quickView) surfaces.push("quick");
     if (m.floating) surfaces.push("floating");
     const environment = {
       HOME: root,

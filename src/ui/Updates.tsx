@@ -487,7 +487,8 @@ function Step({
 }
 
 // Header summary is intentionally pointer-only; keyboard activation opens Settings.
-export function PopoverUpdateRow({ onPanelChange }: { onPanelChange?: (open: boolean) => void }) {
+/** The popover's update notice, with what's available on hover. `compact`: the icon alone. */
+export function PopoverUpdateRow({ onPanelChange, compact = false }: { onPanelChange?: (open: boolean) => void; compact?: boolean }) {
   const app = useUpdateAvailable();
   const manager = useUpdateManager();
   const [open, setOpen] = useState(false);
@@ -498,11 +499,11 @@ export function PopoverUpdateRow({ onPanelChange }: { onPanelChange?: (open: boo
   useEffect(() => { if (!app && !plugins.length) setOpen(false); }, [!!app, plugins.length]);
   if (!app && !plugins.length) return null;
   const show = () => rpc.send.showWindow({ plugin: "toolbelt", screen: "updates" });
-  return <div className="relative ml-auto shrink-0" onPointerEnter={() => { clearTimeout(timer.current); timer.current = setTimeout(() => setOpen(true), 200); }}
+  return <div className={cn("relative shrink-0", !compact && "ml-auto")} onPointerEnter={() => { clearTimeout(timer.current); timer.current = setTimeout(() => setOpen(true), 200); }}
     onPointerLeave={() => { clearTimeout(timer.current); setOpen(false); }}>
-    <Button data-update-notice variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs text-muted-foreground" onClick={show}
+    <Button data-update-notice variant="ghost" size={compact ? "icon-sm" : "sm"} className={cn("text-muted-foreground", !compact && "h-7 gap-1.5 px-2 text-xs")} onClick={show}
       onFocus={() => { clearTimeout(timer.current); setOpen(false); }} onKeyDown={() => { clearTimeout(timer.current); setOpen(false); }} aria-label="Updates available — open Settings">
-      <Download className="size-3.5" /> Updates
+      <Download className="size-3.5" />{!compact && " Updates"}
     </Button>
     {open && <div role="region" aria-label="Available updates" className="absolute right-0 top-full z-50 w-72 max-w-[calc(100vw-2rem)] pt-2">
       <div className="rounded-lg border bg-popover p-3 text-popover-foreground shadow-lg animate-in fade-in-0 duration-200 motion-reduce:animate-none">

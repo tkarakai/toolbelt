@@ -1,6 +1,6 @@
 import { isLocalDate, recurrenceProblem } from "./recurrence";
 import { LIMITS, SECRET_NAME } from "./package";
-import { HISTORY_LIMITS, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, type Declarations, type Node, type PluginMessage, type RecordChange } from "./protocol";
+import { HISTORY_LIMITS, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, type Declarations, type Line, type LineAction, type Node, type PluginMessage, type RecordChange } from "./protocol";
 
 type Schema = (value: unknown, path: string) => void;
 const fail = (path: string): never => {
@@ -997,6 +997,96 @@ export function checkRecords(value: unknown): { records: RecordChange[]; problem
   return { records, problems };
 }
 
+/**
+ * A plugin's lines (`Line`, capability `ui.lines`) as the host keeps them: at most
+ * `LINE_LIMITS.lines`, each with an `id` (1–256 characters, once), a `title` and an `urgency`.
+ * `title`, `reason`, `tag`, the note and facts' text are cut to their limits with …; `at` is a
+ * finite number; at most `LINE_LIMITS.facts` facts and `LINE_LIMITS.actions` buttons are kept, a
+ * button needing an `id` (1–64 characters) and a `label`. Unknown keys are dropped. A line that
+ * doesn't fit is dropped with a problem saying why; the others are kept.
+ */
+export function checkLines(value: unknown): { lines: Line[]; problems: string[] } {
+  const lines: Line[] = [];
+  const problems: string[] = [];
+  if (!Array.isArray(value)) return { lines, problems: ["lines isn't a list"] };
+  if (value.length > LINE_LIMITS.lines) problems.push(`more than ${LINE_LIMITS.lines} lines: the rest were dropped`);
+  const words = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
+  const maybe = (v: unknown) => v === undefined || typeof v === "string";
+  const seen = new Set<string>();
+  value.slice(0, LINE_LIMITS.lines).forEach((l: unknown, i) => {
+    const o = l as Record<string, unknown>;
+    const detail = o && typeof o === "object" ? (o.detail as Record<string, unknown> | undefined) : undefined;
+    const facts = detail && typeof detail === "object" ? detail.facts : undefined;
+    const fact = (f: unknown) => !!f && typeof f === "object" && words((f as { label?: unknown }).label) && typeof (f as { value?: unknown }).value === "string";
+    const action = (a: unknown) => {
+      const b = a as { id?: unknown; label?: unknown; leaves?: unknown } | null;
+      return !!b && typeof b === "object" && typeof b.id === "string" && b.id.length > 0 && b.id.length <= 64 && words(b.label) && (b.leaves === undefined || typeof b.leaves === "boolean");
+    };
+    const why =
+      !o || typeof o !== "object" || Array.isArray(o)
+        ? "isn't an object"
+        : typeof o.id !== "string" || o.id.length === 0 || o.id.length > LINE_LIMITS.id
+          ? `needs an id of 1–${LINE_LIMITS.id} characters`
+          : seen.has(o.id)
+            ? "has the id of an earlier line"
+            : !words(o.title)
+              ? "needs a title"
+              : !LINE_URGENCIES.includes(o.urgency as Line["urgency"])
+                ? `needs an urgency: ${LINE_URGENCIES.join(", ")}`
+                : !maybe(o.reason) || !maybe(o.tag) || !maybe(o.screen)
+                  ? "has a reason, tag or screen that isn't text"
+                  : o.at !== undefined && (typeof o.at !== "number" || !Number.isFinite(o.at))
+                    ? "has an at that isn't a time (epoch ms)"
+                    : detail !== undefined && (!detail || typeof detail !== "object" || Array.isArray(detail) || !maybe(detail.note) || (facts !== undefined && (!Array.isArray(facts) || !facts.every(fact))))
+                      ? "has a detail that isn't { note, facts: [{ label, value }] }"
+                      : o.actions !== undefined && (!Array.isArray(o.actions) || !o.actions.every(action))
+                        ? "has actions that aren't [{ id, label, leaves }]"
+                        : null;
+    if (why) return void problems.push(`lines[${i}] ${why}`);
+    const id = o.id as string;
+    seen.add(id);
+    const kept = (facts as { label: string; value: string }[] | undefined)?.slice(0, LINE_LIMITS.facts).map((f) => ({ label: cut(f.label.trim(), LINE_LIMITS.factLabel), value: cut(f.value, LINE_LIMITS.factValue) }));
+    const note = typeof detail?.note === "string" && detail.note.trim() ? cut(detail.note.trim(), LINE_LIMITS.note) : undefined;
+    const actions = (o.actions as LineAction[] | undefined)?.slice(0, LINE_LIMITS.actions).map((a) => ({ id: a.id, label: cut(a.label.trim(), LINE_LIMITS.actionLabel), ...(a.leaves ? { leaves: true } : {}) }));
+    lines.push({
+      id,
+      title: cut((o.title as string).trim(), LINE_LIMITS.title),
+      ...(words(o.reason) ? { reason: cut(o.reason.trim(), LINE_LIMITS.reason) } : {}),
+      urgency: o.urgency as Line["urgency"],
+      ...(o.at !== undefined ? { at: o.at as number } : {}),
+      ...(words(o.tag) ? { tag: cut(o.tag.trim(), LINE_LIMITS.tag) } : {}),
+      ...(note !== undefined || kept?.length ? { detail: { ...(note !== undefined ? { note } : {}), ...(kept?.length ? { facts: kept } : {}) } } : {}),
+      ...(actions?.length ? { actions } : {}),
+      ...(words(o.screen) ? { screen: o.screen } : {}),
+    });
+  });
+  return { lines, problems };
+}
+
+/**
+ * Lines as people see them, from the ones a plugin sent (`checkLines`): a button stays only while
+ * its action is declared and not `destructive` (nothing that deletes or can't be taken back runs
+ * from a line; such a button opens the plugin's screen instead, with `leaves`), and `screen` only
+ * when it's one of `screens` (unchecked when absent). `problems` says what was dropped.
+ */
+export function offeredLines(sent: Line[], actions: Declarations["actions"], screens?: string[]): { lines: Line[]; problems: string[] } {
+  const problems: string[] = [];
+  const lines = sent.map((line) => {
+    const name = JSON.stringify(line.id.slice(0, 64));
+    const offered = line.actions?.filter((a) => {
+      const declared = Object.hasOwn(actions, a.id) ? actions[a.id] : undefined;
+      const why = !declared ? "isn't declared in actions" : declared.effect === "destructive" ? "is declared destructive" : null;
+      if (why) problems.push(`line ${name} shown without its button: action ${JSON.stringify(a.id)} ${why}`);
+      return !why;
+    });
+    const screen = line.screen !== undefined && (!screens || screens.includes(line.screen)) ? line.screen : undefined;
+    if (line.screen !== undefined && screen === undefined) problems.push(`line ${name}: undeclared screen ${JSON.stringify(line.screen.slice(0, 64))}`);
+    const { actions: _actions, screen: _screen, ...rest } = line;
+    return { ...rest, ...(offered?.length ? { actions: offered } : {}), ...(screen !== undefined ? { screen } : {}) };
+  });
+  return { lines, problems };
+}
+
 /** A voice session or clip id: short, plain. */
 const voiceSession: Schema = (v, p) => {
   text(v, p);
@@ -1053,6 +1143,8 @@ export function validateMessage(
       type: literal("badge"),
       value: union(text, number, literal(null)),
     }),
+    // Lines are checked on their own (`checkLines`): a line that doesn't fit is dropped, never the plugin.
+    lines: object({ type: literal("lines"), lines: any }),
     toast: object({
       type: literal("toast"),
       text,

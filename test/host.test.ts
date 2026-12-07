@@ -179,15 +179,23 @@ describe("PluginHost", () => {
 
   test("closed surfaces stop rendering", async () => {
     const s = start();
-    host!.open("echo", "quick");
-    await until(() => s.trees.find((t) => t.surface === "quick"));
-    host!.close("echo", "quick");
+    host!.open("echo", "screen:main");
+    await until(() => s.trees.find((t) => t.surface === "screen:main"));
+    host!.close("echo", "screen:main");
     await Bun.sleep(100);
     const before = s.trees.length;
-    host!.event("echo", "quick", "bump");
+    host!.event("echo", "screen:main", "bump");
     await until(() => s.toasts.includes("now 1"));
     await Bun.sleep(100);
     expect(s.trees.length).toBe(before);
+  });
+  test("the quick surface is gone: a plugin that still declares quickView and renders it isn't asked for it", async () => {
+    const s = start();
+    await until(() => host!.list()[0]?.state === "running");
+    expect(host!.open("echo", "quick")).toBeNull();
+    await Bun.sleep(150);
+    expect(s.trees.some((t) => t.surface === "quick")).toBe(false);
+    expect(host!.event("echo", "quick", "bump")).toBeNull();
   });
   test("replacing a running package reopens existing viewers and sends a fresh tree", async () => {
     const s = start();
@@ -454,6 +462,35 @@ describe("protocol 3: declarations, results, tags and instances (the acts fixtur
     // Background work after the handler: untagged, so it's ignored.
     await until(() => s.logs.some((l) => l.includes("moveOn ignored: not in response to a recent event")));
     expect(s.movedOn).toHaveLength(1);
+  });
+
+  test("lines: the host keeps the ones that fit, offers only safe declared buttons and checks their events", async () => {
+    const s = await opened();
+    expect(host!.list()[0].lines).toBeUndefined();
+    await s.outcome(host!.event("acts", "screen:main", "lines", {}));
+    const lines = await until(() => host!.list()[0].lines);
+    // The destructive and the undeclared button are gone (at most three were kept), row-2 doesn't fit, row-3's screen isn't the plugin's.
+    expect(lines).toEqual([
+      { id: "row-1", title: "Docs are waiting", reason: "Since Monday", urgency: "waiting", at: 1_700_000_000_000, tag: "Docs", detail: { note: "Read them.", facts: [{ label: "Pages", value: "3" }] }, actions: [{ id: "ok", label: "Done" }], screen: "other" },
+      { id: "row-3", title: "Later", urgency: "later" },
+    ]);
+    expect(s.logs.some((l) => l.includes("lines: lines[1] needs an urgency"))).toBe(true);
+    expect(s.logs.some((l) => l.includes(`line "row-1" shown without its button: action "undo-toast" is declared destructive`))).toBe(true);
+    expect(s.logs.some((l) => l.includes(`line "row-1" shown without its button: action "not-declared" isn't declared in actions`))).toBe(true);
+    expect(s.logs.some((l) => l.includes(`line "row-3": undeclared screen "nowhere"`))).toBe(true);
+    // A line's button reaches the plugin with surface "lines" and the line's id, as a change of that row.
+    const actor = { kind: "person", via: "popover" } as const;
+    const pressed = host!.event("acts", "lines", "ok", { rowId: "row-1" }, actor);
+    expect(await s.outcome(pressed)).toMatchObject({ plugin: "acts", surface: "lines", name: "ok", outcome: "ok", data: { surface: "lines", name: "ok", row: "row-1" }, change: { name: "ok", effect: "write", rows: ["row-1"] }, actor });
+    // Nothing a line doesn't offer: another line's button, a dropped button, a line that's gone, a padded payload.
+    expect(host!.event("acts", "lines", "ok", { rowId: "row-3" })).toBeNull();
+    expect(host!.event("acts", "lines", "undo-toast", { rowId: "row-1" })).toBeNull();
+    expect(host!.event("acts", "lines", "ok", { rowId: "row-9" })).toBeNull();
+    expect(host!.event("acts", "lines", "ok", { rowId: "row-1", extra: true })).toBeNull();
+    expect(host!.event("acts", "lines", "ok", null)).toBeNull();
+    // A plugin that isn't running has no lines.
+    await host!.stopPlugin("acts");
+    expect(host!.list()[0].lines).toBeUndefined();
   });
 
   test("toasts and clipboard text carry their event; a toast button must be declared", async () => {

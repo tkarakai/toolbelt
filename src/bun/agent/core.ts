@@ -4,7 +4,8 @@
 // with a view of their own. They change the person's view (`show_screen`) under a grant the person
 // gives on their own screens, and in plugins at `act` they run actions and fill forms in an acting
 // instance of their own, with the person approving on ToolBelt's screens wherever it matters.
-import { PERSON, type Cell, type Manifest, type Node, type Row, type ViewDeclaration, type ViewState } from "../../shared/protocol";
+import { sheetLines } from "../../shared/lines";
+import { defaultScreen, PERSON, type Cell, type Manifest, type Node, type Row, type ViewDeclaration, type ViewState } from "../../shared/protocol";
 import type { PluginInfo } from "../../shared/plugin-state";
 import { cleanView, viewProblem } from "../../shared/views";
 import type { NavigationSelection } from "../../shared/navigation";
@@ -281,6 +282,21 @@ const UNAVAILABLE = (id: string, close: string[] = [], available: { id: string; 
 	);
 /** An epoch-milliseconds time as ISO 8601, or null. */
 const iso = (at: number | null | undefined) => (at ? new Date(at).toISOString() : null);
+/** A plugin's lines (`ui.lines`: what it has for the person now), most pressing first, with each one's urgency now. */
+const linesOf = (info: PluginInfo, now: number) =>
+	sheetLines([info], { show: "all", plugins: {} }, now).map(({ line, urgency }) => ({
+		id: line.id,
+		title: line.title,
+		reason: line.reason ?? null,
+		urgency,
+		at: line.at ?? null,
+		atIso: iso(line.at),
+		tag: line.tag ?? null,
+		note: line.detail?.note ?? null,
+		facts: line.detail?.facts ?? [],
+		screen: line.screen ?? defaultScreen(info.manifest) ?? null,
+		buttons: (line.actions ?? []).map((a) => a.label),
+	}));
 /** A plugin's badge, only while it runs: a stopped plugin's last badge is stale. */
 const badgeOf = (info: PluginInfo) => (info.state === "running" && info.badge !== undefined ? info.badge : null);
 /** A table node by id, anywhere in a tree. */
@@ -1923,7 +1939,7 @@ export class AgentCore {
 				name: "toolbelt_status",
 				title: "ToolBelt status",
 				description:
-					"What ToolBelt is running now: the app version and any app update, and each plugin agents can read with its state, badge, screens and any update. A badge is the plugin's own attention signal (such as unread or overdue items), not a count of everything on its screens: read the screen for totals and filter counts. Start here. list_plugins is the installation view (disabled plugins, repositories, release channels).",
+					"What ToolBelt is running now: the app version and any app update, and each plugin agents can read with its state, badge, screens, any update and its lines. A badge is the plugin's own attention signal (such as unread or overdue items), not a count of everything on its screens: read the screen for totals and filter counts. Lines are what the plugin tells the person needs them now, as the menu bar popover shows them (urgency: waiting on the person, late, soon or later); they are read-only here: to act on one, use the plugin's screen, where its id is a row or item. Start here. list_plugins is the installation view (disabled plugins, repositories, release channels).",
 				risk: "read",
 				params: { type: "object", properties: { format }, additionalProperties: false },
 				run: async () => {
@@ -1931,6 +1947,7 @@ export class AgentCore {
 					const update = this.o.appUpdate?.();
 					const plugins = this.visible();
 					const hidden = this.o.host.list().length - plugins.length;
+					const waiting = plugins.flatMap((p) => linesOf(p.info, this.now()).map((line) => ({ plugin: p, line })));
 					const lines = [
 						`${app.name} ${app.version} (${app.channel}${app.developmentProfile ? `, plugin development profile ${app.developmentProfile}` : ""}${app.sandbox ? ", sandbox mode: plugins use fakes, not real software or services" : ""})${app.location ? `, answering from ${app.location} (process ${process.pid})` : ""}`,
 						update?.available ? `App update available: ${update.available}` : `No app update available${update?.lastChecked ? ` (checked ${when(update.lastChecked, this.now())})` : ""}`,
@@ -1938,6 +1955,7 @@ export class AgentCore {
 						"Plugins agents can read:",
 						...plugins.map((p) => `- ${p.name} (${p.id}) ${p.info.manifest.version}: ${p.info.state}${p.info.state !== "running" ? " (can't be read until the person restarts it)" : badgeOf(p.info) !== null ? `, badge ${badgeOf(p.info)}` : ""}${p.update ? `; update available: ${p.update}` : ""}. Screens: ${p.info.manifest.screens.map((s) => `${s.title} (${s.id})`).join(", ")}. Access: ${accessText(p)}`),
 						...(plugins.length ? [] : ["- none"]),
+						...(waiting.length ? ["", "Lines (what these plugins say needs the person now; act through the plugin's screen):", ...waiting.map(({ plugin, line }) => `- [${line.urgency}] ${plugin.name}: ${line.title}${line.reason ? ` (${line.reason})` : ""}; row ${JSON.stringify(line.id)} on screen ${line.screen}`)] : []),
 						...(hidden > 0 ? ["", `${hidden} more plugin${hidden === 1 ? " is" : "s are"} not available to agents (the plugin doesn't allow it, or the person hasn't).`] : []),
 					];
 					return {
@@ -1945,7 +1963,7 @@ export class AgentCore {
 						data: {
 							app: { ...app, location: app.location ?? null, pid: process.pid },
 							update: update ? { ...update, lastCheckedIso: iso(update.lastChecked) } : null,
-							plugins: plugins.map((p) => ({ id: p.id, name: p.name, version: p.info.manifest.version, state: p.info.state, badge: badgeOf(p.info), access: p.effective, ceiling: p.ceiling, availableVersion: p.update ?? null, screens: p.info.manifest.screens.map((s) => ({ id: s.id, title: s.title })) })),
+							plugins: plugins.map((p) => ({ id: p.id, name: p.name, version: p.info.manifest.version, state: p.info.state, badge: badgeOf(p.info), lines: linesOf(p.info, this.now()), access: p.effective, ceiling: p.ceiling, availableVersion: p.update ?? null, screens: p.info.manifest.screens.map((s) => ({ id: s.id, title: s.title })) })),
 							hiddenPlugins: Math.max(0, hidden),
 						},
 					};

@@ -48,7 +48,6 @@ async function build(): Promise<string> {
 				capabilities: { required: ["ui.core", "secrets"], optional: ["ui.history"] },
 				data: { schema: 1 },
 				screens: [{ id: "main", title: "Main", default: true }],
-				quickView: true,
 			},
 			null,
 			2,

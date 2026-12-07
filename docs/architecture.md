@@ -111,7 +111,7 @@ command for this ToolBelt's agent socket, for plugins that start an agent) and, 
 `TOOLBELT_SANDBOX=1` (`src/bun/sandbox.ts`; migrations and probes get it too, and it is never inherited
 from ToolBelt's own environment: see [plugins.md](plugins.md#sandbox-mode)). It sends `hello`; the plugin replies with
 its protocol/SDK/capabilities and explicit `ready`. No tree is published before readiness.
-Surfaces are `screen:<id>`, optional `quick` and, for floating plugins, `floating` (a window over
+Surfaces are `screen:<id>` and, for floating plugins, `floating` (a window over
 the main screen, `src/ui/Floating.tsx`), each rendered per instance: every person's
 screen (window, popover, paired devices) shares the `person` instance, and agents open
 `agent:…` instances with views of their own. Visibility produces `open`/`close` with the
@@ -166,7 +166,7 @@ the agent gets all of them in its result. Untagged toasts and clipboard text go 
 
 **Agents' events.** `PluginHost.agentEvent(plugin, surface, instance, name, payload, actor,
 approval)` sends an agent's event on one of its own instances of a screen, never the person's
-instance, a `quick` or `floating` surface, `select` or `reorder`. It checks the event against that
+instance, a `floating` surface, a line's button (surface "lines"), `select` or `reorder`. It checks the event against that
 instance's current tree (`checkEvent`), refuses actions and forms declared `agent: false`, fields
 declared `fields.<id>.agent: false` and secret fields, and records `approval` (`none`, `grant` or `once`) in the event's change for the
 journal. It returns the event's id or why it refused; the agent core resolves, approves and
@@ -285,7 +285,7 @@ preference toggled from the pane header (`PaneActionsContext` gives renderers th
 rules, including column layout and ordering. Themes use separate selection tokens and enforce AA contrast. Motion is 200 ms easing
 out, with shorter exits and global reduced-motion support; continuously changing values do
 not animate. `renderer/row-motion.ts` animates the rows of tables, lists and timelines
-(the quick view included), whoever changed them: moved rows slide over 300 ms (FLIP, carrying
+whoever changed them: moved rows slide over 300 ms (FLIP, carrying
 on from where an interrupted slide had them), new rows fade in over 300 ms and removed rows fade
 out in place over 200 ms before the gap closes. A dropped row slides from under the pointer;
 rows hidden by collapsing go at once while the rest slide. Changes of view stay instant: sort
@@ -296,28 +296,22 @@ reduced motion and refreshes that remove more than 30 rows. Native popover posit
 Plugin navigation order is a profile-scoped renderer preference shared between the sidebar and
 popover through local storage events. Dragging previews placement locally and saves on drop;
 new plugins append to the saved order, which also determines numbered navigation shortcuts.
-The popover keeps the selected plugin's quick view open in a neighboring panel. Plugins
-without a quick view show only the compact list. Native placement chooses the side with room
-and fits both panels within the work area, with a slight overlap and the quick view aligned
-to the selected plugin row (clamped above the work-area bottom). Hover, Up/Down, and plugin letter/number
-hotkeys select. The arrow toward the quick view transfers focus to its remembered collection
-and item; the opposite arrow or Escape returns to the main list. Inputs, dialogs and menus
-retain their own keys. Active selections use the full selection fill; inactive selections
-use an AA-checked intermediate fill, with a gentle border around the active pane. Keyboard
-navigation ignores hover changes caused by layout movement under a stationary pointer.
+The popover is one sheet of [lines](#lines) over a row of tool icons (`Popover.tsx`,
+`components/lines-sheet.tsx`). Its native window is as wide as the sheet and as tall as its
+content, up to `POPOVER_MAX_HEIGHT` and the work area (`shared/popover.ts`); past that the sheet
+scrolls. Up/Down move through the lines, Enter or Right opens the selected one and Enter then
+presses its main button, Left or Escape closes it, ⌘G regroups for the moment, ⌘O opens the
+main window, and a tool's letter or number focuses its icon. Inputs, dialogs and menus
+retain their own keys.
 Popover entrance animations hold their initial pose until two renderer animation frames
-after showing, avoiding hidden WKWebView animation-clock advancement. The first quick view
-waits 200 ms from that visible-frame start. Its window geometry is reserved before
-first paint so revealing it does not move or remount the list. New quick views slide out
-from the selected row; old views slide back using inert, noninteractive snapshots for 150 ms
-while their live surface subscriptions close immediately. Reduced motion skips the slides.
-Click/Enter on the plugin list opens the main window with the plugin's shared selection.
-Enter on a quick-view collection carries its selected item ID to the main screen, where matching list/table items are selected and
+after showing, avoiding hidden WKWebView animation-clock advancement.
+A tool's icon opens the main window on that tool. A line's link and a `leaves` button's
+`navigate` carry the line's id to the main screen, where matching list/table items are selected and
 scrolled into view, opening ancestor rows/groups where needed. Handoff is delivered to both
 existing and newly created windows; it applies once after a matching tree arrives. Manual
 navigation or input cancels a pending handoff. It does not dispatch a plugin action or infer
-item identity from labels. Quick-view subscriptions close when the selected plugin changes. One profile-scoped selected item per plugin is
-shared between the main and quick surfaces through local-storage events and a host message
+item identity from labels. One profile-scoped selected item per plugin is
+shared between the person's views through local-storage events and a host message
 relay (hidden native WebKit views also refresh on focus/show). Collections map
 that stable ID into their own tree; an unavailable item has no visible selection there but
 does not clear the other surface's selection. Explicit clears propagate to both surfaces.
@@ -337,6 +331,37 @@ the manifest's asset map. The host bounds image bytes, checks supported image co
 rejects unsafe SVG content. Lucide names (current names and Lucide's aliases, which
 `src/ui/lib/lucide.ts` resolves) and Finder `app:`/`file:` icons are also supported.
 Assets cannot supply executable webview code.
+
+## Lines
+
+Lines are what plugins have for the person right now (capability `ui.lines`, `Line` in
+`shared/protocol.ts`, authoring in [plugins.md](plugins.md#lines)). A plugin pushes its whole set
+with a `lines` message whenever it changes; nothing polls.
+
+- **Host (`PluginProcess`).** `checkLines` keeps the lines that fit (limits in `LINE_LIMITS`,
+  long text cut) and logs the rest; `offeredLines` then drops buttons whose action isn't declared
+  or is declared `destructive`, and a `screen` the manifest lacks. That runs again when the
+  declarations change. `PluginInfo.lines` carries the result to every view, only while the plugin
+  runs: a restart or stop clears them.
+- **A button** is the view's `lineAction` request: the plugin's ordinary event with surface
+  `"lines"` and `{ rowId }`, accepted only while a current line offers that action (`check`), with
+  the same handoff preparation, journal entry and navigation routing as a screen's event. The
+  request returns the event's id, and the toast RPC carries the id of the event a toast answers,
+  so the view that pressed shows the answer on the line (`ui/lib/lines.ts`) instead of a toast.
+- **The sheet (`shared/lines.ts`, pure).** `sheetLines` filters by Settings → For You
+  (`PopoverSettings` in `settings.json` under `popover`: what shows overall and per plugin) and
+  orders by urgency, then the plugins' order, then each plugin's own. A `soon` line whose `at`
+  has passed counts as `late` (`urgencyNow`), by the clock of whoever draws it. `groupLines`
+  groups by urgency, by plugin or not at all.
+- **Where they show.** The menu bar popover; the number beside the menu bar icon (`menuBarCount`,
+  `tray.setTitle`, refreshed on every plugin change and every 30 s); "For you" on paired
+  devices (`#/_foryou` in `App.tsx`, the same sheet with larger targets, where a `leaves`
+  button's navigation opens the screen on that device); and `toolbelt_status` for agents,
+  read-only.
+- **In a view.** One line is open at a time, and its buttons show only while it's open. A
+  handled line stays where it was, with the toast's text and its button (Undo) for
+  `TOAST_BUTTON_MS`, until the view starts over: the popover opening again, or the page being
+  opened again. A `leaves` button doesn't handle the line; the plugin drops it when it's done.
 
 ## Action resolver
 
@@ -899,7 +924,7 @@ outline. Focus indicators wait for the keyboard: `lib/input-modality.ts` sets
 `html[data-input-modality]` to `keyboard` on a key press (not a modifier held alone), `pointer` on
 a click or tap, and `none` when a view is shown (window focus, the popover opening), and
 `index.css` hides rings and outlines unless it is `keyboard`, so focus placed by opening a window,
-dialog, popover or quick view draws nothing until a key is pressed. Text fields keep their focus
+dialog or popover draws nothing until a key is pressed. Text fields keep their focus
 border. The read-only terminal lets Tab, Esc and F6 leave and scrolls with the arrow and Page keys.
 
 
@@ -1006,7 +1031,7 @@ Settings sections share grouped-card and heading components across tabs, with st
 Plugins has Installed, History and (when development mode is available) Development tabs in the segmented style Agent Access uses; the last one is remembered (`toolbelt.plugins-tab`), and the `plugin-development` and `installed-plugins` Settings sections open those tabs (`installed-plugins:<id>`, used by a plugin's "needs an update" screen, also expands that plugin and scrolls to it). The Installed tab's Add plugin button, beside Check all, opens a dialog with the repository/tag form; a successful lookup closes it and opens the release review. History shows on the Mac only. Installed shows the time of the last full check (hidden when narrow), Check all and Add plugin, then search and filter chips with counts (All, Updates, Issues, Disabled, Local; chips with nothing to show are hidden). Each plugin is a compact row (icon, name, a status pill unless running, repository, version or installed → available, update status and the age of its last check, Update, its own check button and the action menu). Below a 36rem list width (a container query, so it follows the space the list has, not the window) the version and status replace the repository line, the status pill hides and Update is icon-only. Rows expand, several at once, into About-style Installed, Updates and Details sections (`components/about-section.tsx`); an expanded plugin becomes its own rounded block with space above and below. Keyboard: `/` focuses the search, ↓ moves from it to the first plugin, and Esc clears it or, when empty, leaves it for the content region so the next Esc closes Settings; on a plugin, ↑/↓ and Home/End move between plugins (↑ from the first returns to the search), → expands and ← collapses. While an action runs, the list's buttons stay focusable but `aria-disabled` (the shared lock ignores them, and the action menu doesn't open), and focus returns to where it was if the action's re-render dropped it. A plugin's own check is the manager's `checkUpdate` operation: it resolves only that plugin's release, refuses local archives and runs only when no other check is running, and it leaves the schedule's last full check and next check alone while replacing that plugin's line in the schedule's error. The sections separate identity, runtime status, the installed release, the future update-channel preference and available releases. The installed and available release channels are recorded independently from that preference; legacy records may omit them. Changing preferences clears stale availability, and installing a release preserves the existing update preference. Each plugin's Details have a collapsed Compatibility and details section (`src/bun/plugin-inspection.ts`): the installed manifest's ToolBelt, Bun, platform and protocol requirements checked against this host, required and optional capabilities marked by whether this host supports them, the SDK version the running plugin reported in its handshake, its declared `agent.access` (or that it declares none), data schema, what it provides, and when the installed and available releases were published and the installed version was installed. It reads only local state and never contacts GitHub or runs plugin code; release times come from the GitHub release when it is resolved, so older installations show them as not recorded. Each plugin's Details expose the last three timestamped activities, summarized by the latest one's kind (such as "Runtime failure"); recent check activities are retained in the registry across restarts. New check errors notify through a toast; opening Settings does not replay historical errors. Installed release metadata distinguishes resolved tags from explicitly requested tags; legacy unknown channels are labeled. Release review failures use toasts. Release reviews move and resize within the viewport with the opposite edge anchored and label approval as Install or Update; the global check button's tooltip shows the last check after 200 ms.
 Enable/disable and destructive removal live in a compact action menu. Checking only records availability, while Update opens the existing release approval flow. Reload uses the host’s prepare-aware restart path.
 Legal includes the app Privacy Policy and nested dependency notices. License notices include publisher repository links alongside exact published license files.
-Escape dismissal of the popover restores the application captured before activation; blur dismissal does not change focus. The popover window is larger than its visible panels (beside a shorter quick view or menu); a pointer-down whose target is that transparent background (the root box, `#root`, body or html) dismisses like Escape.
+Escape dismissal of the popover restores the application captured before activation; blur dismissal does not change focus. The popover window can be larger than its panel while it catches up with the content; a pointer-down whose target is that transparent background (the root box, `#root`, body or html) dismisses like Escape.
 Closing Settings restores a valid prior plugin route, otherwise a remembered installed plugin or the first installed plugin.
 Appearance is one Theme gallery with the Light/Dark/System scheme control beside its title; each theme previews only in the colors ToolBelt shows now (the `dark` class on the root), and the chosen card uses the `selected` tint. Legal notices filter live and highlight matches with the shared warm amber search style; links open the package license file in the default browser.
 About includes build version/source commit and dependency license acknowledgments generated from installed packages at UI build time.
@@ -1022,7 +1047,7 @@ About panel, using the bundle icon and version metadata.
 
 App and installed-plugin cards always offer a manual release guide. Failed checks show a neutral recovery card explaining possible GitHub request limits without claiming a newer version exists. App guidance covers DMG replacement and retained profile data. Plugin guidance opens the owning repository’s stable/prerelease releases and accepts an explicit tag for the existing verified review/approval flow; it still requires GitHub access and never installs downloaded archives directly. Cached availability is labeled as previously found after check errors.
 
-Popover quit confirmation first removes the quick view and its exit snapshots and fades the menu out (inert), waits for compact native layout, then opens in the menu's place: mounted inside the popover at the menu's top-left and width, without an overlay or blur. A click outside it dismisses the whole popover rather than only the dialog, so the menu does not reappear while the popover fades out. Main-window confirmation retains its normal layout.
+Popover quit confirmation first fades the sheet out (inert), waits for the native window to have room for it, then opens in the sheet's place: mounted inside the popover at its top-left and width, without an overlay or blur. A click outside it dismisses the whole popover rather than only the dialog, so the menu does not reappear while the popover fades out. Main-window confirmation retains its normal layout.
 
 Release lookups share a profile-scoped public metadata client (`github-metadata.ts`). Its
 bounded cache in `cache/github-metadata.json` retains successful JSON, ETags and validation

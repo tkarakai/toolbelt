@@ -68,6 +68,8 @@ import { appVariant } from "../shared/variant";
 import { RemoteAccess } from "./remote-access";
 import { buildIdOf, remoteSender } from "./remote-server";
 import { REMOTE_DEFAULT_PORT } from "../shared/remote";
+import { menuBarCount, popoverSettings } from "../shared/lines";
+import { POPOVER_MAX_HEIGHT } from "../shared/popover";
 import { createAgentInterface, declaredAccess } from "./agent";
 import { ViewStore } from "./views";
 import { KeychainBackend, SecretStore, profileKey } from "./secrets";
@@ -79,10 +81,8 @@ import pkg from "../../package.json" with { type: "json" };
 process.on("uncaughtException", (error) => console.error("uncaught:", error));
 process.on("unhandledRejection", (error) => console.error("unhandled rejection:", error));
 
-/** Last requested list geometry, reused when the native popover is shown again. */
+/** The popover's last requested content height, reused when it's shown again. */
 let listHeight = 520;
-let popoverDetails = false;
-let popoverAnchorTop = 0;
 const channel = await Updater.localInfo.channel();
 const variant = appVariant(channel === "dev");
 /** This app's own profile: where it keeps the person's plugins without TOOLBELT_CONFIG_DIR. */
@@ -310,6 +310,12 @@ const voice = new VoiceRoutes<View>(host, {
 function treeFor<T>(view: View, tree: T): T {
   return remoteViews.has(view) ? forDevice(tree) : tree;
 }
+/** Registers ToolBelt as the foreground application before a plugin's action hands focus to another app (`handoffActions`). */
+async function prepareHandoff(plugin: string, action: string) {
+  if (!win || !host.list().find((p) => p.manifest.id === plugin)?.manifest.handoffActions?.includes(action)) return;
+  await win.activate();
+  prepareAppHandoff();
+}
 function actorOf(view: View): PersonActor {
   if (remoteViews.has(view)) {
     const device = remoteDevices.get(view);
@@ -346,12 +352,9 @@ function requestHandlers(view: () => View): RequestHandlers {
           pendingWindowNavigation = null;
           return navigation;
         },
-        popoverLayout: ({ height, details, anchorTop, reserveHeight }) => {
-          listHeight = Number.isFinite(height) ? Math.max(120, Math.min(520, height)) : 520;
-          popoverDetails = details === true;
-          popoverAnchorTop = Number.isFinite(anchorTop) ? Math.max(0, Math.min(520, anchorTop)) : 0;
-          return layoutNativePopover(tray, popover, listHeight, popoverDetails, popoverAnchorTop,
-            Number.isFinite(reserveHeight) ? Math.max(0, reserveHeight!) : 0);
+        popoverLayout: ({ height }) => {
+          listHeight = Number.isFinite(height) ? Math.max(120, Math.min(POPOVER_MAX_HEIGHT, height)) : 520;
+          return layoutNativePopover(tray, popover, listHeight);
         },
         pluginManager: (request) => manager.handle(request),
         pluginAsset: ({ reference }) => pluginAsset(packages, reference),
@@ -374,19 +377,16 @@ function requestHandlers(view: () => View): RequestHandlers {
             throw new Error(
               "ToolBelt is preparing to update; plugin actions are temporarily deferred",
             );
-          // Register ToolBelt as the foreground application before handing focus away.
-          if (
-            host
-              .list()
-              .find((p) => p.manifest.id === plugin)
-              ?.manifest.handoffActions?.includes(name) &&
-            win
-          ) {
-            await win.activate();
-            prepareAppHandoff();
-          }
+          await prepareHandoff(plugin, name);
           eventViews.record(host.event(plugin, surface, name, payload, actorOf(view())), view());
           return true;
+        },
+        lineAction: async ({ plugin, line, action }) => {
+          if (packages.upgradingHost) throw new Error("ToolBelt is preparing to update; plugin actions are temporarily deferred");
+          await prepareHandoff(plugin, action);
+          const event = host.event(plugin, "lines", action, { rowId: line }, actorOf(view()));
+          eventViews.record(event, view());
+          return { event };
         },
         voiceStart: (params) => voice.start(view(), actorOf(view()), params),
         openUrl: ({ url }) =>
@@ -409,7 +409,15 @@ function requestHandlers(view: () => View): RequestHandlers {
           theme: settings.theme,
           mode: settings.mode,
           badgePlugins: settings.remote.badgePlugins,
+          popover: settings.popover,
         }),
+        setPopover: (changes) => {
+          settings = { ...settings, popover: popoverSettings({ ...settings.popover, ...changes }) };
+          saveSettings(settings);
+          views.forEach((v) => v.send.settingsChanged({}));
+          showTrayCount();
+          return true;
+        },
         remoteAccess: (request) => remoteAccess.handle(request),
         agents: (request) => agents.handle(request),
         // Paired devices see history later (plans/history.md): the Mac's window only for now.
@@ -503,7 +511,10 @@ function releaseView(rpc: View) {
 }
 
 host.subscribe({
-  plugins: (list) => views.forEach((v) => v.send.plugins(list)),
+  plugins: (list) => {
+    views.forEach((v) => v.send.plugins(list));
+    showTrayCount();
+  },
   // People's screens show the person's instance; agent instances are the agent interface's.
   tree: (plugin, surface, tree, instance) => {
     if (instance === PERSON) views.forEach((v) => v.send.tree({ plugin, surface, tree: treeFor(v, tree) }));
@@ -512,7 +523,7 @@ host.subscribe({
   // clipboard text and navigation never (the agent gets them in its result).
   toast: (plugin, text, tone, action, event) => {
     const route = agents.routing.toast(event);
-    if (route.show) views.forEach((v) => v.send.toast({ plugin, text, tone, action, ...(route.source ? { source: route.source } : {}) }));
+    if (route.show) views.forEach((v) => v.send.toast({ plugin, text, tone, action, ...(route.source ? { source: route.source } : {}), ...(event ? { event: event.id } : {}) }));
   },
   clipboard: (_plugin, text, event) => {
     if (agents.routing.clipboard(event)) Utils.clipboardWriteText(text);
@@ -674,7 +685,7 @@ function showPopover() {
   if (!popover.isVisible()) restorePopoverApplication = captureFrontApplication();
   clearTimeout(hideTimer);
   hideTimer = undefined;
-  layoutNativePopover(tray, popover, listHeight, popoverDetails, popoverAnchorTop);
+  layoutNativePopover(tray, popover, listHeight);
   popover.show();
   popover.activate();
   setTrayHighlighted(true);
@@ -718,6 +729,17 @@ tray.on("tray-clicked", () => togglePopover());
 popover.on("blur", () => {
   if (Date.now() - popoverShownAt > 150) hidePopover();
 });
+
+// The number beside the menu bar icon: lines waiting on the person (Settings → Popover).
+let trayCount = 0;
+function showTrayCount() {
+  const count = menuBarCount(host.list(), settings.popover, Date.now());
+  if (count === trayCount) return;
+  trayCount = count;
+  tray.setTitle(count ? String(count) : "");
+}
+// A coming line turns late by the clock, with no message from its plugin.
+setInterval(showTrayCount, 30_000);
 
 // ── updates (official builds only; src/bun/updater.ts) ───────────────────
 // Available updates use a neutral badge drawn for the menu bar’s current shade.
@@ -1076,6 +1098,7 @@ if (
         trayHighlighted: trayHighlighted(),
         trayTemplate: trayTemplate(),
         trayAlert,
+        trayCount,
         update: updater.state(),
         development: development.state(),
         remote: remoteAccess.state(),
@@ -1088,7 +1111,7 @@ if (
         dock: Utils.isDockIconVisible(),
         plugins: host
           .list()
-          .map((p) => ({ id: p.manifest.id, state: p.state, badge: p.badge })),
+          .map((p) => ({ id: p.manifest.id, state: p.state, badge: p.badge, lines: p.lines?.length ?? 0 })),
       });
     },
   });

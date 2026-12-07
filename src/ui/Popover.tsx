@@ -1,439 +1,292 @@
-import { SharedSelectionProvider, readSharedSelection, refreshSharedSelection } from "./lib/shared-selection";
-import { captureQuickViewExit, QuickViewClosing, quickViewOrigin, type QuickViewExit } from "./QuickViewTransition";
-import { selectedPaneItem, paneBookmark, restorePaneFocus, pointerTracker, type PaneBookmark } from "./lib/pane-navigation";
-import { usePluginDrag } from "./lib/use-plugin-drag";
-import { FocusRescue, TabbableControls, overlayOpen } from "./lib/keyboard";
-// The menu-bar tool list stays visible beside the selected plugin's quick view.
-// ↑/↓ and plugin hotkeys select; Enter opens the window; Escape closes.
+// The menu bar popover: one sheet of the lines plugins have for the person (`ui.lines`,
+// components/lines-sheet.tsx), most pressing first, over a row of tool icons that open each tool
+// in the window. ↑/↓ move through the lines, ↵ opens one and then presses its main button,
+// ⌘G regroups, ⌘O opens the window, a tool's letter and ↵ open that tool, Escape closes.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Box, ChevronLeft, ChevronRight, FlaskConical, Maximize2, Power, Settings } from "lucide-react";
+import { ArrowUpRight, Box, FlaskConical, Keyboard, ListTree, Power, Settings, SlidersHorizontal } from "lucide-react";
 import { pillClass } from "@/renderer/colors";
 import { defaultScreen, floatingOnly } from "../shared/protocol";
-import { popoverLayout, type PopoverLayout } from "../shared/popover";
+import { POPOVER_DEFAULTS, pressing, type PopoverSettings, type SheetLine } from "../shared/lines";
+import { POPOVER_MAX_HEIGHT, POPOVER_WIDTH } from "../shared/popover";
 import { assignLetters } from "../shared/letters";
 import type { PluginInfo } from "../shared/rpc";
 import { Icon } from "@/lib/icon";
 import { resetInputModality } from "@/lib/input-modality";
-import { rpc, sendEvent, useDevelopment, usePlugins, usePopoverHiding, usePopoverShown, useSettings, useSurface } from "@/lib/store";
-import { SurfaceContext, isTyping, usePersisted } from "@/lib/uistate";
+import { FocusRescue, TabbableControls, overlayOpen } from "./lib/keyboard";
+import { resetLines } from "@/lib/lines";
+import { lineTransport } from "@/lib/line-transport";
+import { rpc, useDevelopment, usePlugins, usePopoverHiding, usePopoverShown, useSettings } from "@/lib/store";
+import { isTyping } from "@/lib/uistate";
 import { Dot } from "@/renderer/Render";
-import { SafeRender as Render } from "@/renderer/SafeRender";
-import { Badge } from "@/components/ui/badge";
+import { Count, LinesSheet, useSheet, type LinesSheetHandle } from "@/components/lines-sheet";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { KeyHint } from "@/components/key-hint";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ShortcutTooltip } from "@/components/shortcut-tooltip";
 import { cn } from "@/lib/utils";
 import { QuitDialog, askQuit } from "./QuitDialog";
 import { PopoverUpdateRow, UpdateIndicator, useAnyUpdateAvailable, useUpdateState } from "./Updates";
 
 const native = (window as { __electrobunWebviewId?: number }).__electrobunWebviewId !== undefined && location.hash === "#popover";
 const panelStyle = "flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border bg-popover/95 text-popover-foreground shadow-xl backdrop-blur-xl";
+const GROUPS: { id: PopoverSettings["group"]; label: string }[] = [{ id: "urgency", label: "By urgency" }, { id: "tool", label: "By tool" }, { id: "none", label: "One list" }];
+/** Tool icons the row holds before the rest fold into "+N". */
+const DOCK_MAX = 10;
 
 export default function Popover() {
-    const all = usePlugins();
-    // Floating plugins without screens belong with the screens they float over, not here.
-    const plugins = useMemo(() => all.filter(p => !floatingOnly(p.manifest)), [all]);
-    const drag = usePluginDrag(plugins.map(p => p.manifest.id));
-    const development = useUpdateState()?.channel === "dev";
-    const pluginDevelopment = useDevelopment();
-    const [settings] = useSettings();
-    const updatesAvailable = useAnyUpdateAvailable();
-    const [selected, setSelected] = usePersisted<string | null>("toolbelt.popoverPlugin", null);
-    const [updatePanelOpen, setUpdatePanelOpen] = useState(false);
-    const [quitRequested, setQuitRequested] = useState(false);
-    const [quitLayoutReady, setQuitLayoutReady] = useState(false);
-    const prepareQuit = useCallback((open: boolean) => {
-        setQuitRequested(open);
-        setQuitLayoutReady(false);
-        if (open) { setExits([]); setActivePane("menu"); }
-    }, []);
-    const [controlFocused, setControlFocused] = useState(false);
-    const [activePane, setActivePane] = useState<"menu" | "detail">("menu");
-    const detailMemory = useRef(new Map<string, PaneBookmark>());
-    const lastCollection = useRef(new Map<string, string>());
-    const mouseNavigation = useRef(false);
-    const [pointerMoved] = useState(pointerTracker);
-    const pointer = useRef<{ x: number; y: number } | null>(null);
-    const current = plugins.find(p => p.manifest.id === selected) ?? plugins[0];
-    const active = current ? plugins.indexOf(current) : -1;
-    const [shown, setShown] = useState({ n: 0, closing: false });
-    const [revealReady, setRevealReady] = useState(false);
-    const [exits, setExits] = useState<QuickViewExit[]>([]);
-    const [placedPlugin, setPlacedPlugin] = useState<string | null>(null);
-    const exitNow = useRef<() => void>(() => {});
-    const pendingFocus = useRef(false);
-    const entered = useRef("");
-    const box = useRef<HTMLDivElement>(null);
-    const menu = useRef<HTMLElement>(null);
-    const detail = useRef<HTMLElement>(null);
-    const [layout, setLayout] = useState<PopoverLayout>({ x: 0, y: 0, width: 754, height: 520, menuWidth: 380, menuHeight: 520, detailWidth: 380, detailTop: 0, detailHeight: 520, overlap: 6, side: "left" });
-    usePopoverShown(useCallback(() => {
-        // Opened by the shortcut or a click elsewhere: no focus ring until a key is pressed here.
-        resetInputModality();
-        refreshSharedSelection();
-        setActivePane("menu");
-        mouseNavigation.current = false;
-        setRevealReady(false);
-        setExits([]);
-        setPlacedPlugin(null);
-        pendingFocus.current = false;
-        entered.current = "";
-        setShown(s => ({ n: s.n + 1, closing: false }));
-        window.focus();
-        menu.current?.focus({ preventScroll: true });
-    }, []));
-    usePopoverHiding(useCallback(() => {
-        exitNow.current();
-        pendingFocus.current = false;
-        setShown(s => ({ ...s, closing: true }));
-    }, []));
-    // Hidden WKWebViews can advance animation clocks before the compositor presents
-    // their first frame. Hold the initial pose until two visible animation frames.
-    useLayoutEffect(() => {
-        const element = box.current;
-        if (!element || shown.closing) return;
-        const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-        const animation = element.animate([
-            { opacity: 0, transform: "scale(.95)" },
-            { opacity: 1, transform: "scale(1)" },
-        ], { duration: reduced ? 1 : 200, easing: "cubic-bezier(.16,1,.3,1)", fill: "both" });
-        animation.pause();
-        let second = 0;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const first = requestAnimationFrame(() => {
-            second = requestAnimationFrame(() => {
-                animation.play();
-                timer = setTimeout(() => setRevealReady(true), 200);
-            });
-        });
-        return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); clearTimeout(timer); animation.cancel(); };
-    }, [shown.n, shown.closing]);
-    const letters = useMemo(() => assignLetters(plugins.map(p => ({ id: p.manifest.id, name: p.manifest.name }))), [plugins]);
-    const hasDetails = !!current?.manifest.quickView;
-    const showDetails = hasDetails && revealReady && !shown.closing && !quitRequested;
-    // Reserve the submenu geometry before first paint; the delayed reveal only
-    // adds the panel, without resizing or moving the already-visible menu.
-    const needsPanelSpace = !quitRequested && ((hasDetails && !shown.closing) || exits.length > 0);
-    const reserveHeight = quitRequested ? 0 : Math.max(0, ...exits.map(exit => exit.layout.height));
-    const panelVisible = showDetails && placedPlugin === current?.manifest.id && layout.detailWidth > 0;
-    exitNow.current = () => {
-        if (!detail.current) return;
-        const snapshot = captureQuickViewExit(detail.current, layout);
-        setExits(previous => [...previous.slice(-1), snapshot]);
-    };
-    useLayoutEffect(() => {
-        const el = menu.current;
-        if (!el) return;
-        let live = true;
-        let last = "";
-        const report = () => {
-            const list = el.querySelector<HTMLElement>("[data-plugin-list]");
-            // Measure the list's natural capped height even while the native window is
-            // still compact from an empty list or a plugin without a quick view.
-            const extra = list ? Math.max(0, Math.min(list.scrollHeight, parseFloat(getComputedStyle(list).maxHeight)) - list.clientHeight) : 0;
-            const height = el.scrollHeight + extra + 2;
-            const width = box.current?.parentElement?.clientWidth || window.innerWidth;
-            const availableHeight = window.innerHeight;
-            const row = el.querySelector<HTMLElement>(`[data-index="${active}"]`);
-            const scale = el.offsetHeight ? el.getBoundingClientRect().height / el.offsetHeight : 1;
-            const anchorTop = row ? Math.round((row.getBoundingClientRect().top - el.getBoundingClientRect().top) / (scale || 1)) : 0;
-            if (el.querySelector("[data-plugin-dragging]")) return;
-            const signature = `${height}:${width}:${availableHeight}:${anchorTop}`;
-            if (signature === last) return;
-            last = signature;
-            if (native) {
-                void rpc.request.popoverLayout({ height, details: needsPanelSpace, anchorTop, reserveHeight }).then(next => {
-                    if (live) { setLayout(next); setPlacedPlugin(current?.manifest.id ?? null); if (quitRequested) setQuitLayoutReady(true); }
-                });
-            } else {
-                setLayout(popoverLayout({ x: 0, y: 0, width: 0, height: 0 }, {
-                    bounds: { height: availableHeight }, workArea: { x: 0, y: 0, width, height: availableHeight },
-                }, height, needsPanelSpace, anchorTop, reserveHeight));
-                setPlacedPlugin(current?.manifest.id ?? null);
-                if (quitRequested) setQuitLayoutReady(true);
-            }
-        };
-        report();
-        let frame = 0;
-        const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(report); };
-        el.addEventListener("scroll", schedule, true);
-        const observer = new ResizeObserver(report);
-        observer.observe(el);
-        if (box.current?.parentElement) observer.observe(box.current.parentElement);
-        window.addEventListener("resize", report);
-        return () => { live = false; cancelAnimationFrame(frame); el.removeEventListener("scroll", schedule, true); observer.disconnect(); window.removeEventListener("resize", report); };
-    }, [needsPanelSpace, reserveHeight, shown.n, active, current?.manifest.id, quitRequested]);
-    useLayoutEffect(() => { menu.current?.focus({ preventScroll: true }); }, [shown.n]);
-    // The window is wider and taller than what it shows (beside a short quick view, under a short
-    // menu). A click on that transparent part closes the popover, like a click anywhere else.
-    useEffect(() => {
-        const onPointerDown = (event: PointerEvent) => {
-            const target = event.target;
-            if (target === box.current || target === document.documentElement || target === document.body
-                || target === document.getElementById("root")) rpc.send.hidePopover({});
-        };
-        document.addEventListener("pointerdown", onPointerDown, true);
-        return () => document.removeEventListener("pointerdown", onPointerDown, true);
-    }, []);
-    useEffect(() => {
-        menu.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
-    }, [active]);
-    useEffect(() => {
-        if (current && selected !== current.manifest.id) setSelected(current.manifest.id);
-        if (!hasDetails) {
-            setActivePane("menu");
-            if (activePane === "detail") menu.current?.focus({ preventScroll: true });
-        }
-    }, [current?.manifest.id, hasDetails, selected, setSelected, activePane]);
-    const focusDetails = useCallback(() => {
-        if (!current?.manifest.quickView) return;
-        if (!detail.current) { pendingFocus.current = true; return; }
-        setActivePane("detail");
-        if (detail.current.querySelector("[data-quick-content][aria-busy=true]")) detail.current.focus({ preventScroll: true });
-        else restorePaneFocus(detail.current, detailMemory.current.get(current.manifest.id));
-    }, [current?.manifest.id]);
-    useEffect(() => {
-        const pane = detail.current;
-        if (!pane || activePane !== "detail") return;
-        // A selected plugin may still be loading its first tree when the user enters it.
-        const observer = new MutationObserver(() => {
-            if (document.activeElement === pane || document.activeElement === document.body) focusDetails();
-        });
-        observer.observe(pane, { childList: true, subtree: true });
-        if (document.activeElement === pane || document.activeElement === document.body) focusDetails();
-        return () => observer.disconnect();
-    }, [activePane, current?.manifest.id, focusDetails]);
-    useLayoutEffect(() => {
-        const pane = detail.current;
-        if (!pane || !panelVisible) return;
-        const row = menu.current?.querySelector<HTMLElement>(`[data-index="${active}"]`);
-        const top = row && menu.current ? row.offsetTop - (menu.current.querySelector<HTMLElement>("[data-plugin-list]")?.scrollTop ?? 0) : layout.detailTop;
-        pane.style.transformOrigin = quickViewOrigin(layout.side, top + (row?.offsetHeight ?? 52) / 2, layout.detailTop, layout.detailHeight);
-        const key = `${shown.n}:${current?.manifest.id}`;
-        if (entered.current !== key) {
-            entered.current = key;
-            const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-            const towardItem = layout.side === "left" ? 12 : -12;
-            const animation = pane.animate([
-                { opacity: 0, transform: `translateX(${towardItem}px)`, offset: 0 },
-                { opacity: 1, transform: `translateX(${-Math.sign(towardItem)}px)`, offset: .8 },
-                { opacity: 1, transform: "translateX(0)", offset: 1 },
-            ], { duration: reduced ? 1 : 200, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" });
-            animation.pause();
-            requestAnimationFrame(() => requestAnimationFrame(() => {
-                if (pane.isConnected) animation.play();
-                else animation.cancel();
-            }));
-        }
-        if (pendingFocus.current) { pendingFocus.current = false; focusDetails(); }
-    }, [panelVisible, current?.manifest.id, shown.n, layout, active, focusDetails]);
-    const select = (index: number) => {
-        if (plugins[index]?.manifest.id !== current?.manifest.id) exitNow.current();
-        pendingFocus.current = false;
-        setSelected(plugins[index]?.manifest.id ?? null);
-        setActivePane("menu");
-        menu.current?.focus({ preventScroll: true });
-    };
-    const pick = useCallback((plugin: PluginInfo) => rpc.send.showWindow({ plugin: plugin.manifest.id, screen: defaultScreen(plugin.manifest),
-        selection: readSharedSelection(plugin.manifest.id) ?? undefined }), []);
-    const openQuick = useCallback(() => {
-        if (current) rpc.send.showWindow({ plugin: current.manifest.id, screen: defaultScreen(current.manifest),
-            selection: selectedPaneItem(detail.current, lastCollection.current.get(current.manifest.id)) ?? readSharedSelection(current.manifest.id) ?? undefined });
-    }, [current]);
-    useEffect(() => {
-        const onKey = (event: KeyboardEvent) => {
-            if (overlayOpen()) return;
-            const inDetails = detail.current?.contains(event.target as Node);
-            const consume = () => { mouseNavigation.current = false; event.preventDefault(); event.stopImmediatePropagation(); };
-            if (menu.current?.querySelector("[data-plugin-dragging]")) {
-                // Let the drag handler cancel on Escape before the popover can close.
-                if (event.key !== "Escape") consume();
-                return;
-            }
-            mouseNavigation.current = false;
-            if (box.current) box.current.dataset.pointerNavigation = "false";
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey || event.altKey)) { consume(); return; }
-            if (isTyping(event)) return;
-            const towardDetails = layout.side === "left" ? "ArrowLeft" : "ArrowRight";
-            const towardMenu = layout.side === "left" ? "ArrowRight" : "ArrowLeft";
-            if (event.key === "Escape") {
-                consume();
-                if (inDetails || activePane === "detail") { setActivePane("menu"); menu.current?.focus({ preventScroll: true }); }
-                else rpc.send.hidePopover({});
-                return;
-            }
-            if (inDetails || activePane === "detail") {
-                if (event.key === towardMenu) { consume(); setActivePane("menu"); menu.current?.focus({ preventScroll: true }); }
-                else if (event.key === "Enter" && current && !(event.target as HTMLElement).closest("button, a, [role=switch], [role=checkbox]")) {
-                    consume();
-                    openQuick();
-                }
-                return;
-            }
-            if (event.key === "Tab") return;
-            const controls = Array.from(menu.current?.querySelectorAll<HTMLButtonElement>("[data-update-notice], [data-plugin-sort], [data-footer-control]") ?? []);
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                const from = controls.indexOf(event.target as HTMLButtonElement);
-                const index = from >= 0 ? from : controls.findIndex(button => button.dataset.pluginSort === current?.manifest.id);
-                const next = controls[index + (event.key === "ArrowDown" ? 1 : -1)];
-                if (next) { consume(); next.focus({ preventScroll: true }); return; }
-            }
-            if ((event.target as HTMLElement).closest("button:not([data-plugin-sort])")) return;
-            if (event.key === towardDetails) { consume(); focusDetails(); return; }
-            if (event.key === towardMenu) { consume(); return; }
-            // Footer controls retain their normal Enter/Space behavior.
-            if ((event.target as HTMLElement).closest("button") && !(event.target as HTMLElement).closest("[data-plugin-sort]")) return;
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                consume(); select(Math.max(0, Math.min(plugins.length - 1, active + (event.key === "ArrowDown" ? 1 : -1))));
-            } else if (event.key === "Enter" && current) { consume(); pick(current); }
-            else if (!event.metaKey && !event.ctrlKey && !event.altKey) {
-                const byLetter = plugins.find(p => letters.get(p.manifest.id) === event.key.toLowerCase());
-                const n = Number(event.key);
-                if (byLetter) { consume(); select(plugins.indexOf(byLetter)); }
-                else if (n >= 1 && n <= 9 && plugins[n - 1]) { consume(); select(n - 1); }
-            }
-        };
-        // Capture before quick-view tables' global shortcuts so the main list owns its keys.
-        window.addEventListener("keydown", onKey, true);
-        return () => window.removeEventListener("keydown", onKey, true);
-    }, [current, plugins, active, pick, letters, layout.side, activePane, focusDetails, openQuick]);
-    const SideChevron = layout.side === "left" ? ChevronLeft : ChevronRight;
-    const menuLeft = layout.side === "left" ? layout.width - layout.menuWidth : 0;
-    return (
-        <div key={shown.n} ref={box} data-pointer-navigation="false"
-            onPointerDownCapture={() => {
-                mouseNavigation.current = true;
-                if (box.current) box.current.dataset.pointerNavigation = "true";
-            }}
-            onPointerMoveCapture={event => {
-                const previous = pointer.current;
-                if (!previous || previous.x !== event.clientX || previous.y !== event.clientY) {
-                    mouseNavigation.current = true;
-                    if (box.current) box.current.dataset.pointerNavigation = "true";
-                }
-                pointer.current = { x: event.clientX, y: event.clientY };
-            }}
-            style={{ width: layout.width, height: layout.height, maxWidth: "100%", marginLeft: layout.side === "left" ? "auto" : 0 }}
-            className={cn("relative",
-                shown.closing ? "animate-out fade-out-0 zoom-out-95 fill-mode-forwards duration-150" : "")}>
-            <section ref={menu} tabIndex={-1} aria-label="Plugins" data-keyboard-pane="menu" data-keyboard-active={activePane === "menu"}
-                onFocusCapture={event => { setActivePane("menu"); setControlFocused(!!(event.target as HTMLElement).closest("button:not([data-plugin-sort])")); }}
-                inert={quitRequested}
-                style={{ minHeight: updatePanelOpen || quitRequested ? 300 : undefined, width: layout.menuWidth, maxHeight: layout.menuHeight, left: menuLeft }}
-                className={cn(panelStyle, "absolute top-0 z-10 outline-none transition-opacity ease-out motion-reduce:transition-none",
-                    quitRequested ? "opacity-0 duration-150" : "duration-200")}>
-					<div className="flex shrink-0 items-center gap-2 px-4 pt-3.5 pb-2">
-						<span className="text-sm font-semibold">{development ? "ToolBelt Dev" : "ToolBelt"}</span>
-						{pluginDevelopment?.active ? <span title={`Plugin development profile ${pluginDevelopment.profile}${pluginDevelopment.sandbox ? " (sandbox)" : ""}`} className={cn("inline-flex max-w-40 items-center gap-1 truncate rounded-full px-1.5 py-0.5 text-[11px] font-medium", pillClass("warning"))}><FlaskConical className="size-3 shrink-0" /><span className="truncate font-mono">{pluginDevelopment.profile}</span>{pluginDevelopment.sandbox && <span className="shrink-0">· sandbox</span>}</span>
-							: pluginDevelopment?.sandbox && <span title="Sandbox: plugins use fakes, not real software or services" className={cn("inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium", pillClass("warning"))}><Box className="size-3 shrink-0" />sandbox</span>}
-						{settings && <button className="inline-flex rounded-sm focus-visible:ring-2 focus-visible:ring-ring [&_kbd]:transition-colors [&_kbd]:duration-200 [&:hover_kbd]:bg-foreground/15" title="Configure popover shortcut" onClick={() => rpc.send.showWindow({ plugin: "toolbelt", screen: "keyboard-shortcut" })}><Kbd>{settings.shortcutLabel}</Kbd></button>}
-                        <PopoverUpdateRow onPanelChange={setUpdatePanelOpen} />
-					</div>
-					{/* Six rows, then it scrolls (without a scroll bar). */}
-					<div {...drag} data-plugin-list className="no-scrollbar max-h-[calc(6*3.25rem+0.5rem)] min-h-0 overflow-auto px-2 pb-2">
-						{plugins.map((p, i) => (
-							<button
-								key={p.manifest.id}
-								data-plugin-sort={p.manifest.id}
-                                style={{ touchAction: "none", userSelect: "none" }}
-                                data-index={i}
-								data-active={i === active && !controlFocused}
-								onMouseEnter={(e) => { if (mouseNavigation.current && pointerMoved(e)) select(i); }}
-                                onMouseMove={(e) => { if (mouseNavigation.current && pointerMoved(e) && (activePane !== "menu" || selected !== p.manifest.id)) select(i); }}
-                                tabIndex={i === active ? 0 : -1}
-                                aria-current={i === active && !controlFocused ? "true" : undefined}
-                                onFocus={() => { if (selected !== p.manifest.id) select(i); }}
-								onClick={() => pick(p)}
-								className="group flex h-13 w-full items-center gap-3 rounded-lg px-2.5 text-left outline-none data-[active=true]:bg-selected data-[active=true]:text-selected-foreground"
-							>
-								<div className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-background text-foreground">
-									<Icon name={p.manifest.icon} className="size-4" />
-								</div>
-								<div className="min-w-0 flex-1">
-									<div className="flex items-center gap-2 text-sm font-medium">
-										<span className="truncate">{p.manifest.name}</span>
-										{p.state !== "running" && <Dot tone={p.state === "crashed" ? "danger" : "warning"} />}
-									</div>
-									<div className="truncate text-xs text-muted-foreground">{p.manifest.description}</div>
-								</div>
-								{p.badge !== null && (
-									<Badge variant="secondary" className="tabular-nums">
-										{p.badge}
-									</Badge>
-								)}
-								{letters.has(p.manifest.id) && (
-									<Kbd className="uppercase group-data-[active=true]:bg-selected-foreground/15 group-data-[active=true]:text-selected-foreground" title={`${letters.get(p.manifest.id)!.toUpperCase()} selects ${p.manifest.name}`}>
-										{letters.get(p.manifest.id)}
-									</Kbd>
-								)}
-								{p.manifest.quickView && <SideChevron className={cn("size-4 text-muted-foreground/50", i === active && "text-selected-foreground")} />}
-							</button>
-						))}
-					</div>
-					<div className="flex shrink-0 flex-wrap items-center gap-1 border-t px-2 py-1.5">
-						<Button data-footer-control variant="ghost" size="sm" className="relative" title="Settings" aria-label="Settings" aria-keyshortcuts="Meta+," onClick={() => rpc.send.showWindow({ plugin: "toolbelt" })}><span className="relative inline-flex size-4 shrink-0"><Settings className="size-4"/>{updatesAvailable && <UpdateIndicator className="absolute -right-1 -top-1"/>}</span><KeyHint keys="⌘," /></Button>
-                        <Button data-footer-control variant="ghost" size="sm" className="ml-auto text-muted-foreground" aria-keyshortcuts="Meta+Q" onClick={askQuit}>
-							<Power />
-							Quit
-							<KeyHint keys="⌘Q" />
+	const all = usePlugins();
+	// Floating plugins without screens have no place in the window's tools, so none in the row.
+	const tools = useMemo(() => all.filter((p) => !floatingOnly(p.manifest)), [all]);
+	const development = useUpdateState()?.channel === "dev";
+	const pluginDevelopment = useDevelopment();
+	const [settings] = useSettings();
+	const popover = settings?.popover ?? POPOVER_DEFAULTS;
+	const updatesAvailable = useAnyUpdateAvailable();
+	// ⌘G regroups for now; the popover opens grouped as Settings says.
+	const [regrouped, setRegrouped] = useState<PopoverSettings["group"] | null>(null);
+	const group = regrouped ?? popover.group;
+	const sheet = useSheet(all, popover, group);
+	const [shown, setShown] = useState({ n: 0, closing: false });
+	const [overlay, setOverlay] = useState(false);
+	const [quitRequested, setQuitRequested] = useState(false);
+	// The confirmation opens once the window has room for it.
+	const [quitRoom, setQuitRoom] = useState(false);
+	const prepareQuit = useCallback((open: boolean) => { setQuitRequested(open); setQuitRoom(false); }, []);
+	const [enterHint, setEnterHint] = useState<string | null>(null);
+	const [height, setHeight] = useState(520);
+	const box = useRef<HTMLDivElement>(null);
+	const panel = useRef<HTMLElement>(null);
+	const lines = useRef<LinesSheetHandle>(null);
+
+	usePopoverShown(useCallback(() => {
+		// Opened by the shortcut or a click elsewhere: no focus ring until a key is pressed here.
+		resetInputModality();
+		resetLines();
+		setRegrouped(null);
+		setShown((s) => ({ n: s.n + 1, closing: false }));
+		window.focus();
+		panel.current?.focus({ preventScroll: true });
+	}, []));
+	usePopoverHiding(useCallback(() => setShown((s) => ({ ...s, closing: true })), []));
+	// Hidden WKWebViews can advance animation clocks before the compositor presents
+	// their first frame. Hold the initial pose until two visible animation frames.
+	useLayoutEffect(() => {
+		const element = box.current;
+		if (!element || shown.closing) return;
+		const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+		const animation = element.animate([
+			{ opacity: 0, transform: "scale(.95)" },
+			{ opacity: 1, transform: "scale(1)" },
+		], { duration: reduced ? 1 : 200, easing: "cubic-bezier(.16,1,.3,1)", fill: "both" });
+		animation.pause();
+		let second = 0;
+		const first = requestAnimationFrame(() => { second = requestAnimationFrame(() => animation.play()); });
+		return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); animation.cancel(); };
+	}, [shown.n, shown.closing]);
+	useLayoutEffect(() => { panel.current?.focus({ preventScroll: true }); }, [shown.n]);
+
+	// The native window is as tall as the panel's content (the sheet scrolls past the limit).
+	useLayoutEffect(() => {
+		const el = panel.current;
+		if (!el) return;
+		let live = true;
+		let last = -1;
+		const report = () => {
+			const scroll = el.querySelector<HTMLElement>("[data-lines-scroll]");
+			const wanted = Math.ceil(el.offsetHeight + (scroll ? scroll.scrollHeight - scroll.clientHeight : 0)) + 2;
+			// A menu or the quit confirmation needs room over a short sheet.
+			const next = Math.min(POPOVER_MAX_HEIGHT, Math.max(wanted, overlay || quitRequested ? 300 : 0));
+			if (next === last) return;
+			last = next;
+			if (native) void rpc.request.popoverLayout({ height: next }).then((layout) => { if (live) { setHeight(layout.height); if (quitRequested) setQuitRoom(true); } });
+			else { setHeight(Math.min(next, window.innerHeight)); if (quitRequested) setQuitRoom(true); }
+		};
+		report();
+		const observer = new ResizeObserver(report);
+		observer.observe(el);
+		const scroll = el.querySelector<HTMLElement>("[data-lines-scroll]");
+		if (scroll?.firstElementChild) observer.observe(scroll.firstElementChild);
+		window.addEventListener("resize", report);
+		return () => { live = false; observer.disconnect(); window.removeEventListener("resize", report); };
+	}, [shown.n, overlay, quitRequested, sheet.groups.length === 0]);
+
+	// The window can be taller than the panel (while it catches up): a click beside it closes the popover.
+	useEffect(() => {
+		const onPointerDown = (event: PointerEvent) => {
+			const target = event.target;
+			if (target === box.current || target === document.documentElement || target === document.body || target === document.getElementById("root")) rpc.send.hidePopover({});
+		};
+		document.addEventListener("pointerdown", onPointerDown, true);
+		return () => document.removeEventListener("pointerdown", onPointerDown, true);
+	}, []);
+
+	const openTool = useCallback((plugin: PluginInfo, line?: SheetLine) => rpc.send.showWindow({
+		plugin: plugin.manifest.id,
+		screen: line?.line.screen ?? defaultScreen(plugin.manifest),
+		...(line ? { selection: { item: line.line.id } } : {}),
+	}), []);
+	const openApp = useCallback(() => rpc.send.showWindow({}), []);
+	const regroup = useCallback(() => setRegrouped(GROUPS[(GROUPS.findIndex((g) => g.id === group) + 1) % GROUPS.length].id), [group]);
+	const letters = useMemo(() => assignLetters(tools.map((p) => ({ id: p.manifest.id, name: p.manifest.name }))), [tools]);
+
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => {
+			if (overlayOpen() || quitRequested) return;
+			const consume = () => { event.preventDefault(); event.stopImmediatePropagation(); };
+			const target = event.target as HTMLElement;
+			const command = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
+			if (command && event.key.toLowerCase() === "g") { consume(); regroup(); return; }
+			if (command && event.key.toLowerCase() === "o") { consume(); openApp(); return; }
+			if (isTyping(event)) return;
+			// A focused control keeps its own keys: ↵ and Space press it, Tab moves on.
+			const onControl = !!target.closest("button, a, [role=menuitem]") && !target.closest("[data-line]");
+			if (event.key === "Tab" || event.key === " " || (event.key === "Enter" && onControl && !command)) return;
+			if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+				const dock = Array.from(panel.current?.querySelectorAll<HTMLElement>("[data-tool]") ?? []);
+				const at = dock.indexOf(target);
+				if (at >= 0) { consume(); dock[(at + (event.key === "ArrowRight" ? 1 : -1) + dock.length) % dock.length]?.focus(); return; }
+			}
+			if (lines.current?.key(event)) {
+				consume();
+				// The lines have the keyboard again, wherever focus was.
+				if (onControl) panel.current?.focus({ preventScroll: true });
+				return;
+			}
+			if (event.key === "Escape") { consume(); rpc.send.hidePopover({}); return; }
+			if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+				const byLetter = tools.find((p) => letters.get(p.manifest.id) === event.key.toLowerCase());
+				const n = Number(event.key);
+				const tool = byLetter ?? (n >= 1 && n <= 9 ? tools[n - 1] : undefined);
+				const button = tool && panel.current?.querySelector<HTMLElement>(`[data-tool="${CSS.escape(tool.manifest.id)}"]`);
+				if (button) { consume(); button.focus(); }
+				else if (tool) { consume(); openApp(); }
+			}
+		};
+		// Capture, so the sheet owns its keys before any control inside it.
+		window.addEventListener("keydown", onKey, true);
+		return () => window.removeEventListener("keydown", onKey, true);
+	}, [quitRequested, regroup, openApp, tools, letters]);
+
+	const pips = useMemo(() => {
+		const counts = new Map<string, { n: number; hot: boolean }>();
+		for (const l of sheet.live) {
+			const c = counts.get(l.plugin) ?? { n: 0, hot: false };
+			counts.set(l.plugin, { n: c.n + 1, hot: c.hot || pressing(l.urgency) });
+		}
+		return counts;
+	}, [sheet.live]);
+	const docked = tools.length > DOCK_MAX ? tools.slice(0, DOCK_MAX - 1) : tools;
+	const folded = tools.slice(docked.length);
+	const foldedLines = folded.reduce((n, p) => n + (pips.get(p.manifest.id)?.n ?? 0), 0);
+	const total = sheet.live.length;
+
+	return (
+		<div key={shown.n} ref={box} style={{ width: POPOVER_WIDTH, height, maxWidth: "100%" }}
+			className={cn("relative", shown.closing ? "animate-out fade-out-0 zoom-out-95 fill-mode-forwards duration-150" : "")}>
+			<section ref={panel} tabIndex={-1} aria-label="For you" data-keyboard-pane="menu" inert={quitRequested}
+				style={{ maxHeight: height }}
+				className={cn(panelStyle, "absolute inset-x-0 top-0 z-10 outline-none transition-opacity ease-out motion-reduce:transition-none", quitRequested ? "opacity-0 duration-150" : "duration-200")}>
+				<div className="flex shrink-0 items-center gap-1.5 px-3 pt-2.5 pb-1.5">
+					<span className="shrink-0 pl-1 text-sm font-semibold whitespace-nowrap">For you</span>
+					{total > 0 && <Count n={total} hot={sheet.live.some((l) => pressing(l.urgency))} />}
+					{development && <span className="rounded-full bg-muted px-1.5 py-px text-[11px] font-medium text-muted-foreground">Dev</span>}
+					{pluginDevelopment?.active ? <span title={`Plugin development profile ${pluginDevelopment.profile}${pluginDevelopment.sandbox ? " (sandbox)" : ""}`} className={cn("inline-flex min-w-0 max-w-20 items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium", pillClass("warning"))}><FlaskConical className="size-3 shrink-0" /><span className="truncate font-mono">{pluginDevelopment.profile}</span></span>
+						: pluginDevelopment?.sandbox && <span title="Sandbox: plugins use fakes, not real software or services" aria-label="Sandbox" className={cn("inline-flex shrink-0 items-center rounded-full p-1", pillClass("warning"))}><Box className="size-3" /></span>}
+					<span className="flex-1" />
+					<PopoverUpdateRow onPanelChange={setOverlay} compact />
+					<ShortcutTooltip label={GROUPS.find((g) => g.id === group)?.label ?? "Group"} detail="Group another way" keys="⌘G">
+						<Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground" aria-label={`${GROUPS.find((g) => g.id === group)?.label}: group the lines another way`} aria-keyshortcuts="Meta+G" onClick={regroup}>
+							<ListTree />
 						</Button>
+					</ShortcutTooltip>
+					<ShortcutTooltip label="Open the ToolBelt window" keys="⌘O">
+						<Button variant="secondary" size="sm" className="shrink-0 gap-1 px-2 text-xs" aria-keyshortcuts="Meta+O" onClick={openApp}>
+							Open App
+							<ArrowUpRight className="size-3" />
+						</Button>
+					</ShortcutTooltip>
+					<DropdownMenu onOpenChange={setOverlay}>
+						<DropdownMenuTrigger asChild>
+							<Button variant="ghost" size="icon-sm" className="relative shrink-0 text-muted-foreground" aria-label={updatesAvailable ? "Settings and quit, updates available" : "Settings and quit"} title="Settings and quit">
+								<SlidersHorizontal />
+								{updatesAvailable && <UpdateIndicator className="absolute right-0.5 top-0.5" />}
+							</Button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end" className="min-w-52">
+							<DropdownMenuItem onSelect={() => rpc.send.showWindow({ plugin: "toolbelt" })}>
+								<Settings />
+								Settings
+								{updatesAvailable && <UpdateIndicator />}
+								<DropdownMenuShortcut>⌘,</DropdownMenuShortcut>
+							</DropdownMenuItem>
+							<DropdownMenuItem onSelect={() => rpc.send.showWindow({ plugin: "toolbelt", screen: "popover" })}>
+								<SlidersHorizontal />
+								Popover settings
+							</DropdownMenuItem>
+							{settings && (
+								<DropdownMenuItem onSelect={() => rpc.send.showWindow({ plugin: "toolbelt", screen: "keyboard-shortcut" })}>
+									<Keyboard />
+									Popover shortcut
+									<DropdownMenuShortcut>{settings.shortcutLabel}</DropdownMenuShortcut>
+								</DropdownMenuItem>
+							)}
+							<DropdownMenuSeparator />
+							<DropdownMenuItem onSelect={() => askQuit()}>
+								<Power />
+								Quit ToolBelt
+								<DropdownMenuShortcut>⌘Q</DropdownMenuShortcut>
+							</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
+				</div>
+				<div data-lines-scroll className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
+					<LinesSheet plugins={all} sheet={sheet} group={group} perGroup={popover.perGroup} transport={lineTransport} onOpen={openTool}
+						openFirst={popover.openFirst} epoch={shown.n} handle={lines} onEnterHint={setEnterHint} />
+				</div>
+				{popover.tools && tools.length > 0 && (
+					<div role="toolbar" aria-label="Tools" className="flex shrink-0 items-center gap-1.5 border-t px-3 py-1.5">
+						{docked.map((p) => {
+							const pip = pips.get(p.manifest.id);
+							const letter = letters.get(p.manifest.id);
+							return (
+								<ShortcutTooltip key={p.manifest.id} label={p.manifest.name} detail={p.state === "crashed" ? "Stopped working" : p.state === "stopped" ? "Stopped" : pip ? `${pip.n} for you` : undefined} keys={letter ? `${letter.toUpperCase()} ↵` : undefined} side="top">
+									<button type="button" data-tool={p.manifest.id} tabIndex={-1} aria-label={`Open ${p.manifest.name}`} onClick={() => openTool(p)}
+										className="relative flex size-7 shrink-0 items-center justify-center rounded-lg border bg-background text-foreground outline-none transition-colors duration-200 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
+										<Icon name={p.manifest.icon} className="size-3.5" />
+										{pip && <Count n={pip.n} hot={pip.hot} className="absolute -right-1.5 -top-1.5 h-3.5 min-w-3.5 px-0.5 text-[9px] ring-2 ring-popover" />}
+										{p.state !== "running" && <Dot tone={p.state === "crashed" ? "danger" : "warning"} className="absolute -bottom-0.5 -right-0.5 ring-2 ring-popover" />}
+									</button>
+								</ShortcutTooltip>
+							);
+						})}
+						{folded.length > 0 && (
+							<ShortcutTooltip label={`${folded.length} more tools`} detail={foldedLines ? `${foldedLines} for you` : undefined} side="top">
+								<button type="button" data-tool="" tabIndex={-1} aria-label={`${folded.length} more tools: open the ToolBelt window`} onClick={openApp}
+									className="relative flex h-7 min-w-7 shrink-0 items-center justify-center rounded-lg bg-muted px-1.5 text-[11px] font-semibold tabular-nums text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
+									+{folded.length}
+									{foldedLines > 0 && <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-amber-500 ring-2 ring-popover" />}
+								</button>
+							</ShortcutTooltip>
+						)}
 					</div>
-            </section>
-            {panelVisible && current && <aside key={current.manifest.id} ref={detail} tabIndex={-1} aria-label={`${current.manifest.name} quick view`}
-                data-keyboard-pane="detail" data-keyboard-active={activePane === "detail"}
-                onMouseEnter={() => { if (mouseNavigation.current && activePane !== "detail") focusDetails(); }}
-                onMouseMove={() => { if (mouseNavigation.current && activePane !== "detail") focusDetails(); }}
-                onPointerDownCapture={() => setActivePane("detail")}
-                onFocusCapture={event => {
-                    setActivePane("detail");
-                    if (event.target !== detail.current && detail.current) {
-                        const bookmark = paneBookmark(detail.current, event.target as HTMLElement);
-                        detailMemory.current.set(current.manifest.id, bookmark);
-                        if (bookmark.collection) lastCollection.current.set(current.manifest.id, bookmark.collection);
-                    }
-                }}
-                style={{ width: layout.detailWidth, height: layout.detailHeight, top: layout.detailTop, left: layout.side === "left" ? 0 : layout.menuWidth - layout.overlap }}
-                className={cn(panelStyle, "absolute z-20 outline-none transition-[top,left,width,height] duration-200 ease-out motion-reduce:transition-none")}>
-                <div key={current.manifest.id} className="flex min-h-0 flex-1 flex-col">
-                    <PluginDetails info={current} onOpen={openQuick} />
-                </div>
-            </aside>}
-            {!quitRequested && exits.map(snapshot => <QuickViewClosing key={snapshot.id} snapshot={snapshot}
-                onDone={id => setExits(previous => previous.filter(exit => exit.id !== id))} />)}
-            {/* A quick view redrawn under the keyboard gives it back to its pane, else the menu. */}
-            <FocusRescue fallback="[data-keyboard-pane=menu]" />
-            <TabbableControls />
-            {/* Quitting hides the menu too; the confirmation takes its place. */}
-            <QuitDialog onRequestChange={prepareQuit} ready={quitRequested && quitLayoutReady} inPlace={{
-                container: box.current, style: { top: 0, left: menuLeft, width: layout.menuWidth },
-                onOutside: () => rpc.send.hidePopover({}),
-            }} />
-        </div>
-    );
-}
-
-function PluginDetails({ info, onOpen }: { info: PluginInfo; onOpen: () => void }) {
-    const m = info.manifest;
-    return <>
-        <div className="flex min-w-0 shrink-0 items-center gap-2 border-b px-3 py-2">
-            <Icon name={m.icon} className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate text-sm font-semibold">{m.name}</span>
-            <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground"
-                onClick={onOpen} title="Open in the ToolBelt window">
-                <Maximize2 /> Open
-            </Button>
-        </div>
-        <QuickContent key={m.id} info={info} />
-    </>;
-}
-
-function QuickContent({ info }: { info: PluginInfo }) {
-    const id = info.manifest.id;
-    const tree = useSurface(id, "quick");
-    const emit = useCallback((name: string, payload?: unknown) => sendEvent(id, "quick", name, payload), [id]);
-    return <div data-quick-content aria-busy={!tree} className="quick-scroll min-h-0 flex-1 overflow-auto p-2">
-        {tree ? <SurfaceContext.Provider value={`${id}/quick`}><SharedSelectionProvider plugin={id} tree={tree}><Render node={tree} emit={emit} /></SharedSelectionProvider></SurfaceContext.Provider> :
-            <div className="space-y-2 p-1">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>}
-    </div>;
+				)}
+				<div className="flex min-h-8 shrink-0 items-center gap-3 border-t px-3 py-1 text-[11px] text-muted-foreground">
+					{enterHint !== null && <>
+						<span className="inline-flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> Move</span>
+						<span className="inline-flex min-w-0 items-center gap-1"><Kbd>↵</Kbd> <span className="truncate">{enterHint}</span></span>
+					</>}
+					<span className="ml-auto inline-flex shrink-0 items-center gap-1">Quit <KeyHint keys="⌘Q" /></span>
+				</div>
+			</section>
+			{/* A control that goes away under the keyboard gives it back to the sheet. */}
+			<FocusRescue fallback="[data-keyboard-pane=menu]" />
+			<TabbableControls />
+			{/* Quitting hides the sheet; the confirmation takes its place. */}
+			<QuitDialog onRequestChange={prepareQuit} ready={quitRequested && quitRoom} inPlace={{
+				container: box.current, style: { top: 0, left: 0, width: POPOVER_WIDTH },
+				onOutside: () => rpc.send.hidePopover({}),
+			}} />
+		</div>
+	);
 }

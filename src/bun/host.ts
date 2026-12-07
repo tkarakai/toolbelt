@@ -26,6 +26,7 @@ import {
   type ViewDeclaration,
   type ViewState,
   type VoiceStopReason,
+  type Line,
 } from "../shared/protocol";
 import {
   LIMITS,
@@ -33,7 +34,7 @@ import {
   parsePackageManifest,
   type PackageManifest,
 } from "../shared/package";
-import { checkRecords, protocolReason, validateMessage, validateEventPayload, validateVoicePcm } from "../shared/validation";
+import { checkLines, checkRecords, offeredLines, protocolReason, validateMessage, validateEventPayload, validateVoicePcm } from "../shared/validation";
 import {
   runtimeEnv,
   verifyPackageBytes,
@@ -407,6 +408,9 @@ export class PluginProcess {
 
   state: PluginState = "stopped";
   badge: number | string | null = null;
+  /** The plugin's lines as it sent them (`checkLines`), and as shown: without undeclared or destructive buttons. */
+  private sentLines: Line[] = [];
+  lines: Line[] = [];
   error?: string;
   /** Instance key (`instanceKey`) → its latest tree. */
   trees = new Map<string, Node>();
@@ -482,6 +486,8 @@ export class PluginProcess {
       manifest: this.manifest,
       state: this.state,
       badge: this.badge,
+      // Lines say what waits now: a plugin that isn't running has none.
+      ...(this.state === "running" && this.lines.length ? { lines: this.lines } : {}),
       error: this.error,
       ...(this.sdk ? { sdk: this.sdk } : {}),
     };
@@ -515,6 +521,8 @@ export class PluginProcess {
     this.treeAt.clear();
     this.renderErrors.clear();
     this.toastActions = [];
+    this.sentLines = [];
+    this.lines = [];
     this.abandonEvents("the plugin restarted before answering");
     void this.opts.secrets?.load();
     const entry = resolve(this.dir, this.manifest.entry);
@@ -805,7 +813,7 @@ export class PluginProcess {
   }
 
   private declared(surface: string) {
-    return this.manifest.screens.some((s) => `screen:${s.id}` === surface) || (!!this.manifest.quickView && surface === "quick") || (!!this.manifest.floating && surface === "floating");
+    return this.manifest.screens.some((s) => `screen:${s.id}` === surface) || (!!this.manifest.floating && surface === "floating");
   }
 
   /** Shows the host's error in place of an instance's invalid tree, and logs why. */
@@ -1013,6 +1021,13 @@ export class PluginProcess {
         this.badge = msg.value;
         this.changed();
         break;
+      case "lines": {
+        const { lines, problems } = checkLines(msg.lines);
+        for (const problem of problems) this.log(`lines: ${problem}`);
+        this.sentLines = lines;
+        this.showLines(true);
+        break;
+      }
       case "toast": {
         let action = msg.action;
         // A toast button runs an action like any other: its id must be declared.
@@ -1077,6 +1092,16 @@ export class PluginProcess {
     this.declaredActions = d.actions;
     this.declaredForms = d.forms;
     this.declaredHistory = d.history;
+    this.showLines(false);
+  }
+
+  /** The lines people see (`offeredLines`), from the ones the plugin sent; `explain` logs what was dropped (once, when they arrive). */
+  private showLines(explain: boolean) {
+    const { lines, problems } = offeredLines(this.sentLines, this.declaredActions, this.manifest.screens.map((s) => s.id));
+    if (explain) for (const problem of problems) this.log(problem);
+    if (JSON.stringify(lines) === JSON.stringify(this.lines)) return;
+    this.lines = lines;
+    this.changed();
   }
 
   /**
@@ -1256,13 +1281,20 @@ export class PluginProcess {
    * Whether a person's event matches what their screen offers: the rows it acts on, or why not.
    * Events are checked against the person instance's current tree (`checkEvent`,
    * src/shared/actions.ts), which is never older than what their screens show; a surface with no
-   * tree offers nothing. Toast buttons are checked against the toasts this process sent.
+   * tree offers nothing. Toast buttons are checked against the toasts this process sent, and
+   * lines' buttons (surface "lines") against the lines it has now.
    */
   private check(surface: string, name: string, payload: unknown): { refused: string } | { rows: string[] } {
     if (surface === "toast") {
       const sent = JSON.stringify(payload ?? null);
       const now = Date.now();
       return this.toastActions.some((t) => t.id === name && t.payload === sent && now - t.at <= TOAST_ACTION_MS) ? { rows: [] } : { refused: "no recent toast offers it" };
+    }
+    if (surface === "lines") {
+      // A line's button: the line must still be there and offer it; its payload is the line's id alone.
+      const p = payload as { rowId?: unknown } | null;
+      const line = p && typeof p === "object" && Object.keys(p).length === 1 && typeof p.rowId === "string" && this.state === "running" ? this.lines.find((l) => l.id === p.rowId) : undefined;
+      return line?.actions?.some((a) => a.id === name) ? { rows: [line.id] } : { refused: "no line offers it" };
     }
     if (!this.declared(surface)) return { refused: "the surface isn't declared" };
     const tree = this.trees.get(instanceKey(surface));

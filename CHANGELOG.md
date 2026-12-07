@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- The menu bar popover is now one list of what your tools have for you, most pressing first: waiting on you, late or at risk, coming up, and when you have a minute. Open a line to read a short note and a few facts, and only then use its buttons. Small things happen right there (and can be undone for a few seconds); a button marked ↗ opens the ToolBelt window on that item and finishes there, so nothing is deleted or updated from the popover. ↑ ↓ move, ↵ opens a line and then presses its main button, ⌘G regroups by tool or as one list.
+- A row of tool icons along the bottom of the popover opens each tool, with a count on the ones that have something for you, and **Open App** opens the window. Settings and Quit moved into the menu at the top right.
+- The menu bar icon shows how many things are waiting on you.
+- Settings → For You chooses how lines are grouped, how many show per group, what gets in (overall and per tool), and what the menu bar number counts.
+- On a paired phone or tablet, **For you** at the top of the tools list shows the same lines, with the same buttons.
+- Quick views are gone from the popover. A plugin that hasn't been updated for lines shows there as its icon until it is.
+- Agents see each readable plugin's lines in `toolbelt_status`, read-only.
 
 ## 0.19.0 — 2026-12-07
 - A plugin can now say you're done with a row, for example a task you just watched, scheduled or settled. If that row is selected, the table moves on: beside the details drawer, the next row in the same section is selected (or the previous one if it was last); on a phone, the details sheet closes instead of staying open on a row you're finished with.
