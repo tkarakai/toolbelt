@@ -529,6 +529,12 @@ host.subscribe({
     }
     if (event.actor.kind === "person" && event.actor.via !== "remote") showWindow(plugin, screen, selection);
   },
+  // Only to the person's view that sent the event: an agent's change never moves their selection.
+  moveOn: (plugin, row, event) => {
+    if (event.actor.kind === "agent") return;
+    const origin = eventViews.viewOf(event.id);
+    if (origin && views.has(origin)) origin.send.moveOn({ plugin, row });
+  },
   // Voice goes only to the view holding the session.
   voice: (_plugin, message) => voice.fromPlugin(message),
 });

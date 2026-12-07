@@ -1077,6 +1077,7 @@ export function validateMessage(
       select: optional(text),
       event: optional(eventId),
     }),
+    moveOn: object({ type: literal("moveOn"), row: text, event: optional(eventId) }),
     secret: (v, p) => {
       object({
         type: literal("secret"),

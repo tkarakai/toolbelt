@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HUES, type Action, type Column, type Message, type Node, type Row, type TimelineEntry } from "../src/shared/protocol";
-import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, segmentRuns, SEGMENTS_EACH, historyStart, fitDock, pickerSections, type DockWidths, type Placement, type Sent } from "../src/ui/renderer/pure";
+import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, segmentRuns, SEGMENTS_EACH, historyStart, fitDock, followingRow, pickerSections, type DockWidths, type Placement, type Sent } from "../src/ui/renderer/pure";
 
 const cols: Column[] = [
 	{ key: "name", title: "Process", grow: true, minWidth: 260 },
@@ -832,5 +832,21 @@ describe("rich tag pickers", () => {
 		// Every word must match; hidden search text counts.
 		expect(pickerSections(values, catalog, [], {}, "launch email")[0]!.rows.map((r) => r.value)).toEqual(["#2 Beta"]);
 		expect(pickerSections(values, catalog, [], {}, "zzz")).toEqual([]);
+	});
+});
+
+describe("followingRow", () => {
+	const r = (id: string, section?: string, depth = 0) => ({ id, depth, section });
+	test("the next row in its section, past the rows nested under it, skipping headers", () => {
+		const items = [null, r("a", "todo"), r("b", "todo"), r("b1", "todo", 1), r("b2", "todo", 2), null, r("c", "todo"), r("d", "watching")];
+		expect(followingRow(items, "b")).toBe("c");
+		expect(followingRow(items, "a")).toBe("b");
+	});
+	test("the previous row in its section when it was the last, else any row after, then before", () => {
+		expect(followingRow([r("a", "todo"), r("b", "todo"), null, r("c", "working")], "b")).toBe("a");
+		expect(followingRow([r("a", "inbox"), null, r("b", "todo"), null, r("c", "working")], "b")).toBe("c");
+		expect(followingRow([r("a", "inbox"), null, r("b", "todo")], "b")).toBe("a");
+		expect(followingRow([r("a"), r("a1", undefined, 1)], "a")).toBeNull();
+		expect(followingRow([r("a")], "missing")).toBeNull();
 	});
 });

@@ -1,7 +1,8 @@
 // Test plugin for protocol 3 (test/host.test.ts): declared actions with every outcome, tagged
 // side effects, per-instance hooks and view refusals. Its page text lists the instance hooks it
 // heard. Actions: `ok` (handled), `skip` (not handled), `fail` (throws), `data` (returns data),
-// `hang` (settles after 600 ms), `go` (navigates to the other screen, twice), `undo-toast` (a toast with
+// `hang` (settles after 600 ms), `go` (navigates to the other screen, twice), `done` (moves on from
+// row-1, then again from background work), `undo-toast` (a toast with
 // a declared Undo), `bad-toast` (a toast whose button isn't declared), `copy`, `break` (the next
 // render uses an undeclared action id) and `mend` (offered only while broken, it never reaches the
 // plugin: the error tree offers nothing). The mode control allows list and board; onView refuses
@@ -10,7 +11,7 @@ import { definePlugin, type Node } from "../../../src/sdk";
 
 const hooks: string[] = [];
 let broken = false;
-const ids = ["ok", "skip", "fail", "data", "hang", "go", "undo-toast", "bad-toast", "copy", "break"];
+const ids = ["ok", "skip", "fail", "data", "hang", "go", "done", "undo-toast", "bad-toast", "copy", "break"];
 
 definePlugin({
 	views: { "screen:main": { search: true, controls: { mode: "list" }, options: { controls: { mode: ["list", "board"] } } } },
@@ -21,6 +22,7 @@ definePlugin({
 		data: { effect: "write", describe: "Creates a record and returns its id" },
 		hang: { effect: "external" },
 		go: { effect: "view" },
+		done: { effect: "write" },
 		"undo-toast": { effect: "destructive" },
 		"bad-toast": { effect: "write" },
 		copy: { effect: "view" },
@@ -56,6 +58,10 @@ definePlugin({
 			ctx.navigate("main");
 			// Background work after the handler: untagged, so it's ignored.
 			setTimeout(() => ctx.navigate("other"), 50);
+		}
+		if (name === "done") {
+			ctx.moveOn("row-1");
+			setTimeout(() => ctx.moveOn("row-2"), 50);
 		}
 		if (name === "undo-toast") ctx.toast("Deleted", "success", { id: "undo", label: "Undo" });
 		if (name === "bad-toast") ctx.toast("Saved", "success", { id: "not-declared", label: "Nope" });

@@ -357,6 +357,7 @@ describe("protocol 3: declarations, results, tags and instances (the acts fixtur
     const toasts: { text: string; action?: ToastAction; event?: EventTag }[] = [];
     const clipboard: { text: string; event?: EventTag }[] = [];
     const navigations: { screen: string; select?: string; event: EventTag }[] = [];
+    const movedOn: { row: string; event: EventTag }[] = [];
     const refusals: { instance: string; reason: string; view: ViewState }[] = [];
     const logs: string[] = [];
     host = new PluginHost({
@@ -372,13 +373,14 @@ describe("protocol 3: declarations, results, tags and instances (the acts fixtur
       toast: (_p, text, _tone, action, event) => toasts.push({ text, action, event }),
       clipboard: (_p, text, event) => clipboard.push({ text, event }),
       navigate: (_p, screen, select, event) => navigations.push({ screen, select, event }),
+      moveOn: (_p, row, event) => movedOn.push({ row, event }),
       settled: (e) => settled.push(e),
       viewRefused: (_p, _s, instance, reason, view) => refusals.push({ instance, reason, view }),
     });
     host.start();
     const text = (instance?: string) => JSON.stringify(host!.snapshot("acts", "screen:main", instance)?.tree ?? null).match(/"text":"([^"]*\|[^"]*)"/)?.[1];
     const outcome = (id: string | null) => until(() => settled.find((e) => e.id === id));
-    return { settled, toasts, clipboard, navigations, refusals, logs, text, outcome };
+    return { settled, toasts, clipboard, navigations, movedOn, refusals, logs, text, outcome };
   }
 
   async function opened() {
@@ -441,6 +443,17 @@ describe("protocol 3: declarations, results, tags and instances (the acts fixtur
     expect(s.navigations).toHaveLength(3);
     expect(s.logs.filter((l) => l.includes("the event already navigated"))).toHaveLength(3);
     expect(s.logs.filter((l) => l.includes("not in response to a recent event"))).toHaveLength(3);
+  });
+
+  test("moving on from a row is tagged with its event; untagged moving on is ignored", async () => {
+    const s = await opened();
+    const actor = { kind: "person", via: "remote", device: "Phone" } as const;
+    const id = host!.event("acts", "screen:main", "done", {}, actor);
+    await s.outcome(id);
+    expect(await until(() => s.movedOn[0])).toEqual({ row: "row-1", event: { id: id!, actor } });
+    // Background work after the handler: untagged, so it's ignored.
+    await until(() => s.logs.some((l) => l.includes("moveOn ignored: not in response to a recent event")));
+    expect(s.movedOn).toHaveLength(1);
   });
 
   test("toasts and clipboard text carry their event; a toast button must be declared", async () => {

@@ -52,7 +52,11 @@ that sent the event being handled and selects a stable row/list item ID there. C
 handling an event, such as a toast button (`surface: "toast"`): the SDK tags it with the event,
 and the host ignores untagged calls, calls more than 10 s after the event, and a second call for
 the same event. It requires the `navigate`
-capability; without it the method returns false and sends nothing. `Action.menu` turns a
+capability; without it the method returns false and sends nothing. `Context.moveOn(row)` says
+the person is done with a row (watched, scheduled, settled): on the screen that sent the event,
+where that row is selected, the table selects the row that took its place, or on a phone closes
+the details sheet and clears the selection (capability `move-on`; false and nothing sent without
+it). `Action.menu` turns a
 button into a split button with one level of alternatives (`ui.split-action`).
 
 `ui.rich-fields` adds `textarea` (optionally a live Markdown editor), `datetime`, `color`,

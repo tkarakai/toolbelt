@@ -280,6 +280,16 @@ export type Context = {
    * the host lacks the `navigate` capability.
    */
   navigate(screen: string, options?: { select?: string }): boolean;
+  /**
+   * Say the person is done with row `row` (it went out of their way: watched, scheduled,
+   * settled), on the screen that sent the event being handled. Where that row is selected, a
+   * table beside its details drawer selects the row that took its place (the next one in its
+   * section, else the previous); where details open in a sheet over the list (a phone), the sheet
+   * closes and nothing stays selected. Call it while handling an event; the host ignores it
+   * otherwise, and for an agent's events. Returns false (and sends nothing) when the host lacks
+   * the `move-on` capability.
+   */
+  moveOn(row: string): boolean;
   /** Surfaces with at least one open instance: poll and watch only for these. */
   readonly open: ReadonlySet<string>;
   /** The plugin's secrets in the Keychain (capability `secrets`). */
@@ -581,6 +591,11 @@ export function definePlugin(
     navigate(screen, options) {
       if (quiet("navigate") || !capabilities.has("navigate")) return false;
       send({ type: "navigate", screen, ...(options?.select !== undefined && { select: options.select }), ...tag() });
+      return true;
+    },
+    moveOn(row) {
+      if (quiet("moveOn") || !capabilities.has("move-on")) return false;
+      send({ type: "moveOn", row, ...tag() });
       return true;
     },
     open,
