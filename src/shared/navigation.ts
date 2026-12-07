@@ -48,6 +48,7 @@ export function findSelectionTarget(tree: Node, selection: NavigationSelection):
         if (selection.item === `\u0001group:${key}\0${section.id}`) matches.push({ ...selection, collection: `table:${node.id}`, ancestors: [], groups });
       }
     }
+    if (node.type === "card") node.pinned?.forEach(visit);
     if ("children" in node) node.children.forEach(visit);
   };
   visit(tree);

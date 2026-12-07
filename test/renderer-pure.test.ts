@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HUES, type Action, type Column, type Message, type Node, type Row, type TimelineEntry } from "../src/shared/protocol";
-import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, segmentRuns, SEGMENTS_EACH, type Placement, type Sent } from "../src/ui/renderer/pure";
+import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, segmentRuns, SEGMENTS_EACH, historyStart, type Placement, type Sent } from "../src/ui/renderer/pure";
 
 const cols: Column[] = [
 	{ key: "name", title: "Process", grow: true, minWidth: 260 },
@@ -758,4 +758,18 @@ describe("a card's segments", () => {
 		// A hollow segment and a filled one of the same color stay apart, as do like stretches that aren't neighbors.
 		expect(segmentRuns([...Array(6).fill({ color: "info" }), { color: "info", hollow: true }, ...Array(6).fill({ color: "info" })]).map((r) => r.count)).toEqual([6, 1, 6]);
 	});
+});
+
+test("a history ends where its row began, once its oldest record is in", () => {
+	const change = { id: 3, kind: "change", field: "Due" };
+	// The oldest record changed something: the history ends with a Created entry of its own.
+	expect(historyStart([change], 1000, true)).toEqual({ origin: 1000 });
+	expect(historyStart([], 1000, true)).toEqual({ origin: 1000 });
+	// The record that added the row is where it began: it reads Created, no second entry.
+	expect(historyStart([change, { id: 1, kind: "add" }], 1000, true)).toEqual({ createdBy: 1 });
+	// Adding a field isn't adding the row.
+	expect(historyStart([{ id: 2, kind: "add", field: "Label" }], 1000, true)).toEqual({ origin: 1000 });
+	// Older records still to load, or a Who filter on, or no `created`: nothing yet.
+	expect(historyStart([change], 1000, false)).toEqual({});
+	expect(historyStart([change], undefined, true)).toEqual({});
 });

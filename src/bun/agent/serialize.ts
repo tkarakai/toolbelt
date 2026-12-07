@@ -626,11 +626,14 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			return;
 		case "card": {
 			const acts = actionLabels(node.actions, opts);
-			const body: Out = { lines: ["", `## ${node.title ?? "Card"}${node.description ? ` — ${node.description}` : ""}`], notes: out.notes };
+			// `descriptionAt`: the time the description ends with, as an agent reads times.
+			const description = node.descriptionAt !== undefined ? [node.description, when(node.descriptionAt, opts.now)].filter(Boolean).join(" ") : node.description;
+			const body: Out = { lines: ["", `## ${node.title ?? "Card"}${description ? ` — ${description}` : ""}`], notes: out.notes };
+			for (const child of node.pinned ?? []) walk(child, opts, body);
 			for (const child of node.children) walk(child, opts, body);
 			if (acts.length) body.lines.push(`Actions: ${acts.join(", ")}`);
 			// A card with nothing in it (its timeline empty, say) and nothing to say about itself is left out.
-			if (body.lines.length === 2 && !node.description) return;
+			if (body.lines.length === 2 && !description) return;
 			out.lines.push(...body.lines);
 			return;
 		}

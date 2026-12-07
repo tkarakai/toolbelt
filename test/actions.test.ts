@@ -70,6 +70,7 @@ const tree: Node = {
 							{ type: "environment", id: "env", label: "Env", value: [] },
 						] },
 						{ type: "card", id: "links", title: "Links", actions: [{ id: "add-link", label: "Add link" }], children: [] },
+						{ type: "card", id: "notes", title: "Notes", collapsible: true, pinned: [{ type: "composer", id: "note-box", action: { id: "add-note", label: "Add note" } }], children: [] },
 						{ type: "timeline", id: "history", edit: { id: "edit-entry", label: "Edit" }, actions: [{ id: "remove-entry", label: "Remove" }, { id: "reply", label: "Reply", input: {} }], entries: [
 							{ id: "e1", at: 1, text: "hello" },
 							{ id: "e2", at: 2, text: "locked", actions: [] },
@@ -191,6 +192,11 @@ describe("checkEvent: actions where the tree offers them", () => {
 		expect(refused(checkEvent(tree, "edit-entry", { timeline: "history", entryId: "e1", rowId: "4" }))).toContain("needs text");
 		ok(checkEvent(tree, "reply", { timeline: "history", entryId: "e1", text: "ok", rowId: "4" }));
 		expect(refused(checkEvent(tree, "remove-entry", { timeline: "history", entryId: "e1" }))).toBeTruthy();
+	});
+
+	test("a section's pinned composer is offered like any other", () => {
+		ok(checkEvent(tree, "add-note", { composer: "note-box", text: "hi", rowId: "4" }));
+		expect(refused(checkEvent(tree, "add-note", { composer: "note-box", text: "hi", rowId: "1" }))).toBeTruthy();
 	});
 
 	test("composers: text required, in the drawer with its row", () => {
@@ -404,7 +410,7 @@ describe("payloadFor: byte for byte what the renderer sent", () => {
 });
 
 describe("undeclared: every action and form id a tree uses must be declared", () => {
-	const ACTIONS = ["new", "note", "archive", "update", "update-review", "update-later", "done", "delete", "open", "open-in", "snooze", "stop", "done-all", "delete-all", "edit-note", "peek", "open-label", "add-link", "edit-entry", "remove-entry", "reply", "comment", "check", "check-all", "poke", "open-item", "star", "star-blue", "reply-item", "save", "save-close", "cancel"];
+	const ACTIONS = ["new", "note", "archive", "update", "update-review", "update-later", "done", "delete", "open", "open-in", "snooze", "stop", "done-all", "delete-all", "edit-note", "peek", "open-label", "add-link", "edit-entry", "remove-entry", "reply", "comment", "add-note", "check", "check-all", "poke", "open-item", "star", "star-blue", "reply-item", "save", "save-close", "cancel"];
 	const FORMS = ["task", "settings", "draft"];
 	const all = (ids: string[]) => Object.fromEntries(ids.map((id) => [id, { effect: "write" }]));
 	const view = { controls: { layout: "list" } };

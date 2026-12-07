@@ -264,6 +264,7 @@ function offered(tree: Node): Offered {
 				else
 					for (const a of withAlternatives(node.actions ?? []))
 						offer(ctx, { name: a.id, kind: "card", action: a, place: `card ${quote(node.title ?? node.id ?? "")}`, base: node.id !== undefined ? { rowId: node.id } : {} });
+				node.pinned?.forEach((c) => walk(c, ctx));
 				node.children.forEach((c) => walk(c, ctx));
 				return;
 			case "table":

@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Details drawer sections read more clearly: a section's summary sits on the right of its title, right against its buttons, and the whole title line opens and closes it. A section's main button (Add) is a small filled button, so it can't be mistaken for the section's arrow, and its picker opens right where you clicked. The line through a section's items now runs under the section's title.
+- A plugin can keep a box open under a closed section, such as the place to write an update, and can time a section's summary ("Last updated 3h ago"), written as History writes times.
+- A row's History can end with when the row was created (OnTrack: a task's creation).
+- A selected item in a drawer section's list no longer stays highlighted after you move elsewhere.
 
 ## 0.17.0 — 2026-12-07
 - A section of a details drawer can show a small bar beside its title, one mark for each thing in it, so you can read how it stands while it's closed; its items' dots on the section's line take the same colors (OnTrack: a task's subtasks and what it needs, settled ones green).

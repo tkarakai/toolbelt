@@ -472,8 +472,9 @@ export type Action = {
 	/**
 	 * With `focus` naming a `tags` field (capability `ui.focus-tag-key`): open that field's Add
 	 * picker at this key's values, as if the person had pressed Add and picked the key ("Add
-	 * child…" beside a list of children). A key the field doesn't offer opens the picker at its
-	 * keys. Older hosts only focus the field.
+	 * child…" beside a list of children). The picker opens at the button that ran the action, so
+	 * the person's eyes stay where they clicked. A key the field doesn't offer opens the picker at
+	 * its keys. Older hosts only focus the field.
 	 */
 	focusKey?: string;
 	/**
@@ -740,7 +741,13 @@ export type Field = (
 	 * plugin adds to what it holds. `value` is ignored. Older hosts draw `value` as pills and send
 	 * the whole list, so require the capability.
 	 */
-	| { type: "tags"; id: string; label: string; value: TagValue[]; keys: TagKey[]; description?: string; open?: Action; create?: Action; addOnly?: boolean }
+	/**
+	 * With `addOnly`, `add` (capability `ui.tag-add-button`) dresses the Add button: `label` is
+	 * its text ("Add relationship"), and `primary` draws it filled, as a section's main action.
+	 * In a drawer's property sheet, give the field an empty `label` to set the button on its own
+	 * line, left-aligned, rather than beside a label. Older hosts draw a plain Add.
+	 */
+	| { type: "tags"; id: string; label: string; value: TagValue[]; keys: TagKey[]; description?: string; open?: Action; create?: Action; addOnly?: boolean; add?: { label?: string; primary?: boolean } }
 	/**
 	 * An editable list of choices (capability `ui.options-field`): add, rename, remove and, with
 	 * `reorder`, move items; with `colors`, each item has a color of its own. See `OptionItem`.
@@ -1055,6 +1062,21 @@ export type Node =
 			segments?: Segment[];
 			/** With capability `ui.card-segments`: the description's color (a warning, all done). */
 			descriptionTone?: Tone;
+			/**
+			 * Capability `ui.card-description-at`: a time (epoch ms) ToolBelt writes after
+			 * `description`, as a `history` node writes its times: how long ago within six hours,
+			 * otherwise the time of day, after "yesterday" or the date when it isn't today
+			 * ("Last updated" → "Last updated 3h ago", "Last updated yesterday 14:05"). It stays
+			 * current as time passes. Older hosts ignore it, so say the time in `description` there.
+			 */
+			descriptionAt?: number;
+			/**
+			 * Capability `ui.card-pinned`: nodes under the header that show whether a `collapsible`
+			 * card is open or closed (a composer, so the person can write without opening the card);
+			 * `children` follow them and open and close as usual. Without `collapsible`, they're
+			 * simply the first children. Older hosts ignore them: put them in `children` there.
+			 */
+			pinned?: Node[];
 	  }
 	/** Label / value pairs. */
 	| { type: "details"; items: { label: string; value: string; mono?: boolean; tone?: Tone }[] }
@@ -1111,7 +1133,13 @@ export type Node =
 	 * what it says when the row has no records. Older hosts don't offer `ui.history`: check
 	 * `ctx.capabilities.has("ui.history")` and leave the node out there.
 	 */
-	| { type: "history"; id?: string; row: string; title?: string; empty?: string }
+	/**
+	 * `created` (capability `ui.history-created`): when the row was made (epoch ms). Once the
+	 * timeline reaches its oldest record (and no Who filter is on), it ends with a "Created" entry
+	 * at that time, under its day like any record; a record that added the row itself (an `add`
+	 * without a field) reads "Created" instead of adding a second entry. Older hosts ignore it.
+	 */
+	| { type: "history"; id?: string; row: string; title?: string; empty?: string; created?: number }
 	/** One choice of a few, as a segmented control; changes arrive as `field` events. */
 	| { type: "segmented"; id: string; value: string; label?: string; options: { value: string; label: string; icon?: string; tooltip?: string }[] }
 	/**

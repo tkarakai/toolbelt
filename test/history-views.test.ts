@@ -220,6 +220,9 @@ describe("the host fills history nodes", () => {
 		const forged = { type: "page", children: [{ type: "history", row: "1", title: "History", records: [{ id: 1, seq: 1, at: 0, by: { kind: "person", via: "window" }, kind: "change", to: "forged" }], more: true }] } as unknown as Node;
 		const filled = fillHistory(forged, () => ({ records: [], more: false }));
 		expect(filled).toEqual({ type: "page", children: [{ type: "history", row: "1", title: "History", records: [], more: false }] } as unknown as Node);
+		// `created` is the plugin's own key: it stays.
+		const made = { type: "history", row: "1", created: 1000 } as unknown as Node;
+		expect(fillHistory(made, () => ({ records: [], more: false }))).toEqual({ type: "history", row: "1", created: 1000, records: [], more: false } as unknown as Node);
 		// A tree without history nodes is the same object, and isn't marked.
 		const plain = { type: "text", text: "hi" } as Node;
 		expect(fillHistory(plain, () => ({ records: [], more: false }))).toBe(plain);

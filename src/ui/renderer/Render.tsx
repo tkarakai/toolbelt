@@ -67,7 +67,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { RailContext, RailMarks, subFieldPlaces, type RailPlace } from "./Rail";
+import { RAIL_IN_SECTION, RAIL_PAD, RailContext, RailMarks, subFieldPlaces, type RailPlace } from "./Rail";
+import { relative as historyRelative, useNow } from "@/lib/time";
 
 // xterm.js is large and few surfaces show a terminal: Terminal.tsx is its own chunk, loaded on first use.
 const TerminalView = lazy(() => import("./Terminal").then((m) => ({ default: m.TerminalView })));
@@ -3336,7 +3337,11 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 		<div ref={self} tabIndex={keyboard ? 0 : undefined} data-navigation-collection={keyboard ? `list:${node.id}` : undefined}
 		role={keyboard ? "listbox" : "list"} aria-label={`${node.items.length} ${node.items.length === 1 ? "item" : "items"}`}
 		aria-activedescendant={keyboard && node.items.some((it) => it.id === active) ? itemDomId(domPrefix, active!) : undefined}
-		onFocusCapture={restoreSelection} className="flex flex-col outline-none">
+		onFocusCapture={restoreSelection}
+		// In a drawer, a selection is only where the keyboard is: leaving the list clears it, so no
+		// section shows an item selected that keys no longer reach.
+		onBlur={paneRow !== undefined ? (e) => { if (active !== null && !e.currentTarget.contains(e.relatedTarget as globalThis.Node | null)) setActive(null); } : undefined}
+		className="flex flex-col outline-none">
 			{motion.rows.map((it, i) => (
 				<Fragment key={it.id}>
 				<OnRail rail={rail} first={i === 0} last={i === motion.rows.length - 1} current={it.current} planned={it.planned} plannedNext={motion.rows[i + 1]?.planned} dot={it.railDot && segmentClass(it.railDot, true)}>
@@ -3427,7 +3432,7 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 function OnRail({ rail, first, last, current, planned, plannedNext, dot, children }: { rail: RailPlace | null; first: boolean; last: boolean; current?: boolean; planned?: boolean; plannedNext?: boolean; dot?: string; children: ReactNode }) {
 	if (!rail) return <>{children}</>;
 	return (
-		<div role="none" className="relative pl-7">
+		<div role="none" className={cn("relative", RAIL_PAD)}>
 			<RailMarks first={rail.first && first} last={rail.last && last} current={current} planned={planned} plannedNext={plannedNext} dot={dot} />
 			{children}
 		</div>
@@ -3514,7 +3519,8 @@ function InlineForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emi
 					);
 				if (!f.label || (f.type === "text" && f.heading))
 					return (
-						<div key={f.id} data-pane-id={f.id} className={cn("col-span-2 min-w-0", f.type === "text" && f.heading ? "mb-1.5" : "mt-1.5")}>
+						// A label-less field with `indent` (a description under the heading) is set in beside a dim rule.
+						<div key={f.id} data-pane-id={f.id} className={cn("col-span-2 min-w-0", f.type === "text" && f.heading ? "mb-1.5" : "mt-1.5", f.indent && !(f.type === "text" && f.heading) && "mt-0 mb-3 ml-0.5 border-l-2 border-border/80 pl-3")}>
 							{/* `note`: a small pill above the heading (an id), like a cell's `prefix`. */}
 							{f.type === "text" && f.heading && f.note && <div className="mb-1 flex select-text"><TagPill tag={{ text: f.note }} /></div>}
 							{control}
@@ -3874,8 +3880,8 @@ function focusInThisPane(from: HTMLElement, a: Action): boolean {
 	if (!box) return false;
 	const add = a.focusKey !== undefined ? box.querySelector<HTMLElement>("[data-tag-add]") : null;
 	if (add) {
-		add.scrollIntoView({ block: "nearest" });
-		add.dispatchEvent(new CustomEvent(TAG_ADD_EVENT, { detail: { key: a.focusKey } }));
+		// The picker opens at the button that asked for it, not at the field's own Add.
+		add.dispatchEvent(new CustomEvent(TAG_ADD_EVENT, { detail: { key: a.focusKey, anchor: from } }));
 		return true;
 	}
 	const el = box.matches(PANE_FOCUS) ? box : box.querySelector<HTMLElement>(PANE_FOCUS);
@@ -3883,6 +3889,28 @@ function focusInThisPane(from: HTMLElement, a: Action): boolean {
 	el.scrollIntoView({ block: "nearest" });
 	el.focus();
 	return true;
+}
+
+/**
+ * A card's description and its `descriptionAt` (`ui.card-description-at`), written as a history
+ * writes times: how long ago within six hours, else the day and time ("Last updated 3h ago",
+ * "Last updated yesterday 14:05"), kept current.
+ */
+function Description({ text, at }: { text?: string; at?: number }) {
+	if (at === undefined) return <>{text}</>;
+	return <DescriptionAt text={text} at={at} />;
+}
+function DescriptionAt({ text, at }: { text?: string; at: number }) {
+	const now = useNow(30_000);
+	const when = historyRelative(at, now);
+	return (
+		<>
+			{text ? `${text} ` : ""}
+			<time dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString()}>
+				{text ? when.charAt(0).toLowerCase() + when.slice(1) : when}
+			</time>
+		</>
+	);
 }
 
 function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit: Emit }) {
@@ -3910,7 +3938,7 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 							<Render node={c} emit={emit} />
 						</RailContext.Provider>
 					) : (
-						<div key={key} className="relative py-1 pl-7">
+						<div key={key} className={cn("relative py-1", RAIL_PAD)}>
 							<RailMarks {...place} />
 							<Render node={c} emit={emit} />
 						</div>
@@ -3921,42 +3949,69 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 			children
 		);
 		const titleClass = "shrink-0 text-[11px] font-medium tracking-wide text-muted-foreground uppercase";
+		// What the section adds up to, right-aligned against its actions: the bar, then the words.
+		const summary = (node.description || node.descriptionAt !== undefined || node.segments?.length) && (
+			<span className="ml-auto flex min-w-0 items-center justify-end gap-2 pl-3">
+				<Segments segments={node.segments} />
+				{(node.description || node.descriptionAt !== undefined) && (
+					<span className={cn("truncate text-xs font-normal normal-case", descriptionClass)}>
+						<Description text={node.description} at={node.descriptionAt} />
+					</span>
+				)}
+			</span>
+		);
+		const pinned = node.pinned?.length ? (
+			<div data-section-pinned className={cn("flex flex-col gap-2", collapsible && "pt-2")}>
+				{node.pinned.map((c, i) => (
+					<Render key={(c as { id?: string }).id ?? `${c.type}${i}`} node={c} emit={emit} />
+				))}
+			</div>
+		) : null;
 		return (
 			// Collapsible sections in a row sit closer together: closed, each is one line of a list.
-			<section className={cn(!collapsible && "space-y-2", collapsible && "has-[+section[data-collapsible]]:!mb-2")} data-collapsible={collapsible || undefined} data-pane-id={node.id}>
+			<section className={cn(RAIL_IN_SECTION, !collapsible && "space-y-2", collapsible && "has-[+section[data-collapsible]]:!mb-2")} data-collapsible={collapsible || undefined} data-pane-id={node.id}>
 				{!!(node.title || node.actions?.length) && (
-					<div className="flex min-h-6 items-center gap-2">
+					<div className="flex min-h-7 items-center gap-2">
 						{collapsible ? (
-							// The heading holds the button (a button holds phrasing content only).
-							<h3 className="flex min-w-0">
-								<button type="button" aria-expanded={open} aria-controls={contentId} onClick={toggle} className="group/toggle -mx-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
+							// The heading holds the button (a button holds phrasing content only); the whole line opens it.
+							<h3 className="flex min-w-0 flex-1">
+								<button type="button" aria-expanded={open} aria-controls={contentId} onClick={toggle} className="group/toggle -mx-1 flex min-h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 text-left outline-none transition-colors duration-200 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
 									<ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none group-hover/toggle:text-foreground", open && "rotate-90")} />
-									<span className={titleClass}>{node.title}</span>
-									<Segments segments={node.segments} />
-									{node.description && <span className={cn("truncate text-xs font-normal", descriptionClass)}>{node.description}</span>}
+									<span className={cn(titleClass, "transition-colors duration-200 group-hover/toggle:text-foreground")}>{node.title}</span>
+									{summary}
 								</button>
 							</h3>
 						) : (
-							<>
+							<div className="flex min-w-0 flex-1 items-center gap-1.5">
 								{node.title && <h3 className={titleClass}>{node.title}</h3>}
-								<Segments segments={node.segments} />
-								{node.description && <span className={cn("truncate text-xs", descriptionClass)}>{node.description}</span>}
-							</>
+								{summary}
+							</div>
 						)}
-						<div className="ml-auto flex items-center gap-0.5">
-							{node.actions?.map((a) => (
-								<Tooltip key={a.id}>
-									<TooltipTrigger asChild>
-										<Button variant="ghost" size="icon-xs" aria-label={a.label} disabled={a.disabled} className="text-muted-foreground hover:text-foreground" onClick={(e) => focusInThisPane(e.currentTarget, a) || run(a)}>
-											<Icon name={a.icon ?? "circle"} />
-										</Button>
-									</TooltipTrigger>
-									<TooltipContent>{a.label}</TooltipContent>
-								</Tooltip>
-							))}
-						</div>
+						{!!node.actions?.length && (
+							<div className="flex shrink-0 items-center gap-1">
+								{node.actions.map((a) => (
+									<Tooltip key={a.id}>
+										<TooltipTrigger asChild>
+											{/* `primary`: the section's main action (Add), filled so it can't pass for the chevron. */}
+											<Button
+												variant={a.primary ? "default" : "ghost"}
+												size="icon-xs"
+												aria-label={a.label}
+												disabled={a.disabled}
+												className={a.primary ? "rounded-md shadow-xs" : "text-muted-foreground hover:text-foreground"}
+												onClick={(e) => focusInThisPane(e.currentTarget, a) || run(a)}
+											>
+												<Icon name={a.icon ?? "circle"} />
+											</Button>
+										</TooltipTrigger>
+										<TooltipContent>{a.label}</TooltipContent>
+									</Tooltip>
+								))}
+							</div>
+						)}
 					</div>
 				)}
+				{pinned}
 				{collapsible ? (
 					<CardCollapse id={contentId} open={open} className="space-y-2 pt-2">
 						{body}
@@ -3972,10 +4027,10 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 	const heading = (
 		<>
 			{node.title && <CardTitle className="text-sm">{node.title}</CardTitle>}
-			{(node.description || node.segments?.length) && (
+			{(node.description || node.descriptionAt !== undefined || node.segments?.length) && (
 				<CardDescription className={cn("flex items-center gap-2 text-xs", descriptionClass)}>
 					<Segments segments={node.segments} />
-					{node.description}
+					<Description text={node.description} at={node.descriptionAt} />
 				</CardDescription>
 			)}
 		</>
@@ -3997,10 +4052,10 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 							{/* Spans: a button holds phrasing content only. */}
 							<span className="block min-w-0 space-y-1">
 								<span className="block font-heading text-sm leading-snug font-medium">{node.title}</span>
-								{(node.description || node.segments?.length) && (
+								{(node.description || node.descriptionAt !== undefined || node.segments?.length) && (
 									<span className={cn("flex items-center gap-2 text-xs", descriptionClass)}>
 										<Segments segments={node.segments} />
-										{node.description}
+										<Description text={node.description} at={node.descriptionAt} />
 									</span>
 								)}
 							</span>
@@ -4014,6 +4069,14 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 						</div>
 					)}
 				</CardHeader>
+			)}
+			{/* `pinned`: shown open or closed, above the children. */}
+			{!!node.pinned?.length && (
+				<CardContent className={cn("flex flex-col gap-3 px-4", collapsible && "pt-3")}>
+					{node.pinned.map((c, i) => (
+						<Render key={i} node={c} emit={emit} />
+					))}
+				</CardContent>
 			)}
 			{collapsible ? (
 				<CardCollapse id={contentId} open={open} className="flex flex-col gap-3 px-4 pt-3">

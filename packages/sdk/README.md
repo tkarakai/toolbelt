@@ -90,6 +90,10 @@ header (`collapsible`); `open` sets how it starts and, when it changes between r
 or closes it (such as `open: true` after a failed check); otherwise the person's choice stands.
 `ui.card-segments` adds a card's `segments`, a small bar in its header with one `Segment`
 (`{ color?, hollow? }`) per thing it holds, and `descriptionTone`, its description's color.
+`ui.card-description-at` adds a card's `descriptionAt`, a time written after its description as
+the history element writes times, and `ui.card-pinned` its `pinned` nodes, shown whether a
+collapsible card is open or closed (a composer). `ui.history-created` adds a `history` node's
+`created`: the timeline ends with when the row was made.
 `ui.list-rail-dot` adds a list item's `railDot`, the same `Segment` as its dot on a drawer
 section's rail, so an item reads as its place in the bar.
 `ui.duration-field` adds the `duration` form field: whole minutes edited as days, hours and
@@ -105,8 +109,9 @@ so a plugin's dates match the field's preview.
 `{ form, field, key }`, plus the typed search as `text`, for the plugin to make a new value.
 `ui.tag-add-only` makes a `tags` field only its Add button (`addOnly`): no pills, and each pick
 is sent on its own for the plugin to add. `ui.focus-tag-key` adds an action's `focusKey`, which
-opens the `tags` field its `focus` names at that key's values, and lets a drawer section's own
-actions use `focus`.
+opens the `tags` field its `focus` names at that key's values, at the button that asked, and
+lets a drawer section's own actions use `focus`. `ui.tag-add-button` dresses an add-only field's
+button (`add`: `label`, `primary`).
 `ui.pane-buttons` puts a pane row's actions in buttons at the bottom of its drawer (table
 `paneButtons`).
 `ui.options-field` adds the `options` form field, an editable list of choices (`OptionItem`)

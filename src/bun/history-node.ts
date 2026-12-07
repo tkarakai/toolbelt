@@ -52,6 +52,7 @@ function fillNode(node: Extract<Node, { type: "history" }>, read: RowRecords): F
 		...(typeof node.id === "string" ? { id: node.id } : {}),
 		...(typeof node.title === "string" ? { title: node.title } : {}),
 		...(typeof node.empty === "string" ? { empty: node.empty } : {}),
+		...(typeof node.created === "number" ? { created: node.created } : {}),
 		records: page.records.map(nodeRecord),
 		more: page.more,
 	};

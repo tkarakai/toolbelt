@@ -22,7 +22,8 @@ import { relative, useNow } from "@/lib/time";
 import { PaneRow } from "./compose";
 import { ReadOnly } from "./read-only";
 import { ENTERING, enterStyle, LEAVING, leavingProps, useRowMotion } from "./row-motion";
-import { RailMarks } from "./Rail";
+import { RAIL_LINE_X, RAIL_PAD, RAIL_PULL, RailMarks } from "./Rail";
+import { historyStart } from "./pure";
 
 type Shown = HistoryNodeRecord & { id: number };
 
@@ -53,7 +54,9 @@ function dayLabel(at: number, now: number) {
 const timeLabel = (at: number, now: number) => (now - at < 6 * 3_600_000 ? relative(at, now) : new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
 
 /** A record's line: what it names (the field, or that something was added or removed) and the value it shows closed. */
-function lineOf(r: HistoryNodeRecord): { label: string; value?: string; gone?: boolean } {
+function lineOf(r: HistoryNodeRecord, creates = false): { label: string; value?: string; gone?: boolean } {
+	// The record that added the row itself is where its history starts (`created`).
+	if (creates) return { label: "Created" };
 	if (r.kind === "add") return { label: r.field ? `Added ${r.field}` : "Added", ...(r.to ? { value: r.to } : {}) };
 	if (r.kind === "remove") return { label: r.field ? `Removed ${r.field}` : "Removed", ...(r.from ? { value: r.from, gone: true } : {}) };
 	return { label: r.field ?? "Changed", value: shown(r.to) };
@@ -87,6 +90,31 @@ function Curve() {
 				<path d="M-4 -3.2 0 0-4 3.2" transform="translate(10 9) rotate(34)" />
 			</svg>
 		</span>
+	);
+}
+
+/** Where a row's history starts (`created`): "Created" at its time, under its day, the line's last entry. */
+function CreatedEntry({ at, now, first, newDay }: { at: number; now: number; first: boolean; newDay: boolean }) {
+	return (
+		<li data-created title={new Date(at).toLocaleString()} className={cn("relative", RAIL_PAD)}>
+			{newDay && (
+				<div className={cn("relative pb-0.5 text-[0.6875rem] font-medium text-muted-foreground", RAIL_PULL, RAIL_PAD, !first && "pt-3")}>
+					{!first && <span aria-hidden className={cn("absolute top-0 bottom-0 w-px bg-border", RAIL_LINE_X)} />}
+					{dayLabel(at, now)}
+				</div>
+			)}
+			<div className={cn("relative", RAIL_PULL, RAIL_PAD)}>
+				{/* Hollow: the row came to be here; who made it isn't recorded. */}
+				<RailMarks first={first} last dot="border border-muted-foreground bg-background" />
+				<div className="-ml-1 flex w-[calc(100%+0.25rem)] min-w-0 items-baseline gap-2 py-1.5 pr-1.5 pl-1 text-sm">
+					<span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">Created</span>
+					<time dateTime={new Date(at).toISOString()} className="shrink-0 text-xs text-muted-foreground tabular-nums">
+						{timeLabel(at, now)}
+					</time>
+					<span aria-hidden className="w-3.5 shrink-0" />
+				</div>
+			</div>
+		</li>
 	);
 }
 
@@ -234,6 +262,9 @@ export function HistoryTimeline({ node }: { node: FilledHistory }) {
 		} else setRefusal(outcome.text);
 	};
 
+	// `created` (`ui.history-created`): the history ends where the row began, once the oldest
+	// record is in (and no Who filter hides anyone). A record that added the row is that start.
+	const { createdBy, origin } = historyStart(all, node.created, !more && !filtering);
 	const empty = filtering ? (loading ? "Reading changes…" : `No changes by ${who.map((w) => groupLabel(w as HistoryActorGroup)).join(" or ")}.`) : (node.empty ?? "No changes recorded yet.");
 	// One actor's history has nothing to choose between: its legend only names the dot.
 	const canFilter = !readOnly && (groups.length > 1 || filtering);
@@ -279,14 +310,14 @@ export function HistoryTimeline({ node }: { node: FilledHistory }) {
 			<p role="status" aria-live="polite" className={cn("px-1 text-xs text-emerald-700 dark:text-emerald-400", !status && "sr-only")}>
 				{status}
 			</p>
-			{!all.length ? (
+			{!all.length && origin === undefined ? (
 				<p className={cn("px-1 text-muted-foreground", inPane ? "text-xs" : "text-sm")}>{empty}</p>
 			) : (
 				<ol ref={list} aria-label={node.title ?? "History"} className="relative flex flex-col">
 					{motion.rows.map((item, i) => {
 						const r = item.record;
 						const canRevert = !readOnly && r.revertible === true && !r.reverted && !item.leaving;
-						const line = lineOf(r);
+						const line = lineOf(r, r.id === createdBy);
 						// A change opens to its old value; anything else only when there's a Revert to reach.
 						const opens = r.kind === "change" || canRevert;
 						const open = opens && opened.has(r.id);
@@ -325,17 +356,17 @@ export function HistoryTimeline({ node }: { node: FilledHistory }) {
 								{...(item.leaving ? leavingProps : motion.entering.has(item.id) ? { style: enterStyle } : {})}
 								data-record={item.id}
 								title={`${byWho(r.by)} · ${new Date(r.at).toLocaleString()}`}
-								className={cn("relative pl-7", item.leaving ? LEAVING : motion.entering.has(item.id) && ENTERING)}
+								className={cn("relative", RAIL_PAD, item.leaving ? LEAVING : motion.entering.has(item.id) && ENTERING)}
 							>
 								{newDay && (
 									// The day's heading sits on the rail without a dot: the line runs through it, except above the first record.
-									<div className={cn("relative -ml-7 pb-0.5 pl-7 text-[0.6875rem] font-medium text-muted-foreground", i > 0 && "pt-3")}>
-										{i > 0 && <span aria-hidden className="absolute top-0 bottom-0 left-[0.6875rem] w-px bg-border" />}
+									<div className={cn("relative pb-0.5 text-[0.6875rem] font-medium text-muted-foreground", RAIL_PULL, RAIL_PAD, i > 0 && "pt-3")}>
+										{i > 0 && <span aria-hidden className={cn("absolute top-0 bottom-0 w-px bg-border", RAIL_LINE_X)} />}
 										{day}
 									</div>
 								)}
-								<div className="relative -ml-7 pl-7">
-									<RailMarks first={i === 0} last={i === motion.rows.length - 1} dot={dotClass(actorGroup(r.by), groups)} />
+								<div className={cn("relative", RAIL_PULL, RAIL_PAD)}>
+									<RailMarks first={i === 0} last={i === motion.rows.length - 1 && origin === undefined} dot={dotClass(actorGroup(r.by), groups)} />
 									{opens ? (
 										<button
 											type="button"
@@ -376,6 +407,7 @@ export function HistoryTimeline({ node }: { node: FilledHistory }) {
 							</li>
 						);
 					})}
+					{origin !== undefined && <CreatedEntry at={origin} now={now} first={!motion.rows.length} newDay={!motion.rows.length || dayLabel(motion.rows.at(-1)!.record.at, now) !== dayLabel(origin, now)} />}
 				</ol>
 			)}
 			{error && <p role="alert" className="px-1 text-xs break-words text-destructive">{error}</p>}

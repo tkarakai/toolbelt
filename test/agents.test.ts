@@ -408,6 +408,20 @@ describe("serializer", () => {
 		const text = treeText(tree).text;
 		expect(text).toBe("- Notes: \n\n## Timeline\n(empty: No updates yet)\n\n## List\n(empty: Nothing here)");
 	});
+	test("a card's pinned nodes and its description's time read like the rest of it", () => {
+		const now = new Date(2026, 11, 6, 15, 0).getTime();
+		const tree: Node = {
+			type: "card",
+			id: "updates",
+			title: "Updates",
+			collapsible: true,
+			description: "2 updates · latest",
+			descriptionAt: now - 3 * 3_600_000,
+			pinned: [{ type: "text", text: "Write below" }],
+			children: [{ type: "text", text: "First update" }],
+		};
+		expect(treeText(tree, { now }).text).toBe("## Updates — 2 updates · latest 2026-12-06 12:00 (3h ago)\nWrite below\nFirst update");
+	});
 	test("a long value already on the row line, or on the parent's, isn't repeated in details", () => {
 		const cmd = "/Applications/T3 Code.app/Contents/MacOS/T3 Code --type=renderer --lang=en-US";
 		const tree: Node = {

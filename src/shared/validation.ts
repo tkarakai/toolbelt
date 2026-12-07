@@ -422,6 +422,7 @@ const field: Schema = (v, p) => {
         open: optional(action),
         create: optional(action),
         addOnly: optional(bool),
+        add: optional(object({ label: optional(text), primary: optional(bool) })),
         value: array(object({ key: text, value: optional(text) })),
         keys: array(
           object({
@@ -651,6 +652,8 @@ const node: Schema = (v, p) => {
         open: optional(bool),
         segments: optional(array(segment)),
         descriptionTone: optional(tone),
+        descriptionAt: optional(timestamp),
+        pinned: optional(array(node)),
       })(v, p);
       // A collapsible card's open state is kept by its id, and its title is what opens it.
       if ((v as any).collapsible) {
@@ -730,6 +733,7 @@ const node: Schema = (v, p) => {
       row: text,
       title: optional(text),
       empty: optional(text),
+      created: optional(timestamp),
     }),
     composer: object({
       ...base,
