@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.19.0 — 2026-12-07
 - A plugin can now say you're done with a row, for example a task you just watched, scheduled or settled. If that row is selected, the table moves on: beside the details drawer, the next row in the same section is selected (or the previous one if it was last); on a phone, the details sheet closes instead of staying open on a row you're finished with.
 
 ## 0.18.2 — 2026-12-07
