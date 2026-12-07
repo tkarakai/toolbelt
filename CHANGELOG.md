@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A details drawer highlights at most one item at a time, however many sections with lists it has. Hovering or picking an item in one section clears the others, and a section shows nothing highlighted once the pointer or keyboard leaves it.
 
 ## 0.18.0 — 2026-12-07
 - Details drawer sections read more clearly: a section's summary sits on the right of its title, right against its buttons, and the whole title line opens and closes it. A section's main button (Add) is a small filled button, so it can't be mistaken for the section's arrow, and its picker opens right where you clicked. The line through a section's items now runs under the section's title.

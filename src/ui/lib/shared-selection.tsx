@@ -1,5 +1,5 @@
 import { rpc, selectionListeners } from "./store";
-import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { findSelectionTarget, type NavigationSelection, type SelectionTarget } from "../../shared/navigation";
 import type { Node } from "../../shared/protocol";
 import { createSelectionStore } from "./selection-store";
@@ -15,7 +15,10 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 window.addEventListener("storage", event => store.refresh(event.key));
 export const readSharedSelection = store.get;
 export const writeSharedSelection = store.set;
-const SharedSelection = createContext<{ target: SelectionTarget | null; select: (selection: NavigationSelection | null) => void } | null>(null);
+/** `from` names the collection asking; clearing from a collection that doesn't hold the
+ * selection may be ignored (a drawer list losing focus after another took the selection). */
+type SelectionContext = { target: SelectionTarget | null; select: (selection: NavigationSelection | null, from?: string) => void };
+const SharedSelection = createContext<SelectionContext | null>(null);
 
 /** Only main-window legacy selection seeds the canonical model. Old quick-view memories
  * do not create a selection when a plugin is previewed for the first time. */
@@ -51,7 +54,7 @@ export function useCollectionSelection(name: string, collection: string): [strin
   const shared = useContext(SharedSelection);
   const target = shared?.target?.collection === collection ? shared.target : null;
   const set = useCallback((id: string | null) => {
-    if (shared) shared.select(id === null ? null : { item: id, collection });
+    if (shared) shared.select(id === null ? null : { item: id, collection }, collection);
     else setLocal(id);
   }, [shared?.select, collection, setLocal]);
   return [shared ? target?.item ?? null : local, set, target];
@@ -60,4 +63,20 @@ export function useCollectionSelection(name: string, collection: string): [strin
 /** Dialog-local choices are not the plugin's selected entity in its main/quick views. */
 export function LocalSelectionProvider({ children }: { children: ReactNode }) {
   return <SharedSelection.Provider value={null}>{children}</SharedSelection.Provider>;
+}
+
+/**
+ * A details drawer's lists and tables choose within the drawer, one item for the whole drawer:
+ * selecting or hovering an item in one section clears every other section's, so at most one
+ * item is highlighted however many collections the drawer holds. Not the plugin's selected
+ * entity, and not remembered: key the provider by the drawer's row to start each row empty.
+ */
+export function PaneSelectionProvider({ children }: { children: ReactNode }) {
+  const [target, setTarget] = useState<SelectionTarget | null>(null);
+  const select = useCallback((next: NavigationSelection | null, from?: string) => setTarget(prev => {
+    if (next) return prev && prev.collection === next.collection && prev.item === next.item ? prev : { ...next, collection: next.collection ?? from ?? "", ancestors: [], groups: [] };
+    return !prev || (from !== undefined && prev.collection !== from) ? prev : null;
+  }), []);
+  const value = useMemo(() => ({ target, select }), [target, select]);
+  return <SharedSelection.Provider value={value}>{children}</SharedSelection.Provider>;
 }
