@@ -3,6 +3,7 @@ import { localControlRequest } from "./loopback";
 import { materializeSeed } from "./seed";
 import { EDIT_MENU } from "./edit-menu";
 import { createNativePopover, layoutNativePopover } from "./native-popover";
+import { DEFAULT_WINDOW_SIZE, placeFrame, WindowFrameStore } from "./window-frame";
 // ToolBelt's main process: the menu bar icon and its popover, the main window, the global
 // shortcut, and the plugin host that feeds both web views.
 import Electrobun, {
@@ -148,6 +149,7 @@ const viewUrl = (hash = "") =>
 const developmentLog = new DiagnosticLog();
 // The person's view of each screen, shared by every person's screen and saved by the host.
 const personViews = new ViewStore(join(profileRoot, "views.json"));
+const windowFrame = new WindowFrameStore(join(profileRoot, "window.json"));
 // Every change made through a plugin's screens (docs/architecture.md, "Change journal"); checked now.
 const journal = new ChangeJournal(join(profileRoot, "journal"));
 // Snapshots of each plugin's data after changes (docs/architecture.md, "History").
@@ -616,13 +618,23 @@ function showWindow(plugin?: string, screen?: string, selection?: NavigationSele
         ? `${variant.name} — Sandbox`
         : variant.name,
     url: viewUrl(hash),
-    frame: { width: 1180, height: 760 },
+    // Where the person last left it, if that still fits the displays; else centered.
+    frame: placeFrame(windowFrame.get(), Screen.getAllDisplays().map((d) => d.workArea)) ?? DEFAULT_WINDOW_SIZE,
     titleBarStyle: "hiddenInset",
     trafficLightOffset: { x: 6, y: 6 },
     rpc: winRPC,
   });
   win.activate();
+  // Remember its place and size as the person moves and resizes it. Minimized or full screen
+  // isn't a frame to open in.
+  const remember = () => {
+    if (!win || win.isMinimized() || win.isFullScreen()) return;
+    windowFrame.save(win.getFrame());
+  };
+  win.on("move", remember);
+  win.on("resize", remember);
   win.on("close", () => {
+    windowFrame.flush();
     if (winRPC) releaseView(winRPC);
     win = null;
     winRPC = null;
@@ -959,6 +971,7 @@ Electrobun.events.on("before-quit", () => {
   agents.stop();
   host.stop();
   personViews.flush();
+  windowFrame.flush();
 });
 
 // ── debug channel (dev builds, TOOLBELT_DEBUG_PORT) ─────────────────────
@@ -1027,6 +1040,10 @@ if (
           break;
         case "/close":
           win?.close();
+          break;
+        // Moves and sizes the open window as the person would (its frame is then remembered).
+        case "/window-frame":
+          win?.setFrame(Number(q.get("x")), Number(q.get("y")), Number(q.get("width")), Number(q.get("height")));
           break;
         case "/quit":
           requestQuit();
