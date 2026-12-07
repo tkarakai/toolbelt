@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HUES, type Action, type Column, type Message, type Node, type Row, type TimelineEntry } from "../src/shared/protocol";
-import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, segmentRuns, SEGMENTS_EACH, historyStart, type Placement, type Sent } from "../src/ui/renderer/pure";
+import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, segmentRuns, SEGMENTS_EACH, historyStart, fitDock, pickerSections, type DockWidths, type Placement, type Sent } from "../src/ui/renderer/pure";
 
 const cols: Column[] = [
 	{ key: "name", title: "Process", grow: true, minWidth: 260 },
@@ -772,4 +772,65 @@ test("a history ends where its row began, once its oldest record is in", () => {
 	// Older records still to load, or a Who filter on, or no `created`: nothing yet.
 	expect(historyStart([change], 1000, false)).toEqual({});
 	expect(historyStart([change], undefined, true)).toEqual({});
+});
+
+describe("the drawer's dock", () => {
+	// Main 110, every icon 32, every label 80 (Schedule 100), separators 9, gaps 2, padding 10, ⋯ 32.
+	const ids = ["settle", "schedule", "watch", "edit", "update", "delete"];
+	const w: DockWidths = { main: 110, more: 32, sep: 9, gap: 2, pad: 10, icon: Object.fromEntries(ids.map((i) => [i, 32])), label: { ...Object.fromEntries(ids.map((i) => [i, 80])), schedule: 100 } };
+	const main = { id: "done", group: 0 };
+	const first = [{ id: "settle", group: 0 }, { id: "schedule", group: 0 }, { id: "watch", group: 0 }];
+	const later = [{ id: "edit", group: 1 }, { id: "update", group: 1 }, { id: "delete", group: 2, destructive: true }];
+	test("shows the main action's group first, labels as many as fit, then later groups as icons", () => {
+		// Narrow: the first group only, as icons, the rest under ⋯.
+		expect(fitDock(main, first, later, w, 290)).toEqual({ items: [{ id: "settle", label: false }, { id: "schedule", label: false }, { id: "watch", label: false }], overflow: ["edit", "update", "delete"] });
+		// Wider: labels come before later groups' icons.
+		expect(fitDock(main, first, later, w, 420).items).toEqual([{ id: "settle", label: true }, { id: "schedule", label: true }, { id: "watch", label: false }]);
+		// Room for the first group labeled and one later action.
+		const wide = fitDock(main, first, later, w, 480);
+		expect(wide.items.map((i) => `${i.id}${i.label ? "*" : ""}`)).toEqual(["settle*", "schedule*", "watch*", "edit"]);
+		expect(wide.overflow).toEqual(["update", "delete"]);
+		// A destructive action before others joins only when everything fits.
+		const early = [{ id: "delete", group: 1, destructive: true }, { id: "edit", group: 2 }, { id: "update", group: 2 }];
+		expect(fitDock(main, first, early, w, 480).items.map((i) => i.id)).toEqual(["settle", "schedule", "watch"]);
+		// Room for all of it: no ⋯, the destructive action shows too.
+		expect(fitDock(main, first, later, w, 1000)).toEqual({ items: [...first.map((p) => ({ id: p.id, label: true })), ...later.map((p) => ({ id: p.id, label: false }))], overflow: [] });
+		// No room at all: only the main action.
+		expect(fitDock(main, first, later, w, 100)).toEqual({ items: [], overflow: ids });
+	});
+});
+
+describe("rich tag pickers", () => {
+	const values = ["#1 Alpha", "#2 Beta", "#3 Gamma", "#4 Delta", "#5 Epsilon"];
+	const catalog = {
+		details: {
+			"#1 Alpha": { title: "Alpha", group: "open" },
+			"#2 Beta": { title: "Beta", group: "open", search: "the launch email" },
+			"#3 Gamma": { title: "Gamma", group: "done" },
+			"#4 Delta": { title: "Delta" },
+			"#5 Epsilon": { title: "Epsilon", group: "open" },
+		},
+		groups: [{ id: "open", label: "Open" }, { id: "done", label: "Settled" }],
+	};
+	test("groups values: Suggested, the catalog's groups, the rest, then what can't be picked", () => {
+		const s = pickerSections(values, catalog, [{ value: "#5 Epsilon", reason: "Named here" }, { value: "#9 Gone" }], { "#2 Beta": "Already related" });
+		expect(s.map((x) => [x.id, x.label, x.rows.map((r) => r.value)])).toEqual([
+			["suggested", "Suggested", ["#5 Epsilon"]],
+			["group:open", "Open", ["#1 Alpha"]],
+			["group:done", "Settled", ["#3 Gamma"]],
+			["rest", undefined, ["#4 Delta"]],
+			["unavailable", "Can't add", ["#2 Beta"]],
+		]);
+		expect(s[0]!.rows[0]).toMatchObject({ reason: "Named here", detail: { title: "Epsilon" } });
+		expect(s.at(-1)!.rows[0]!.unavailable).toBe("Already related");
+		// Nothing suggested: no Suggested group.
+		expect(pickerSections(values, catalog).map((x) => x.id)).toEqual(["group:open", "group:done", "rest"]);
+	});
+	test("a query folds the groups into one ranked list", () => {
+		// Title starts beat title contains; a suggestion comes first; what can't be picked comes last.
+		expect(pickerSections(values, catalog, [{ value: "#4 Delta" }], { "#1 Alpha": "Already related" }, "a").map((x) => x.rows.map((r) => r.value))).toEqual([["#4 Delta", "#2 Beta", "#3 Gamma", "#1 Alpha"]]);
+		// Every word must match; hidden search text counts.
+		expect(pickerSections(values, catalog, [], {}, "launch email")[0]!.rows.map((r) => r.value)).toEqual(["#2 Beta"]);
+		expect(pickerSections(values, catalog, [], {}, "zzz")).toEqual([]);
+	});
 });

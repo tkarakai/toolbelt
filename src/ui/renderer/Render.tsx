@@ -6,7 +6,7 @@ import { ownsCollectionKeyboard, focusPopoverCollection, canHoverNavigate, point
 import { firstFocusable, focusIsIdle, focusRegion, itemDomId, overlayOpen, ownsKey, useDefaultAction, useWindowKeys } from "@/lib/keyboard";
 import { EnvironmentEditor } from "./EnvironmentEditor";
 import { SecretField } from "./SecretField";
-import { ColorField, ComboboxField, TagsField, TextAreaField, useCommit, WIDE_FIELDS } from "./fields";
+import { ColorField, ComboboxField, TagCatalogs, TagsField, TextAreaField, useCommit, WIDE_FIELDS } from "./fields";
 import { OptionsField } from "./OptionsField";
 import { DateTimeField } from "./DateTimeField";
 import { DurationField } from "./DurationField";
@@ -39,7 +39,7 @@ import { openUrl, useCommand } from "@/lib/store";
 import { SurfaceContext, uiState, usePersisted, useUIState } from "@/lib/uistate";
 import { ariaShortcut, stepIndex } from "@/lib/keys";
 import { cardOpen, type CardOpen, segmentRuns, SEGMENTS_EACH, TAG_ADD_EVENT, allowsSequence, arrangesFilters, atFilterDefault, COMPACT_TOOLBAR, STACK_TOOLBAR, edgeScrollSpeed, FILTER_DIVIDER, filterOptionGroups, filterSequence, keyboardMove, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup } from "./pure";
-import { contextRows, hiddenCount, movedOutOfSight, pruneChecked, reorderPayload, actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_SLOT, ROW_STEP, menuActionForEvent, applyMove, formatKey, isNoopMove, resolveDrop, rowSection, type DropSlot, type RowMove, detailSections, dragBoundary, groupActions, withAlternatives, groupSummaryLayout, growOf, hasBoundary, isReorderable, layoutColumns, moveColumn, orderColumns, readSavedLayout, type SavedLayout } from "./pure";
+import { fitDock, type DockLayout, type DockPiece, type DockWidths, contextRows, hiddenCount, movedOutOfSight, pruneChecked, reorderPayload, actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_SLOT, ROW_STEP, menuActionForEvent, applyMove, formatKey, isNoopMove, resolveDrop, rowSection, type DropSlot, type RowMove, detailSections, dragBoundary, groupActions, withAlternatives, groupSummaryLayout, growOf, hasBoundary, isReorderable, layoutColumns, moveColumn, orderColumns, readSavedLayout, type SavedLayout } from "./pure";
 import { createPortal } from "react-dom";
 import { ConversationView } from "./Conversation";
 import { ScrollStrip, SCROLL_STRIP } from "./ScrollStrip";
@@ -555,6 +555,7 @@ const stacked = compact && toolbarWidth < STACK_TOOLBAR && document.documentElem
 	) : null;
 	return (
 		<HighlightContext.Provider value={highlight}>
+		<TagCatalogs.Provider value={node.tagCatalogs}>
 <div ref={root} className="@container/page flex h-full min-h-0 min-w-0 flex-col">
 			{hasToolbar && (
 <div ref={toolbar} className={cn("flex w-full min-w-0 shrink-0 items-center", stacked ? "flex-wrap gap-x-2 gap-y-2 px-3 pt-3 pb-2" : "gap-3 px-6 pt-4 pb-3", narrow && "mx-auto max-w-4xl")}>
@@ -596,6 +597,7 @@ const stacked = compact && toolbarWidth < STACK_TOOLBAR && document.documentElem
 			{confirm}
 			<PageDialog dialog={node.dialog} emit={emit} />
 		</div>
+		</TagCatalogs.Provider>
 		</HighlightContext.Provider>
 	);
 }
@@ -2636,7 +2638,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 					pane={current?.kind === "row" && !!current.v.row.pane}
 				>
 					{current?.kind === "row" && (
-						<InspectorBody item={current} selected actions={actionsFor(current.v.row)} paneButtons={!!node.paneButtons} enter={node.enter} run={runRow} emit={emitAction} onToggleGroup={toggleGroup} />
+						<InspectorBody item={current} selected actions={actionsFor(current.v.row)} enter={node.enter} sheet run={runRow} emit={emitAction} onToggleGroup={toggleGroup} />
 					)}
 				</DetailSheet>
 			)}
@@ -2646,7 +2648,6 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 					selected={!!current}
 					item={current?.kind === "row" && (current.v.row.details || current.v.row.pane) ? current : current?.kind === "header" ? current : null}
 					actions={current?.kind === "row" ? actionsFor(current.v.row) : []}
-					paneButtons={!!node.paneButtons}
 					enter={node.enter}
 					run={runRow}
 					emit={emitAction}
@@ -2751,7 +2752,7 @@ type InspectorItem = Extract<Item, { kind: "row" }> | Extract<Item, { kind: "hea
  * sectioned details and grouped actions; a group header shows what it holds and collapse /
  * expand; with nothing to show it says so.
  */
-function Inspector({ open, item, selected, actions, paneButtons, enter, run, emit, onLeave, onToggleGroup }: { open: boolean; item: InspectorItem | null; selected: boolean; actions: Action[]; paneButtons?: boolean; enter?: string; run: Run; emit: Emit; onLeave: () => void; onToggleGroup: (key: string) => void }) {
+function Inspector({ open, item, selected, actions, enter, run, emit, onLeave, onToggleGroup }: { open: boolean; item: InspectorItem | null; selected: boolean; actions: Action[]; enter?: string; run: Run; emit: Emit; onLeave: () => void; onToggleGroup: (key: string) => void }) {
 	const [width, setWidth] = usePersisted("toolbelt.inspectorWidth", 340);
 	const [dragging, setDragging] = useState(false);
 	const onPointerDown = (e: React.PointerEvent) => {
@@ -2792,14 +2793,14 @@ function Inspector({ open, item, selected, actions, paneButtons, enter, run, emi
 		>
 			{open && <ResizeHandle label="Resize details" value={width} min={280} max={720} grows="ArrowLeft" onResize={setWidth} onReset={() => setWidth(340)} onPointerDown={onPointerDown} onDoubleClick={() => setWidth(340)} className="absolute inset-y-0 left-0 z-20 w-1.5 cursor-col-resize after:absolute after:inset-y-0 after:left-0 after:w-px after:transition-colors after:duration-200 hover:after:bg-ring/60" />}
 			<div className={cn("flex h-full shrink-0 flex-col transition-opacity duration-200", open ? "opacity-100" : "opacity-0")} style={{ width }}>
-				<InspectorBody item={item} selected={selected} actions={actions} paneButtons={paneButtons} enter={enter} run={run} emit={emit} onToggleGroup={onToggleGroup} />
+				<InspectorBody item={item} selected={selected} actions={actions} enter={enter} run={run} emit={emit} onToggleGroup={onToggleGroup} />
 			</div>
 		</aside>
 	);
 }
 
 /** What the details drawer (or, on a narrow screen, the details sheet) shows for an item. */
-function InspectorBody({ item, selected, actions, paneButtons, enter, run, emit, onToggleGroup }: { item: InspectorItem | null; selected: boolean; actions: Action[]; paneButtons?: boolean; enter?: string; run: Run; emit: Emit; onToggleGroup: (key: string) => void }) {
+function InspectorBody({ item, selected, actions, enter, sheet, run, emit, onToggleGroup }: { item: InspectorItem | null; selected: boolean; actions: Action[]; enter?: string; sheet?: boolean; run: Run; emit: Emit; onToggleGroup: (key: string) => void }) {
 	if (!item)
 		return (
 			<div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-sm text-muted-foreground">
@@ -2808,8 +2809,8 @@ function InspectorBody({ item, selected, actions, paneButtons, enter, run, emit,
 			</div>
 		);
 	if (item.kind === "header") return <GroupSummary item={item} onToggle={() => onToggleGroup(item.key)} />;
-	if (item.v.row.pane) return <RowPane key={item.v.row.id} row={item.v.row} pane={item.v.row.pane} actions={actions} buttons={paneButtons} enter={enter} run={run} emit={emit} />;
-	return <RowDetails row={item.v.row} actions={actions} run={run} />;
+	if (item.v.row.pane) return <RowPane key={item.v.row.id} row={item.v.row} pane={item.v.row.pane} actions={actions} enter={enter} sheet={sheet} run={run} emit={emit} />;
+	return <RowDetails row={item.v.row} actions={actions} enter={enter} sheet={sheet} run={run} />;
 }
 
 const ignore: Emit = () => {};
@@ -2937,7 +2938,7 @@ function StatTile({ label, value, spark, tone }: { label: string; value: string;
 	);
 }
 
-function RowDetails({ row, actions, run }: { row: Row; actions: Action[]; run: Run }) {
+function RowDetails({ row, actions, enter, sheet, run }: { row: Row; actions: Action[]; enter?: string; sheet?: boolean; run: Run }) {
 	const first = row.cells[Object.keys(row.cells)[0]];
 	const title = first && typeof first === "object" ? first.text : String(first ?? row.id);
 	const sub = first && typeof first === "object" ? first.sub : undefined;
@@ -2945,8 +2946,8 @@ function RowDetails({ row, actions, run }: { row: Row; actions: Action[]; run: R
 	const dot = first && typeof first === "object" ? first.dot : undefined;
 	const chips = Object.values(row.cells).flatMap((c) => (c && typeof c === "object" && c.chips ? c.chips : []));
 	const tags = first && typeof first === "object" ? (first.tags ?? []) : [];
-	const groups = groupActions(actions);
-	const main = actions.find((a) => a.inline);
+	const runAction = (a: Action, target?: string) => run(a, { row: row.id, ...(target ? { target } : {}) });
+	const dock = actions.length > 0;
 	return (
 		<>
 			<DrawerHeader icon={icon} dot={dot} title={title.replace(/^⤷ /, "")} sub={sub}>
@@ -2963,7 +2964,8 @@ function RowDetails({ row, actions, run }: { row: Row; actions: Action[]; run: R
 					</div>
 				)}
 			</DrawerHeader>
-			<div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 py-4">
+			<div className="relative flex min-h-0 flex-1 flex-col">
+			<div className={cn("min-h-0 flex-1 space-y-4 overflow-auto px-4 pt-4", !dock ? "pb-4" : sheet ? "pb-4" : DOCK_ROOM)}>
 				{row.stats && row.stats.length > 0 && (
 					<div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(3, row.stats.length)}, minmax(0, 1fr))` }}>
 						{row.stats.map((s) => (
@@ -2982,7 +2984,8 @@ function RowDetails({ row, actions, run }: { row: Row; actions: Action[]; run: R
 					</section>
 				))}
 			</div>
-			{groups.length > 0 && <InspectorActions groups={groups} main={main} row={row} run={(a, target) => run(a, { row: row.id, ...(target ? { target } : {}) })} />}
+			{dock && <ActionDock actions={actions} row={row} enter={enter} sheet={sheet} run={runAction} />}
+			</div>
 		</>
 	);
 }
@@ -2995,131 +2998,16 @@ const paneMenuClosed = (e: Event) => {
 };
 
 /**
- * A row's own drawer (`Row.pane`): a slim bar of its actions — the first group as icon buttons,
- * everything in the ⋯ menu — above the plugin's nodes, or (`paneButtons`) the details drawer's
- * buttons below them. Events from the nodes carry the row.
+ * A row's own drawer (`Row.pane`): the plugin's nodes, with the row's actions in the dock
+ * floating over the bottom (`ActionDock`). Events from the nodes carry the row.
  */
-function RowPane({ row, pane, actions, buttons, enter, run, emit }: { row: Row; pane: Node[]; actions: Action[]; buttons?: boolean; enter?: string; run: Run; emit: Emit }) {
+function RowPane({ row, pane, actions, enter, sheet, run, emit }: { row: Row; pane: Node[]; actions: Action[]; enter?: string; sheet?: boolean; run: Run; emit: Emit }) {
 	const paneEmit = useCallback<Emit>((name, payload) => emit(name, inPane({ ...(payload as object | undefined) }, row.id)), [emit, row.id]);
-	const groups = groupActions(actions);
-	const first = groups[0] ?? [];
-	const runAction = (a: Action, target?: string) => run(a, { row: row.id, ...(target ? { target } : {}) });
-	// Which menu is open (an action's id, or "" for ⋯), and the ⋯ menu's "which one?" action.
-	const [menu, setMenu] = useState<string | null>(null);
-	const [choosing, setChoosing] = useState<Action | null>(null);
-	const allMenu = useRef<HTMLDivElement>(null);
-	const openMenu = (id: string) => (open: boolean) => {
-		setMenu(open ? id : null);
-		if (!open) setChoosing(null);
-	};
-	const fromMenu = (a: Action, target?: string) => (setMenu(null), setChoosing(null), runAction(a, target));
-	const choosingTargets = choosing ? choicesFor(row, choosing) : undefined;
-	const tip = (a: Action) => (
-		<TooltipContent>
-			{a.label}
-			{a.key && <KeyHint keys={formatKey(a.key)} />}
-		</TooltipContent>
-	);
+	const runAction = useCallback((a: Action, target?: string) => run(a, { row: row.id, ...(target ? { target } : {}) }), [run, row.id]);
+	const dock = actions.length > 0;
 	return (
-		<>
-			{actions.length > 0 && !buttons && (
-				<div className="flex shrink-0 items-center gap-0.5 border-b px-2 py-1.5">
-					{first.map((a) => {
-						const targets = choicesFor(row, a);
-						const choices = targets ? targets.map((t) => ({ ...a, id: a.id, label: t.label, icon: t.icon ?? a.icon, target: t.id })) : a.menu?.length ? [{ ...a, target: undefined }, ...a.menu.map((m) => ({ ...m, target: undefined }))] : null;
-						const button = (
-							<Button variant="ghost" size="icon-sm" disabled={a.disabled} aria-label={a.label} className={cn("text-muted-foreground hover:text-foreground", a.tone === "destructive" && "hover:text-destructive")} onClick={choices ? undefined : () => runAction(a)}>
-								<Icon name={a.icon ?? "circle"} />
-							</Button>
-						);
-						if (!choices)
-							return (
-								<Tooltip key={a.id}>
-									<TooltipTrigger asChild>{button}</TooltipTrigger>
-									{tip(a)}
-								</Tooltip>
-							);
-						return (
-							<DropdownMenu key={a.id} open={menu === a.id} onOpenChange={openMenu(a.id)}>
-								<Tooltip>
-									<TooltipTrigger asChild>
-										<DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
-									</TooltipTrigger>
-									{tip(a)}
-								</Tooltip>
-								{/* Alternatives answer their keys; targets share the action's key, so they don't. */}
-								<DropdownMenuContent align="start" className="min-w-48" onCloseAutoFocus={paneMenuClosed} onKeyDown={targets ? undefined : runByKey([a], (x) => fromMenu(x))}>
-									{choices.map((c, i) => (
-										<DropdownMenuItem key={`${c.id}:${c.target ?? i}`} disabled={c.disabled} variant={c.tone === "destructive" ? "destructive" : "default"} onSelect={() => runAction(c, c.target)}>
-											{c.icon && <Icon name={c.icon} />}
-											{c.label}
-											{c.key && <DropdownMenuShortcut>{formatKey(c.key)}</DropdownMenuShortcut>}
-										</DropdownMenuItem>
-									))}
-								</DropdownMenuContent>
-							</DropdownMenu>
-						);
-					})}
-					<DropdownMenu open={menu === "" || !!choosingTargets} onOpenChange={openMenu("")}>
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<DropdownMenuTrigger asChild>
-									<Button variant="ghost" size="icon-sm" aria-label="All actions" className="ml-auto text-muted-foreground hover:text-foreground">
-										<MoreHorizontal />
-									</Button>
-								</DropdownMenuTrigger>
-							</TooltipTrigger>
-							<TooltipContent>
-								All actions <KeyHint keys="." />
-							</TooltipContent>
-						</Tooltip>
-						<DropdownMenuContent
-							ref={allMenu}
-							align="end"
-							className={choosingTargets ? "w-72" : "min-w-56"}
-							onCloseAutoFocus={paneMenuClosed}
-							onKeyDown={
-								choosing && choosingTargets
-									? pickByDigit(choosingTargets, (t) => fromMenu(choosing, t.id))
-									: runByKey(actions, (a) => (actions.includes(a) && choicesFor(row, a) ? (setChoosing(a), focusFirstItem(allMenu.current)) : fromMenu(a)))
-							}
-						>
-							{choosing && choosingTargets ? <TargetItems a={choosing} targets={choosingTargets} onPick={(t) => fromMenu(choosing, t.id)} /> : groups.map((g, gi) => (
-								<Fragment key={gi}>
-									{gi > 0 && <DropdownMenuSeparator />}
-									<DropdownMenuGroup>
-										{g.map((a) => {
-											const targets = choicesFor(row, a);
-											const item = (
-												<>
-													{a.icon && <Icon name={a.icon} />}
-													{a.label}
-													{a.key && <DropdownMenuShortcut>{formatKey(a.key)}</DropdownMenuShortcut>}
-												</>
-											);
-											if (targets)
-												return (
-													<DropdownMenuSub key={a.id}>
-														<DropdownMenuSubTrigger disabled={a.disabled}>{item}</DropdownMenuSubTrigger>
-														<DropdownMenuSubContent className="w-72">
-															<TargetItems a={a} targets={targets} onPick={(t) => runAction(a, t.id)} />
-														</DropdownMenuSubContent>
-													</DropdownMenuSub>
-												);
-											return (
-												<DropdownMenuItem key={a.id} disabled={a.disabled} variant={a.tone === "destructive" ? "destructive" : "default"} onSelect={() => runAction(a)}>
-													{item}
-												</DropdownMenuItem>
-											);
-										})}
-									</DropdownMenuGroup>
-								</Fragment>
-							))}
-						</DropdownMenuContent>
-					</DropdownMenu>
-				</div>
-			)}
-			<div data-pane className="min-h-0 flex-1 space-y-5 overflow-auto px-4 pt-3 pb-8">
+		<div className="relative flex min-h-0 flex-1 flex-col">
+			<div data-pane className={cn("min-h-0 flex-1 space-y-5 overflow-auto px-4 pt-3", !dock ? "pb-8" : sheet ? "pb-6" : DOCK_ROOM)}>
 				<PaneRow.Provider value={row.id}>
 					{/* The drawer's lists choose within the drawer: hovering or picking one of their
 					    items must not replace the table's selected row, which would close the drawer. */}
@@ -3130,69 +3018,320 @@ function RowPane({ row, pane, actions, buttons, enter, run, emit }: { row: Row; 
 					</LocalSelectionProvider>
 				</PaneRow.Provider>
 			</div>
-			{buttons && groups.length > 0 && <InspectorActions groups={groups} main={enter ? actions.find((a) => a.id === enter && !a.disabled) : actions.find((a) => a.inline)} row={row} run={runAction} />}
-		</>
+			{dock && <ActionDock actions={actions} row={row} enter={enter} sheet={sheet} run={runAction} />}
+		</div>
 	);
 }
 
 /**
- * The drawer's actions, by group: the first group as buttons (the main action filled, ↵), the
- * other everyday groups as one quieter row split by dividers, destructive groups last, apart.
+ * Room under a drawer's content for the floating dock, and its fade: the last line can scroll
+ * clear of the dock, and what passes under it fades instead of showing through.
  */
-function InspectorActions({ groups, main, row, run }: { groups: Action[][]; main?: Action; row: Row; run: (a: Action, target?: string) => void }) {
-	const risky = (g: Action[]) => g.every((a) => a.tone === "destructive");
-	const [first, ...rest] = groups.filter((g) => !risky(g));
-	const middle = rest;
-	const danger = groups.filter(risky).flat();
-	const button = (a: Action, variant: "default" | "outline" | "ghost" | "destructive") => {
-		const targets = choicesFor(row, a);
-		const hints = (
-			<>
-				{a === main && <KeyHint keys="↵" />}
-				{a.key && <KeyHint keys={formatKey(a.key)} />}
-			</>
+const DOCK_ROOM = "pb-24 [mask-image:linear-gradient(to_bottom,black_calc(100%-4.75rem),transparent_calc(100%-0.75rem))]";
+
+/** A dock button's look: the main action filled, the rest quiet; icon-only ones square. */
+const DOCK_BUTTON = "h-8 gap-1.5 rounded-[10px] px-2.5 text-[0.8125rem] font-medium shadow-none";
+const dockLabel = (a: Action) => a.label.replace(/…$/, "");
+
+/** A dock action's tooltip: its label, then ↵ when it's the table's `enter`, then its key. */
+function DockTip({ a, enter }: { a: Action; enter?: string }) {
+	return (
+		<TooltipContent side="top">
+			{a.label}
+			{a.id === enter && <KeyHint keys="↵" />}
+			{a.key && <KeyHint keys={formatKey(a.key)} />}
+		</TooltipContent>
+	);
+}
+
+/**
+ * One action in the dock: a button (labeled, or an icon with its label in the tooltip); with
+ * `menu`, a split button whose chevron opens the alternatives; with targets on the row, a button
+ * that asks which one. `main` is the filled first action; `stacked` is the phone's bar.
+ */
+function DockAction({ a, row, enter, label, main, stacked, run }: { a: Action; row: Row; enter?: string; label?: boolean; main?: boolean; stacked?: boolean; run: (a: Action, target?: string) => void }) {
+	const [open, setOpen] = useState<"" | "alt" | null>(null);
+	const targets = choicesFor(row, a);
+	const ariaKeys = [a.id === enter && "Enter", a.key && ariaShortcut(a.key)].filter(Boolean).join(" ") || undefined;
+	const tone = a.tone === "destructive";
+	const variant = main ? (tone ? "destructive" : "default") : "ghost";
+	const look = stacked
+		? cn("flex h-auto min-w-0 flex-1 flex-col gap-1 rounded-xl px-1 py-1.5 text-[0.6875rem] font-medium", main ? "text-primary" : tone ? "text-destructive" : "text-muted-foreground")
+		: cn(DOCK_BUTTON, !label && !main && "w-8 px-0", !main && (tone ? "text-destructive/85 hover:bg-destructive/12 hover:text-destructive" : "text-muted-foreground hover:bg-foreground/10 hover:text-foreground"), a.menu?.length && !targets && "rounded-r-none");
+	const body = (
+		<>
+			<Icon name={a.icon ?? "circle"} className={stacked ? "size-5" : undefined} />
+			{(label || main || stacked) && <span className={cn("truncate", stacked && "max-w-full")}>{dockLabel(a)}</span>}
+		</>
+	);
+	const button = (
+		<Button data-dock-button variant={stacked ? "ghost" : variant} size="sm" disabled={a.disabled} aria-label={label || main || stacked ? undefined : a.label} aria-keyshortcuts={ariaKeys} className={look} onClick={targets ? undefined : () => run(a)}>
+			{body}
+		</Button>
+	);
+	const withTip = (trigger: ReactNode) =>
+		stacked ? (
+			trigger
+		) : (
+			<Tooltip>
+				<TooltipTrigger asChild>{trigger}</TooltipTrigger>
+				<DockTip a={a} enter={enter} />
+			</Tooltip>
 		);
-		const cls = cn(variant === "ghost" && "px-2 text-muted-foreground hover:text-foreground");
-		if (!targets && a.menu?.length) return <SplitButton key={a.id} a={a} size="sm" variant={variant} onRun={(x) => run(x)} hints={hints} ariaKeys={[a === main && "Enter", a.key && ariaShortcut(a.key)].filter(Boolean).join(" ") || undefined} className={cls} />;
-		if (!targets)
-			return (
-				<Button key={a.id} size="sm" disabled={a.disabled} variant={variant} aria-keyshortcuts={[a === main && "Enter", a.key && ariaShortcut(a.key)].filter(Boolean).join(" ") || undefined} onClick={() => run(a)} className={cls}>
-					{a.icon && <Icon name={a.icon} />}
-					{a.label}
-					{hints}
-				</Button>
-			);
-		// Several processes it could apply to: the button asks which.
-		const pick = (t: Target) => run(a, t.id);
+	if (targets)
 		return (
-			<DropdownMenu key={a.id}>
-				<DropdownMenuTrigger asChild>
-					<Button size="sm" disabled={a.disabled} variant={variant} className={cls}>
-						{a.icon && <Icon name={a.icon} />}
-						{a.label}
-						<ChevronDown className="-ml-0.5 size-3.5 opacity-70" />
-						{hints}
-					</Button>
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="start" className="w-72" onCloseAutoFocus={toTable} onKeyDown={pickByDigit(targets, pick)}>
-					<TargetItems a={a} targets={targets} onPick={pick} />
+			<DropdownMenu open={open === ""} onOpenChange={(o) => setOpen(o ? "" : null)}>
+				{withTip(<DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>)}
+				<DropdownMenuContent side="top" align="center" className="w-72" onCloseAutoFocus={paneMenuClosed} onKeyDown={pickByDigit(targets, (t) => (setOpen(null), run(a, t.id)))}>
+					<TargetItems a={a} targets={targets} onPick={(t) => run(a, t.id)} />
 				</DropdownMenuContent>
 			</DropdownMenu>
 		);
-	};
+	if (!a.menu?.length || stacked) return withTip(button);
 	return (
-		<div className="space-y-2 border-t p-3">
-			{first && <div className="flex flex-wrap gap-1.5">{first.map((a) => button(a, a === main ? "default" : "outline"))}</div>}
-			{middle.length > 0 && (
-				<div className="-ml-2 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-					{middle.map((g, gi) => (
-						<div key={gi} className="flex flex-wrap items-center">
-							{g.map((a) => button(a, "ghost"))}
-						</div>
+		<span role="group" aria-label={a.label} className="inline-flex shrink-0 items-stretch">
+			{withTip(button)}
+			<DropdownMenu open={open === "alt"} onOpenChange={(o) => setOpen(o ? "alt" : null)}>
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<DropdownMenuTrigger asChild>
+							<Button data-dock-button variant={variant} size="sm" aria-label={`Other ways: ${a.label}`} disabled={a.menu.every((m) => m.disabled)} className={cn("h-8 w-4 min-w-0 rounded-l-none rounded-r-[10px] px-0", !main && "text-muted-foreground hover:bg-foreground/10 hover:text-foreground", main && "border-l border-l-primary-foreground/25")}>
+								<ChevronDown className="size-3" />
+							</Button>
+						</DropdownMenuTrigger>
+					</TooltipTrigger>
+					<TooltipContent side="top">Other ways: {a.label}</TooltipContent>
+				</Tooltip>
+				<DropdownMenuContent side="top" align="end" className="min-w-48" onCloseAutoFocus={paneMenuClosed} onKeyDown={runByKey(a.menu, (m) => (setOpen(null), run(m)))}>
+					{a.menu.map((m) => (
+						<AlternativeItem key={m.id} a={m} onRun={(x) => run(x)} />
 					))}
-				</div>
-			)}
-			{danger.length > 0 && <div className="flex flex-wrap justify-end gap-1.5 border-t border-dashed pt-2">{danger.map((a) => button(a, "destructive"))}</div>}
+				</DropdownMenuContent>
+			</DropdownMenu>
+		</span>
+	);
+}
+
+/**
+ * The details drawer's actions (every plugin's): a pill floating over the bottom of the drawer.
+ * The first action of the first group is the main one, filled and labeled; the rest follow in
+ * their groups, with dividers between groups, as icons with their label and key in a tooltip,
+ * labeled when there's room (`fitDock`); what doesn't fit, destructive actions included until
+ * everything fits, is under ⋯, which `.` opens. It refits as the drawer is resized. ←/→ move
+ * between its buttons. On a phone (`sheet`) it's a bar of labeled icons along the sheet's bottom.
+ */
+function ActionDock({ actions, row, enter, sheet, run }: { actions: Action[]; row: Row; enter?: string; sheet?: boolean; run: (a: Action, target?: string) => void }) {
+	// Everyday groups first, destructive ones last, as the drawer's buttons always ordered them.
+	const groups = useMemo(() => {
+		const all = groupActions(actions);
+		const risky = (g: Action[]) => g.every((a) => a.tone === "destructive");
+		return [...all.filter((g) => !risky(g)), ...all.filter(risky)];
+	}, [actions]);
+	const ordered = groups.flat();
+	const main = ordered[0]!;
+	const groupOf = useMemo(() => new Map(groups.flatMap((g, i) => g.map((a) => [a.id, i] as const))), [groups]);
+	const piece = (a: Action): DockPiece => ({ id: a.id, group: groupOf.get(a.id) ?? 0, ...(a.tone === "destructive" && { destructive: true }) });
+	const first = (groups[0] ?? []).slice(1).map(piece);
+	const later = groups.slice(1).flat().map(piece);
+	const byId = useMemo(() => new Map(ordered.map((a) => [a.id, a])), [ordered]);
+
+	const box = useRef<HTMLDivElement>(null);
+	const measurer = useRef<HTMLDivElement>(null);
+	const [room, setRoom] = useState(0);
+	const [widths, setWidths] = useState<DockWidths | null>(null);
+	// Measured again when the actions' labels, icons or split menus change.
+	const signature = ordered.map((a) => `${a.id}\u0000${a.label}\u0000${a.icon ?? ""}\u0000${a.menu?.length ?? 0}\u0000${choicesFor(row, a) ? 1 : 0}`).join("\n");
+	useLayoutEffect(() => {
+		const el = measurer.current;
+		if (!el || sheet) return;
+		const w = (name: string) => el.querySelector<HTMLElement>(`[data-w="${CSS.escape(name)}"]`)?.getBoundingClientRect().width ?? 0;
+		setWidths({ main: w("main"), more: w("more"), sep: 9, gap: 2, pad: 10, icon: Object.fromEntries(ordered.map((a) => [a.id, w(`icon:${a.id}`)])), label: Object.fromEntries(ordered.map((a) => [a.id, w(`label:${a.id}`)])) });
+	}, [signature, sheet]);
+	useLayoutEffect(() => {
+		const el = box.current;
+		if (!el) return;
+		const update = () => setRoom(el.clientWidth);
+		update();
+		const ro = new ResizeObserver(update);
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, []);
+	const layout: DockLayout = useMemo(() => {
+		if (sheet) {
+			// The phone's bar: as many slots as fit at 76 px each (room for a short label), the last one More when needed.
+			const slots = Math.max(2, Math.floor(room / 76));
+			const rest = [...first, ...later.filter((p) => !p.destructive)];
+			const fits = rest.length + 1 <= slots && later.every((p) => !p.destructive);
+			const shown = fits ? rest : rest.slice(0, slots - 2);
+			const ids = new Set(shown.map((p) => p.id));
+			return { items: shown.map((p) => ({ id: p.id, label: true })), overflow: [...first, ...later].filter((p) => !ids.has(p.id)).map((p) => p.id) };
+		}
+		return widths && room ? fitDock(piece(main), first, later, widths, room - 24) : { items: [], overflow: [...first, ...later].map((p) => p.id) };
+	}, [sheet, room, widths, signature]);
+
+	// ⋯: what doesn't show, in its groups, with alternatives under their action; ".", or a key, from inside.
+	const [menu, setMenu] = useState(false);
+	const [choosing, setChoosing] = useState<Action | null>(null);
+	const menuBox = useRef<HTMLDivElement>(null);
+	const overflow = layout.overflow.map((id) => byId.get(id)!).filter(Boolean);
+	const overflowGroups = groups.map((g) => g.filter((a) => layout.overflow.includes(a.id))).filter((g) => g.length);
+	const fromMenu = (a: Action, target?: string) => (setMenu(false), setChoosing(null), run(a, target));
+	const choosingTargets = choosing ? choicesFor(row, choosing) : undefined;
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key !== "." || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || !overflow.length) return;
+			const region = box.current?.closest("[data-inspector], [data-detail-sheet]");
+			const t = e.target as HTMLElement | null;
+			if (!region || !t || !region.contains(t) || t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role=menu], [role=dialog]")) return;
+			e.preventDefault();
+			setMenu(true);
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [overflow.length]);
+	// ←/→ between the dock's buttons.
+	const rove = (e: React.KeyboardEvent<HTMLDivElement>) => {
+		if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+		const buttons = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-dock-button]:not(:disabled)")];
+		const at = buttons.indexOf(document.activeElement as HTMLElement);
+		if (at < 0) return;
+		e.preventDefault();
+		buttons[(at + (e.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+	};
+
+	const more = overflow.length > 0 && (
+		<DropdownMenu open={menu || !!choosingTargets} onOpenChange={(o) => (setMenu(o), !o && setChoosing(null))}>
+			<Tooltip>
+				<TooltipTrigger asChild>
+					<DropdownMenuTrigger asChild>
+						<Button data-dock-button variant="ghost" size="sm" aria-label="More actions" aria-keyshortcuts="." className={sheet ? "flex h-auto min-w-0 flex-1 flex-col gap-1 rounded-xl px-1 py-1.5 text-[0.6875rem] font-medium text-muted-foreground" : cn(DOCK_BUTTON, "w-8 px-0 text-muted-foreground hover:bg-foreground/10 hover:text-foreground data-[state=open]:bg-foreground/10 data-[state=open]:text-foreground")}>
+							<MoreHorizontal className={sheet ? "size-5" : undefined} />
+							{sheet && <span>More</span>}
+						</Button>
+					</DropdownMenuTrigger>
+				</TooltipTrigger>
+				{!sheet && (
+					<TooltipContent side="top">
+						More actions <KeyHint keys="." />
+					</TooltipContent>
+				)}
+			</Tooltip>
+			<DropdownMenuContent
+				ref={menuBox}
+				side="top"
+				align="end"
+				sideOffset={10}
+				className={choosingTargets ? "w-72" : "min-w-56"}
+				onCloseAutoFocus={paneMenuClosed}
+				onKeyDown={choosing && choosingTargets ? pickByDigit(choosingTargets, (t) => fromMenu(choosing, t.id)) : runByKey(actions, (a) => (choicesFor(row, a) ? (setChoosing(a), focusFirstItem(menuBox.current)) : fromMenu(a)))}
+			>
+				{choosing && choosingTargets ? (
+					<TargetItems a={choosing} targets={choosingTargets} onPick={(t) => fromMenu(choosing, t.id)} />
+				) : (
+					overflowGroups.map((g, gi) => (
+						<Fragment key={gi}>
+							{gi > 0 && <DropdownMenuSeparator />}
+							<DropdownMenuGroup>
+								{g.map((a) => {
+									const targets = choicesFor(row, a);
+									const item = (
+										<>
+											{a.icon && <Icon name={a.icon} />}
+											{a.label}
+											{a.key && <DropdownMenuShortcut>{formatKey(a.key)}</DropdownMenuShortcut>}
+										</>
+									);
+									if (targets)
+										return (
+											<DropdownMenuSub key={a.id}>
+												<DropdownMenuSubTrigger disabled={a.disabled}>{item}</DropdownMenuSubTrigger>
+												<DropdownMenuSubContent className="w-72">
+													<TargetItems a={a} targets={targets} onPick={(t) => fromMenu(a, t.id)} />
+												</DropdownMenuSubContent>
+											</DropdownMenuSub>
+										);
+									return (
+										<Fragment key={a.id}>
+											<DropdownMenuItem disabled={a.disabled} variant={a.tone === "destructive" ? "destructive" : "default"} onSelect={() => fromMenu(a)}>
+												{item}
+											</DropdownMenuItem>
+											{a.menu?.map((m) => <AlternativeItem key={m.id} a={m} onRun={(x) => fromMenu(x)} inset />)}
+										</Fragment>
+									);
+								})}
+							</DropdownMenuGroup>
+						</Fragment>
+					))
+				)}
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+
+	if (sheet)
+		return (
+			<div ref={box} role="toolbar" aria-label="Actions" onKeyDown={rove} className="flex shrink-0 items-stretch gap-1 border-t bg-popover/90 px-2 pt-1.5 pb-1.5 backdrop-blur-md">
+				<DockAction a={main} row={row} enter={enter} main stacked run={run} />
+				{layout.items.map(({ id }) => (
+					<DockAction key={id} a={byId.get(id)!} row={row} enter={enter} stacked run={run} />
+				))}
+				{more}
+			</div>
+		);
+	let group = groupOf.get(main.id);
+	return (
+		// The full-width box reads the room; the pill itself is centered in it and lets clicks through around it.
+		<div ref={box} className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-3">
+			<div
+				role="toolbar"
+				aria-label="Actions"
+				onKeyDown={rove}
+				className={cn(
+					"pointer-events-auto flex items-center gap-0.5 rounded-[14px] border bg-popover/85 p-1 whitespace-nowrap shadow-[0_12px_32px_-8px_rgb(0_0_0/0.35),0_2px_6px_-2px_rgb(0_0_0/0.2)] backdrop-blur-md backdrop-saturate-150 transition-opacity duration-200",
+					!widths && "opacity-0",
+				)}
+			>
+				<DockAction a={main} row={row} enter={enter} main run={run} />
+				{layout.items.map(({ id, label }) => {
+					const g = groupOf.get(id);
+					const divider = g !== group;
+					group = g;
+					return (
+						<Fragment key={id}>
+							{divider && <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border" />}
+							<DockAction a={byId.get(id)!} row={row} enter={enter} label={label} run={run} />
+						</Fragment>
+					);
+				})}
+				{overflow.length > 0 && <span aria-hidden className="mx-1 h-[18px] w-px shrink-0 bg-border" />}
+				{more}
+			</div>
+			{/* Every piece once, unseen, to measure: the main action, each action as an icon and labeled, ⋯. */}
+			<div ref={measurer} aria-hidden inert className="pointer-events-none invisible absolute top-0 left-0 flex items-center whitespace-nowrap">
+				<Button data-w="main" size="sm" className={DOCK_BUTTON}>
+					<Icon name={main.icon ?? "circle"} />
+					{dockLabel(main)}
+				</Button>
+				{ordered.map((a) => (
+					<Fragment key={a.id}>
+						<span data-w={`icon:${a.id}`} className="inline-flex">
+							<Button size="sm" variant="ghost" className={cn(DOCK_BUTTON, "w-8 px-0")}>
+								<Icon name={a.icon ?? "circle"} />
+							</Button>
+							{a.menu?.length && !choicesFor(row, a) ? <span className="w-4" /> : null}
+						</span>
+						<span data-w={`label:${a.id}`} className="inline-flex">
+							<Button size="sm" variant="ghost" className={DOCK_BUTTON}>
+								<Icon name={a.icon ?? "circle"} />
+								{dockLabel(a)}
+							</Button>
+							{a.menu?.length && !choicesFor(row, a) ? <span className="w-4" /> : null}
+						</span>
+					</Fragment>
+				))}
+				<Button data-w="more" size="sm" variant="ghost" className={cn(DOCK_BUTTON, "w-8 px-0")}>
+					<MoreHorizontal />
+				</Button>
+			</div>
 		</div>
 	);
 }

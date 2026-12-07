@@ -621,7 +621,7 @@ explicit targets such as `darwin-arm64` or `darwin-x64`; ship every required bin
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1404,11 +1404,9 @@ selection color, showing they're the same thing.
 - `ui.section-pill`: `Section.pill` (`{ color?, shade? }`, as on a `Tag`) draws a section's
   label as a colored pill sized to its header: the same look rows give that value as a tag
   (a label's value used as a group).
-- `ui.pane-buttons`: the table's `paneButtons: true` moves a pane row's actions from the slim
-  bar on top of its drawer to buttons at the bottom, laid out as for `details`: the first
-  action group as buttons (the table's `enter` action, else the first inline one, filled with
-  ↵), other groups as quieter rows, destructive actions last, apart. Order and group actions
-  with that in mind.
+- `ui.pane-buttons`: the table's `paneButtons: true` is accepted for compatibility. Since
+  ToolBelt 0.18.0 every details drawer, `details` or `pane`, shows its row's actions in the
+  dock (see [The drawer's dock](#the-drawers-dock)), so it no longer changes the layout.
 
 - `ui.heading-note`: a `heading` text field's `note` (text) is a small neutral pill above the
   heading, drawn like a cell's `prefix`: an id over the title.
@@ -1450,6 +1448,21 @@ selection color, showing they're the same thing.
   stands alone on its own line, left-aligned, instead of beside a label: a form of its own placed
   where the button belongs (above the sections it adds to) works well. Older hosts draw a plain
   Add.
+- `ui.rich-tag-picker`: a `tags` key's values can be drawn as rich rows in its pickers (the Add
+  picker and a pill's value picker). The page carries the details once, in `tagCatalogs` (by id:
+  `{ details, groups? }`, `details` by value: `title`, `prefix`, `icon`, `iconTone`, `meta`,
+  `metaTone`, `sub`, `tags`, `group`, `search`), and each key names the one it uses
+  (`catalog`), so fields on every row that take the same values don't each repeat them. A key
+  adds what it suggests (`suggested`: values, best first, each with a short `reason`) and what it
+  can't take right now (`unavailable`: value → why). The picker lists Suggested first (with a
+  sparkle and the reason as the row's second line), then the catalog's `groups` in order, then
+  values without a group, then the unavailable ones, dimmed with their reason, which can't be
+  picked. Typing folds the groups into one list of the values matching every word (title, value,
+  prefix, second line, `search`), the ones it can take first, suggestions first among them, then
+  by how well they match. ↵ picks; in an `addOnly` field ⌘↵ picks and keeps the picker open for
+  the next, showing the values as the plugin renders them again. The list has no scrollbar of its
+  own: a slim one shows only while it scrolls, as everywhere in ToolBelt. Keep `values` complete:
+  agents and older hosts read only it, and older hosts draw a plain picker.
 
 - `ui.list-open`: a `list`'s `open` (an `Action`) makes its items links: clicking an item, or ↵
   on it, sends that action with `{ list, item }` instead of only selecting it (its own actions
@@ -1617,12 +1630,31 @@ Delete runs its destructive action. Double-clicking an entry runs its first acti
 marks an entry (the one being edited) and scrolls it into view. `empty` is shown with no
 entries. Older hosts reject the node, so require the capability.
 
+### The drawer's dock
+
+Every details drawer (a row's `details` or its `pane`) shows the row's actions in a dock: a pill
+floating over the bottom of the drawer, built from the actions as declared, with no field of its
+own. Everyday groups come first and groups whose actions are all destructive last; the first
+action of the first group is the main one, filled and labeled. The others follow in their groups,
+with a divider between groups, as icon buttons whose tooltip gives the label and key (and ↵ for
+the table's `enter`); when there's room they get their labels too. The dock fits itself to the
+drawer's width, and refits as the drawer is resized: as many of the main action's group as fit,
+as many of those labeled as fit, then later groups' actions as icons, in order. A destructive
+action joins only when everything fits. What doesn't show is under ⋯, in its groups, with split
+actions' alternatives under them and keys on the right; `.` opens it while the keyboard is in the
+drawer, and ←/→ move between the dock's buttons. Split actions (`menu`) keep their chevron, an
+action with `targets` on the row asks which one, and `confirm` asks first, as everywhere. The
+drawer's content scrolls clear of the dock and fades under it. On a phone the details sheet ends
+with a bar of labeled icons instead, More holding the rest.
+
+So order a row's actions with the dock in mind: put the move a person makes most often first,
+group what belongs together, and give every action an `icon` and, where it helps, a `key`.
+
 ### Row panes: editing in the details drawer
 
 With `ui.row-pane`, `Row.pane` (a list of nodes) replaces the row's `details` and `stats` in the
-details drawer, so the row can be edited where it's shown instead of in a dialog. Above it, a
-slim bar shows the row's first action group as icon buttons (with their keys in the tooltips)
-and every action in a ⋯ menu. Events from nodes in the pane carry the row's id as `rowId`,
+details drawer, so the row can be edited where it's shown instead of in a dialog. The row's
+actions are in the drawer's dock (below). Events from nodes in the pane carry the row's id as `rowId`,
 including `field` events, so a form can keep a stable id. A `card` in a pane is drawn as a
 titled section without a box, its content on a timeline's rail, as History draws its records: a
 dim vertical line from the first entry's dot to the last's, each node an entry with a dot, and a

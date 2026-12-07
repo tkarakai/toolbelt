@@ -266,8 +266,11 @@ they stand for, unless the table's `contextSelect` keeps it: then `DataTable` re
 in their events (`emitAction`, `select`) and `reorder`'s ids (pure.ts `reorderPayload`) to that
 row, and `TableRow`'s `echo` tints the
 selection's other copies. `Row.dot` and the unread dot share the leading slot; dots that don't
-fit sit absolutely to its left, in the indent. `paneButtons` makes `RowPane` end with the
-details drawer's `InspectorActions`. The `choice` control is `Choice` in `Render.tsx`.
+fit sit absolutely to its left, in the indent. Both drawers (`RowPane`, `RowDetails`) show the
+row's actions in `ActionDock`, fitted to the drawer's width by pure.ts `fitDock` from widths it
+measures once per set of actions; `paneButtons` no longer changes anything. Rich tag pickers
+(`RichPicker` in `fields.tsx`) read the page's `tagCatalogs` through the `TagCatalogs` context and
+order their rows with pure.ts `pickerSections`. The `choice` control is `Choice` in `Render.tsx`.
 Action keys may carry `alt+`/`shift+`; `keyNames` reads the physical key because ⌥ changes the
 typed character on macOS. Open action menus (row ⋯, drawer ⋯, split-button alternatives) run an
 action from its key in their own `onKeyDown` (`menuActionForEvent`), preventing Radix typeahead

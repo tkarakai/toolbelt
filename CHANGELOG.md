@@ -5,6 +5,8 @@
 - A plugin can keep a box open under a closed section, such as the place to write an update, and can time a section's summary ("Last updated 3h ago"), written as History writes times.
 - A row's History can end with when the row was created (OnTrack: a task's creation).
 - A selected item in a drawer section's list no longer stays highlighted after you move elsewhere.
+- Every plugin's details drawer has a new floating dock for its actions instead of the button footer and top bar. The main action is labeled and filled, the others are icons that show their name and key on hover, and everything else is under ⋯ (or press .). A wider drawer shows more labels; on a phone it becomes a bar of labeled icons.
+- Pickers that choose among a plugin's records can show them as rich rows, with suggestions first and the reason for each, and the choices you can't pick dimmed with why (OnTrack: a task's relationships). ⌘↵ adds one and keeps the picker open for the next.
 
 ## 0.17.0 — 2026-12-07
 - A section of a details drawer can show a small bar beside its title, one mark for each thing in it, so you can read how it stands while it's closed; its items' dots on the section's line take the same colors (OnTrack: a task's subtasks and what it needs, settled ones green).
