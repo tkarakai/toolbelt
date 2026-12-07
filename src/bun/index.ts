@@ -69,6 +69,7 @@ import { RemoteAccess } from "./remote-access";
 import { buildIdOf, remoteSender } from "./remote-server";
 import { REMOTE_DEFAULT_PORT } from "../shared/remote";
 import { menuBarCount, popoverSettings } from "../shared/lines";
+import { POPOVER_MAX_HEIGHT } from "../shared/popover";
 import { createAgentInterface, declaredAccess } from "./agent";
 import { ViewStore } from "./views";
 import { KeychainBackend, SecretStore, profileKey } from "./secrets";
@@ -80,10 +81,8 @@ import pkg from "../../package.json" with { type: "json" };
 process.on("uncaughtException", (error) => console.error("uncaught:", error));
 process.on("unhandledRejection", (error) => console.error("unhandled rejection:", error));
 
-/** Last requested list geometry, reused when the native popover is shown again. */
+/** The popover's last requested content height, reused when it's shown again. */
 let listHeight = 520;
-let popoverDetails = false;
-let popoverAnchorTop = 0;
 const channel = await Updater.localInfo.channel();
 const variant = appVariant(channel === "dev");
 /** This app's own profile: where it keeps the person's plugins without TOOLBELT_CONFIG_DIR. */
@@ -353,12 +352,9 @@ function requestHandlers(view: () => View): RequestHandlers {
           pendingWindowNavigation = null;
           return navigation;
         },
-        popoverLayout: ({ height, details, anchorTop, reserveHeight }) => {
-          listHeight = Number.isFinite(height) ? Math.max(120, Math.min(520, height)) : 520;
-          popoverDetails = details === true;
-          popoverAnchorTop = Number.isFinite(anchorTop) ? Math.max(0, Math.min(520, anchorTop)) : 0;
-          return layoutNativePopover(tray, popover, listHeight, popoverDetails, popoverAnchorTop,
-            Number.isFinite(reserveHeight) ? Math.max(0, reserveHeight!) : 0);
+        popoverLayout: ({ height }) => {
+          listHeight = Number.isFinite(height) ? Math.max(120, Math.min(POPOVER_MAX_HEIGHT, height)) : 520;
+          return layoutNativePopover(tray, popover, listHeight);
         },
         pluginManager: (request) => manager.handle(request),
         pluginAsset: ({ reference }) => pluginAsset(packages, reference),
@@ -689,7 +685,7 @@ function showPopover() {
   if (!popover.isVisible()) restorePopoverApplication = captureFrontApplication();
   clearTimeout(hideTimer);
   hideTimer = undefined;
-  layoutNativePopover(tray, popover, listHeight, popoverDetails, popoverAnchorTop);
+  layoutNativePopover(tray, popover, listHeight);
   popover.show();
   popover.activate();
   setTrayHighlighted(true);

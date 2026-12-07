@@ -28,7 +28,7 @@ test("a compatible plugin's facts are compared with this host", () => {
   expect(i.protocol).toEqual({ plugin: 3, host: 3, ok: true });
   expect(i.capabilities.required).toEqual([{ id: "ui.core", supported: true }]);
   expect(i.capabilities.optional).toEqual([{ id: "ui.timeline", supported: true }]);
-  expect(i).toMatchObject({ agentAccess: "read", sdk: "0.3.18", data: { schema: 2, supports: [1, 2] }, screens: 2, quickView: true, command: "demo" });
+  expect(i).toMatchObject({ agentAccess: "read", sdk: "0.3.18", data: { schema: 2, supports: [1, 2] }, screens: 2, command: "demo" });
   expect(unmetRequirements(i)).toEqual([]);
 });
 

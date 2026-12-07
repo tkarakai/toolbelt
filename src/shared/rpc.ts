@@ -29,7 +29,7 @@ export type ToolbeltRPC = {
 			pluginAsset: { params: { reference:string }; response: string|null };
 			plugins: { params: {}; response: PluginInfo[] };
             initialNavigation: { params: {}; response: import("./navigation").WindowNavigation | null };
-            popoverLayout: { params: { height: number; details: boolean; anchorTop: number; reserveHeight?: number }; response: import("./popover").PopoverLayout };
+            popoverLayout: { params: { height: number }; response: import("./popover").PopoverLayout };
 			/** Start watching a surface; the current tree (if any) comes back right away. */
 			open: { params: Surface; response: Node | null };
 			close: { params: Surface; response: true };

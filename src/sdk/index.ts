@@ -391,7 +391,7 @@ export type PluginDefinition = {
    */
   history?: HistoryDeclaration;
   /**
-   * Surface → its UI, rendered once per open instance. Surfaces: `screen:<id>`, `quick` and, for a
+   * Surface → its UI, rendered once per open instance. Surfaces: `screen:<id>` and, for a
    * floating plugin (manifest `floating`), `floating`, whose tree is a `floating` node.
    */
   render: Record<string, (ctx: Context, view: View) => Node | Promise<Node>>;

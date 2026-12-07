@@ -6,6 +6,7 @@ import { useOrderedPlugins } from "./plugin-order";
 import { Electroview } from "electrobun/view";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { showPluginToast } from "./plugin-toast";
+import { claimLineToast } from "./lines";
 import { inApp } from "./device";
 import { createSocketTransport, type ConnectionStatus } from "./connection";
 import { deviceLabel, installContext } from "./install";
@@ -95,7 +96,9 @@ const handlers: { [K in keyof Messages]: (p: Messages[K]) => void } = {
     arrived.set(key(plugin, surface), performance.now());
     set({ trees: { ...state.trees, [key(plugin, surface)]: tree } });
   },
-  toast: ({ plugin, text, tone, action, source }) => {
+  toast: ({ plugin, text, tone, action, source, event }) => {
+    // The answer to a line's button pressed here shows on that line, not as a toast.
+    if (claimLineToast({ text, tone, action, event })) return;
     const plugged =
       state.plugins.find((p) => p.manifest.id === plugin)?.manifest.name ??
       plugin;

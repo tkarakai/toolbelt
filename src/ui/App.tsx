@@ -2,6 +2,11 @@ import { SharedSelectionProvider, writeSharedSelection } from "./lib/shared-sele
 import { findSelectionTarget, settingsReturnHash, type NavigationSelection } from "../shared/navigation";
 import { SelectionHandoffContext, SelectionRequestContext } from "./lib/selection-handoff";
 import { PaneActionsContext } from "./lib/pane-actions";
+import { LinesSheet, useSheet } from "@/components/lines-sheet";
+import { resetLines } from "@/lib/lines";
+import { lineTransport } from "@/lib/line-transport";
+import { POPOVER_DEFAULTS } from "../shared/lines";
+import { PopoverSettingsTab } from "./PopoverSettings";
 import { usePluginDrag } from "./lib/use-plugin-drag";
 import { PluginManager } from "./PluginManager";
 import { DevelopmentSettings } from "./Development";
@@ -13,7 +18,7 @@ import { HISTORY_TABS, HistoryScreen, HistorySettings, type HistoryTab } from ".
 // previous tab · F6 / ⇧F6 next and previous region (sidebar, header, content, drawer) · ⌘B sidebar ·
 // ⌘W closes the window (app menu). The shared rules live in lib/keyboard.tsx.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, Box, ChevronLeft, ChevronRight, ExternalLink, Check, FlaskConical, History as HistoryIcon, Menu, PanelLeft, Puzzle, RotateCw, Settings, X } from "lucide-react";
+import { ArrowLeft, Box, ChevronLeft, ChevronRight, ExternalLink, Check, FlaskConical, History as HistoryIcon, ListChecks, Menu, PanelLeft, Puzzle, RotateCw, Settings, X } from "lucide-react";
 import { defaultScreen, floatingOnly, PROTOCOL_VERSION, type Manifest } from "../shared/protocol";
 import { FloatingLayer, FloatingProvider, FloatingSidebarItems } from "./Floating";
 import type { PluginInfo } from "../shared/rpc";
@@ -68,6 +73,8 @@ import {
 const TOOLBELT = "toolbelt";
 /** The History screen's route (#/_history): not a plugin id, which can't start with `_`. The Mac's window only. */
 const HISTORY = "_history";
+/** "For you" on a paired device (#/_foryou): every plugin's lines, as the Mac's popover shows them. */
+const FOR_YOU = "_foryou";
 /** ToolBelt's own pages: they go back to where you were. */
 const HOST_PAGES = [TOOLBELT, HISTORY];
 /** Where the traffic lights end, plus breathing room (window x, px). With the window's
@@ -137,7 +144,7 @@ export default function App() {
         setHash(settingsReturnHash(before.current, lastPlugin, plugins.map(p => p.manifest.id)));
     }, [plugins, lastPlugin]);
     const navigationToken = useRef(0);
-    useNavigate(useCallback((plugin: string, screen?: string, selection?: NavigationSelection) => {
+    const show = useCallback((plugin: string, screen?: string, selection?: NavigationSelection) => {
         // A floating plugin without screens opens its window instead (Floating.tsx).
         const target = all.find((p) => p.manifest.id === plugin);
         if (target && floatingOnly(target.manifest)) return;
@@ -145,9 +152,11 @@ export default function App() {
         go(plugin, screen);
         if (plugin === TOOLBELT && screen === "updates") requestAnimationFrame(() => document.getElementById("updates")?.scrollIntoView({ block: "start" }));
         setHandoff(selection ? { plugin, selection, token: ++navigationToken.current } : null);
-    }, [go, all]));
+    }, [go, all]);
+    useNavigate(show);
 
 	// Default route: the remembered plugin, else the first.
+	const forYou = route.plugin === FOR_YOU && remoteClient;
 	const pluginId = route.plugin ?? (plugins.some(p => p.manifest.id === lastPlugin) ? lastPlugin ?? undefined : plugins[0]?.manifest.id);
 	useEffect(() => {
 		if (pluginId && !HOST_PAGES.includes(pluginId)) setLastPlugin(pluginId);
@@ -201,12 +210,14 @@ export default function App() {
 			<ViewApprovalDialog />
 			<ZoomKeys />
 			<WindowZoom />
-			<AppSidebar plugins={plugins} current={route.plugin && HOST_PAGES.includes(route.plugin) ? route.plugin : pluginId} go={go} width={width} onResize={setWidth} />
+			<AppSidebar plugins={plugins} current={forYou ? FOR_YOU : route.plugin && HOST_PAGES.includes(route.plugin) ? route.plugin : pluginId} go={go} all={all} width={width} onResize={setWidth} />
 			<SidebarInset className="min-w-0" onPointerDownCapture={() => setHandoff(null)} onKeyDownCapture={() => setHandoff(null)}>
 				{route.plugin === TOOLBELT ? (
 					<ToolbeltPage plugins={plugins} onClose={back} section={route.screen} />
 				) : route.plugin === HISTORY && !remoteClient ? (
 					<HistoryPage onClose={back} section={route.screen} />
+				) : forYou ? (
+					<ForYouPage plugins={all} show={show} />
 				) : current && screen ? (
 					<PluginPane key={current.manifest.id} info={current} screen={screen} chosen={!!known(route.screen)} go={go} handoff={handoff?.plugin === current.manifest.id ? handoff : null} onHandoffApplied={() => setHandoff(null)} />
 				) : plugins.length || !pluginsKnown ? null : (
@@ -244,7 +255,7 @@ function FakeTrafficLights() {
 }
 
 // ── sidebar ──────────────────────────────────────────────────────────────
-function AppSidebar({ plugins, current, go: navigate, width, onResize }: { plugins: PluginInfo[]; current?: string; go: (p: string, s?: string) => void; width: number; onResize: (w: number) => void }) {
+function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { plugins: PluginInfo[]; /** with floating plugins: all may have lines */ all: PluginInfo[]; current?: string; go: (p: string, s?: string) => void; width: number; onResize: (w: number) => void }) {
 	const { state, setOpen, isMobile, setOpenMobile } = useSidebar();
 	// In the narrow screen's sheet, rows are finger-sized and Settings has its name.
 	const row = isMobile ? "h-11 text-[15px] [&>svg]:size-5" : "h-9";
@@ -276,6 +287,22 @@ function AppSidebar({ plugins, current, go: navigate, width, onResize }: { plugi
 				</SidebarHeader>
 			)}
 			<SidebarContent>
+				{/* A paired device has no popover: its lines are a page of their own, first in the list. */}
+				{remoteClient && (
+					<SidebarGroup className="pb-0">
+						<SidebarGroupContent>
+							<SidebarMenu>
+								<SidebarMenuItem>
+									<SidebarMenuButton isActive={current === FOR_YOU} tooltip="For you" onClick={() => go(FOR_YOU)} className={cn(row, ACTIVE)}>
+										<ListChecks />
+										<span className="truncate">For you</span>
+									</SidebarMenuButton>
+									<ForYouCount plugins={all} className={cn("group-has-[[data-active=true]]/menu-item:text-selected-foreground", isMobile && "top-1/2! -translate-y-1/2 text-[13px]")} />
+								</SidebarMenuItem>
+							</SidebarMenu>
+						</SidebarGroupContent>
+					</SidebarGroup>
+				)}
 				<SidebarGroup>
 					<SidebarGroupLabel>Tools</SidebarGroupLabel>
 					<SidebarGroupContent>
@@ -620,9 +647,45 @@ function HistoryPage({ onClose, section }: { onClose: () => void; section?: stri
 	);
 }
 
+// ── For you (paired devices) ──────────────────────────────────────────────
+/** How many lines wait under "For you", beside its sidebar item. */
+function ForYouCount({ plugins, className }: { plugins: PluginInfo[]; className?: string }) {
+	const [settings] = useSettings();
+	const popover = settings?.popover ?? POPOVER_DEFAULTS;
+	const { live } = useSheet(plugins, popover, popover.group);
+	return live.length ? <SidebarMenuBadge className={cn("tabular-nums", className)}>{live.length}</SidebarMenuBadge> : null;
+}
+
+/**
+ * Every plugin's lines on a paired device, as the Mac's menu bar popover shows them (Settings →
+ * For You). A button that leaves the line opens the plugin's screen here, on this device.
+ */
+function ForYouPage({ plugins, show }: { plugins: PluginInfo[]; show: (plugin: string, screen?: string, selection?: NavigationSelection) => void }) {
+	const [settings] = useSettings();
+	const popover = settings?.popover ?? POPOVER_DEFAULTS;
+	const sheet = useSheet(plugins, popover, popover.group);
+	// Handled lines stay until the page is opened again.
+	useEffect(() => {
+		resetLines();
+		return resetLines;
+	}, []);
+	return (
+		<div className="flex h-dvh min-h-0 flex-col animate-in fade-in-0 duration-200">
+			<PaneHeader manifest={{ name: "For you", icon: "list-checks" }} />
+			<div data-focus-region="content" tabIndex={-1} className="settings-scroll min-h-0 flex-1 overflow-y-auto outline-none">
+				<div className="mx-auto max-w-2xl px-2 py-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] md:px-4 md:py-6">
+					<LinesSheet plugins={plugins} sheet={sheet} group={popover.group} perGroup={popover.perGroup} transport={lineTransport} openFirst={false} epoch={0} roomy
+						onOpen={(plugin, line) => show(plugin.manifest.id, line?.line.screen ?? defaultScreen(plugin.manifest), line ? { item: line.line.id } : undefined)} />
+				</div>
+			</div>
+		</div>
+	);
+}
+
 // ── ToolBelt's own page ──────────────────────────────────────────────────
 const SETTINGS_TABS: { id: string; label: string; shortcut: string; icon: string }[] = [
     {id: "appearance", label: "Appearance", shortcut: "a", icon: "palette"},
+    {id: "popover", label: "For You", shortcut: "l", icon: "list-checks"},
     {id: "keyboard", label: "Keyboard", shortcut: "k", icon: "keyboard"},
     {id: "plugins", label: "Plugins", shortcut: "p", icon: "puzzle"},
     {id: "remote", label: "Remote Control", shortcut: "r", icon: "smartphone"},
@@ -689,6 +752,7 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
                     {tab === "plugins" && <PluginsTab section={section} />}
 
                     {tab === "appearance" && <AppearanceSetting />}
+                    {tab === "popover" && <PopoverSettingsTab />}
                     {tab === "about" && <AboutSettings />}
                     {tab === "remote" && <RemoteAccessSettings />}
                     {tab === "agents" && <AgentsSettings />}

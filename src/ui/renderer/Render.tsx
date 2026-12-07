@@ -3423,7 +3423,7 @@ function DetailRow({ d, run }: { d: DetailItem; run: (a: Action) => void }) {
 	);
 }
 
-// ── compact list (quick views) ───────────────────────────────────────────
+// ── compact list ─────────────────────────────────────────────────────────
 /** ↑/↓ move through the items, ↵ runs the item's first action. `keyboard` turns it on. */
 function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "list" }>; emit: Emit; keyboard?: boolean }) {
 	const { run, dialog } = useConfirm(emit);

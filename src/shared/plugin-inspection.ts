@@ -16,7 +16,6 @@ export type PluginInspection = {
   sdk?: string;
   data: { schema: number; supports?: number[] };
   screens: number;
-  quickView: boolean;
   floating: boolean;
   command?: string;
 };

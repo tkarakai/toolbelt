@@ -62,15 +62,14 @@ export const MarkdownBox = forwardRef<MarkdownBoxHandle, BoxProps>(function Mark
 });
 
 /**
- * Back to the list the box belongs to: from a drawer, the table beside it; in a quick view, its
+ * Back to the list the box belongs to: from a drawer, the table beside it; else the screen's
  * list. The keyboard then carries on where it was.
  */
 export function leaveToCollection(from: Element | null) {
 	const drawer = from?.closest("[data-inspector]");
 	const table = drawer?.parentElement?.querySelector<HTMLElement>("[data-table-focus]");
 	if (table) return table.focus({ preventScroll: true });
-	const scope = from?.closest("[data-quick-content]") ?? document;
-	scope.querySelector<HTMLElement>("[data-navigation-collection]")?.focus({ preventScroll: true });
+	document.querySelector<HTMLElement>("[data-navigation-collection]")?.focus({ preventScroll: true });
 }
 
 /** The `composer` node: write, send, and the box is empty and ready for the next one. */

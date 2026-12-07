@@ -8,9 +8,9 @@ export function createNativePopover(options:{title:string;url:string;image:strin
 }
 export function positionPopover(tray:Tray,width=380){return popoverPosition(tray.getBounds(),Screen.getPrimaryDisplay(),width)}
 
-/** Resize the combined list/details window without changing the list's tray anchor. */
-export function layoutNativePopover(tray: Tray, popover: BrowserWindow, height: number, details: boolean, anchorTop = 0, reserveHeight = 0) {
- const layout = popoverLayout(tray.getBounds(), Screen.getPrimaryDisplay(), height, details, anchorTop, reserveHeight);
+/** Resize the popover to its content without moving it from under the menu bar icon. */
+export function layoutNativePopover(tray: Tray, popover: BrowserWindow, height: number) {
+ const layout = popoverLayout(tray.getBounds(), Screen.getPrimaryDisplay(), height);
  popover.setFrame(layout.x, layout.y, layout.width, layout.height);
  return layout;
 }

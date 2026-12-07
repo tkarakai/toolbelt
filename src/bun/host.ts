@@ -813,7 +813,7 @@ export class PluginProcess {
   }
 
   private declared(surface: string) {
-    return this.manifest.screens.some((s) => `screen:${s.id}` === surface) || (!!this.manifest.quickView && surface === "quick") || (!!this.manifest.floating && surface === "floating");
+    return this.manifest.screens.some((s) => `screen:${s.id}` === surface) || (!!this.manifest.floating && surface === "floating");
   }
 
   /** Shows the host's error in place of an instance's invalid tree, and logs why. */

@@ -179,15 +179,23 @@ describe("PluginHost", () => {
 
   test("closed surfaces stop rendering", async () => {
     const s = start();
-    host!.open("echo", "quick");
-    await until(() => s.trees.find((t) => t.surface === "quick"));
-    host!.close("echo", "quick");
+    host!.open("echo", "screen:main");
+    await until(() => s.trees.find((t) => t.surface === "screen:main"));
+    host!.close("echo", "screen:main");
     await Bun.sleep(100);
     const before = s.trees.length;
-    host!.event("echo", "quick", "bump");
+    host!.event("echo", "screen:main", "bump");
     await until(() => s.toasts.includes("now 1"));
     await Bun.sleep(100);
     expect(s.trees.length).toBe(before);
+  });
+  test("the quick surface is gone: a plugin that still declares quickView and renders it isn't asked for it", async () => {
+    const s = start();
+    await until(() => host!.list()[0]?.state === "running");
+    expect(host!.open("echo", "quick")).toBeNull();
+    await Bun.sleep(150);
+    expect(s.trees.some((t) => t.surface === "quick")).toBe(false);
+    expect(host!.event("echo", "quick", "bump")).toBeNull();
   });
   test("replacing a running package reopens existing viewers and sends a fresh tree", async () => {
     const s = start();
