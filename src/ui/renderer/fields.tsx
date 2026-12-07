@@ -3,13 +3,13 @@
 // theme color, a searchable choice and key/value pills. The `options` list editor
 // (capability `ui.options-field`) is in OptionsField.tsx. Typing stays here; the plugin hears
 // committed values (blur, ⌘↵, a pick).
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { ArrowUpRight, Check, ChevronsUpDown, Plus, X } from "lucide-react";
 import { HUES, type Field, type Hue, type TagKey, type TagValue } from "../../shared/protocol";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { dotClass, pillClass, pillTint, shadeStyle } from "./colors";
 import { freshCommit, TAG_ADD_EVENT, type Sent } from "./pure";
@@ -209,7 +209,7 @@ export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: strin
 		const add = (key: string, value?: string) => onChange([keyOf(key)!.flag ? { key } : { key, value: value ?? "" }]);
 		return (
 			<div id={id} role="group" aria-label={field.label} className="flex flex-wrap items-center gap-1.5">
-				{field.keys.length > 0 ? <AddTag keys={field.keys} onAdd={add} create={onCreate && field.create && { label: field.create.label, onCreate }} /> : <span className="text-sm text-muted-foreground">No keys to add</span>}
+				{field.keys.length > 0 ? <AddTag keys={field.keys} onAdd={add} create={onCreate && field.create && { label: field.create.label, onCreate }} label={field.add?.label} primary={field.add?.primary} /> : <span className="text-sm text-muted-foreground">No keys to add</span>}
 			</div>
 		);
 	}
@@ -284,34 +284,66 @@ function TagPillEditor({ k, tag, onSet, onOpen, onRemove }: { k: TagKey; tag: Ta
 	);
 }
 
-/** + Add: a key, then its value. With `create`, the value picker also offers making a new one (`ui.tag-create`). */
-function AddTag({ keys, onAdd, create }: { keys: TagKey[]; onAdd: (key: string, value?: string) => void; create?: { label: string; onCreate: (key: string, text: string) => void } }) {
+/**
+ * + Add: a key, then its value. With `create`, the value picker also offers making a new one
+ * (`ui.tag-create`). `label` and `primary` dress the button (`ui.tag-add-button`).
+ */
+function AddTag({ keys, onAdd, create, label, primary }: { keys: TagKey[]; onAdd: (key: string, value?: string) => void; create?: { label: string; onCreate: (key: string, text: string) => void }; label?: string; primary?: boolean }) {
 	const [open, setOpen] = useState(false);
 	const [key, setKey] = useState<TagKey | null>(null);
-	// `Action.focusKey`: an action elsewhere opens this picker, at a key's values when it's on offer.
-	const trigger = useRef<HTMLButtonElement>(null);
+	// `Action.focusKey`: an action elsewhere opens this picker, at a key's values when it's on
+	// offer, and at that action's button (`from`) rather than here.
+	const trigger = useRef<HTMLButtonElement | null>(null);
+	const [triggerEl, setTriggerEl] = useState<HTMLButtonElement | null>(null);
+	const from = useRef<HTMLElement | null>(null);
+	const anchor = useMemo(() => ({ get current() { return from.current?.isConnected ? from.current : trigger.current; } }) as RefObject<HTMLElement>, []);
 	const offered = useRef(keys);
 	offered.current = keys;
 	useEffect(() => {
-		const el = trigger.current;
+		const el = triggerEl;
 		if (!el) return;
 		const onAsk = (e: Event) => {
-			const wanted = (e as CustomEvent<{ key?: string }>).detail?.key;
-			const k = offered.current.find((x) => x.key === wanted);
+			const detail = (e as CustomEvent<{ key?: string; anchor?: HTMLElement }>).detail;
+			const k = offered.current.find((x) => x.key === detail?.key);
+			from.current = detail?.anchor ?? null;
 			setKey(k && !k.flag ? k : null);
 			setOpen(true);
 		};
 		el.addEventListener(TAG_ADD_EVENT, onAsk);
 		return () => el.removeEventListener(TAG_ADD_EVENT, onAsk);
+	}, [triggerEl]);
+	const setTrigger = useCallback((el: HTMLButtonElement | null) => {
+		trigger.current = el;
+		setTriggerEl(el);
 	}, []);
 	return (
-		<Popover open={open} onOpenChange={(o) => (setOpen(o), !o && setKey(null))}>
+		<Popover open={open} onOpenChange={(o) => (o && (from.current = null), setOpen(o), !o && setKey(null))}>
+			{/* Always the anchor (so the trigger keeps its element): the asking button, else the trigger. */}
+			<PopoverAnchor virtualRef={anchor} />
 			<PopoverTrigger asChild>
-				<Button ref={trigger} data-tag-add type="button" variant="outline" size="sm" className="h-7 gap-1 border-dashed text-xs">
-					<Plus className="size-3.5" /> Add
+				<Button
+					ref={setTrigger}
+					data-tag-add
+					type="button"
+					variant={primary ? "default" : "outline"}
+					size="sm"
+					className={cn("h-7 gap-1 text-xs", primary ? "rounded-md px-2.5 shadow-xs" : "border-dashed")}
+				>
+					<Plus className="size-3.5" /> {label ?? "Add"}
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent className="w-64 p-0" align="start">
+			<PopoverContent
+				className="w-64 p-0"
+				align={from.current ? "end" : "start"}
+				// Opened from another button, the keyboard goes back there.
+				onCloseAutoFocus={(e) => {
+					const back = from.current;
+					if (back?.isConnected) {
+						e.preventDefault();
+						back.focus({ preventScroll: true });
+					}
+				}}
+			>
 				{key ? (
 					<Picker options={valueOptions(key)} value="" freeform={anyText(key)} placeholder={`${key.label}…`} onPick={(v) => (setOpen(false), setKey(null), onAdd(key.key, v))}
 						create={create && { label: create.label, onCreate: (text) => (setOpen(false), setKey(null), create.onCreate(key.key, text)) }}

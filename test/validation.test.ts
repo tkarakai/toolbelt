@@ -511,3 +511,20 @@ test("a tags field can be add-only, and an action can name the key its focus ope
   expect(() => validateTree(card("~parent"))).not.toThrow();
   expect(() => validateTree(card(7))).toThrow();
 });
+test("a card can pin nodes and time its description; a tags field can dress its Add; a history node can say when its row was made", () => {
+  const card = (extra: Record<string, unknown>) => ({ type: "card", id: "updates", title: "Updates", collapsible: true, children: [], ...extra });
+  expect(() => validateTree(card({ description: "Last updated", descriptionAt: 1_765_000_000_000 }))).not.toThrow();
+  expect(() => validateTree(card({ descriptionAt: "today" }))).toThrow();
+  expect(() => validateTree(card({ descriptionAt: 9e15 }))).toThrow();
+  expect(() => validateTree(card({ pinned: [{ type: "composer", id: "update", action: { id: "add-update", label: "Add update" } }] }))).not.toThrow();
+  expect(() => validateTree(card({ pinned: [{ type: "nope" }] }))).toThrow();
+  expect(() => validateTree(card({ pinned: { type: "text", text: "x" } }))).toThrow();
+  const form = (add: unknown) => ({ type: "form", id: "f", fields: [{ type: "tags", id: "related", label: "", value: [], keys: [{ key: "parent", label: "Parent" }], addOnly: true, add }] });
+  expect(() => validateTree(form({ label: "Add relationship", primary: true }))).not.toThrow();
+  expect(() => validateTree(form({}))).not.toThrow();
+  expect(() => validateTree(form({ label: 3 }))).toThrow();
+  expect(() => validateTree(form({ primary: "yes" }))).toThrow();
+  const history = (created: unknown) => ({ type: "history", row: "1", created });
+  expect(() => validateTree(history(1_765_000_000_000))).not.toThrow();
+  expect(() => validateTree(history("Nov 27"))).toThrow();
+});

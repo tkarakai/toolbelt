@@ -1,6 +1,13 @@
 # SDK changelog
 
 ## Unreleased
+- `HOST_VERSION` is 0.18.0, the ToolBelt release that ships the additions below: plugin release tooling probes packages as it by default.
+- Add `ui.card-pinned`: a card's `pinned` nodes show under its header whether a `collapsible` card is open or closed, ahead of its `children` (a composer that stays while the section listing its updates is closed). Agents read and use them like children.
+- Add `ui.card-description-at`: a card's `descriptionAt` (epoch ms) is written after its description as the history element writes times ("Last updated 3h ago", "Last updated yesterday 14:05") and kept current; agents read it as an absolute time.
+- Add `ui.history-created`: a `history` node's `created` (epoch ms) ends the timeline with a "Created" entry once its oldest record is shown; a record that added the row itself reads "Created" instead.
+- Add `ui.tag-add-button`: an add-only `tags` field's `add` (`{ label?, primary? }`) labels and fills its Add button; with an empty field `label` in an inline form, the button stands alone on its line.
+- An action's `focusKey` now opens the picker at the button that ran it, and gives the keyboard back to that button when it closes.
+- In a row's drawer pane: a section's summary sits on the right of its header against its actions, a `primary` section action is a small filled button, the section's rail runs under its title, a label-less inline-form field with `indent` is set in beside a thin rule, and a section list's selection clears when the keyboard leaves it.
 
 ## 0.14.0 — 2026-12-07
 - `HOST_VERSION` is 0.17.0, the ToolBelt release that ships the additions below: plugin release tooling probes packages as it by default.

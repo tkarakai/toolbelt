@@ -916,3 +916,15 @@ export function segmentRuns(segments: readonly Segment[]): (Segment & { count: n
 
 /** The event that opens a `tags` field's Add picker at a key (`Action.focusKey`), sent to its Add button. */
 export const TAG_ADD_EVENT = "toolbelt:tag-add";
+
+/**
+ * Where a row's history starts (`created`, `ui.history-created`), once the timeline holds its
+ * oldest record (`complete`: no older page, no Who filter): the record that added the row itself
+ * (an `add` without a field), which then reads "Created" (`createdBy`), or else a "Created" entry
+ * of its own at `created` (`origin`). Nothing before then, or without `created`.
+ */
+export function historyStart(records: readonly { id: number; kind: string; field?: string }[], created: number | undefined, complete: boolean): { createdBy?: number; origin?: number } {
+	if (created === undefined || !complete) return {};
+	const oldest = records.at(-1);
+	return oldest?.kind === "add" && !oldest.field ? { createdBy: oldest.id } : { origin: created };
+}

@@ -621,7 +621,7 @@ explicit targets such as `darwin-arm64` or `darwin-x64`; ship every required bin
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards` and `ui.card-segments` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -835,8 +835,13 @@ render: {
 },
 ```
 
-`{ type: "history", row, id?, title?, empty? }`: `row` is the row's id as your records name it;
-`empty` is what it says when the row has none (default "No changes recorded yet."). ToolBelt fills
+`{ type: "history", row, id?, title?, empty?, created? }`: `row` is the row's id as your records name it;
+`empty` is what it says when the row has none (default "No changes recorded yet."). With
+`ui.history-created`, `created` (epoch ms) is when the row was made: once the timeline reaches its
+oldest record and no Who filter is on, it ends with a **Created** entry at that time, under its
+day like any record, with a hollow dot (who made it isn't recorded). When the oldest record is
+the one that added the row itself (an `add` without a field), that record reads "Created"
+instead. A row without records shows just that entry. Older hosts ignore `created`. ToolBelt fills
 the node before the tree goes anywhere (the window, the popover, paired devices and agents): a
 read-only timeline of the row's records, newest first under day headings, 20 at a time with
 **Show more**. Each is one line: a dot for who made it (you, a paired device, or an agent, named
@@ -1433,11 +1438,18 @@ selection color, showing they're the same thing.
   `value` as pills and send the whole list, so require the capability.
 - `ui.focus-tag-key`: an action's `focusKey`, beside a `focus` that names a `tags` field, opens
   that field's Add picker at the key's values, as if the person had pressed Add and picked the
-  key: "Add child…" on a section of children. A key the field doesn't offer opens the picker at
-  its keys. With this capability a drawer section's own actions (a `card`'s, in a row's pane)
+  key: "Add child…" on a section of children. The picker opens at the button that ran the
+  action (aligned to its end), not at the field's own Add, and the keyboard goes back to that
+  button when it closes. A key the field doesn't offer opens the picker at its keys. With this capability a drawer section's own actions (a `card`'s, in a row's pane)
   honor `focus` too, going to that element of the same pane instead of being sent; they're sent
   as usual when the pane has no such element. Older hosts send a card's action and only focus
   the field for a row's.
+- `ui.tag-add-button`: with `addOnly`, a `tags` field's `add` (`{ label?, primary? }`) dresses
+  its Add button: `label` is its text ("Add relationship") and `primary` fills it, as a
+  section's main action. In an inline form, give the field an empty `label` and the button
+  stands alone on its own line, left-aligned, instead of beside a label: a form of its own placed
+  where the button belongs (above the sections it adds to) works well. Older hosts draw a plain
+  Add.
 
 - `ui.list-open`: a `list`'s `open` (an `Action`) makes its items links: clicking an item, or ↵
   on it, sends that action with `{ list, item }` instead of only selecting it (its own actions
@@ -1528,7 +1540,22 @@ by one; past that, neighbors that look the same merge into stretches as wide as 
 the bar keeps its width, so send them grouped. The bar is decoration, hidden from assistive
 technology and agents: say what it shows in `description` ("1 of 3 settled"), which
 `descriptionTone` colors (a `Tone`: `warning` when something is late, `success` when all is
-done). Neither needs `collapsible`.
+done). Neither needs `collapsible`. With `ui.card-description-at`, `descriptionAt` (epoch ms) is a
+time ToolBelt writes after the description, as the history element writes its times: how long ago
+within six hours, otherwise the day and time ("Last updated" becomes "Last updated 3h ago" or
+"Last updated yesterday 14:05"), kept current as time passes. Agents read it as an absolute time
+with how long ago. Older hosts ignore it.
+
+In a row's drawer pane, a section's summary (its bar and description) sits on the right of the
+header line, against its actions, and the whole line left of the actions opens and closes it. An
+action with `primary` is drawn as a small filled button, so a section's main action (Add) can't
+pass for its chevron; others stay quiet icon buttons. The section's rail runs under the first
+letter of its title.
+
+With `ui.card-pinned`, `pinned` holds nodes that show under the header whether the card is open
+or closed, ahead of its `children`: a composer, so the person can write an update without opening
+the card that lists them. Without `collapsible` they're simply the first children. Agents read and
+use them like children. Older hosts ignore them, so put them in `children` there.
 Children stay mounted while closed (their state is kept) but can't be focused. Opening animates
 the height over 200 ms and closing over 150 ms, except with reduced motion and on first paint.
 
@@ -1602,13 +1629,16 @@ dim vertical line from the first entry's dot to the last's, each node an entry w
 `list` putting each of its items there instead (a `current` item's dot is filled; a `planned`
 item, one that isn't there yet, is dashed with a hollow dot, its meta on a second line and its
 actions as labeled buttons; `number` puts a muted "3." first on an item's title line). A section
-holding a `history` or `timeline` keeps that one's own line. Its actions also carry the row's id. Key nodes by `id`: a node
+holding a `history` or `timeline` keeps that one's own line. Its actions also carry the row's id.
+A selected item of a section's list shows only while the keyboard is in that list: when focus
+leaves it, the selection clears, so no section shows an item selected that keys no longer reach. Key nodes by `id`: a node
 that keeps its id keeps its state (and focus) across renders even when nodes before it come
 and go.
 
 A form with `appearance: "inline"` is a dense property sheet: labels in a narrow column, controls
 that read as text until hovered or focused, and each field committing on its own (one-line text
-on ↵ or leaving, pickers on a pick). A field with an empty `label` spans the width. A `text`
+on ↵ or leaving, pickers on a pick). A field with an empty `label` spans the width; with `indent`
+too, it's set in beside a thin rule, as a description sits under the heading. A `text`
 field with `heading: true` is drawn as the title, large and wrapping; Esc puts it back. A
 Markdown `textarea` shows the formatted text (or its placeholder) and turns into an editor on
 click, ↵ or Space; leaving it or ⌘↵ commits, Esc puts the text back. The sheet has no room for
