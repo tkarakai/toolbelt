@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.17.0 — 2026-12-07
 - `HOST_VERSION` is 0.20.0, the ToolBelt release that ships lines: plugin release tooling probes packages as it by default.
 - Add `ui.lines` and `Context.lines(lines)`: what the plugin has for the person right now (`Line`: id, title, reason, urgency `waiting`/`late`/`soon`/`later`, `at`, tag, a note and facts, up to three buttons, screen; limits in `LINE_LIMITS`). ToolBelt shows every plugin's lines together in the menu bar popover, counts the waiting ones beside the menu bar icon, lists them under "For you" on paired devices and gives them to agents read-only. Each call replaces the plugin's set; it returns false on a host without the capability. A button is a declared action that isn't `destructive`, sent as an event with surface `"lines"` and `{ rowId }`; the toast answering it shows on the handled line with its button (Undo). A `leaves` button finishes elsewhere: call `navigate` and open your dialog on your screen.
 - The test kit has `fakeHost().lines` (the lines as people see them; dropped ones are in `invalid`) and `line(id, action)`, which presses a line's button.
