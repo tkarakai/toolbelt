@@ -5,6 +5,7 @@
 - Add `ui.card-segments`: a card's `segments` is a small bar in its header, between the title and the description, one `Segment` (`{ color?, hollow? }`) per thing the card holds; past ten, like neighbors merge into stretches. `descriptionTone` colors the description. Both work with or without `collapsible`.
 - Add `ui.list-rail-dot`: a list item's `railDot` (a `Segment`) draws its dot on a drawer section's rail in that color or as an outline, matching its segment in the section's bar.
 - Add `ui.tag-add-only`: a `tags` field with `addOnly` is only its Add button. It draws no pills, keeps every key on offer and sends each pick on its own (`[{ key, value }]`) for the plugin to add.
+- In a row's drawer pane, a list item's own action now carries `{ list, item }` beside the pane's `rowId`, so the plugin knows which item it was (before, only the pane's `rowId` arrived). Agents' offers for those actions carry the same.
 - Add `ui.focus-tag-key`: an action's `focusKey`, with a `focus` naming a `tags` field, opens that field's Add picker at the key's values. A drawer section's own actions now honor `focus`.
 
 ## 0.13.1 — 2026-12-06

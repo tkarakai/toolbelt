@@ -3273,7 +3273,10 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 	const [pointerMoved] = useState(pointerTracker);
 	// An action with `input` asks for its text in a line under the item.
 	const [asking, setAsking] = useState<{ item: string; action: Action } | null>(null);
-	const runItem = useCallback((a: Action, id: string) => (a.input ? (setActive(id), setAsking({ item: id, action: a })) : run(a, { row: id })), [run, setActive]);
+	// In a row's drawer the event's `rowId` is the drawer's row, so the item is named as `open` names it: `{ list, item }`.
+	const paneRow = useContext(PaneRow);
+	const itemAt = useCallback((id: string): ActionAt => (paneRow !== undefined ? { list: node.id, item: id } : { row: id }), [paneRow, node.id]);
+	const runItem = useCallback((a: Action, id: string) => (a.input ? (setActive(id), setAsking({ item: id, action: a })) : run(a, itemAt(id))), [run, setActive, itemAt]);
 	useEffect(() => {
 		if (!keyboard) return;
 		const onKey = (e: KeyboardEvent) => {
@@ -3389,7 +3392,8 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 									</TooltipTrigger>
 									<TooltipContent>
 										{a.label}
-										{i === 0 && " ↵"}
+										{/* ↵ runs the first action, unless the item is a link (`open`): then it follows it. */}
+										{i === 0 && !node.open && " ↵"}
 										{a.key && <KeyHint keys={formatKey(a.key)} />}
 									</TooltipContent>
 								</Tooltip>
@@ -3402,7 +3406,7 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 					<ItemInput
 						action={asking.action}
 						onSend={(text) => {
-							run(asking.action, { row: it.id, text });
+							run(asking.action, { ...itemAt(it.id), text });
 							setAsking(null);
 							self.current?.focus({ preventScroll: true });
 						}}
@@ -3918,7 +3922,8 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 		);
 		const titleClass = "shrink-0 text-[11px] font-medium tracking-wide text-muted-foreground uppercase";
 		return (
-			<section className={cn(!collapsible && "space-y-2")} data-pane-id={node.id}>
+			// Collapsible sections in a row sit closer together: closed, each is one line of a list.
+			<section className={cn(!collapsible && "space-y-2", collapsible && "has-[+section[data-collapsible]]:!mb-2")} data-collapsible={collapsible || undefined} data-pane-id={node.id}>
 				{!!(node.title || node.actions?.length) && (
 					<div className="flex min-h-6 items-center gap-2">
 						{collapsible ? (

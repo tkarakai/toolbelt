@@ -1446,6 +1446,9 @@ selection color, showing they're the same thing.
   the pane's `rowId` too; to go to another row, answer with `navigate(screen, { select })`.
 - `ui.list-inset`: a `list`'s `inset: true` keeps an icon's space before items without an
   `icon`, so their text starts where it would after one and the list reads as indented.
+- In a row's drawer pane, a list item's own action names its item as the list's `open` does:
+  the event carries `{ list, item }` and the pane's `rowId` (ToolBelt 0.17.0 and later; before,
+  only the pane's `rowId`). Outside a pane it carries the item's id as `rowId`, as always.
 - `ui.list-rail-dot`: a list item's `railDot` (a `Segment`: `{ color?, hollow? }`) draws its dot
   on a drawer section's rail in that color, or with `hollow` as an outline, instead of the plain
   gray one. Send the same segments as the section's `segments` (`ui.card-segments`), in the

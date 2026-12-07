@@ -73,7 +73,10 @@ export const entryActions = (node: Extract<Node, { type: "timeline" }>, e: Timel
 	return e.actions ? all.filter((a) => a === node.edit || e.actions!.includes(a.id)) : all;
 };
 
-/** Events from inside a row's drawer carry that row's id as `rowId` (replacing one the event had). */
+/**
+ * Events from inside a row's drawer carry that row's id as `rowId` (replacing one the event
+ * had). A list item's own action there names its item as the list's `open` does, `{ list, item }`.
+ */
 export const inPane = (payload: Record<string, unknown>, row: string | undefined): Record<string, unknown> =>
 	row === undefined ? payload : { ...payload, rowId: row };
 
@@ -269,7 +272,7 @@ function offered(tree: Node): Offered {
 				if (node.open) uses(out.actionIds, node.open.id, inDrawer(ctx, `list ${quote(node.id)}`));
 				for (const it of node.items) {
 					for (const a of withAlternatives(it.actions ?? []))
-						offer(ctx, { name: a.id, kind: "item", action: a, place: `item ${quote(it.title)} in list ${quote(node.id)}`, base: { rowId: it.id }, rows: [{ id: it.id, title: it.title }], list: node.id });
+						offer(ctx, { name: a.id, kind: "item", action: a, place: `item ${quote(it.title)} in list ${quote(node.id)}`, base: ctx.pane ? { list: node.id, item: it.id } : { rowId: it.id }, rows: [{ id: it.id, title: it.title }], list: node.id });
 					if (node.open)
 						offer(ctx, { name: node.open.id, kind: "open", action: node.open, place: `item ${quote(it.title)} in list ${quote(node.id)}`, base: { list: node.id, item: it.id }, text: false, rows: [{ id: it.id, title: it.title }], list: node.id });
 				}

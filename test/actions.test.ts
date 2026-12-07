@@ -383,6 +383,19 @@ describe("payloadFor: byte for byte what the renderer sent", () => {
 	];
 	for (const [what, address, json] of cases) test(what, () => expect(JSON.stringify(payloadFor(address))).toBe(json));
 
+	test("a list item's own action in a drawer names its item, beside the drawer's row", () => {
+		const list: Node = { type: "list", id: "children", items: [{ id: "rel:2", title: "Write notes", actions: [{ id: "unrelate", label: "Remove relation" }] }] };
+		const drawer: Node = { type: "table", id: "tasks", columns: [{ key: "title", title: "Title" }], rows: [row("4", "Plan offsite", { pane: [{ type: "card", id: "children", title: "Children", children: [list] }] })] };
+		// As the renderer sends it: the item where `open` puts it, the drawer's row as rowId.
+		expect(JSON.stringify(inPane(payloadFor({ kind: "action", action: "unrelate", list: "children", item: "rel:2" }), "4"))).toBe(`{"list":"children","item":"rel:2","rowId":"4"}`);
+		ok(checkEvent(drawer, "unrelate", { list: "children", item: "rel:2", rowId: "4" }));
+		// The item's id alone no longer says which item: the drawer's row takes rowId.
+		expect(refused(checkEvent(drawer, "unrelate", { rowId: "rel:2" }))).toBeTruthy();
+		expect(refused(checkEvent(drawer, "unrelate", { list: "children", item: "rel:9", rowId: "4" }))).toBeTruthy();
+		// Outside a drawer, the item's id is the rowId, as before.
+		ok(checkEvent(list, "unrelate", { rowId: "rel:2" }));
+	});
+
 	test("the drawer's rowId replaces a row the event had, in place, as the renderer's pane does", () => {
 		expect(JSON.stringify(inPane({ rowId: "m1", text: "x" }, "4"))).toBe(`{"rowId":"4","text":"x"}`);
 		expect(JSON.stringify(inPane({}, "4"))).toBe(`{"rowId":"4"}`);

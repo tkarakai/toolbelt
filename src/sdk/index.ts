@@ -71,6 +71,7 @@ export type {
   Tag,
   Mark,
   TextStyle,
+  Segment,
   Target,
   Section,
   TagKey,
