@@ -35,12 +35,20 @@ export type ToolbeltRPC = {
 			close: { params: Surface; response: true };
 			event: { params: Surface & { name: string; payload?: unknown }; response: true };
 			/**
+			 * The person pressed a line's button (`ui.lines`): the plugin gets the event `action` with
+			 * surface "lines" and the line's id. `event` is its id, as the toast answering it carries it;
+			 * null when no line offers that button any more.
+			 */
+			lineAction: { params: { plugin: string; line: string; action: string }; response: { event: string | null } };
+			/**
 			 * The person tapped a composer's microphone (`ui.voice`): this view holds the session until
 			 * it sends `voiceStop` or gets `voice` `end`. Its audio goes as `voiceAudio`.
 			 */
 			voiceStart: { params: Surface & { composer: string }; response: { session: string; rate: number } | { refused: string } };
 			restartPlugin: { params: { plugin: string }; response: true };
-			settings: { params: {}; response: { shortcut: string; shortcutLabel: string; shortcutError: string | null; theme: string; mode: "system" | "light" | "dark"; badgePlugins: string[] } };
+			settings: { params: {}; response: { shortcut: string; shortcutLabel: string; shortcutError: string | null; theme: string; mode: "system" | "light" | "dark"; badgePlugins: string[]; popover: import("./lines").PopoverSettings } };
+			/** Settings → Popover: changes how lines show (the fields given; the rest stay). */
+			setPopover: { params: Partial<import("./lines").PopoverSettings>; response: true };
 			/** Remote access (docs/remote-access.md); changes arrive as `remoteAccessState`. */
 			remoteAccess: { params: import("./remote").RemoteAccessRequest; response: import("./remote").RemoteAccessState };
 			/** Settings → Agent Access (docs/agent-interface.md); changes arrive as `agentsState`. */
@@ -96,8 +104,12 @@ export type ToolbeltRPC = {
             selectionChanged: { plugin: string; selection: import("./navigation").NavigationSelection | null; at?: number };
             pluginManagerState:ReturnType<import("../bun/plugin-manager-service").PluginManagerService["read"]>;
 			tree: Surface & { tree: Node };
-			/** `source`: the agent whose change the toast answers ("Claude Code"); its button is still the person's. */
-			toast: { plugin: string; text: string; tone?: "default" | "success" | "error"; action?: import("./protocol").ToastAction; source?: string };
+			/**
+			 * `source`: the agent whose change the toast answers ("Claude Code"); its button is still the
+			 * person's. `event`: the event it answers, so the view that pressed a line's button can show
+			 * the answer on that line.
+			 */
+			toast: { plugin: string; text: string; tone?: "default" | "success" | "error"; action?: import("./protocol").ToastAction; source?: string; event?: string };
 			/** Ask before quitting (⌘Q, Quit buttons): this view shows the confirmation. */
 			confirmQuit: {};
 			/** Main window: switch to this plugin/screen. */

@@ -67,6 +67,7 @@ export const CAPABILITIES = [
   "ui.tag-add-button",
   "ui.rich-tag-picker",
   "move-on",
+  "ui.lines",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,

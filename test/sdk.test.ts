@@ -366,3 +366,39 @@ test("SDK carries a collapsible card, opened from an action, through the fake ho
 	expect(renders.map((r: any) => r.tree.children[0].open)).toEqual([undefined, true]);
 	for (const r of renders) expect(validateTree(r.tree)).toBeUndefined();
 });
+
+test("lines: sent only when the host offers them, checked as the host checks them, and pressed with the line's id", async () => {
+	const pressed: unknown[] = [];
+	const def = {
+		actions: { done: { effect: "write" as const }, wipe: { effect: "destructive" as const } },
+		render: { "screen:main": (): Node => ({ type: "text", text: "main" }) },
+		onEvent: (surface: string, name: string, payload: unknown) => void pressed.push({ surface, name, payload }),
+	};
+	const without = fakeHost(def);
+	await without.hello(["ui.core"]);
+	expect(without.context.lines([{ id: "1", title: "Task", urgency: "late" }])).toBe(false);
+	expect(without.messages.some((m) => m.type === "lines")).toBe(false);
+	without.close();
+
+	const host = fakeHost(def);
+	await host.hello();
+	expect(host.context.lines([
+		{ id: "1", title: "  Task  ", reason: "Due yesterday", urgency: "late", actions: [{ id: "done", label: "Done" }, { id: "wipe", label: "Delete" }, { id: "gone", label: "Gone" }] },
+		{ id: "1", title: "Twice", urgency: "soon" },
+		{ id: "2", title: "x".repeat(200), urgency: "soon", at: 5, detail: { facts: Array.from({ length: 9 }, (_, i) => ({ label: `f${i}`, value: "v" })) } },
+	])).toBe(true);
+	await host.idle();
+	expect(host.lines).toEqual([
+		{ id: "1", title: "Task", reason: "Due yesterday", urgency: "late", actions: [{ id: "done", label: "Done" }] },
+		{ id: "2", title: `${"x".repeat(119)}…`, urgency: "soon", at: 5, detail: { facts: Array.from({ length: 6 }, (_, i) => ({ label: `f${i}`, value: "v" })) } },
+	]);
+	expect(host.invalid.map((i) => i.reason)).toEqual(["a line the host drops: lines[1] has the id of an earlier line"]);
+	expect(await host.line("1", "done")).toMatchObject({ handled: true });
+	expect(pressed).toEqual([{ surface: "lines", name: "done", payload: { rowId: "1" } }]);
+	await expect(host.line("1", "wipe")).rejects.toThrow('no line "1" offers "wipe"');
+	// An empty list clears them.
+	host.context.lines([]);
+	await host.idle();
+	expect(host.lines).toEqual([]);
+	host.close();
+});

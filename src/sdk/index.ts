@@ -31,6 +31,7 @@ import {
   type FormDeclaration,
   type HistoryDeclaration,
   type HostMessage,
+  type Line,
   type PreviewMark,
   type Node,
   type Origin,
@@ -111,8 +112,11 @@ export type {
   ComposerVoice,
   VoiceState,
   VoiceStopReason,
+  Line,
+  LineAction,
+  LineUrgency,
 } from "../shared/protocol";
-export { HISTORY_LIMITS, HUES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS } from "../shared/protocol";
+export { HISTORY_LIMITS, HUES, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS } from "../shared/protocol";
 
 /**
  * Thrown from `onRevert` to refuse a revert, with a message the person reads ("#12 moved again
@@ -260,6 +264,17 @@ export type Context = {
   /** Re-render open surfaces (all, or the ones named), every open instance of each. */
   invalidate(...surfaces: string[]): void;
   badge(value: number | string | null): void;
+  /**
+   * Say what the plugin has for the person right now (capability `ui.lines`): each call replaces
+   * the lines before it, and `[]` clears them. Call it whenever they change, not on a timer.
+   * ToolBelt shows every plugin's lines together in the menu bar popover and on paired devices,
+   * most pressing first. A line's button sends its `id` as an event with surface "lines" and
+   * `{ rowId }`: the line's id; it must be a declared action that isn't `destructive`. Answer it
+   * with a toast to say what happened (its button, such as Undo, shows on the handled line); for a
+   * `leaves` button, show your screen with `navigate` and finish there. Returns false (and sends
+   * nothing) when the host lacks the `ui.lines` capability.
+   */
+  lines(lines: Line[]): boolean;
   /**
    * A short notification in the main window. `action` adds a button that sends its event with
    * surface "toast"; with `ui.toast-key` its `key` (such as `"cmd+z"`) presses it too. Its id
@@ -586,6 +601,11 @@ export function definePlugin(
       if (wasIdle) queueMicrotask(() => void flush());
     },
     badge: (value) => void (quiet("badge") || send({ type: "badge", value })),
+    lines(lines) {
+      if (quiet("lines") || !capabilities.has("ui.lines")) return false;
+      send({ type: "lines", lines });
+      return true;
+    },
     toast: (text, tone, action) => void (quiet("toast") || send({ type: "toast", text, tone, action, ...tag() })),
     copy: (text) => void (quiet("copy") || send({ type: "clipboard", text, ...tag() })),
     navigate(screen, options) {
