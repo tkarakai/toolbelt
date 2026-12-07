@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.17.0 — 2026-12-07
 - A section of a details drawer can show a small bar beside its title, one mark for each thing in it, so you can read how it stands while it's closed; its items' dots on the section's line take the same colors (OnTrack: a task's subtasks and what it needs, settled ones green).
 - Plugins can put an Add button on a drawer section that opens the picker straight at the right kind of thing (OnTrack: **Add child…** on a task's Children).
 - On a phone or other touch screen, swiping a toolbar or tab bar sideways no longer opens the filter or menu you first touched. Menus there open when you lift your finger after a tap, so a swipe only scrolls. With a mouse they still open on press.
