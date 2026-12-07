@@ -1,5 +1,5 @@
 import { FloatingSurface } from "./floating-context";
-import { useCollectionSelection, LocalSelectionProvider } from "@/lib/shared-selection";
+import { useCollectionSelection, LocalSelectionProvider, PaneSelectionProvider } from "@/lib/shared-selection";
 import { SelectionHandoffContext, SelectionRequestContext } from "@/lib/selection-handoff";
 import { PaneActionsContext } from "@/lib/pane-actions";
 import { ownsCollectionKeyboard, focusPopoverCollection, canHoverNavigate, pointerTracker } from "@/lib/pane-navigation";
@@ -3010,12 +3010,13 @@ function RowPane({ row, pane, actions, enter, sheet, run, emit }: { row: Row; pa
 			<div data-pane className={cn("min-h-0 flex-1 space-y-5 overflow-auto px-4 pt-3", !dock ? "pb-8" : sheet ? "pb-6" : DOCK_ROOM)}>
 				<PaneRow.Provider value={row.id}>
 					{/* The drawer's lists choose within the drawer: hovering or picking one of their
-					    items must not replace the table's selected row, which would close the drawer. */}
-					<LocalSelectionProvider>
+					    items must not replace the table's selected row, which would close the drawer.
+					    One item for the whole drawer, whichever section it's in. */}
+					<PaneSelectionProvider key={row.id}>
 						{pane.map((n, i) => (
 							<Render key={(n as { id?: string }).id ?? `${n.type}${i}`} node={n} emit={paneEmit} />
 						))}
-					</LocalSelectionProvider>
+					</PaneSelectionProvider>
 				</PaneRow.Provider>
 			</div>
 			{dock && <ActionDock actions={actions} row={row} enter={enter} sheet={sheet} run={runAction} />}
@@ -3477,9 +3478,12 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 		role={keyboard ? "listbox" : "list"} aria-label={`${node.items.length} ${node.items.length === 1 ? "item" : "items"}`}
 		aria-activedescendant={keyboard && node.items.some((it) => it.id === active) ? itemDomId(domPrefix, active!) : undefined}
 		onFocusCapture={restoreSelection}
-		// In a drawer, a selection is only where the keyboard is: leaving the list clears it, so no
-		// section shows an item selected that keys no longer reach.
+		// In a drawer, a selection is only where the keyboard or pointer is: the drawer holds one
+		// item for all its sections (PaneSelectionProvider), and leaving the list (focus, or the
+		// pointer when the list hasn't the focus) clears it, so no section shows an item selected
+		// that keys no longer reach.
 		onBlur={paneRow !== undefined ? (e) => { if (active !== null && !e.currentTarget.contains(e.relatedTarget as globalThis.Node | null)) setActive(null); } : undefined}
+		onMouseLeave={paneRow !== undefined ? (e) => { if (active !== null && !e.currentTarget.contains(document.activeElement)) setActive(null); } : undefined}
 		className="flex flex-col outline-none">
 			{motion.rows.map((it, i) => (
 				<Fragment key={it.id}>
