@@ -6,6 +6,9 @@
   - `run_action` with `values` opens a dialog (New task…, Watch…), fills it and submits it in one call. `fill_form` finds the form from the fields given, and a tag can be set by its name (`{"Priority": "High"}`) without replacing the row's other tags.
   - `read_screen` with `row` reads one row with its details, notes, forms and what each of its actions does, instead of the whole screen.
   - An action that isn't offered is refused with the actions that are and what each does.
+  - An action on several rows asks you once for all of them, unless it's one that always asks (deleting, reaching outside ToolBelt).
+  - Names are accepted as ToolBelt prints them, with the id in brackets (`Project [label:1]`).
+- The `toolbelt` command has the same: `toolbelt read --row`, `toolbelt act --set FIELD=VALUE` to fill a dialog, and `toolbelt fill` without naming the form.
 - Reads are shorter: long choice lists are cut to a few examples, search returns at most 20 rows, and action lists show labels without ids unless two share a label. A change's result lists the rows the call named and only counts the others.
 - The instructions and tool descriptions agents get are shorter and say how to do each kind of change in one call.
 
