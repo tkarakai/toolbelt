@@ -3683,8 +3683,9 @@ function InlineForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emi
 					);
 				if (!f.label || (f.type === "text" && f.heading))
 					return (
-						// A label-less field with `indent` (a description under the heading) is set in beside a dim rule.
-						<div key={f.id} data-pane-id={f.id} className={cn("col-span-2 min-w-0", f.type === "text" && f.heading ? "mb-1.5" : "mt-1.5", f.indent && !(f.type === "text" && f.heading) && "mt-0 mb-3 ml-0.5 border-l-2 border-border/80 pl-3")}>
+						// A label-less field with `indent` (a description under the heading) is set in beside a dim
+						// rule, except Markdown, whose box (a composer's) already sets it apart.
+						<div key={f.id} data-pane-id={f.id} className={cn("col-span-2 min-w-0", f.type === "text" && f.heading ? "mb-1.5" : "mt-1.5", f.indent && !(f.type === "text" && f.heading) && (f.type === "textarea" && f.markdown ? "mt-0 mb-3" : "mt-0 mb-3 ml-0.5 border-l-2 border-border/80 pl-3"))}>
 							{/* `note`: a small pill above the heading (an id), like a cell's `prefix`. */}
 							{f.type === "text" && f.heading && f.note && <div className="mb-1 flex select-text"><TagPill tag={{ text: f.note }} /></div>}
 							{control}

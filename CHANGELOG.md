@@ -6,6 +6,7 @@
 - The popover's Available updates panel is no longer cut off at the left edge.
 - On a phone or tablet, the disconnected banner shows sharp and clickable above any open sheet or dialog, for example while the Mac restarts after an update.
 - **Details drawer sections are easier to tell apart.** Section titles are larger and in the body text color, with a soft divider and more room between sections.
+- **A task's description sits in a box like the Add an update field**, filled or empty, instead of beside a vertical line, and looks the same while you edit it.
 - Toasts have their own background, tinted with the theme's accent color, so they stand out from the page.
 
 ## 0.21.0 — 2026-12-08

@@ -1318,7 +1318,9 @@ hosts ignore it.
 
 Any field can set `indent: true` to read as a sub-field of the one before it (a repeat's
 "Counts from" under "Repeats"): its label is set in beside a dim guide line, in a drawer's
-property sheet and in dialogs. Older hosts ignore it.
+property sheet and in dialogs. Older hosts ignore it. A label-less Markdown `textarea` in a drawer
+(a description under the heading) gets no guide line: read or being edited, it shows in the same
+bordered box as a `composer`, so opening it to edit changes nothing but the caret.
 
 ### Date and time picker
 
