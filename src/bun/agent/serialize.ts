@@ -57,13 +57,21 @@ export function personOnly(declared: Declared | undefined, form: string, field: 
 /** Whether agents may fill a field: never secret (Keychain) or sensitive ones. */
 export const fillable = (f: Field) => !((f.type === "text" && (f.secret !== undefined || f.sensitive)) || (f.type === "environment" && f.secretPrefix !== undefined));
 
+/** Choices a read lists before it says how many more there are: a picker over every row would otherwise fill the read. */
+export const CHOICES_SHOWN = 12;
+/** A list of choices, cut after `CHOICES_SHOWN` (to half of them, so a cut list is clearly shorter). */
+export function choices(items: string[], more = "more"): string {
+	if (items.length <= CHOICES_SHOWN) return items.join(", ");
+	return `${items.slice(0, CHOICES_SHOWN / 2).join(", ")}, … ${items.length - CHOICES_SHOWN / 2} ${more}`;
+}
+
 /** A field's type, and its choices where it has them, for an agent filling it. */
 export function fieldKind(f: Field): string {
 	if (!fillable(f)) return "not offered to agents";
 	switch (f.type) {
 		case "select":
 		case "combobox":
-			return `${f.type === "combobox" && f.freeform ? "text or one of" : "one of"}: ${f.options.map((o) => labelled(o.label, o.value)).join(", ")}`;
+			return `${f.type === "combobox" && f.freeform ? "text or one of" : "one of"}: ${choices(f.options.map((o) => labelled(o.label, o.value)))}`;
 		case "switch":
 			return "on or off";
 		case "datetime":
@@ -71,9 +79,9 @@ export function fieldKind(f: Field): string {
 		case "duration":
 			return `minutes${f.none ? ` or null (${f.none})` : ""}`;
 		case "recurrence":
-			return `a repeat rule: text such as "every 2 weeks on mon", "monthly on the 2nd tue" or "dec 10 yearly", or a rule object { freq, interval, byDay?, byMonthDay?, byMonth?, bySetPos?, until?, count? }${f.none ? `, or null (${f.none})` : ""}`;
+			return `a repeat rule in words, such as "every 2 weeks on mon", "monthly on the 2nd tue" or "dec 10 yearly"${f.none ? `, or null (${f.none})` : ""}`;
 		case "tags":
-			return `tags: ${f.keys.map((k) => `${labelled(k.label, k.key)}${k.flag ? "" : k.values?.length ? ` (${k.values.join(", ")}${k.freeform ? ", or any" : ""})` : ""}`).join(", ")}`;
+			return `tags, set with {"<tag>": "<value>"}: ${f.keys.map((k) => `${labelled(k.label, k.key)}${k.flag ? " (true or false)" : !k.values?.length ? "" : k.values.length > CHOICES_SHOWN ? ` (one of ${k.values.length}, such as ${JSON.stringify(k.values[0])}${k.freeform ? ", or any" : ""})` : ` (${k.values.join(", ")}${k.freeform ? ", or any" : ""})`}`).join(", ")}`;
 		case "options":
 			return "list of items";
 		case "environment":
@@ -273,12 +281,18 @@ function emptyField(f: Field): boolean {
  * Enabled actions' labels, each once (plugins often offer variants under one label), without those
  * declared `agent: false`. Acting, each label gets its id where it differs and its effect.
  */
-function actionLabels(actions: Action[] | undefined, opts?: { declared?: Declared; acting?: boolean }) {
+function actionLabels(actions: Action[] | undefined, opts?: { declared?: Declared; acting?: boolean; single?: boolean }) {
 	const shown = (list: Action[]) => list.filter((a) => !a.disabled && offeredTo(opts?.declared, a.id));
+	// Labels two of the listed actions share: those need their ids to be told apart.
+	const ids = new Map<string, Set<string>>();
+	for (const a of shown(actions ?? []).flatMap((x) => [x, ...shown(x.menu ?? [])])) ids.set(a.label.toLowerCase(), (ids.get(a.label.toLowerCase()) ?? new Set()).add(a.id));
 	const name = (a: Action) => {
 		if (!opts?.acting) return a.label;
 		const note = effectNote(opts.declared?.actions[a.id]?.effect, a.confirm !== undefined);
-		return `${labelled(a.label, a.id)}${note ? ` (${note})` : ""}`;
+		// One row's own read says each action's id and effect; lists say what an agent needs to pick
+		// one: its label (which run_action takes), its id only where labels collide, and what asks every time.
+		if (opts.single) return `${labelled(a.label, a.id)}${note ? ` (${note})` : ""}`;
+		return `${(ids.get(a.label.toLowerCase())?.size ?? 0) > 1 ? `${a.label} [${a.id}]` : a.label}${/asks/.test(note) ? " (asks)" : ""}`;
 	};
 	return [
 		...new Set(
@@ -288,6 +302,29 @@ function actionLabels(actions: Action[] | undefined, opts?: { declared?: Declare
 			}),
 		),
 	];
+}
+
+/**
+ * One row's actions for an acting read, a line each: the label `run_action` takes (its id where
+ * they differ), what it does as the plugin declares it (its first sentence), and what asks the
+ * person every time. A label alone doesn't say which of "Accept", "Settle" and "Archive" finishes
+ * a task; the plugin's own description does.
+ */
+function actionLines(actions: Action[] | undefined, opts: { declared?: Declared }, indent: string): string[] {
+	const shown = (list: Action[]) => list.filter((a) => !a.disabled && offeredTo(opts.declared, a.id));
+	const seen = new Set<string>();
+	const lines: string[] = [];
+	const line = (a: Action, menu: Action[]) => {
+		if (seen.has(a.id)) return;
+		seen.add(a.id);
+		const d = opts.declared?.actions[a.id];
+		const does = d?.describe ? clip(oneLine(d.describe).split(/(?<=[.!?])\s/)[0].replace(/\.$/, ""), 140) : "";
+		const asks = /asks/.test(effectNote(d?.effect, a.confirm !== undefined)) ? " (asks every time)" : "";
+		const or = menu.length ? ` Or: ${menu.map((m) => labelled(m.label, m.id)).join(", ")}.` : "";
+		lines.push(`${indent}- ${labelled(a.label, a.id)}${does ? `: ${does}` : ""}${asks}${or}`);
+	};
+	for (const a of shown(actions ?? [])) line(a, shown(a.menu ?? []));
+	return lines;
 }
 
 type Out = {
@@ -313,6 +350,8 @@ type WalkOptions = Required<Omit<ReadOptions, "table" | "parent" | "resource" | 
 	chosen?: string[];
 	declared?: Declared;
 	acting?: boolean;
+	/** One row is being read (`rowText`): its actions are listed in full, its child rows without details. */
+	single?: boolean;
 	table?: string;
 	parent?: string;
 	resource?: string;
@@ -418,8 +457,17 @@ function rowLines(row: Row, cols: Columns, depth: number, opts: WalkOptions, out
 	const rowDot = dotText(row.dot);
 	const flags = [row.unread ? "unread" : "", row.context ? `context for ${row.context}` : "", rowDot && !plain.some((p) => p.includes(rowDot)) ? rowDot : ""].filter(Boolean);
 	// A row's own action list is part of its details: without them, the table's list stands.
-	const own = opts.details ? ownActions(row, actions, opts) : null;
+	const own = opts.single ? null : opts.details ? ownActions(row, actions, opts) : null;
 	out.lines.push(`${indent}- ${cells.join(" · ")}  {id: ${row.id}}${flags.length ? ` [${flags.join(", ")}]` : ""}${own ? ` (actions: ${own.length ? own.join(", ") : "none"})` : ""}`);
+	if (opts.single) {
+		const mine = row.actions && actions ? actions.filter((a) => row.actions!.includes(a.id)) : actions;
+		const lines = opts.acting ? actionLines(mine, opts, `${indent}    `) : [];
+		if (lines.length) out.lines.push(`${indent}    Actions (run_action with this row):`, ...lines);
+		else if (!opts.acting) {
+			const labels = actionLabels(mine, opts);
+			if (labels.length) out.lines.push(`${indent}    Actions: ${labels.join(", ")}`);
+		}
+	}
 	if (opts.details) {
 		// A stat or detail that repeats the row line's cell of the same name is left out, as is a
 		// long value (a command line, a path) that the row line or its parent row already shows.
@@ -445,7 +493,7 @@ function rowLines(row: Row, cols: Columns, depth: number, opts: WalkOptions, out
 			for (const line of pane.lines) for (const part of line.split("\n")) if (part.trim()) out.lines.push(`${indent}    ${part.replace(/^#+ /, "")}`);
 		}
 	}
-	for (const child of row.children ?? []) rowLines(child, cols, depth + 1, opts, out, { ...ctx, parentCells: plain });
+	for (const child of row.children ?? []) rowLines(child, cols, depth + 1, opts.single ? { ...opts, single: false, details: false } : opts, out, { ...ctx, parentCells: plain });
 	const omitted = (row as PagedRow).omittedChildren;
 	if (omitted) out.lines.push(`${indent}  (${omitted} more row${omitted === 1 ? "" : "s"} under this one not listed; ${resume(opts, ctx.table, row.children?.length ?? 0, row.id)} to page them)`);
 }
@@ -470,7 +518,8 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 				// A filter at its declared default ("Ongoing") isn't something the person set.
 				const atDefault = !!f.default && f.default.values.length === f.selected.length && f.default.values.every((v) => f.selected.includes(v));
 				// Ids and values appear where they differ from the label; agents can pass either.
-				const options = f.options.map((o) => `${labelled(o.label, o.value)}${o.count !== undefined ? ` ${o.count}` : ""}`);
+				// Options with no rows now are left out (unless picked): they'd filter to nothing.
+				const options = f.options.filter((o) => o.count !== 0 || f.selected.includes(o.value)).map((o) => `${labelled(o.label, o.value)}${o.count !== undefined ? ` ${o.count}` : ""}`);
 				out.lines.push(`Filter ${labelled(f.label, f.id)}: ${atDefault ? `${f.default!.label} (default: ${picked.join(", ")})` : picked.length ? picked.join(", ") : "all"}${options.length ? ` (options: ${options.join(", ")})` : ""}`);
 				if (picked.length && !atDefault) out.notes.push(`filter "${f.label}" = ${picked.join(", ")}`);
 				// Rows a filter the reader didn't choose leaves out, and how to include them.
@@ -604,7 +653,7 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			if (form) {
 				for (const f of node.fields) {
 					const kept = personOnly(opts.declared, node.id, f.id);
-					const kind = kept ? `person only${kept.describe ? `: ${oneLine(kept.describe)}` : ""}` : fieldKind(f);
+					const kind = kept ? `person only${kept.describe ? `: ${clip(oneLine(kept.describe), 160)}` : ""}` : fieldKind(f);
 					out.lines.push(`- ${f.label ? `${oneLine(f.label)} ` : ""}[${f.id}] (${kind}): ${oneLine(fieldText(f, now)).trim() || "(empty)"}`);
 				}
 				return;
@@ -723,6 +772,38 @@ export function treeText(tree: Node, options: ReadOptions = {}) {
 		text = `${kept.join("\n")}\n(truncated after line ${kept.length} of ${lines.length} at the result's size limit; read one table at a time with ${options.resource ? "?table=…&offset=…" : "table and offset"}${shorter})`;
 	}
 	return { text, viewState: out.notes, hidden: out.hidden ?? [] };
+}
+
+/**
+ * One table row as an agent reads it alone: its line, details and drawer, the actions it allows
+ * (with ids and effects, acting) and its forms. Null when no table has the row.
+ */
+export function rowText(tree: Node, id: string, options: ReadOptions = {}): string | null {
+	let found: { table: Extract<Node, { type: "table" }>; row: Row; top: Row } | null = null;
+	const look = (node: Node | undefined): void => {
+		if (!node || found) return;
+		if (node.type === "table") {
+			for (const top of node.rows) {
+				const row = top.id === id ? top : findRow(top.children ?? [], id);
+				if (row) return void (found = { table: node, row, top });
+			}
+			return;
+		}
+		if (node.type === "page" || node.type === "stack") for (const c of node.children) look(c);
+		else if (node.type === "card") for (const c of [...(node.pinned ?? []), ...node.children]) look(c);
+	};
+	look(redact(tree));
+	if (!found) return null;
+	const { table, row, top } = found as { table: Extract<Node, { type: "table" }>; row: Row; top: Row };
+	const sections = sectionPaths(table.sections);
+	const path = top.group === undefined ? [] : typeof top.group === "string" ? [top.group] : top.group;
+	const declared = path.length ? sections.get(idOf(path[0])) : undefined;
+	const section = [...(declared?.labels ?? []), ...path.slice(declared ? 1 : 0).map((g) => sections.get(idOf(g))?.labels.at(-1) ?? labelOf(g))].filter((label, i, all) => label !== all[i - 1]);
+	const out: Out = { lines: [`Columns: ${table.columns.map((c) => c.title || c.key).join(" · ")}${section.length ? `. Section: ${section.join(" › ")}` : ""}${top !== row ? `. Under row {id: ${top.id}}` : ""}`], notes: [] };
+	const opts: WalkOptions = { maxRows: options.maxRows ?? DEFAULT_ROWS, budget: options.budget ?? TEXT_BUDGET, offset: 0, details: true, now: options.now ?? Date.now(), declared: options.declared, acting: options.acting, single: true };
+	rowLines(row, table.columns, 0, opts, out, { table: table.id, actions: table.actions, parentCells: [], sections: section });
+	const text = out.lines.flatMap((l) => l.split("\n")).join("\n");
+	return text.length > opts.budget ? `${text.slice(0, opts.budget)}\n(cut at the result's size limit)` : text;
 }
 
 /** Protocol fields that hold epoch-millisecond times: JSON gets an ISO 8601 copy beside each (`atIso`). */
@@ -861,8 +942,9 @@ export const SEARCH_CLIP = 300;
 /** A long line shortened to `n` characters, keeping a row's trailing `{id: …}` and flags. */
 export function clipLine(line: string, n = SEARCH_CLIP) {
 	if (line.length <= n) return line;
-	const tail = line.match(/\s+\{id: [^}]*\}.*$/)?.[0] ?? "";
-	return `${line.slice(0, Math.max(20, n - tail.length - 1)).trimEnd()}…${tail.length <= n / 2 ? tail : ""}`;
+	// A row's id (and its flags) stay whatever is cut: it's what the next call names the row by.
+	const tail = line.match(/\s+\{id: [^}]*\}(?: \[[^\]]*\])?/)?.[0] ?? "";
+	return `${line.slice(0, Math.max(20, n - tail.length - 1)).trimEnd()}…${tail}`;
 }
 /** The part of a long line around `word`. */
 function around(line: string, word: string, n = 160) {
@@ -901,14 +983,18 @@ export function searchText(text: string, words: string[], need = words.length): 
 			continue;
 		}
 		const indent = raw.length - raw.trimStart().length;
-		const isRow = ROW_LINE.test(line);
-		if (isRow) row = { indent, line };
+		// A line with an id four or more spaces inside a row is an item in that row's details (a
+		// related task, a list entry), not a row of the screen: it's one of the row's lines, and its
+		// id is left out, since no call takes it as a row.
+		const inside = ROW_LINE.test(line) && row !== null && indent >= row.indent + 4;
+		const isRow = ROW_LINE.test(line) && !inside;
+		if (isRow) row = { indent, line: line.replace(/ \(actions: .*\)$/, "") };
 		else if (row && indent <= row.indent) row = null;
 		if (!line || CONTROL_LINE.test(line)) continue;
 		const lower = line.toLowerCase();
 		const found = words.filter((w) => lower.includes(w));
 		if (!found.length || found.length < need) continue;
-		const shortened = clipLine(line);
+		const shortened = clipLine(inside ? line.replace(/\s+\{id: [^}]*\}.*$/, "").replace(/^- /, "") : line);
 		const lost = shortened !== line ? found.find((w) => !shortened.toLowerCase().includes(w)) : undefined;
 		if (row) {
 			if (!row.hit) {

@@ -31,8 +31,13 @@ toolbelt search <words…> [--plugin <id>]   # lines mentioning all words, acros
 toolbelt plugins                     # installed plugins and available plugin updates
 toolbelt history <plugin> --by me --since 1d   # what changed: who, what, before → after
 toolbelt history <plugin> --row <row id>       # one row's changes, newest first
-toolbelt act <plugin> <screen> <action> --row <row id>   # run an action (id or label)
-toolbelt act <plugin> <screen> <action> --row a --row b  # a bulk action on several rows
+toolbelt read <plugin> <screen> --row "passport"   # one row (its id, or words from its title):
+                                     # details, notes, forms and what each of its actions does
+toolbelt act <plugin> <screen> <action> --row <row>      # run an action (id or label) on a row
+toolbelt act <plugin> <screen> <action> --row a --row b  # on several rows, asked once
+toolbelt act <plugin> <screen> "New task…" --set Name="Buy milk" --set Due=2026-12-10
+                                     # an action that opens a dialog: fill it and submit it
+toolbelt fill <plugin> <screen> --row "passport" --set Priority=High   # change a row's fields
 toolbelt fill <plugin> <screen> <form> --set Title="Buy milk" --set Store=Bakery
 toolbelt read <plugin> <screen> --acting   # your acting copy: dialogs you opened, drafts
 ```

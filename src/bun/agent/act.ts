@@ -10,8 +10,8 @@ import { fieldValueFits, offerings, type FieldOffering, type Offering } from "..
 import { HUES, PREVIEW_LIMITS, type Column, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
 import { LIMITS } from "../../shared/package";
 import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark } from "../../shared/agents";
-import { labelled } from "./names";
-import { cellText, fieldText, fillable, fieldKind, oneLine, personOnly, redact, type Declared } from "./serialize";
+import { labelled, unbracket } from "./names";
+import { cellText, choices, fieldText, fillable, fieldKind, oneLine, personOnly, redact, type Declared } from "./serialize";
 
 /** Why a pick failed: the message for the agent, a fixed reason for the audit log (no text). */
 export type Refusal = { refused: string; reason: string };
@@ -21,6 +21,21 @@ export type MissingRow = { missingRow: string };
 const norm = (s: string) => s.trim().toLowerCase();
 const quote = (s: string) => JSON.stringify(s.length > 64 ? `${s.slice(0, 63)}…` : s);
 const list = (names: string[]) => (names.length ? names.join(", ") : "none");
+
+/**
+ * The names a wanted one fits, best fit first: the same, the same in any case, else those starting
+ * with it, else those containing it. One result is a match; several are the candidates to choose from.
+ */
+export function pickNamed(names: string[], wanted: string): string[] {
+	const w = norm(wanted);
+	if (!w) return [];
+	if (names.includes(wanted)) return [wanted];
+	for (const fits of [(n: string) => norm(n) === w, (n: string) => norm(n).startsWith(w), (n: string) => norm(n).includes(w)]) {
+		const found = names.filter(fits);
+		if (found.length) return [...new Set(found)];
+	}
+	return [];
+}
 
 /** Offer kinds agents act through: screens only (no floating window or suggestions). */
 const ON_SCREENS = (o: Offering) => o.kind !== "floating" && o.kind !== "suggestion";
@@ -67,7 +82,8 @@ export function pickAction(tree: Node, declared: Declared, input: ActionInput): 
 	const hidden = all.filter((o) => !forAgents(declared, o.name));
 	const offered = all.filter((o) => forAgents(declared, o.name));
 	const notes: string[] = [];
-	const wanted = input.action;
+	// As a read prints it ("Add update [write-update]"): the id, else the label.
+	const wanted = offered.some((o) => o.name === input.action) ? input.action : unbracket(input.action, offered.map((o) => o.name));
 	const labelOf = (id: string) => offered.find((o) => o.name === id)?.action.label ?? id;
 	let name: string;
 	if (offered.some((o) => o.name === wanted)) name = wanted;
@@ -90,12 +106,28 @@ export function pickAction(tree: Node, declared: Declared, input: ActionInput): 
 			const tier = tiers.find((t) => t.length);
 			if (tier) ids = idsOf(tier);
 		}
+		// Two actions under one label, one taking text and one opening a dialog for it ("Add update"):
+		// whether the agent passed text says which one it means.
+		if (ids.length > 1) {
+			const wantsText = typeof input.text === "string" && input.text.trim() !== "";
+			const here = matching.filter((o) => ids.includes(o.name) && !o.action.disabled && (input.row === undefined || o.kind === "bulk" || o.rows[0]?.id === input.row));
+			const fitting = idsOf(here.filter((o) => o.text === wantsText));
+			if (fitting.length === 1) ids = fitting;
+		}
 		if (ids.length > 1) return { refused: `${quote(wanted)} names more than one action: ${ids.map((id) => labelled(labelOf(id), id)).join(", ")}. Pass the id in brackets.`, reason: "ambiguous action" };
 		if (!ids.length) {
 			if (hidden.some((o) => o.name === wanted || norm(o.name) === norm(wanted) || norm(o.action.label) === norm(wanted)))
 				return { refused: `${quote(wanted)} isn't offered to agents: the plugin keeps it for the person. Nothing was done.`, reason: "not offered to agents" };
-			const names = [...new Set(offered.filter((o) => !o.action.disabled).map((o) => labelled(o.action.label, o.name)))];
-			return { refused: `This screen offers no action ${quote(wanted)}${input.row ? ` (or not for row ${quote(input.row)})` : ""}. Actions here: ${list(names.slice(0, 30))}. Nothing was done.`, reason: "unknown action" };
+			// What can be run instead, each with what the plugin says it does: a label alone doesn't say
+			// which one "mark it done" means. With a row, that row's actions; else the screen's.
+			const usable = offered.filter((o) => !o.action.disabled);
+			const onRow = input.row !== undefined ? usable.filter((o) => o.rows[0]?.id === input.row) : [];
+			const does = (id: string) => {
+				const d = Object.hasOwn(declared.actions, id) ? declared.actions[id].describe : undefined;
+				return d ? ` (${oneLine(d).split(/(?<=[.!?])\s/)[0].replace(/\.$/, "").slice(0, 100)})` : "";
+			};
+			const names = [...new Set((onRow.length ? onRow : usable).map((o) => `${labelled(o.action.label, o.name)}${does(o.name)}`))];
+			return { refused: `${onRow.length ? `Row ${quote(input.row!)}` : "This screen"} offers no action ${quote(wanted)}${input.row && !onRow.length ? ` (or not for row ${quote(input.row)})` : ""}. Nothing was done. Actions ${onRow.length ? "on this row" : "here"}: ${list(names.slice(0, 30))}.`, reason: "unknown action" };
 		}
 		name = ids[0];
 		// A name that differs only in case needs no note.
@@ -138,6 +170,8 @@ export function pickAction(tree: Node, declared: Declared, input: ActionInput): 
 	} else {
 		const loose = named.filter((o) => o.kind !== "bulk" && !o.rows.length);
 		const dialog = openDialog(tree);
+		// The open dialog can be named by its id or its title.
+		if (input.dialog !== undefined && dialog && dialog.id !== input.dialog && (norm(dialog.id) === norm(input.dialog) || norm(dialog.title) === norm(input.dialog))) input = { ...input, dialog: dialog.id };
 		if (input.dialog !== undefined) {
 			if (dialog?.id !== input.dialog) return { refused: `No dialog ${quote(input.dialog)} is open in your acting copy${dialog ? ` (dialog ${quote(dialog.id)} is)` : ""}. Nothing was done.`, reason: "dialog not open" };
 			candidates = loose.filter((o) => o.dialog === input.dialog);
@@ -455,7 +489,8 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 		case "combobox": {
 			if (typeof text !== "string") return fits(raw);
 			if (field.options.some((o) => o.value === text)) return { value: text };
-			const matches = field.options.filter((o) => norm(o.value) === norm(text) || norm(o.label) === norm(text));
+			const wanted = unbracket(text, field.options.map((o) => o.value));
+			const matches = field.options.filter((o) => norm(o.value) === norm(wanted) || norm(o.label) === norm(wanted));
 			if (matches.length === 1) return { value: matches[0].value };
 			if (matches.length > 1) return { refused: `${JSON.stringify(text)} names more than one option of ${name}: ${matches.map((o) => labelled(o.label, o.value)).join(", ")}. Pass the value in brackets.` };
 			if (field.type === "combobox" && field.freeform) return { value: text };
@@ -487,6 +522,48 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 			return hue ? { value: hue } : { refused: `${name} takes one of: ${HUES.join(", ")}.` };
 		}
 		case "tags": {
+			const keyOf = (given: string) => {
+				const keyName = field.keys.some((k) => k.key === given) ? given : unbracket(given, field.keys.map((k) => k.key));
+				return field.keys.find((k) => k.key === keyName) ?? field.keys.find((k) => norm(k.key) === norm(keyName) || norm(k.label) === norm(keyName));
+			};
+			const noKey = (keyName: string) => ({ refused: `${name} has no tag ${JSON.stringify(keyName)}. Its tags: ${field.keys.map((k) => labelled(k.label, k.key)).join(", ")}.` });
+			/** A tag's value as the key knows it: exactly, in any case, or the one value starting with or containing it ("#6" for "#6 Renew passport"). */
+			const valueOf = (key: (typeof field.keys)[number], value: string): { value: string } | { refused: string } => {
+				const known = pickNamed(key.values ?? [], value);
+				if (known.length === 1) return { value: known[0] };
+				if (!key.values?.length || key.freeform) return { value };
+				return known.length
+					? { refused: `${JSON.stringify(value)} fits more than one value of tag ${labelled(key.label, key.key)}: ${choices(known)}. Pass one in full.` }
+					: { refused: `Tag ${labelled(key.label, key.key)} of ${name} has no value ${JSON.stringify(value)}. Its values: ${choices(key.values)}.` };
+			};
+			// An object sets the tags it names and keeps the rest: {"Priority": "High", "Urgent": true,
+			// "Project": null}. A key that takes several values gains the ones given.
+			if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+				let next = field.value.map((t) => ({ key: t.key, ...(t.value !== undefined ? { value: t.value } : {}) }));
+				for (const [keyName, given] of Object.entries(raw as Record<string, unknown>)) {
+					const key = keyOf(keyName);
+					if (!key) return noKey(keyName);
+					const off = given === null || given === false || (typeof given === "string" && ["", "none", "off", "false", "no"].includes(norm(given)) && (key.flag || !key.values?.some((v) => norm(v) === norm(given))));
+					if (off) {
+						next = next.filter((t) => t.key !== key.key);
+						continue;
+					}
+					if (key.flag) {
+						if (!next.some((t) => t.key === key.key)) next.push({ key: key.key });
+						continue;
+					}
+					const wanted = (Array.isArray(given) ? given : [given]).map((v) => (typeof v === "number" ? String(v) : v));
+					if (!wanted.length || !wanted.every((v): v is string => typeof v === "string" && v.trim() !== "")) return { refused: `Tag ${labelled(key.label, key.key)} of ${name} needs a value${key.values?.length ? `: ${choices(key.values)}` : ""}, or null to remove it.` };
+					if (wanted.length > 1 && !key.multiple) return { refused: `Tag ${labelled(key.label, key.key)} of ${name} takes one value.` };
+					if (!key.multiple) next = next.filter((t) => t.key !== key.key);
+					for (const w of wanted) {
+						const v = valueOf(key, w.trim());
+						if ("refused" in v) return v;
+						if (!next.some((t) => t.key === key.key && t.value === v.value)) next.push({ key: key.key, value: v.value });
+					}
+				}
+				return fits(next);
+			}
 			const items = typeof raw === "string" ? raw.split(",").map((s) => s.trim()).filter(Boolean) : Array.isArray(raw) ? raw : null;
 			if (!items) return fits(raw);
 			const out: { key: string; value?: string }[] = [];
@@ -502,14 +579,22 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 					const v = (item as { value?: unknown }).value;
 					value = typeof v === "string" ? v : undefined;
 				} else return fits(raw);
-				const key = field.keys.find((k) => k.key === keyName) ?? field.keys.find((k) => norm(k.key) === norm(keyName) || norm(k.label) === norm(keyName));
-				if (!key) return { refused: `${name} has no tag ${JSON.stringify(keyName)}. Its tags: ${field.keys.map((k) => labelled(k.label, k.key)).join(", ")}.` };
+				let key = keyOf(keyName);
+				// A bare value ("High") names its tag when only one tag has it.
+				if (!key && value === undefined) {
+					const owners = field.keys.filter((k) => k.values?.some((v) => norm(v) === norm(keyName)));
+					if (owners.length === 1) {
+						key = owners[0];
+						value = keyName;
+					}
+				}
+				if (!key) return noKey(keyName);
 				if (key.flag) out.push({ key: key.key });
 				else {
-					if (value === undefined || value === "") return { refused: `Tag ${labelled(key.label, key.key)} of ${name} needs a value ("${key.label}: value").` };
-					const known = key.values?.find((v) => v === value) ?? key.values?.find((v) => norm(v) === norm(value!));
-					if (key.values?.length && !known && !key.freeform) return { refused: `Tag ${labelled(key.label, key.key)} of ${name} has no value ${JSON.stringify(value)}. Its values: ${key.values.join(", ")}.` };
-					out.push({ key: key.key, value: known ?? value });
+					if (value === undefined || value === "") return { refused: `Tag ${labelled(key.label, key.key)} of ${name} needs a value ("${key.label}: value")${key.values?.length ? `: ${choices(key.values)}` : ""}.` };
+					const v = valueOf(key, value);
+					if ("refused" in v) return v;
+					out.push({ key: key.key, value: v.value });
 				}
 			}
 			return fits(out);
@@ -532,7 +617,7 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 	}
 }
 
-export type FormInput = { form: string; row?: string; values: Record<string, unknown> };
+export type FormInput = { form?: string; row?: string; values: Record<string, unknown> };
 export type PickedForm = {
 	form: string;
 	/** The form's title, else its id. */
@@ -557,23 +642,56 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 	const dialog = openDialog(tree);
 	const titleOf = (f: FieldOffering) => f.title ?? (f.dialog !== undefined && dialog?.id === f.dialog ? dialog.title : f.form);
 	const at = forms.filter((f) => (input.row === undefined ? f.row === undefined : f.row === input.row));
-	const fillableForms = (list: FieldOffering[]) => list.filter((f) => formForAgents(declared, f.form));
-	let chosen = at.find((f) => f.form === input.form);
-	if (!chosen) {
-		const ids = [...new Set(at.filter((f) => norm(f.form) === norm(input.form) || norm(titleOf(f)) === norm(input.form)).map((f) => f.form))];
+	const fillableForms = <T extends FieldOffering>(list: T[]) => list.filter((f) => formForAgents(declared, f.form));
+	const fieldsOf = (f: FieldOffering) => fields.filter((x) => x.form === f.form && x.row === f.row);
+	type Spot = (typeof fields)[number];
+	/** The field a key names in a form: by id, by label, or a tags field one of whose tags has that name ("Priority"). */
+	const spotsFor = (own: Spot[], given: string) => {
+		const exact = own.filter((f) => f.field.id === given);
+		if (exact.length) return { fields: exact, tag: false };
+		// As a read prints it ("Name [name]"): the id, else the label.
+		const key = unbracket(given, own.map((f) => f.field.id));
+		const named = own.filter((f) => norm(f.field.id) === norm(key) || (f.field.label && norm(f.field.label) === norm(key)));
+		if (named.length) return { fields: named, tag: false };
+		const tagged = own.filter((f) => f.field.type === "tags" && fillable(f.field) && !personOnly(declared, f.form, f.field.id) && f.field.keys.some((k) => norm(k.key) === norm(key) || norm(k.label) === norm(key)));
+		return { fields: tagged, tag: tagged.length > 0 };
+	};
+	let chosen = input.form === undefined ? undefined : at.find((f) => f.form === input.form);
+	if (!chosen && input.form !== undefined) {
+		const ids = [...new Set(at.filter((f) => norm(f.form) === norm(input.form!) || norm(titleOf(f)) === norm(input.form!)).map((f) => f.form))];
 		if (ids.length > 1) return { refused: `${quote(input.form)} names more than one form: ${ids.map((id) => labelled(titleOf(at.find((f) => f.form === id)!), id)).join(", ")}. Pass the id in brackets.`, reason: "ambiguous form" };
 		if (ids.length === 1) {
 			chosen = at.find((f) => f.form === ids[0]);
 			if (norm(ids[0]) !== norm(input.form)) notes.push(`form ${quote(ids[0])} for ${quote(input.form)}`);
 		}
 	}
+	// No form named, or a name that isn't one: the form there that has every field given, when it's the only one.
+	if (!chosen && Object.keys(input.values).length) {
+		const open = dialog ? fillableForms(at).filter((f) => f.dialog === dialog.id) : [];
+		const pool = open.length ? open : fillableForms(at);
+		const having = pool.filter((f) => Object.keys(input.values).every((key) => spotsFor(fieldsOf(f), key).fields.length));
+		if (having.length === 1) {
+			chosen = having[0];
+			if (input.form !== undefined) notes.push(`form ${quote(having[0].form)} for ${quote(input.form)}`);
+		} else if (input.form === undefined) {
+			const names = pool.map((f) => labelled(titleOf(f), f.form));
+			if (input.row !== undefined && !rowIds(tree).has(input.row)) return { missingRow: input.row };
+			return {
+				refused: having.length > 1
+					? `More than one form here has those fields: ${having.map((f) => labelled(titleOf(f), f.form)).join(", ")}. Pass form. Nothing was done.`
+					: `No form ${input.row !== undefined ? `in row ${quote(input.row)}'s drawer` : dialog ? "in the open dialog" : "on this screen"} has all of the fields ${Object.keys(input.values).map(quote).join(", ")}.${names.length ? ` Forms here: ${pool.map((f) => `${labelled(titleOf(f), f.form)} (${fieldsOf(f).filter((x) => fillable(x.field) && !personOnly(declared, f.form, x.field.id)).map((x) => x.field.label || x.field.id).join(", ")})`).join("; ")}.` : input.row === undefined ? " A row's form needs row." : ""} Nothing was done.`,
+				reason: having.length > 1 ? "ambiguous form" : "unknown form",
+			};
+		}
+	}
 	if (!chosen) {
-		const elsewhere = forms.find((f) => f.form === input.form || norm(f.form) === norm(input.form) || norm(titleOf(f)) === norm(input.form));
-		if (input.row === undefined && elsewhere?.row !== undefined) return { refused: `Form ${quote(input.form)} is in each row's drawer: pass row with the row's id. Nothing was done.`, reason: "needs a row" };
+		const wanted = input.form ?? "";
+		const elsewhere = forms.find((f) => f.form === wanted || norm(f.form) === norm(wanted) || norm(titleOf(f)) === norm(wanted));
+		if (input.row === undefined && elsewhere?.row !== undefined) return { refused: `Form ${quote(wanted)} is in each row's drawer: pass row with the row's id. Nothing was done.`, reason: "needs a row" };
 		if (input.row !== undefined && !rowIds(tree).has(input.row)) return { missingRow: input.row };
 		const names = fillableForms(at).map((f) => labelled(titleOf(f), f.form));
 		return {
-			refused: `${input.row !== undefined ? `Row ${quote(input.row)}'s drawer has` : "This screen has"} no form ${quote(input.form)} agents can fill.${names.length ? ` Forms here: ${names.join(", ")}.` : ""} Nothing was done.`,
+			refused: `${input.row !== undefined ? `Row ${quote(input.row)}'s drawer has` : "This screen has"} no form ${quote(wanted)} agents can fill.${names.length ? ` Forms here: ${names.join(", ")}.` : ""} Nothing was done.`,
 			reason: "unknown form",
 		};
 	}
@@ -582,29 +700,42 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 	const entries: PickedForm["entries"] = [];
 	const keys = Object.keys(input.values);
 	if (!keys.length) return { refused: "values is empty: give at least one field and its value. Nothing was done.", reason: "no values" };
+	// Tags named as fields ("Priority": "High") are set together on their tags field, keeping its other tags.
+	const tagSets = new Map<string, Record<string, unknown>>();
+	const values: [string, unknown, Spot][] = [];
 	for (const key of keys) {
-		let spot = own.find((f) => f.field.id === key);
-		if (!spot) {
-			const matches = own.filter((f) => norm(f.field.id) === norm(key) || (f.field.label && norm(f.field.label) === norm(key)));
-			if (matches.length > 1) return { refused: `${quote(key)} names more than one field: ${matches.map((f) => labelled(f.field.label || f.field.id, f.field.id)).join(", ")}. Pass the id in brackets. Nothing was done.`, reason: "ambiguous field" };
-			spot = matches[0];
-			if (spot && norm(spot.field.id) !== norm(key)) notes.push(`field ${quote(spot.field.id)} for ${quote(key)}`);
-		}
+		const found = spotsFor(own, key);
+		if (found.fields.length > 1) return { refused: `${quote(key)} names more than one field: ${found.fields.map((f) => labelled(f.field.label || f.field.id, f.field.id)).join(", ")}. Pass the id in brackets. Nothing was done.`, reason: "ambiguous field" };
+		const spot = found.fields[0];
 		if (!spot) return { refused: `Form ${quote(chosen.form)} has no field ${quote(key)}. Its fields: ${own.filter((f) => fillable(f.field) && !personOnly(declared, chosen!.form, f.field.id)).map((f) => labelled(f.field.label || f.field.id, f.field.id)).join(", ")}. Nothing was done.`, reason: "unknown field" };
+		if (found.tag) {
+			if (values.some(([, , f]) => f === spot)) return { refused: `Two keys name the field ${quote(spot.field.id)}; pass it once. Nothing was done.`, reason: "field named twice" };
+			const set = tagSets.get(spot.field.id) ?? {};
+			if (!tagSets.has(spot.field.id)) notes.push(`field ${quote(spot.field.id)} for its tag ${quote(key)}`);
+			set[key] = input.values[key];
+			tagSets.set(spot.field.id, set);
+			continue;
+		}
+		if (norm(spot.field.id) !== norm(key)) notes.push(`field ${quote(spot.field.id)} for ${quote(key)}`);
+		if (tagSets.has(spot.field.id) || values.some(([, , f]) => f === spot)) return { refused: `Two keys name the field ${quote(spot.field.id)}; pass it once. Nothing was done.`, reason: "field named twice" };
+		values.push([key, input.values[key], spot]);
+	}
+	for (const [id, set] of tagSets) values.push([id, set, own.find((f) => f.field.id === id)!]);
+	for (const [key, raw, spot] of values) {
 		const kept = personOnly(declared, chosen.form, spot.field.id);
 		if (kept) {
 			const why = kept.describe?.trim();
 			return { refused: `${labelled(spot.field.label || spot.field.id, spot.field.id)} is the person's: agents can't fill it.${why ? ` ${why}${/[.!?…]$/.test(why) ? "" : "."}` : ""} Nothing was done.`, reason: "person-only field" };
 		}
 		if (!fillable(spot.field)) return { refused: `${labelled(spot.field.label || spot.field.id, spot.field.id)} is a secret or sensitive field: agents can't fill it. Ask the person to. Nothing was done.`, reason: "secret field" };
-		if (entries.some((e) => e.field.id === spot!.field.id)) return { refused: `Two keys name the field ${quote(spot.field.id)}; pass it once. Nothing was done.`, reason: "field named twice" };
-		const coerced = coerce(spot.field, input.values[key]);
+		const coerced = coerce(spot.field, raw);
 		if ("refused" in coerced) return { refused: `${coerced.refused} Nothing was done.`, reason: "value doesn't fit" };
 		const field = spot.field;
 		const shown = oneLine(fieldText({ ...field, value: coerced.value } as Field, now)).trim();
 		// An option named by its label reads as its value.
-		if ((field.type === "select" || field.type === "combobox") && typeof input.values[key] === "string" && norm(String(coerced.value)) !== norm(input.values[key] as string))
-			notes.push(`${quote(field.id)}: ${JSON.stringify(coerced.value)} for ${JSON.stringify(input.values[key])}`);
+		if ((field.type === "select" || field.type === "combobox") && typeof raw === "string" && norm(String(coerced.value)) !== norm(raw))
+			notes.push(`${quote(field.id)}: ${JSON.stringify(coerced.value)} for ${JSON.stringify(raw)}`);
+		void key;
 		entries.push({ field, label: field.label || field.id, value: coerced.value, shown, payload: { form: chosen.form, field: field.id, value: coerced.value, ...(chosen.row !== undefined ? { rowId: chosen.row } : {}) } });
 	}
 	const rowTitle = chosen.row !== undefined ? rowTitleIn(tree, chosen.row) : "";
@@ -616,6 +747,32 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 		entries,
 		notes,
 	};
+}
+
+/** Every table row's id and title (its first cell's text), child rows included. */
+export function rowTitles(tree: Node): { id: string; title: string }[] {
+	const out: { id: string; title: string }[] = [];
+	const walk = (n: unknown): void => {
+		if (!n || typeof n !== "object") return;
+		if (Array.isArray(n)) return n.forEach(walk);
+		const o = n as Record<string, unknown>;
+		if (o.type === "table" && Array.isArray(o.rows) && Array.isArray(o.columns)) {
+			const first = (o.columns as Column[])[0]?.key;
+			const rows = (list: Row[]) => {
+				for (const r of list) {
+					const cell = first ? r.cells[first] : undefined;
+					out.push({ id: r.id, title: cell && typeof cell === "object" ? oneLine(cell.text ?? "") : cellText(cell, 0, false) });
+					if (r.children) rows(r.children);
+				}
+			};
+			rows(o.rows as Row[]);
+			return;
+		}
+		// A row's drawer isn't searched: its tables are the row's own.
+		for (const [k, v] of Object.entries(o)) if (k !== "pane" && v && typeof v === "object") walk(v);
+	};
+	walk(tree);
+	return out;
 }
 
 /** A row's title (its first cell's text), or a list item's. */
@@ -698,7 +855,11 @@ export const CHANGE_LINES = 40;
  * removed and changed (with the section a row moved between), field values, the summary and a
  * dialog opened or closed. Secret and sensitive values stay masked. At most `CHANGE_LINES` lines.
  */
-export function changes(before: Node, after: Node, now: number): { lines: string[]; more: number } {
+export function changes(before: Node, after: Node, now: number, focus?: Set<string>): { lines: string[]; more: number } {
+	// With a focus (the rows a call acted on), other rows that merely read differently now (a time
+	// that passed, a count) are counted, not listed, and a changed row says what it is now.
+	const aside = (key: string) => focus !== undefined && !focus.has(key.split("\n")[1] ?? "");
+	let others = 0;
 	const a = inventory(redact(before), now);
 	const b = inventory(redact(after), now);
 	const lines: string[] = [];
@@ -710,13 +871,16 @@ export function changes(before: Node, after: Node, now: number): { lines: string
 	for (const [key, row] of b.rows) {
 		const was = a.rows.get(key);
 		if (!was) lines.push(`+ added: ${row.line}${row.where ? ` (in ${row.where})` : ""}`);
-		else if (was.line !== row.line || was.where !== row.where)
-			lines.push(`~ ${row.line}${was.where !== row.where ? ` (moved from ${was.where || "no section"} to ${row.where || "no section"})` : ""}${was.line !== row.line ? ` (was: ${was.line})` : ""}`);
+		else if (was.line !== row.line || was.where !== row.where) {
+			if (aside(key) && was.where === row.where) others++;
+			else lines.push(`~ ${row.line}${was.where !== row.where ? ` (moved from ${was.where || "no section"} to ${row.where || "no section"})` : ""}${was.line !== row.line && !focus ? ` (was: ${was.line})` : ""}`);
+		}
 	}
 	for (const [key, row] of a.rows) if (!b.rows.has(key)) lines.push(`- removed: ${row.line}${row.where ? ` (from ${row.where})` : ""}`);
 	for (const [key, field] of b.fields) {
 		const was = a.fields.get(key);
-		if (was && was.line !== field.line) lines.push(`~ field ${field.label} [${key.split("\n")[2]}] of form ${field.form}${field.where ? ` (row ${field.where})` : ""}: ${JSON.stringify(was.line)} → ${JSON.stringify(field.line)}`);
+		if (was && was.line !== field.line && !(focus !== undefined && field.where && !focus.has(field.where))) lines.push(`~ field ${field.label} [${key.split("\n")[2]}] of form ${field.form}${field.where ? ` (row ${field.where})` : ""}: ${JSON.stringify(was.line)} → ${JSON.stringify(field.line)}`);
 	}
+	if (others) lines.push(`(${others} other row${others === 1 ? " reads" : "s read"} differently now)`);
 	return { lines: lines.slice(0, CHANGE_LINES), more: Math.max(0, lines.length - CHANGE_LINES) };
 }

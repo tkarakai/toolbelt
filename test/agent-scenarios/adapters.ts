@@ -234,7 +234,7 @@ export class CliAdapter implements ChannelAdapter {
 				known(["plugin", "screen", "view", "row", "open_window"]);
 				return ["show", String(args.plugin), ...(args.screen ? [String(args.screen)] : []), ...CliAdapter.viewFlags(args.view), ...(args.row ? ["--row", String(args.row)] : []), ...(args.open_window ? ["--open-window"] : []), ...json];
 			case "run_action": {
-				known(["plugin", "screen", "action", "row", "rows", "table", "dialog", "target", "text", "view", "open_window"]);
+				known(["plugin", "screen", "action", "row", "rows", "values", "table", "dialog", "target", "text", "view", "open_window"]);
 				const rows = [...(args.row !== undefined ? [String(args.row)] : []), ...((args.rows as string[] | undefined) ?? [])];
 				if (rows.length === 1 && args.rows) throw new Error("the CLI sends one --row as row");
 				return [
@@ -243,6 +243,7 @@ export class CliAdapter implements ChannelAdapter {
 					String(args.screen),
 					String(args.action),
 					...rows.flatMap((r) => ["--row", r]),
+					...Object.entries((args.values ?? {}) as Record<string, unknown>).flatMap(([k, v]) => ["--set", `${k}=${Array.isArray(v) ? v.join(", ") : String(v)}`]),
 					...(args.table !== undefined ? ["--table", String(args.table)] : []),
 					...(args.dialog !== undefined ? ["--dialog", String(args.dialog)] : []),
 					...(args.target !== undefined ? ["--target", String(args.target)] : []),
@@ -258,7 +259,7 @@ export class CliAdapter implements ChannelAdapter {
 					"fill",
 					String(args.plugin),
 					String(args.screen),
-					String(args.form),
+					...(args.form !== undefined ? [String(args.form)] : []),
 					...Object.entries(args.values as Record<string, unknown>).flatMap(([k, v]) => ["--set", `${k}=${Array.isArray(v) ? v.join(", ") : String(v)}`]),
 					...(args.row !== undefined ? ["--row", String(args.row)] : []),
 					...CliAdapter.viewFlags(args.view),
@@ -266,7 +267,7 @@ export class CliAdapter implements ChannelAdapter {
 					...json,
 				];
 			case "read_screen":
-				known(["plugin", "screen", "format", "max_rows", "table", "offset", "parent", "details", "view", "acting"]);
+				known(["plugin", "screen", "format", "max_rows", "table", "offset", "parent", "details", "row", "view", "acting"]);
 				return [
 					"read",
 					String(args.plugin),
@@ -277,6 +278,7 @@ export class CliAdapter implements ChannelAdapter {
 					...(args.table !== undefined ? ["--table", String(args.table)] : []),
 					...(args.offset !== undefined ? ["--offset", String(args.offset)] : []),
 					...(args.parent !== undefined ? ["--parent", String(args.parent)] : []),
+					...(args.row !== undefined ? ["--row", String(args.row)] : []),
 					...(args.details === true ? ["--details"] : args.details === false ? ["--no-details"] : []),
 					...(args.format === "json" || structured ? ["--json"] : []),
 				];

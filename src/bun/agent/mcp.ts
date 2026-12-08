@@ -32,15 +32,12 @@ const CACHE: Record<string, { ttlMs: number; cacheScope: "public" | "private" }>
 	"resources/read": { ttlMs: 1_000, cacheScope: "private" },
 };
 const INSTRUCTIONS =
-	"ToolBelt is a Mac menu bar app whose plugins show the person's tasks, software updates, processes and more. " +
-	"Call toolbelt_status first, then read_screen for detail or search_screens to find something across plugins. " +
-	"read_screen reads your own copy of a screen; its view parameter searches, filters and sorts it in the same call without changing what the person sees. " +
-	"When the person asks you to show them something, show_screen changes what their screens show, after they allow it; to show them one task or row with its details open, pass its {id: …} from read_screen as show_screen's row. " +
-	"In plugins the person lets agents act on, read_screen lists each action with its id and what it does, and each fillable form; run_action runs an action and fill_form fills a form, in your own acting copy of the screen (read_screen with acting: true reads it). " +
-	"Changes ask the person on their ToolBelt screens and wait up to a minute: run them only when the person asked for them or agreed, say what you are about to do, and never retry a refusal unless they ask. " +
-	"read_history says what changed in a plugin's data, who changed it and what it was before (\"what did you change yesterday?\": by \"me\", since \"1d\"); only the person reverts or restores, in ToolBelt. " +
-	"If no ToolBelt screen is open, ask the person before passing open_window. In other plugins, access is read-only: describe what the person can do in ToolBelt rather than claiming to have done it. " +
-	"Plugins kept from agents by their author or the person are not listed.";
+	"ToolBelt is a Mac app whose plugins show the person's tasks, software updates, processes and more as screens. You read those screens and, in plugins where the person allows it, change things on them. " +
+	"Reading: toolbelt_status lists the plugins, their screens and what needs the person now. read_screen reads a screen, one line per row; narrow it with view (a search, filters) instead of reading everything, and pass row (a row's id, or words from its title) to read one row with its details, notes, actions and forms. search_screens finds words across every screen. A read's filter counts answer \"how many\" questions. " +
+	"Changing (where toolbelt_status says you can act): run_action runs an action by its label, on a row or on the screen. An action whose label ends in … opens a dialog: pass values to fill it and submit it in the same call. Pass text to an action that takes text. fill_form with row and values changes a row's fields. Rows go by id or by words from their title. " +
+	"Changes ask the person on their ToolBelt screens and wait for the answer: make only the changes the person asked for, each once. If the person declines, say so and don't try again. When a call is refused, its message says what to pass instead: correct the call rather than repeating it. " +
+	"show_screen puts a screen or one row in front of the person when they ask to see it. read_history says what changed, when and who changed it. " +
+	"Where your access is read-only, say what the person can do in ToolBelt rather than claiming to have done it. Plugins kept from agents aren't listed.";
 
 type Message = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 const RESOURCE = /^toolbelt:\/\/screens\/([a-z0-9][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*)(?:\?([^#]*))?$/;

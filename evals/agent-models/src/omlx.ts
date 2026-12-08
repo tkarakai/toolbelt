@@ -1,6 +1,6 @@
 // oMLX: which models it serves and how to reach them through pi-ai, plus a recording proxy that keeps
 // what pi-ai drops: oMLX's per-request timings (time to first token, prefill and decode speed).
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createProvider, type Model } from "@earendil-works/pi-ai";
@@ -37,6 +37,7 @@ export type OmlxModel = {
 	model_path: string;
 };
 
+let dumped = 0;
 const headers = () => (OMLX_KEY ? { Authorization: `Bearer ${OMLX_KEY}` } : ({} as Record<string, string>));
 
 export async function omlxStatus(): Promise<{ final_ceiling: number; current_model_memory: number; models: OmlxModel[] }> {
@@ -179,6 +180,11 @@ export function startRecorder(o: { noThinking?: boolean } = {}) {
 				model = JSON.parse(body).model;
 			} catch {}
 			const record: RequestRecord = { at: started, model, status: upstream.status, wallMs: 0, bodyChars: body.length, ...(anthropic ? { kind: kindOf(body) } : {}) };
+			// EVAL_DUMP_REQUESTS=<dir>: each request body as a file, to see exactly what the model is sent.
+			if (process.env.EVAL_DUMP_REQUESTS) {
+				mkdirSync(process.env.EVAL_DUMP_REQUESTS, { recursive: true });
+				writeFileSync(join(process.env.EVAL_DUMP_REQUESTS, `${started}-${++dumped}.json`), body);
+			}
 			if (!upstream.body) {
 				record.wallMs = Date.now() - started;
 				records.push(record);

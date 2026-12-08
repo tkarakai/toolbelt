@@ -8,6 +8,8 @@
 //                                  instead of the pi-durable harness; candidates are then "<model>@claude"
 //          [--agent model-api --model-api <model-api.js>]   run through the ToolBelt Agent plugin's own
 //                                  Model API agent, from a plugin build or release archive; "<model>@model-api"
+//          [--plugin <checkout>]   the plugin's checkout: its built model-api.js and its own texts (what it
+//                                  sends before the first question, on spoken questions, and the time)
 //   report <results dir>           rebuilds report.html and summary.json from runs.jsonl
 //   regrade <results dir>          applies the current checks to stored runs (after changing cases.ts)
 // Models are oMLX ids; append ":think" to run with thinking on. Without --models, `run` uses
@@ -42,6 +44,7 @@ const { positionals, values } = parseArgs({
 		lenient: { type: "boolean" },
 		agent: { type: "string" },
 		"model-api": { type: "string" },
+		plugin: { type: "string" },
 		"max-turns": { type: "string", default: "12" },
 		"timeout": { type: "string", default: "600" },
 		"max-output": { type: "string", default: "8192" },
@@ -69,6 +72,8 @@ if (command === "models") {
 	const status = await omlxStatus();
 	if (values.agent && values.agent !== "claude-acp" && values.agent !== "model-api") throw new Error(`unknown --agent ${values.agent} (claude-acp, model-api)`);
 	const acpAgent = values.agent === "claude-acp" ? ("claude" as const) : values.agent === "model-api" ? ("model-api" as const) : null;
+	// A plugin checkout: its build's model-api.js, and its own texts (the preamble, the spoken note).
+	if (values.plugin && !values["model-api"]) values["model-api"] = join(values.plugin, "dist/package/model-api.js");
 	if (acpAgent === "model-api" && !(values["model-api"] && existsSync(values["model-api"]))) throw new Error("--agent model-api needs --model-api <path to the plugin's model-api.js>");
 	const acpCommand = acpAgent === "claude" ? [Bun.which("claude-agent-acp") ?? "claude-agent-acp"] : acpAgent === "model-api" ? [process.execPath, values["model-api"]!] : null;
 	const candidates = (values.models?.split(",") ?? config.default).map(parseCandidate).map((c) => (acpAgent ? { ...c, id: `${c.id}@${acpAgent}` } : c));
@@ -101,7 +106,7 @@ if (command === "models") {
 				const run: CaseRun & { repeat: number } = {
 					...(await (async () => {
 						const opts = { maxTurns: Number(values["max-turns"]), turnTimeoutMs: Number(values.timeout) * 1000, maxOutput: Number(values["max-output"]), recorder, instructions, lenient: values.lenient };
-						return acpCommand ? runCaseAcp(c, cand, om, { ...opts, command: acpCommand, agent: acpAgent! }) : runCase(c, cand, om, opts);
+						return acpCommand ? runCaseAcp(c, cand, om, { ...opts, command: acpCommand, agent: acpAgent!, plugin: values.plugin }) : runCase(c, cand, om, opts);
 					})()),
 					repeat: r,
 				};

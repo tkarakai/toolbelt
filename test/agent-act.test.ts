@@ -2,7 +2,7 @@
 // values in each field's shape, what changed between renders, reads that say what can be done, write
 // grants, routing, limits and the host's own checks on agents' events.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { changes, coerce, pickAction, pickForm, CHANGE_LINES } from "../src/bun/agent/act";
+import { changes, coerce, pickAction, pickForm, pickNamed, CHANGE_LINES } from "../src/bun/agent/act";
 import { treeJson, treeText, type Declared } from "../src/bun/agent/serialize";
 import { personRouting } from "../src/bun/agent";
 import { agentSettings, effectiveAccess } from "../src/shared/agents";
@@ -59,7 +59,9 @@ describe("which action an agent names", () => {
 		const t = tree();
 		const ok = pickAction(t, declared, { action: "SNOOZE", row: "t1", target: "tomorrow" });
 		expect(ok).toMatchObject({ offering: { name: "snooze" }, payload: { rowId: "t1", target: "tomorrow" }, notes: [] });
-		expect(pickAction(t, declared, { action: "Postpone", row: "t1" })).toMatchObject({ reason: "unknown action", refused: expect.stringContaining("Actions here: New, Refresh, Done, Snooze, Star, Purge, Reply") });
+		expect(pickAction(t, declared, { action: "Postpone", row: "t1" })).toMatchObject({ reason: "unknown action", refused: 'Row "t1" offers no action "Postpone". Nothing was done. Actions on this row: Done, Snooze, Star, Purge, Reply.' });
+		// Without a row, the screen's actions.
+		expect(pickAction(t, declared, { action: "Postpone" })).toMatchObject({ reason: "unknown action", refused: expect.stringContaining("Actions here: New, Refresh, Done, Snooze, Star, Purge, Reply") });
 		// A label a row action and a bulk action share: the address picks (row: the row's; rows: the bulk one).
 		expect(pickAction(t, declared, { action: "Done", row: "t1" })).toMatchObject({ offering: { name: "done" } });
 		expect(pickAction(t, declared, { action: "Done", rows: ["t1", "t2"] })).toMatchObject({ offering: { name: "done-all" } });
@@ -121,6 +123,12 @@ describe("which form and values", () => {
 		const tags: Field = { type: "tags", id: "labels", label: "Labels", value: [], keys: [{ key: "area", label: "Area", values: ["Home", "Work"] }, { key: "flag", label: "Flagged", flag: true }] };
 		expect(coerce(tags, "area: work, Flagged")).toEqual({ value: [{ key: "area", value: "Work" }, { key: "flag" }] });
 		expect(coerce(tags, "Area: Moon")).toMatchObject({ refused: expect.stringContaining("Its values: Home, Work") });
+		// An object sets those tags and keeps the others; null or false removes one; a list replaces.
+		const set: Field = { ...tags, value: [{ key: "area", value: "Home" }, { key: "flag" }] } as Field;
+		expect(coerce(set, { Area: "work" })).toEqual({ value: [{ key: "flag" }, { key: "area", value: "Work" }] });
+		expect(coerce(set, { Flagged: false })).toEqual({ value: [{ key: "area", value: "Home" }] });
+		expect(coerce(set, { area: null })).toEqual({ value: [{ key: "flag" }] });
+		expect(coerce(set, ["Area: Work"])).toEqual({ value: [{ key: "area", value: "Work" }] });
 		expect(coerce({ type: "duration", id: "d", label: "D", value: null, none: "Never" }, "90")).toEqual({ value: 90 });
 		expect(coerce({ type: "duration", id: "d", label: "D", value: null, none: "Never" }, "none")).toEqual({ value: null });
 		expect(coerce({ type: "switch", id: "s", label: "S", value: false }, "maybe")).toMatchObject({ refused: expect.any(String) });
@@ -151,12 +159,23 @@ describe("what changed between renders", () => {
 	});
 });
 
+describe("names the agent gives", () => {
+	test("pickNamed: the same name, else any case, else what starts with it, else what contains it", () => {
+		const names = ["Renew passport", "Passport photos", "Book flights"];
+		expect(pickNamed(names, "renew passport")).toEqual(["Renew passport"]);
+		expect(pickNamed(names, "passport")).toEqual(["Passport photos"]);
+		expect(pickNamed(names, "flights")).toEqual(["Book flights"]);
+		expect(pickNamed(names, "o")).toHaveLength(3);
+		expect(pickNamed(names, "visa")).toEqual([]);
+	});
+});
+
 describe("reads say what can be done, only at act", () => {
 	test("acting reads list ids where they differ, effects, dialog actions and fillable forms; agent: false is left out at every level", () => {
 		const acting = treeText(tree(true), { declared, acting: true, details: true }).text;
 		expect(acting).toContain("Toolbar actions: New, Refresh");
-		expect(acting).toContain("Row actions: Done (write), Snooze (write) (or: Star (write)), Purge (destructive, asks) (a row that allows fewer lists its own)");
-		expect(acting).toContain("Dialog actions: Save (write)");
+		expect(acting).toContain("Row actions: Done, Snooze (or: Star), Purge (asks) (a row that allows fewer lists its own)");
+		expect(acting).toContain("Dialog actions: Save");
 		expect(acting).toContain("## Form [draft] (fill_form; a draft: changes nothing until its action runs)");
 		expect(acting).toContain("- PIN [pin] (not offered to agents): (empty)");
 		expect(acting).not.toContain("Secret thing");
