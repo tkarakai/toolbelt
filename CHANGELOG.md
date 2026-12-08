@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.22.1 — 2026-12-08
 - The update dialog shows the new version's commit next to its number, as it already did for the installed version. Releases published from now on carry it.
 - After ToolBelt updates itself (or you install a newer version yourself), it says which version it was updated to, and from, when it reopens.
 
