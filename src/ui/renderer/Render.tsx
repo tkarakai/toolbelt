@@ -4128,7 +4128,8 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 			</span>
 		);
 		const pinned = node.pinned?.length ? (
-			<div data-section-pinned className={cn("flex flex-col gap-2", collapsible && "pt-2")}>
+			// Under a collapsible title, it starts where the title's text does (past the chevron: 12 px and a 6 px gap).
+			<div data-section-pinned className={cn("flex flex-col gap-2", collapsible && "pt-2 pl-[1.125rem]")}>
 				{node.pinned.map((c, i) => (
 					<Render key={(c as { id?: string }).id ?? `${c.type}${i}`} node={c} emit={emit} />
 				))}
