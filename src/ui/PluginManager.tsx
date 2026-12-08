@@ -15,7 +15,7 @@ import { elapsedTime } from "./lib/time";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./components/ui/select";
 import { ResizableDialogContent } from "./components/ui/resizable-dialog-content";
 import { MoreHorizontal, Power, RotateCw, Trash2, Download, Loader2, GitBranch, Eraser } from "lucide-react";
-import { Icon } from "./lib/icon";
+import { PluginColorPicker, PluginTile } from "./lib/plugin-icon";
 import { cn } from "./lib/utils";
 import { pillClass } from "./renderer/colors";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "./components/ui/dropdown-menu";
@@ -349,7 +349,7 @@ export function PluginManager({
           <button type="button" data-plugin-toggle aria-expanded={open} aria-controls={`plugin-details-${p.id}`} onClick={() => toggle(p.id)} onKeyDown={e => rowKeys(e, p.id)}
             className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-1 pr-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none", open && "rotate-90")} aria-hidden="true"/>
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted/40"><Icon name={p.manifest.icon} className="size-4"/></span>
+            <PluginTile plugin={p.id} icon={p.manifest.icon} plain="bg-muted/40" className="size-8 rounded-lg" iconClassName="size-4"/>
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 items-center gap-2"><span className="min-w-[3rem] truncate text-sm font-medium">{p.manifest.name}</span>{pill[0] !== "Running" && <span className="hidden @lg:contents">{statePill("sm")}</span>}</span>
               <span className="hidden truncate text-xs text-muted-foreground @xl:block">{p.local ? "Local archive" : p.repo}</span>
@@ -376,6 +376,10 @@ export function PluginManager({
         <div className={cn("grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
           <div id={`plugin-details-${p.id}`} inert={!open} className="min-h-0 overflow-hidden">
             <div className="divide-y border-t">
+              <AboutSection title="Color">
+                <p className="text-sm text-muted-foreground">Its icon takes this color everywhere it shows, so it’s easy to pick out in the popover and the sidebar.</p>
+                <PluginColorPicker plugin={p.id} icon={p.manifest.icon} name={p.manifest.name}/>
+              </AboutSection>
               <AboutSection title="Installed">
                 <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-6 gap-y-2 text-sm">
                   <dt className="text-muted-foreground">Status</dt>

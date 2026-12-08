@@ -3,7 +3,7 @@
 import { POPOVER_DEFAULTS, type LineShow, type PopoverSettings } from "../shared/lines";
 import type { PackageManifest } from "../shared/package";
 import { remoteClient } from "@/lib/device";
-import { Icon } from "@/lib/icon";
+import { PluginGlyph } from "@/lib/plugin-icon";
 import { rpc, usePlugins, useSettings } from "@/lib/store";
 import { SettingsGroup, SettingsRow } from "@/components/settings-layout";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -68,7 +68,7 @@ export function PopoverSettingsTab() {
 				{lined.map((p) => (
 					<div key={p.manifest.id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-5">
 						<div className="flex min-w-0 flex-1 items-center gap-2.5 text-sm font-medium">
-							<Icon name={p.manifest.icon} className="size-4 shrink-0" />
+							<PluginGlyph plugin={p.manifest.id} icon={p.manifest.icon} className="size-4 shrink-0" />
 							<span className="truncate">{p.manifest.name}</span>
 						</div>
 						<Choice label={`Lines from ${p.manifest.name}`} value={Object.hasOwn(popover.plugins, p.manifest.id) ? popover.plugins[p.manifest.id] : "all"}

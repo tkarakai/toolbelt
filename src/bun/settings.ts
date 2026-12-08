@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { REMOTE_DEFAULT_PORT, validPort, type RemoteSettings } from "../shared/remote";
 import { AGENT_DEFAULTS, agentSettings, type AgentSettings } from "../shared/agents";
 import { POPOVER_DEFAULTS, popoverSettings, type PopoverSettings } from "../shared/lines";
+import { HUES, type Hue } from "../shared/protocol";
 
 export type Settings = {
 	/** Global shortcut for the menu bar popover, Electron-style ("Control+Option+Shift+T"). */
@@ -21,6 +22,8 @@ export type Settings = {
 	history: HistorySettings;
 	/** How the menu bar popover shows plugins' lines (docs/architecture.md, "Lines"). */
 	popover: PopoverSettings;
+	/** The color the person chose for each plugin's icon, by plugin id; none: the plain icon. */
+	pluginColors: Record<string, Hue>;
 };
 
 export type HistorySettings = {
@@ -36,7 +39,14 @@ export const DEFAULTS: Settings = {
 	agents: AGENT_DEFAULTS,
 	history: { capBytes: 1024 ** 3 },
 	popover: POPOVER_DEFAULTS,
+	pluginColors: {},
 };
+
+/** Saved plugin colors: entries whose color isn't a hue are dropped. */
+export function pluginColors(saved: unknown): Record<string, Hue> {
+	if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
+	return Object.fromEntries(Object.entries(saved).filter((e): e is [string, Hue] => (HUES as readonly unknown[]).includes(e[1])));
+}
 
 /** Saved history settings; a cap that isn't a whole number of bytes, at least 1 MiB, takes the default. */
 export function historySettings(saved: unknown, defaults: HistorySettings): HistorySettings {
@@ -63,7 +73,7 @@ export function remoteSettings(saved: unknown, defaults: RemoteSettings): Remote
 export function loadSettings(defaults: Settings = DEFAULTS): Settings {
 	try {
 		const saved = JSON.parse(readFileSync(file(), "utf8"));
-		return { ...defaults, ...saved, remote: remoteSettings(saved.remote, defaults.remote), agents: agentSettings(saved.agents), history: historySettings(saved.history, defaults.history), popover: popoverSettings(saved.popover, defaults.popover) };
+		return { ...defaults, ...saved, remote: remoteSettings(saved.remote, defaults.remote), agents: agentSettings(saved.agents), history: historySettings(saved.history, defaults.history), popover: popoverSettings(saved.popover, defaults.popover), pluginColors: pluginColors(saved.pluginColors) };
 	} catch {
 		return { ...defaults };
 	}

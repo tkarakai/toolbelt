@@ -23,6 +23,7 @@ import { defaultScreen, floatingOnly, PROTOCOL_VERSION, type Manifest } from "..
 import { FloatingLayer, FloatingProvider, FloatingSidebarItems } from "./Floating";
 import type { PluginInfo } from "../shared/rpc";
 import { Icon } from "@/lib/icon";
+import { PluginGlyph, PluginTile } from "@/lib/plugin-icon";
 import { pillClass } from "@/renderer/colors";
 import { cn } from "@/lib/utils";
 import { committed, rpc, sendEvent, useCommand, useDevelopment, useNavigate, usePlugins, usePluginsKnown, useSettings, useSurface } from "@/lib/store";
@@ -311,7 +312,7 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 							{plugins.map((p, i) => (
 								<SidebarMenuItem key={p.manifest.id} data-plugin-sort={p.manifest.id}style={{ touchAction: "pan-y", userSelect: "none" }}>
 									<SidebarMenuButton isActive={current === p.manifest.id} tooltip={`${p.manifest.name}  ⌘${i + 1}`} onClick={() => go(p.manifest.id)} className={cn(row, ACTIVE)}>
-										<Icon name={p.manifest.icon} />
+										<PluginGlyph plugin={p.manifest.id} icon={p.manifest.icon} />
 										<span className="truncate">{p.manifest.name}</span>
 										{p.state !== "running" && <Dot tone={p.state === "crashed" ? "danger" : "warning"} className="ml-auto group-data-[collapsible=icon]:hidden" />}
 									</SidebarMenuButton>
@@ -436,7 +437,7 @@ function MobileBar({ mobile, edge, hidden, onFocus, children }: { mobile: boolea
 	return mobile ? <SlideAway edge={edge} hidden={hidden} onFocus={onFocus}>{children}</SlideAway> : <>{children}</>;
 }
 /** The pane's top bar. The whole bar drags the window, except its controls. */
-function PaneHeader({ manifest, back, children }: { manifest: Pick<Manifest, "name" | "icon">; /** a tab's page on a phone: back to the tab list (`TabList`) */ back?: { label: string; onBack: () => void }; children?: ReactNode }) {
+function PaneHeader({ manifest, plugin, back, children }: { manifest: Pick<Manifest, "name" | "icon">; /** whose screen it is: its tile takes the plugin's color */ plugin?: string; /** a tab's page on a phone: back to the tab list (`TabList`) */ back?: { label: string; onBack: () => void }; children?: ReactNode }) {
 	const { state, isMobile } = useSidebar();
 	// Narrow screens show the sidebar as a sheet, opened from here; without window buttons
 	// (remote and touch devices) nothing needs their room.
@@ -455,9 +456,7 @@ function PaneHeader({ manifest, back, children }: { manifest: Pick<Manifest, "na
 			)}
 			{/* On a narrow screen the tabs move to the bottom bar: the name may take the room. */}
 			<div className={cn("flex min-w-0 items-center gap-2.5", isMobile ? "max-w-[60%] shrink" : "max-w-[40%] shrink-0")}>
-				<div className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-					<Icon name={manifest.icon} className="size-4" />
-				</div>
+				<PluginTile plugin={plugin} icon={manifest.icon} plain="border-transparent bg-primary text-primary-foreground" className="size-7 rounded-lg" iconClassName="size-4" />
 				<h1 className="truncate text-sm font-semibold">{manifest.name}</h1>
 			</div>
 			{children}
@@ -491,7 +490,7 @@ function PluginPane({ info, screen, chosen, go, handoff, onHandoffApplied }: { i
 	return (
 		<div ref={root} className={cn("flex h-dvh min-h-0 flex-col animate-in fade-in-0 duration-200", isMobile && "overflow-hidden")}>
 			<MobileBar edge="top" mobile={isMobile} hidden={barsHidden} onFocus={showBars}>
-			<PaneHeader manifest={paged && page ? { name: page.title, icon: page.icon ?? m.icon } : m} back={paged ? { label: m.name, onBack: () => go(m.id) } : undefined}>
+			<PaneHeader manifest={paged && page ? { name: page.title, icon: page.icon ?? m.icon } : m} plugin={m.id} back={paged ? { label: m.name, onBack: () => go(m.id) } : undefined}>
                 {development && <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">DEV</Badge>}
 				{m.screens.length > 1 && !isMobile && !sidebarTabs && (
 					<Tabs value={screen} onValueChange={(s) => go(m.id, s)} className="electrobun-webkit-app-region-no-drag min-w-0 shrink overflow-hidden">

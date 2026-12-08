@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- **Choose a color for each plugin.** In a plugin's details in Settings → Plugins, pick one of the theme's colors. Its icon then shows in that color everywhere the plugin appears: a filled tile in the popover's tool row and lines, Settings, Agent Access and History, and colored strokes in the sidebar.
+- **The popover works fully from the keyboard.** Tab and ⇧Tab go round the header's buttons, the list, an open line's buttons and the tool row (now reachable with Tab, ←/→ moving along it), wrapping at either end. A line is highlighted only while the list has focus, so you can always tell where the keyboard is; every other control shows the same focus ring. ↑/↓ from any control bring you back to the list. In the list, Home/End jump to the first or last line, Space opens or closes a line, and each group's "+N more" can be reached and opened with ↵.
+- The popover's Available updates panel is no longer cut off at the left edge.
+- On a phone or tablet, the disconnected banner shows sharp and clickable above any open sheet or dialog, for example while the Mac restarts after an update.
+- **Details drawer sections are easier to tell apart.** Section titles are larger and in the body text color, with a soft divider and more room between sections.
+- **A task's description sits in a box like the Add an update field**, filled or empty, instead of beside a vertical line, and looks the same while you edit it.
+- A field's chosen labels (a task's Labels) are shorter, more compact pills.
+- Toasts have their own background, tinted with the theme's accent color, so they stand out from the page.
 - The update dialog shows the new version's commit next to its number, as it already did for the installed version. Releases published from now on carry it.
 - After ToolBelt updates itself (or you install a newer version yourself), it says which version it was updated to, and from, when it reopens.
 

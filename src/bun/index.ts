@@ -45,6 +45,7 @@ import { clearHotKey, displayAccelerator, setHotKey } from "./hotkey";
 import {
   DEFAULTS,
   loadSettings,
+  pluginColors,
   saveSettings,
   settingsDir,
   type Settings,
@@ -410,7 +411,15 @@ function requestHandlers(view: () => View): RequestHandlers {
           mode: settings.mode,
           badgePlugins: settings.remote.badgePlugins,
           popover: settings.popover,
+          pluginColors: settings.pluginColors,
         }),
+        setPluginColor: ({ plugin, color }) => {
+          const { [plugin]: _, ...rest } = settings.pluginColors;
+          settings = { ...settings, pluginColors: pluginColors(color === null ? rest : { ...rest, [plugin]: color }) };
+          saveSettings(settings);
+          views.forEach((v) => v.send.settingsChanged({}));
+          return true;
+        },
         setPopover: (changes) => {
           settings = { ...settings, popover: popoverSettings({ ...settings.popover, ...changes }) };
           saveSettings(settings);

@@ -39,9 +39,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }}
       style={
         {
-          "--normal-bg": "var(--popover)",
-          "--normal-text": "var(--popover-foreground)",
-          "--normal-border": "var(--border)",
+          // Its own colors (themes.ts `toastTokens`), so a toast stands out from the page and cards.
+          "--normal-bg": "var(--toast)",
+          "--normal-text": "var(--toast-foreground)",
+          "--normal-border": "var(--toast-border)",
           "--border-radius": "var(--radius)",
         } as React.CSSProperties
       }
@@ -49,6 +50,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         closeButtonAriaLabel: "Dismiss",
         classNames: {
           toast: "cn-toast",
+          description: "text-(--toast-muted)!",
           closeButton: "hover:!bg-accent hover:!text-accent-foreground hover:!border-border",
         },
       }}

@@ -247,6 +247,13 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
  * A Markdown `textarea` in an inline form: the formatted text, which becomes an editor on click,
  * ↵ or Space. Leaving it or ⌘↵ commits; Esc puts the text back.
  */
+/**
+ * The inline Markdown field's box, read or being edited: the Markdown editor's own (a composer's
+ * box, editor.tsx `MarkdownBox`: border, fill, 0.5 rem × 0.625 rem padding, 14 px at 1.55, one line
+ * tall at least), so opening it to edit changes nothing but the caret.
+ */
+const MARKDOWN_BOX = "min-h-[2.55rem] w-full rounded-lg border border-input bg-background px-2.5 py-2 text-left text-sm leading-[1.55] dark:bg-input/30";
+
 export function InlineMarkdown({ id, field, onChange }: { id: string; field: Extract<Field, { type: "textarea" }>; onChange: (v: string) => void }) {
 	const readOnly = useContext(ReadOnly);
 	const [editing, setEditing] = useState(false);
@@ -262,8 +269,8 @@ export function InlineMarkdown({ id, field, onChange }: { id: string; field: Ext
 	// Read-only (an approval's View details): only the formatted text, never an editor.
 	if (readOnly)
 		return (
-			<div id={id} className="-mx-2 w-[calc(100%+1rem)] px-2 py-1.5">
-				{field.value.trim() ? <Markdown text={field.value} className="space-y-2" /> : <span className="text-sm text-muted-foreground">{field.placeholder || "Empty"}</span>}
+			<div id={id} className={MARKDOWN_BOX}>
+				{field.value.trim() ? <Markdown text={field.value} className="space-y-2" /> : <span className="text-muted-foreground">{field.placeholder || "Empty"}</span>}
 			</div>
 		);
 	if (editing)
@@ -299,9 +306,9 @@ export function InlineMarkdown({ id, field, onChange }: { id: string; field: Ext
 					setEditing(true);
 				}
 			}}
-			className="-mx-2 w-[calc(100%+1rem)] cursor-text rounded-md px-2 py-1.5 text-left outline-none transition-colors duration-150 hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
+			className={cn(MARKDOWN_BOX, "cursor-text outline-none transition-[border-color,box-shadow] duration-200 hover:border-ring/60 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50")}
 		>
-			{field.value.trim() ? <Markdown text={field.value} className="space-y-2" /> : <span className="text-sm text-muted-foreground">{field.placeholder || "Add text…"}</span>}
+			{field.value.trim() ? <Markdown text={field.value} className="space-y-2" /> : <span className="text-muted-foreground">{field.placeholder || "Add text…"}</span>}
 		</div>
 	);
 }

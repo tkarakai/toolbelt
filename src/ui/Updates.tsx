@@ -515,13 +515,16 @@ export function PopoverUpdateRow({ onPanelChange, compact = false }: { onPanelCh
   useEffect(() => { if (!app && !plugins.length) setOpen(false); }, [!!app, plugins.length]);
   if (!app && !plugins.length) return null;
   const show = () => rpc.send.showWindow({ plugin: "toolbelt", screen: "updates" });
-  return <div className={cn("relative shrink-0", !compact && "ml-auto")} onPointerEnter={() => { clearTimeout(timer.current); timer.current = setTimeout(() => setOpen(true), 200); }}
-    onPointerLeave={() => { clearTimeout(timer.current); setOpen(false); }}>
+  // Compact (the popover's header), the panel hangs from the header's right edge instead of the
+  // button's, so it stays inside the popover however many controls follow the button.
+  return <div className={cn("shrink-0", !compact && "relative ml-auto")} onPointerEnter={() => { clearTimeout(timer.current); timer.current = setTimeout(() => setOpen(true), 200); }}
+    // A moment's grace on the way out: the pointer crosses a strip of header between button and panel.
+    onPointerLeave={() => { clearTimeout(timer.current); timer.current = setTimeout(() => setOpen(false), 150); }}>
     <Button data-update-notice variant="ghost" size={compact ? "icon-sm" : "sm"} className={cn("text-muted-foreground", !compact && "h-7 gap-1.5 px-2 text-xs")} onClick={show}
       onFocus={() => { clearTimeout(timer.current); setOpen(false); }} onKeyDown={() => { clearTimeout(timer.current); setOpen(false); }} aria-label="Updates available — open Settings">
       <Download className="size-3.5" />{!compact && " Updates"}
     </Button>
-    {open && <div role="region" aria-label="Available updates" className="absolute right-0 top-full z-50 w-72 max-w-[calc(100vw-2rem)] pt-2">
+    {open && <div role="region" aria-label="Available updates" className={cn("absolute top-full z-50 w-72 max-w-[calc(100vw-2rem)] pt-2", compact ? "right-3" : "right-0")}>
       <div className="rounded-lg border bg-popover p-3 text-popover-foreground shadow-lg animate-in fade-in-0 duration-200 motion-reduce:animate-none">
         <div className="mb-2 text-sm font-semibold">Available updates</div>
         <div className="max-h-36 overflow-auto divide-y">

@@ -12,6 +12,7 @@ import type { Meter, Node, Suggestion } from "../shared/protocol";
 import type { PluginInfo } from "../shared/rpc";
 import { payloadFor } from "../shared/actions";
 import { Icon } from "@/lib/icon";
+import { PluginGlyph, PluginTile } from "@/lib/plugin-icon";
 import { cn } from "@/lib/utils";
 import { sendEvent, treeOf, useNavigate, useSurface } from "@/lib/store";
 import { startVoice, stopVoice, talkingTo, useVoiceOn } from "@/lib/voice";
@@ -296,7 +297,7 @@ function FloatingItem({ info, row, active, hints }: { info: PluginInfo; row: str
 					onClick={() => f.toggle(id)}
 					className={cn(row, "relative", front && active, "before:absolute before:top-1/2 before:left-0.5 before:size-[5px] before:-translate-y-1/2 before:rounded-full before:bg-muted-foreground before:opacity-0 before:transition-opacity before:duration-200", open && "before:opacity-60", front && "before:bg-foreground before:opacity-100")}
 				>
-					<Icon name={info.manifest.icon} />
+					<PluginGlyph plugin={info.manifest.id} icon={info.manifest.icon} />
 					<span className="truncate">{info.manifest.name}</span>
 					{info.state !== "running" && <span className="ml-auto size-2 rounded-full bg-amber-500 group-data-[collapsible=icon]:hidden" />}
 				</SidebarMenuButton>
@@ -495,9 +496,7 @@ function FloatingContextValue({ info, children }: { info: PluginInfo; children: 
 function TitleName({ info, dim }: { info: PluginInfo; dim: boolean }) {
 	return (
 		<>
-			<span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground transition-opacity", dim && "opacity-60")}>
-				<Icon name={info.manifest.icon} className="size-3.5" />
-			</span>
+			<PluginTile plugin={info.manifest.id} icon={info.manifest.icon} plain="border-transparent bg-primary text-primary-foreground" className={cn("size-6 rounded-md transition-opacity", dim && "opacity-60")} iconClassName="size-3.5" />
 			<span className={cn("truncate text-sm font-semibold transition-opacity", dim && "opacity-60")}>{info.manifest.name}</span>
 		</>
 	);
@@ -867,7 +866,7 @@ function FloatingSheet() {
 						<div role="menu" data-sheet-no-drag className="absolute top-14 left-3 z-10 w-60 rounded-xl border bg-popover p-1 shadow-lg animate-in fade-in-0 zoom-in-95 duration-150">
 							{f.plugins.map((p) => (
 								<button key={p.manifest.id} role="menuitem" type="button" onClick={() => (setMenu(false), f.open(p.manifest.id))} className={cn("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-[15px]", p.manifest.id === info.manifest.id && "bg-accent")}>
-									<Icon name={p.manifest.icon} className="size-4.5" />
+									<PluginGlyph plugin={p.manifest.id} icon={p.manifest.icon} className="size-4.5" />
 									{p.manifest.name}
 								</button>
 							))}

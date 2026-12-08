@@ -32,3 +32,13 @@ test("settings: defaults, then what was saved", async () => {
 	saveSettings({ ...DEFAULTS, shortcut: "Command+Option+K" });
 	expect(loadSettings().shortcut).toBe("Command+Option+K");
 });
+
+test("settings: plugin colors keep only real hues", async () => {
+	process.env.TOOLBELT_CONFIG_DIR = dir;
+	const { loadSettings, pluginColors } = await import("../src/bun/settings");
+	expect(pluginColors({ ontrack: "blue", ps: "chartreuse", upkeep: 3, demo: "stone" })).toEqual({ ontrack: "blue", demo: "stone" });
+	expect(pluginColors(["blue"])).toEqual({});
+	expect(pluginColors(null)).toEqual({});
+	await Bun.write(join(dir, "settings.json"), JSON.stringify({ pluginColors: { ontrack: "violet", bad: "#ff0000" } }));
+	expect(loadSettings().pluginColors).toEqual({ ontrack: "violet" });
+});

@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./components/ui/table";
 import { SettingsGroup, SettingsRow } from "./components/settings-layout";
-import { Icon } from "./lib/icon";
+import { PluginTile } from "./lib/plugin-icon";
 import { cn } from "./lib/utils";
 import { agentAudit, historyListeners, rpc } from "./lib/store";
 import { AROUND_MS, openActivity } from "./lib/activity-link";
@@ -976,9 +976,7 @@ export function HistorySettings({ onOpen }: { onOpen: () => void }) {
 			{shown.map((p) => (
 				<div key={p.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
 					<div className="flex min-w-[min(12rem,100%)] flex-1 items-center gap-3">
-						<span className="flex size-7 shrink-0 items-center justify-center rounded-lg border bg-muted/40 text-muted-foreground">
-							<Icon name={p.icon ?? "box"} className="size-4" />
-						</span>
+						<PluginTile plugin={p.id} icon={p.icon ?? "box"} plain="bg-muted/40 text-muted-foreground" className="size-7 rounded-lg" iconClassName="size-4" />
 						<div className="min-w-0">
 							<div className="truncate text-sm font-medium">{p.name}{!p.installed && <span className="font-normal text-muted-foreground"> (removed)</span>}</div>
 							<div className="text-sm text-muted-foreground tabular-nums">
