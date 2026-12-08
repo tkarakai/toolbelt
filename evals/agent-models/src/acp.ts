@@ -13,7 +13,7 @@ import { CLI } from "../../../test/agent-scenarios/adapters";
 import type { CaseRun, RunOptions, TurnRecord } from "./agent";
 import { score } from "./agent";
 import type { Case } from "./cases";
-import { runCheck, type ToolCall } from "./checks";
+import { readStates, runCheck, type ToolCall } from "./checks";
 import type { Candidate, OmlxModel } from "./omlx";
 import { openWorld, type EvalWorld } from "./world";
 
@@ -95,7 +95,7 @@ class Acp {
 function toolOf(u: Update): string {
 	const meta = (u._meta?.claudeCode as { toolName?: string } | undefined)?.toolName;
 	const text = [meta, u.title].filter(Boolean).join(" ");
-	return text.match(/mcp__toolbelt__([a-z_]+)/)?.[1] ?? text.match(/\b(toolbelt_status|list_screens|read_screen|search_screens|show_screen)\b/)?.[1] ?? (u.title || "unknown");
+	return text.match(/mcp__toolbelt__([a-z_]+)/)?.[1] ?? text.match(/\btoolbelt\.([a-z_]+)/)?.[1] ?? text.match(/\b(toolbelt_status|list_screens|read_screen|search_screens|show_screen)\b/)?.[1] ?? (u.title || "unknown");
 }
 
 function outputOf(u: Update): string {
@@ -109,11 +109,25 @@ function outputOf(u: Update): string {
 }
 
 /** `claude`: Claude Code's ACP adapter as the plugin starts it. `model-api`: the plugin's own Model API agent (model-api.js). */
-export type AcpOptions = RunOptions & { command: string[]; agent: "claude" | "model-api" };
+export type AcpOptions = RunOptions & { command: string[]; agent: "claude" | "model-api"; plugin?: string };
+
+/**
+ * The plugin's own texts, from its checkout (`--plugin`), so the evaluation sends what that version
+ * of the plugin sends: what goes before the first question (per kind of agent, when the plugin
+ * says), the note on a spoken question, and when a message was sent. Without a checkout: the copy above.
+ */
+type PluginTexts = { intro: (agent: "claude" | "model-api") => string; spoken: string; sentAt: (d: Date) => string };
+async function pluginTexts(dir: string | undefined): Promise<PluginTexts> {
+	if (!dir) return { intro: () => PLUGIN_PREAMBLE, spoken: "", sentAt: () => "" };
+	const m = (await import(join(dir, "src/session.ts"))) as { PREAMBLE: string; SPOKEN: string; sentAt: (d: Date) => string; introFor?: (agent: string | null) => string };
+	return { intro: (agent) => (m.introFor ? m.introFor(agent) : m.PREAMBLE), spoken: m.SPOKEN, sentAt: m.sentAt };
+}
 
 export async function runCaseAcp(c: Case, candidate: Candidate, om: OmlxModel, o: AcpOptions): Promise<CaseRun> {
 	const started = Date.now();
 	const run: CaseRun = { case: c.id, candidate: candidate.id, model: candidate.model, thinking: candidate.thinking, startedAt: new Date(started).toISOString(), turns: [], score: 0, pass: false, ms: 0, systemPrompt: `(${o.agent === "claude" ? "Claude Code's own, isolated" : "the Model API agent's: ToolBelt's instructions and the date"})\n\nFirst message:\n${PLUGIN_PREAMBLE}`, tools: [], audit: [] };
+	const texts = await pluginTexts(o.plugin);
+	run.systemPrompt = run.systemPrompt.replace(PLUGIN_PREAMBLE, texts.intro(o.agent) || "(nothing: the plugin's instructions are in the system prompt)");
 	let world: EvalWorld | undefined;
 	let agent: Acp | undefined;
 	const workdir = mkdtempSync(join(tmpdir(), "tb-acp-"));
@@ -172,7 +186,6 @@ export async function runCaseAcp(c: Case, candidate: Candidate, om: OmlxModel, o
 						TOOLBELT_MODEL_API_MODEL: om.id,
 						TOOLBELT_MODEL_API_KEY: "eval",
 						TOOLBELT_MODEL_API_THINKING: candidate.thinking === "on" ? "medium" : "off",
-						TOOLBELT_MODEL_API_CONTEXT: String(om.max_context_window ?? om.model_context_length ?? 32_768),
 						TOOLBELT_MODEL_API_MAX_STEPS: String(o.maxTurns),
 					}),
 			// More lines for the agent, such as a proxy or CLAUDE_CONFIG_DIR: EVAL_AGENT_ENV_<NAME>=value.
@@ -203,7 +216,10 @@ export async function runCaseAcp(c: Case, candidate: Candidate, om: OmlxModel, o
 			const shownBefore = w.navigated.length;
 			const t0 = Date.now();
 			const record: TurnRecord = { user: turn.user, answer: "", thinkingChars: 0, calls: [], toolErrors: 0, status: "error", ms: 0, requests: [], checks: [], contextTokens: 0 };
-			const prompt = [...(first ? [{ type: "text", text: PLUGIN_PREAMBLE }] : []), { type: "text", text: turn.user }];
+			const intro = first ? texts.intro(o.agent) : "";
+			const stamp = texts.sentAt(new Date());
+			const said = `${stamp ? `${stamp}\n\n` : ""}${turn.spoken && texts.spoken ? `${texts.spoken}\n\n` : ""}${turn.user}`;
+			const prompt = [...(intro ? [{ type: "text", text: intro }] : []), { type: "text", text: said }];
 			first = false;
 			try {
 				let timer: ReturnType<typeof setTimeout> | undefined;
@@ -237,10 +253,21 @@ export async function runCaseAcp(c: Case, candidate: Candidate, om: OmlxModel, o
 			record.contextTokens = record.requests.at(-1)?.promptTokens ?? 0;
 			record.shown = w.navigated.slice(shownBefore);
 			const checks = typeof turn.checks === "function" ? turn.checks(w.seeded) : turn.checks;
-			record.checks = checks.map((ch) => runCheck(ch, record.answer, record.calls, record.shown));
+			record.states = await readStates(checks, w.call);
+			record.checks = checks.map((ch) => runCheck(ch, record.answer, record.calls, record.shown, record.states));
 			if (record.status !== "done") record.checks.push({ label: "answered", kind: "pattern", pass: false, detail: record.reason });
 			run.turns.push(record);
 			if (record.status === "error") break;
+			// As the plugin does a moment after each answer: the Model API agent summarizes a chat
+			// past half its context while nobody waits, and warms the server's cache. Its time and
+			// requests aren't the next question's.
+			if (o.agent === "model-api") {
+				const i0 = Date.now();
+				const idle = await a.request<{ summarized?: boolean }>("_toolbelt/idle", { sessionId }).catch(() => null);
+				if (idle?.summarized) {
+					record.idle = { ms: Date.now() - i0, requests: o.recorder.take() };
+				}
+			}
 		}
 		run.audit = w.audit();
 	} catch (e) {

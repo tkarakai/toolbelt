@@ -24,6 +24,16 @@ const quote = (s: string) => JSON.stringify(s);
 /** A label with its id when the two differ beyond case: `Workflow [workflow-state]`, `Status`. */
 export const labelled = (label: string, id: string) => (norm(label) === norm(id) ? label : `${label} [${id}]`);
 
+/**
+ * A name given as reads print it, `Label [id]`: the id when it's one of `ids`, else the label. Any
+ * other name comes back as it is. Models copy the whole `Project [label:1]` from a read.
+ */
+export function unbracket(name: string, ids: readonly string[]): string {
+	const m = name.trim().match(/^(.*\S)\s*\[([^\]]+)\]$/);
+	if (!m) return name;
+	return ids.includes(m[2]) ? m[2] : m[1];
+}
+
 /** A filter or control's options as agents can name them. */
 export const optionList = (options: { value: string; label: string }[]) => options.map((o) => labelled(o.label, o.value)).join(", ");
 
@@ -32,6 +42,8 @@ type Pick = { value: string } | { missing: true } | { ambiguous: { value: string
 /** An option by value, else by value or label in any case when exactly one matches. */
 function pickOption(options: { value: string; label: string }[] | null, wanted: string): Pick {
 	if (!options || options.some((o) => o.value === wanted)) return { value: wanted };
+	wanted = unbracket(wanted, options.map((o) => o.value));
+	if (options.some((o) => o.value === wanted)) return { value: wanted };
 	const matches = options.filter((o) => norm(o.value) === norm(wanted) || norm(o.label) === norm(wanted));
 	if (matches.length === 1) return { value: matches[0].value };
 	return matches.length ? { ambiguous: matches } : { missing: true };
@@ -39,6 +51,7 @@ function pickOption(options: { value: string; label: string }[] | null, wanted: 
 
 /** The things a key could name: an exact id, else any id or label equal in any case. */
 function candidates<T extends { id: string; label: string }>(all: T[], key: string): T[] {
+	if (!all.some((x) => x.id === key)) key = unbracket(key, all.map((x) => x.id));
 	return all.filter((x) => x.id === key || norm(x.id) === norm(key) || norm(x.label) === norm(key));
 }
 

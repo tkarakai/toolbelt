@@ -19,6 +19,8 @@ Usage:
       --table ID --offset N   page through one table (offsets count top-level rows)
       --parent ROW   with --table: page that row's child rows instead
       --details      include each row's inspector details (left out by default)
+      --row ROW      read one row (its id, or words from its title): its details, notes, forms
+                     and what each of its actions does
       --json         the plugin's UI tree as JSON
       View: your own copy of the screen, searched, filtered and sorted (never the person's):
       --search TEXT          the screen's search
@@ -33,16 +35,19 @@ Usage:
       --open-window          open ToolBelt's window on the Mac if it's closed
   toolbelt act <plugin> <screen> <action>   Run an action (its id or label) in your acting copy of
                                         the screen; changes ask the person in ToolBelt first
-      --row ID               the row it acts on; repeat for a bulk action on several rows
+      --row ROW              the row it acts on (its id, or words from its title); repeat for
+                             several rows
+      --set FIELD=VALUE      for an action that opens a dialog: fill it and submit it; repeatable
       --table ID             the table, when row ids repeat across tables
       --target ID            one of the action's targets
       --text TEXT            text for an action that takes it
       --dialog ID            the dialog the action is in
       --open-window          open ToolBelt's window to ask, if no ToolBelt screen is open
       View options (and --person) replace your acting copy's view first.
-  toolbelt fill <plugin> <screen> <form>   Set fields of a form (its id or title) in your acting copy
+  toolbelt fill <plugin> <screen> [form]   Set fields of a form (its id or title; without it, the
+                                        form that has those fields) in your acting copy
       --set FIELD=VALUE      a field (id or label) and its value; repeatable
-      --row ID               the row whose drawer holds the form
+      --row ROW              the row whose fields these are (its id, or words from its title)
       --open-window          as for act; view options and --person as for act
   toolbelt search <words…> [--plugin ID]  Lines mentioning every word, across all screens
   toolbelt plugins                      Installed plugins and available updates
@@ -81,9 +86,9 @@ const VIEW_FLAGS = ["search", "filter", "sort", "control"];
 const COMMAND_FLAGS: Record<string, string[]> = {
 	status: [],
 	screens: ["plugin"],
-	read: ["max-rows", "table", "offset", "parent", "details", "no-details", "person", "acting", ...VIEW_FLAGS],
+	read: ["max-rows", "table", "offset", "parent", "details", "no-details", "row", "person", "acting", ...VIEW_FLAGS],
 	show: ["row", "open-window", ...VIEW_FLAGS],
-	act: ["row", "table", "target", "text", "dialog", "open-window", "person", ...VIEW_FLAGS],
+	act: ["row", "set", "table", "target", "text", "dialog", "open-window", "person", ...VIEW_FLAGS],
 	fill: ["set", "row", "open-window", "person", ...VIEW_FLAGS],
 	search: ["plugin"],
 	plugins: [],
@@ -115,6 +120,18 @@ function parse(argv: string[]): Args {
 }
 
 /** read_screen/show_screen's `view` from the view flags, or undefined without any. */
+/** `--set FIELD=VALUE` pairs as a form's values; undefined without any. */
+function setValues(sets: string[]): Record<string, string> | undefined {
+	if (!sets.length) return undefined;
+	const values: Record<string, string> = {};
+	for (const pair of sets) {
+		const at = pair.indexOf("=");
+		if (at <= 0) throw new UsageError(`--set needs FIELD=VALUE (got ${pair}). Run toolbelt help.`);
+		values[pair.slice(0, at)] = pair.slice(at + 1);
+	}
+	return values;
+}
+
 function viewOf(flags: Args["flags"], repeated: Args["repeated"]) {
 	const pairs = (name: string) =>
 		(repeated.get(name) ?? []).map((p) => {
@@ -388,6 +405,7 @@ async function main() {
 				...(typeof flags.get("parent") === "string" ? { parent: flags.get("parent") } : {}),
 				...(int("offset") !== undefined ? { offset: int("offset") } : {}),
 				...(flags.has("details") ? { details: true } : flags.has("no-details") ? { details: false } : {}),
+				...(typeof flags.get("row") === "string" ? { row: flags.get("row") } : {}),
 			};
 			{
 				const view = viewOf(flags, repeated);
@@ -409,10 +427,12 @@ async function main() {
 			if (rest.length < 3) throw new UsageError("Usage: toolbelt act <plugin> <screen> <action> [--row ID]…");
 			tool = "run_action";
 			const rows = repeated.get("row") ?? [];
+			const filled = setValues(repeated.get("set") ?? []);
 			args = {
 				plugin: rest[0],
 				screen: rest[1],
 				action: rest.slice(2).join(" "),
+				...(filled ? { values: filled } : {}),
 				...(rows.length === 1 ? { row: rows[0] } : rows.length > 1 ? { rows } : {}),
 				...(typeof flags.get("table") === "string" ? { table: flags.get("table") } : {}),
 				...(typeof flags.get("target") === "string" ? { target: flags.get("target") } : {}),
@@ -424,17 +444,11 @@ async function main() {
 			break;
 		}
 		case "fill": {
-			if (rest.length < 3) throw new UsageError("Usage: toolbelt fill <plugin> <screen> <form> --set FIELD=VALUE…");
+			if (rest.length < 2) throw new UsageError("Usage: toolbelt fill <plugin> <screen> [form] --set FIELD=VALUE…");
 			tool = "fill_form";
-			const sets = repeated.get("set") ?? [];
-			if (!sets.length) throw new UsageError("toolbelt fill needs at least one --set FIELD=VALUE. Run toolbelt help.");
-			const values: Record<string, string> = {};
-			for (const pair of sets) {
-				const at = pair.indexOf("=");
-				if (at <= 0) throw new UsageError(`--set needs FIELD=VALUE (got ${pair}). Run toolbelt help.`);
-				values[pair.slice(0, at)] = pair.slice(at + 1);
-			}
-			args = { plugin: rest[0], screen: rest[1], form: rest.slice(2).join(" "), values, ...(typeof flags.get("row") === "string" ? { row: flags.get("row") } : {}), ...(flags.has("open-window") ? { open_window: true } : {}) };
+			const values = setValues(repeated.get("set") ?? []);
+			if (!values) throw new UsageError("toolbelt fill needs at least one --set FIELD=VALUE. Run toolbelt help.");
+			args = { plugin: rest[0], screen: rest[1], ...(rest.length > 2 ? { form: rest.slice(2).join(" ") } : {}), values, ...(typeof flags.get("row") === "string" ? { row: flags.get("row") } : {}), ...(flags.has("open-window") ? { open_window: true } : {}) };
 			if ((repeated.get("row") ?? []).length > 1) throw new UsageError("toolbelt fill takes one --row.");
 			actingView(args);
 			break;

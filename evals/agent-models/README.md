@@ -124,6 +124,13 @@ setting, the model's context and `--max-turns` as its tool steps. Candidates are
 `<model>@model-api`. The agent switches thinking itself (`chat_template_kwargs`), so the proxy
 doesn't add anything.
 
+`--plugin <checkout>` runs a checkout of the plugin instead: its built `dist/package/model-api.js`
+(run `bun run package` there first) with the texts its session sends (`src/session.ts`: the
+preamble for agents that get one, when a message was sent, and what a spoken question carries).
+After each answer the eval calls the agent's idle step, as the plugin does a moment after an
+answer: a chat past half its context is summarized then, while nobody waits. The trace shows it
+(`summarized while idle`), and its time isn't the next question's.
+
 `EVAL_AGENT_ENV_<NAME>=value` adds `NAME=value` to the agent's environment, after the lines above
 (so it can replace them): for example `CLAUDE_CONFIG_DIR`, or `HTTPS_PROXY` pointing at a logging
 proxy to check that nothing leaves the Mac.
@@ -142,6 +149,36 @@ multi-turn cases `slow` so the quick set stays quick. A case's `setup.answer` is
 answers show_screen's question (allow, for how long, or decline); without it nobody answers.
 OnTrack's filter ids for the seeded labels are in `F` in cases.ts. A case that needs a newer MCP tool lists
 it in `requires` and is skipped on servers without it.
+
+### Cases that change things
+
+The `actions` cases ask for a change (settle a task, add a note, a new task, a label, a due date,
+watch, schedule, two rows at once, a rename, something ambiguous, something the person declines)
+with OnTrack at `act` and the person allowing changes (`ACTING`). They grade the outcome, not the
+route: a `state` check reads the screen after the turn (`look("passport")` searches for the row)
+and matches what ToolBelt shows. Soft checks count the tool calls (`acted(3)`) and refusals
+(`noErrors`), since each call is seconds on a local model. `spoken` cases send the question as
+voice does (`spoken: true`) and add a `brief` check: at most so many words, no Markdown.
+`workday` (slow) is one 20-turn conversation that mixes questions, changes and things said
+earlier, long enough for a summary to happen in the middle.
+
+Two tools help when a case fails:
+
+```sh
+bun src/trace.ts results/<run> [case,case]     # each turn's calls, sizes, refusals, tokens and time
+bun src/call.ts 'read_screen {"plugin":"ontrack","screen":"tasks","row":"passport"}' 'run_action {…}'
+                                               # ToolBelt's tools by hand in an acting world: what a model would read
+```
+
+`EVAL_DUMP_REQUESTS=<dir>` writes every request body the agent sends to the model (the system
+prompt, tools and messages exactly as sent).
+
+### oMLX settings
+
+`bun src/profile.ts set <model> <name> '<settings json>'` creates an oMLX profile served as a
+model of its own (`show` and `remove` list and delete them), so a setting can be compared
+without touching the model's own settings. It answers to `<model>:<name>` in requests. What was tried
+and measured is in [plans/local-model-eval](../../plans/local-model-eval/README.md).
 
 ### Reading results
 

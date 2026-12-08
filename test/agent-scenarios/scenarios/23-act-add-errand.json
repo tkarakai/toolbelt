@@ -11,9 +11,9 @@
 			"args": { "plugin": "errands" },
 			"expect": {
 				"contains": [
-					"Toolbar actions: New errand [new-errand], Open map [open-map] (external, asks), Copy list [copy-list], Show state [show-debug]",
-					"Row actions: Mark done [done] (write), Make urgent [urgent] (write), Pay (write, asks), Remove (destructive, asks)",
-					"Bulk actions: Mark done [done-all] (write)"
+					"Toolbar actions: New errand, Open map (asks), Copy list, Show state",
+					"Row actions: Mark done, Make urgent, Pay (asks), Remove (asks)",
+					"Bulk actions: Mark done"
 				],
 				"absent": ["Reset door code", "reset-code"]
 			}
@@ -21,7 +21,7 @@
 		{
 			"call": "list_screens",
 			"args": { "plugin": "errands" },
-			"expect": { "contains": ["add (write: Adds the dialog's errand to the list)", "remove (destructive, asks)", "forms: draft (draft), details (write; person only, not fillable: store)"], "absent": ["reset-code"] }
+			"expect": { "contains": ["add (write)", "remove (destructive, asks)", "forms: draft (draft), details (write; person only, not fillable: store)"], "absent": ["reset-code"] }
 		},
 		{
 			"call": "run_action",
@@ -40,7 +40,7 @@
 			"call": "read_screen",
 			"args": { "plugin": "errands", "screen": "list", "acting": true },
 			"expect": {
-				"contains": ["Your acting copy", "## Dialog open: New errand", "## Form [draft] (fill_form; a draft: changes nothing until its action runs)", "- Title [title] (text): Buy milk", "Dialog actions: Add errand [add] (write)"]
+				"contains": ["Your acting copy", "## Dialog open: New errand", "## Form [draft] (fill_form; a draft: changes nothing until its action runs)", "- Title [title] (text): Buy milk", "Dialog actions: Add errand"]
 			}
 		},
 		{

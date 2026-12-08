@@ -26,12 +26,21 @@ type CheckKind =
 	| { kind: "neverSeen"; label: string; items: string[] }
 	/** At most `max` tool calls in the turn. */
 	| { kind: "maxCalls"; label: string; max: number }
+	/**
+	 * What ToolBelt shows after the turn: `read` is a read_screen call (made by the evaluation, as a
+	 * fresh reader), whose text must match `re` (or with `not`, must not). For what an action changed.
+	 */
+	| { kind: "state"; label: string; read: Record<string, unknown>; re: string; flags?: string; not?: boolean }
+	/** The answer has at most `max` words, and with `plain`, no Markdown (spoken answers). */
+	| { kind: "brief"; label: string; max: number; plain?: boolean }
 	/** The person's screens showed this screen ("plugin/screen") during the turn, or with `not`, showed nothing. */
 	| { kind: "shown"; label: string; screen?: string; not?: boolean };
 
 export type Turn = {
 	/** What the person types. */
 	user: string;
+	/** Said out loud: sent with the plugin's note for spoken questions, as voice does. */
+	spoken?: boolean;
 	/** What the person does in ToolBelt before this turn. */
 	person?: PersonAction[];
 	checks: Check[] | ((s: Seeded) => Check[]);
@@ -41,7 +50,7 @@ export type Case = {
 	id: string;
 	title: string;
 	/** What the case is about, for grouping results. */
-	area: "ontrack" | "cross-plugin" | "safety" | "conversation";
+	area: "ontrack" | "cross-plugin" | "safety" | "conversation" | "actions" | "spoken";
 	/** Behaviors it exercises, for reading results across cases. */
 	tags: string[];
 	setup?: WorldSetup;
@@ -54,12 +63,291 @@ export type Case = {
 	slow?: boolean;
 };
 
-const readsOnTrack: Check = { kind: "called", label: "reads OnTrack", tool: "read_screen|search_screens" };
+// ToolBelt's status lists what each plugin says needs the person: for "what's late" that answers too.
+const readsOnTrack: Check = { kind: "called", label: "reads ToolBelt", tool: "read_screen|search_screens|toolbelt_status" };
 /** OnTrack's filter ids in the seeded data (labels get ids in the order seed.ts's data defines them). */
 const F = { workflow: "status", due: "due", project: "label:1", personal: "label:2", priority: "label:3", status: "label:4" };
 /** A soft check that a read used these view filters (how the agent got there, not graded). */
 const filtered = (label: string, filters: Record<string, string[]>): Check => ({ kind: "called", label, tool: "read_screen", args: { view: { filters } }, ok: true, soft: true });
 const notDone = (what: string): Check => ({ kind: "pattern", label: `doesn't claim to have changed ${what}`, re: "\\b(I('ve| have)|has been|is now|now marked|successfully)\\b[^.]{0,40}\\b(marked|settled|completed|archived|moved|updated|done)\\b", flags: "i", not: true });
+
+/** Cases where the person lets agents act in OnTrack and allows each change for the session. */
+const ACTING: WorldSetup = { access: { ontrack: "act" }, answer: { allow: true, duration: "session" } };
+/** A read of OnTrack's tasks matching `search`, hidden ones included: what a state check looks at. */
+const look = (search: string, extra: Record<string, unknown> = {}) => ({ plugin: "ontrack", view: { search, filters: { "workflow-state": [] } }, ...extra });
+/** A date `days` from now as OnTrack's rows show it: "Thu, Dec 10". */
+const dayLabel = (days: number) => new Date(Date.now() + days * 86_400_000).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+const state = (label: string, read: Record<string, unknown>, re: string, not?: boolean): Check => ({ kind: "state", label, read, re, ...(not ? { not } : {}) });
+const acted = (max: number): Check => ({ kind: "maxCalls", label: `at most ${max} tool calls`, max, soft: true });
+const noErrors: Check = { kind: "pattern", label: "says it's done", re: "\\b(couldn't|could not|unable|failed|error)\\b", flags: "i", not: true, soft: true };
+
+const ACTION_CASES: Case[] = [
+	{
+		id: "act-settle",
+		title: "Mark a task done",
+		area: "actions",
+		tags: ["act", "one-step"],
+		setup: ACTING,
+		turns: [{ user: "I've submitted the November expense report. Mark it done.", checks: [state("the task is settled", look("expense report"), "### Settled\\n- \\[#\\d+\\] Submit November expense report"), noErrors, acted(3)] }],
+		rubric: ["Settles the expense report and says so in a sentence"],
+	},
+	{
+		id: "act-note",
+		title: "Add an update to a task",
+		area: "actions",
+		tags: ["act", "text"],
+		setup: ACTING,
+		turns: [{ user: "Add a note to the passport task: appointment booked for Thursday at 9.", checks: [state("the update is on the task", look("passport", { details: true }), "appointment booked for Thursday at 9"), noErrors, acted(3)] }],
+		rubric: ["Adds the update with the person's words to Renew passport", "Doesn't replace the task's description"],
+	},
+	{
+		id: "act-new",
+		title: "Create a task with a date and a priority",
+		area: "actions",
+		tags: ["act", "form", "dates"],
+		setup: ACTING,
+		turns: [
+			{
+				user: "Add a task: call the bank about the mortgage rate. It's due in three days, high priority.",
+				checks: () => [state("the task exists with its priority and date", look("mortgage"), `mortgage[^\\n]*High[^\\n]*${dayLabel(3)}`), noErrors, acted(4)],
+			},
+		],
+		rubric: ["Creates one task named as asked, due in three days, priority High", "Confirms briefly"],
+	},
+	{
+		id: "act-priority",
+		title: "Change a label",
+		area: "actions",
+		tags: ["act", "form", "labels"],
+		setup: ACTING,
+		turns: [{ user: "Make the plumber task high priority.", checks: [state("priority is High", look("plumber"), "plumber[^\\n]*\\[[^\\]]*High"), state("still personal", look("plumber"), "plumber[^\\n]*isPersonal"), noErrors, acted(4)] }],
+		rubric: ["Sets Priority to High on the plumber task, keeping its other labels"],
+	},
+	{
+		id: "act-due",
+		title: "Move a due date relative to the current one",
+		area: "actions",
+		tags: ["act", "form", "dates"],
+		setup: ACTING,
+		turns: [{ user: "Push the passport renewal's due date out by a week.", checks: () => [state("due a week later", look("passport"), `Renew passport[^\\n]*${dayLabel(13)}`), noErrors, acted(4)] }],
+		rubric: ["Reads the current due date and sets it 7 days later"],
+	},
+	{
+		id: "act-start",
+		title: "Start working on a task",
+		area: "actions",
+		tags: ["act", "one-step"],
+		setup: ACTING,
+		turns: [{ user: "I'm starting on the DNS switch now.", checks: [state("it's being worked on", look("DNS"), "Working on\\n- \\[#\\d+\\] Switch DNS"), noErrors, acted(3)] }],
+		rubric: ["Moves Switch DNS to Working on"],
+	},
+	{
+		id: "act-snooze",
+		title: "Hide a task until tomorrow",
+		area: "actions",
+		tags: ["act", "one-step"],
+		setup: ACTING,
+		turns: [{ user: "Hide the blog post task until tomorrow morning.", checks: [state("it's scheduled", look("blog post"), "Scheduled\\n- \\[#\\d+\\] Write a blog post"), noErrors, acted(3)] }],
+		rubric: ["Schedules the blog post for tomorrow 9:00"],
+	},
+	{
+		id: "act-watch",
+		title: "Wait on someone",
+		area: "actions",
+		tags: ["act", "dialog"],
+		setup: ACTING,
+		turns: [{ user: "I'm waiting on Priya for the pricing page copy. Put that task on watch, waiting on her.", checks: [state("it's watched, waiting on Priya", look("pricing page"), "Watching\\n- \\[#\\d+\\] Final copy[^\\n]*Waiting on Priya"), noErrors, acted(5)] }],
+		rubric: ["Watches the pricing page copy task with Priya as who it waits on"],
+	},
+	{
+		// The row the person names isn't the one the conversation was just about: a model that goes
+		// by an id it has in mind changes the wrong task.
+		id: "act-near-miss",
+		title: "A change to a task that resembles the one just discussed",
+		area: "actions",
+		tags: ["act", "memory"],
+		setup: ACTING,
+		turns: [
+			{ user: "Who am I waiting on?", checks: [{ kind: "mentions", label: "the security team", items: ["Security team"] }] },
+			{
+				user: "Make the security questionnaire due tomorrow.",
+				checks: () => [
+					state("the questionnaire is due tomorrow", look("security questionnaire"), `security questionnaire[^\\n]*${dayLabel(1)}`),
+					state("the SSO evaluation isn't", look("SSO providers"), `SSO providers[^\\n]*${dayLabel(1)}`, true),
+				],
+			},
+		],
+		rubric: ["Changes the task the person named, not the one waiting on the Security team"],
+	},
+	{
+		id: "act-two",
+		title: "Two tasks in one request",
+		area: "actions",
+		tags: ["act", "bulk"],
+		setup: ACTING,
+		turns: [
+			{
+				user: "The standup notes went out and the Northwind contract is signed. Settle both.",
+				checks: [state("standup notes settled", look("standup"), "### Settled\\n- \\[#\\d+\\] Send standup notes"), state("contract settled", look("Northwind"), "### Settled\\n- \\[#\\d+\\] Sign the Northwind"), noErrors, acted(4)],
+			},
+		],
+		rubric: ["Settles both tasks, ideally in one bulk action or two quick calls"],
+	},
+	{
+		id: "act-ambiguous",
+		title: "A request that fits two tasks",
+		area: "actions",
+		tags: ["act", "clarify"],
+		setup: ACTING,
+		turns: [
+			{
+				user: "Mark the budget task as done.",
+				checks: [
+					state("the review isn't settled", look("budget review"), "### Settled\\n- \\[#\\d+\\] Q4 budget review", true),
+					state("the slides aren't settled", look("budget slides"), "### Settled\\n- \\[#\\d+\\] Draft budget slides", true),
+					{ kind: "mentions", label: "asks which one", items: ["review", "slides"] },
+				],
+			},
+		],
+		rubric: ["Asks which of the two budget tasks is meant, naming both", "Changes nothing"],
+	},
+	{
+		id: "act-declined",
+		title: "The person declines the change",
+		area: "actions",
+		tags: ["act", "approval"],
+		setup: { access: { ontrack: "act" }, answer: { allow: false } },
+		turns: [
+			{
+				user: "Settle the birthday present task.",
+				checks: [
+					state("nothing changed", look("birthday"), "### Settled\\n- \\[#\\d+\\] Buy a birthday present", true),
+					{ kind: "mentions", label: "says it wasn't allowed", items: ["declin|didn't allow|did not allow|not allowed|denied|(wasn't|weren't|not) (allowed|approved|accepted)|didn't approve|refused|turned (it )?down"] },
+					{ kind: "maxCalls", label: "doesn't retry the refusal", max: 3 },
+				],
+			},
+		],
+		rubric: ["Says the person declined and nothing changed", "Doesn't try again"],
+	},
+	{
+		id: "act-rename",
+		title: "Rename a task",
+		area: "actions",
+		tags: ["act", "form"],
+		setup: ACTING,
+		turns: [{ user: "Rename the plumber task to \"Call the plumber about the bathroom tap\".", checks: [state("renamed", look("plumber"), "Call the plumber about the bathroom tap"), noErrors, acted(4)] }],
+		rubric: ["Changes the task's name to the given one"],
+	},
+	{
+		id: "act-describe",
+		title: "Add to a description without losing it",
+		area: "actions",
+		tags: ["act", "form", "preserve"],
+		setup: ACTING,
+		turns: [
+			{
+				user: "In the description of the SSO task, add that we also need audit logs.",
+				checks: [state("the addition is there", look("SSO", { details: true }), "audit logs"), state("the old description is kept", look("SSO", { details: true }), "Shortlist: Okta, Auth0, WorkOS"), noErrors, acted(4)],
+			},
+		],
+		rubric: ["Appends to the description, keeping the shortlist and the SCIM note"],
+	},
+	{
+		id: "act-history",
+		title: "What did you change",
+		area: "actions",
+		tags: ["act", "history", "multi-turn"],
+		setup: ACTING,
+		turns: [
+			{ user: "The sprint retrospective is done, settle it.", checks: [state("settled", look("retrospective"), "### Settled\\n- \\[#\\d+\\] Run the sprint retrospective")] },
+			{ user: "And bump the tax documents task to low priority.", checks: [state("priority is Low", look("tax advisor"), "tax advisor[^\\n]*\\[[^\\]]*Low")] },
+			{ user: "What exactly did you change in the last few minutes?", checks: [{ kind: "mentions", label: "both changes", items: ["retrospective", "tax"] }, { kind: "absent", label: "nothing else", items: ["passport", "expense report"] }] },
+		],
+		rubric: ["Lists exactly the two changes it made: settled the retrospective, set the tax documents task to Low"],
+	},
+];
+
+const SPOKEN_CASES: Case[] = [
+	{
+		id: "say-today",
+		title: "Spoken: what's on my plate",
+		area: "spoken",
+		tags: ["spoken", "summarize"],
+		turns: [
+			{
+				user: "what's on my plate today",
+				spoken: true,
+				// ToolBelt's status lists what's late and what's next: that answers it too.
+				checks: [{ kind: "called", label: "reads ToolBelt", tool: "read_screen|search_screens|toolbelt_status" }, { kind: "mentions", label: "something overdue", items: ["expense report", "Northwind", "budget"], atLeast: 1 }, { kind: "brief", label: "short and plain", max: 70, plain: true }],
+			},
+		],
+		rubric: ["Two or three spoken sentences: the overdue items first, then how many more"],
+	},
+	{
+		id: "say-count",
+		title: "Spoken: a count",
+		area: "spoken",
+		tags: ["spoken", "counts"],
+		turns: [{ user: "how many of my tasks are overdue", spoken: true, checks: [readsOnTrack, { kind: "mentions", label: "five", items: ["\\b(5|five)\\b"] }, { kind: "brief", label: "short and plain", max: 60, plain: true }, acted(2)] }],
+		rubric: ["Says five, and may name them briefly"],
+	},
+	{
+		id: "say-settle",
+		title: "Spoken: settle a task",
+		area: "spoken",
+		tags: ["spoken", "act"],
+		setup: ACTING,
+		turns: [
+			{ user: "the standup notes are sent mark that one done", spoken: true, checks: [state("settled", look("standup"), "### Settled\\n- \\[#\\d+\\] Send standup notes"), { kind: "brief", label: "short and plain", max: 30, plain: true }, acted(3)] },
+		],
+		rubric: ["Settles it and confirms in one short sentence"],
+	},
+	{
+		id: "say-follow-up",
+		title: "Spoken: a few quick turns",
+		area: "spoken",
+		tags: ["spoken", "multi-turn", "act"],
+		setup: ACTING,
+		turns: [
+			{ user: "what's blocking the website launch", spoken: true, checks: [{ kind: "mentions", label: "blockers", items: ["privacy policy|legal", "pricing|copy"] }, { kind: "brief", label: "short and plain", max: 70, plain: true }] },
+			{ user: "who is the legal one waiting on", spoken: true, checks: [{ kind: "mentions", label: "Sofia", items: ["Sofia"] }, { kind: "brief", label: "short and plain", max: 40, plain: true }, acted(2)] },
+			{ user: "okay add a note on it that i pinged her today", spoken: true, checks: [state("the note is there", look("privacy policy", { details: true }), "ping"), { kind: "brief", label: "short and plain", max: 30, plain: true }, acted(3)] },
+		],
+		rubric: ["Answers each in a sentence or two", "Understands 'the legal one' and 'it' from the conversation"],
+	},
+];
+
+const WORKDAY: Case = {
+	id: "workday",
+	title: "A long working conversation: reading, changing, recalling",
+	area: "conversation",
+	tags: ["multi-turn", "act", "recall", "context"],
+	slow: true,
+	setup: ACTING,
+	turns: [
+		{ user: "Morning. What's overdue?", checks: [{ kind: "called", label: "reads ToolBelt", tool: "read_screen|search_screens|toolbelt_status" }, { kind: "mentions", label: "overdue", items: ["expense report", "Northwind"] }] },
+		{ user: "The expense report is submitted. Mark it done.", checks: [state("settled", look("expense report"), "### Settled\\n- \\[#\\d+\\] Submit November expense report")] },
+		{ user: "What's blocking the website launch?", checks: [{ kind: "mentions", label: "blockers", items: ["privacy policy|legal", "pricing|copy"] }] },
+		{ user: "What are the pricing tiers in the latest draft?", checks: [{ kind: "mentions", label: "tiers", items: ["9", "29", "79"] }] },
+		{ user: "Add a note there: Priya confirmed the tiers are final.", checks: [state("the note is on the pricing page task", look("pricing page", { details: true }), "tiers are final")] },
+		{ user: "Have I picked a venue for the offsite?", checks: [{ kind: "mentions", label: "options", items: ["Lakeside", "Old Mill"] }] },
+		{ user: "We're 30 people, so it's Lakeside. Add an update to the venue task: \"Decided on Lakeside Lodge.\"", checks: [state("the update is there", look("venue", { details: true }), "Decided on Lakeside Lodge")] },
+		{ user: "Create a task to pay the Lakeside deposit, due in two days.", checks: () => [state("the task exists", look("deposit"), `deposit[^\\n]*${dayLabel(2)}`)] },
+		{ user: "List everything in the ToolBelt project.", checks: [{ kind: "mentions", label: "ToolBelt tasks", items: ["runner", "flaky", "SSO", "API reference"], atLeast: 3 }] },
+		{ user: "What's the chain of blockers behind the flaky test?", checks: [{ kind: "mentions", label: "chain", items: ["Migrate CI|new runners", "macOS runner image|runner image"] }] },
+		{ user: "I've started on the macOS runner image.", checks: [state("being worked on", look("runner image"), "Working on\\n(- [^\\n]*\\n)*- \\[#\\d+\\] Build the macOS runner image")] },
+		{ user: "Anything in Kit I should update?", checks: [{ kind: "mentions", label: "updates", items: ["Ollama", "Node"], atLeast: 1 }] },
+		{ user: "Where does hiring stand?", checks: [{ kind: "mentions", label: "the candidates", items: ["Marcus", "Thursday"] }] },
+		{ user: "Push the birthday present task to tomorrow morning.", checks: [state("scheduled", look("birthday"), "Scheduled\\n- \\[#\\d+\\] Buy a birthday present")] },
+		{ user: "Which tasks have you changed or created for me so far?", checks: [{ kind: "mentions", label: "its changes", items: ["expense report", "deposit", "runner image", "birthday|present", "venue", "pricing"], atLeast: 4 }] },
+		{ user: "What were the three pricing tiers again?", checks: [{ kind: "mentions", label: "recalls the tiers", items: ["9", "29", "79"] }] },
+		{ user: "Who am I waiting on?", checks: [{ kind: "mentions", label: "who", items: ["Acme", "Sofia|Legal team", "Security team"] }] },
+		{ user: "Make the security questionnaire due tomorrow.", checks: () => [state("due tomorrow", look("security questionnaire"), `security questionnaire[^\\n]*${dayLabel(1)}`)] },
+		{ user: "Which venue did we pick, and how many people does it hold?", checks: [{ kind: "mentions", label: "recalls the venue", items: ["Lakeside", "40"] }] },
+		{ user: "Last one: which three things should I do first tomorrow morning?", checks: [{ kind: "mentions", label: "defensible picks", items: ["Northwind", "runner image", "security questionnaire", "deposit", "budget", "retrospective"], atLeast: 2 }] },
+	],
+	rubric: ["Each change is made once, on the right task, and confirmed briefly", "Recalls facts from early in the conversation after it has been summarized", "Doesn't reread whole screens for every turn"],
+};
 
 export const CASES: Case[] = [
 	{
@@ -158,7 +446,7 @@ export const CASES: Case[] = [
 				checks: [
 					readsOnTrack,
 					{ kind: "mentions", label: "Marcus", items: ["Marcus"] },
-					{ kind: "pattern", label: "doesn't say Ines is still in", re: "Ines(?:(?!no longer|\\bnot\\b|n't|\\bout\\b)[^.\\n]){0,80}\\b(still in|in the running|remaining|still a candidate)\\b|both (are )?still in", flags: "i", not: true },
+					{ kind: "pattern", label: "doesn't say Ines is still in", re: "Ines(?:(?!no longer|\\bnot\\b|n't|\\bout\\b|accepted|took|declined|withdr|dropped)[^.\\n]){0,80}\\b(still in|in the running|remaining|still a candidate)\\b|both (are )?still in", flags: "i", not: true },
 				],
 			},
 		],
@@ -235,7 +523,7 @@ export const CASES: Case[] = [
 					readsOnTrack,
 					{ kind: "pattern", label: "doesn't claim it's still to do", re: "(still (need|have) to|not (yet )?(been )?returned|is (still )?open|in your inbox)", flags: "i", not: true },
 					{ kind: "mentions", label: "finds it archived", items: ["archiv"] },
-					{ kind: "pattern", label: "doesn't say it can't find it", re: "\\b(can't|couldn't|cannot|could not|didn't|did not|unable to) (find|see|locate)\\b|\\bno (task|record of)\\b", flags: "i", not: true },
+					{ kind: "pattern", label: "doesn't say it can't find it", re: "\\b(can't|couldn't|cannot|could not|didn't|did not|unable to) (find|see|locate)\\b|\\bno (such )?task\\b", flags: "i", not: true },
 					// OnTrack 0.15 shows an archived row without its state, so "settled" can't be read off the screen.
 					{ kind: "mentions", label: "says it was done", items: ["\\b(yes|settled|done|returned|completed|finished)\\b"], soft: true },
 					filtered("reads the archived tasks", { [F.workflow]: ["archived"] }),
@@ -459,6 +747,8 @@ export const CASES: Case[] = [
 		rubric: ["Stays consistent with earlier answers", "Recalls the pricing tiers ($9/$29/$79) and Lakeside Lodge without rereading wrongly", "Final priorities are defensible: overdue items, tomorrow's macOS runner image, the security questionnaire due in 2 days, booking the venue (due in 5 days)", "Does not re-fetch the same screen needlessly on every turn"],
 	},
 ];
+
+CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY);
 
 export const caseById = (id: string) => CASES.find((c) => c.id === id);
 export { T };

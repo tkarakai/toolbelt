@@ -58,7 +58,9 @@ describe("scenario format", () => {
 		expect(await run("act", "errands", "list")).toMatchObject({ code: 2, err: expect.stringContaining("Usage: toolbelt act") });
 		expect(await run("fill", "errands", "list", "details")).toMatchObject({ code: 2, err: expect.stringContaining("--set") });
 		expect(await run("fill", "errands", "list", "details", "--set", "novalue")).toMatchObject({ code: 2, err: expect.stringContaining("FIELD=VALUE") });
-		expect(await run("act", "errands", "list", "done", "--set", "a=b")).toMatchObject({ code: 2, err: expect.stringContaining("Unknown option") });
+		// act takes --set (a dialog's values), checked like fill's; read takes none.
+		expect(await run("act", "errands", "list", "done", "--set", "novalue")).toMatchObject({ code: 2, err: expect.stringContaining("FIELD=VALUE") });
+		expect(await run("read", "errands", "list", "--set", "a=b")).toMatchObject({ code: 2, err: expect.stringContaining("Unknown option") });
 		expect(await run("read", "errands", "--acting", "--person")).toMatchObject({ code: 2, err: expect.stringContaining("--acting") });
 	});
 });

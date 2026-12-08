@@ -37,13 +37,15 @@ export function itemMatches(text: string, item: string) {
  */
 export function argsMatch(actual: unknown, want: unknown): boolean {
 	if (want && typeof want === "object" && !Array.isArray(want))
-		return !!actual && typeof actual === "object" && Object.entries(want).every(([k, v]) => argsMatch((actual as Record<string, unknown>)[k], v));
+		// Keys in any case: ToolBelt takes a filter by its id or its label ("due", "Due").
+		return !!actual && typeof actual === "object" && Object.entries(want).every(([k, v]) => argsMatch(Object.entries(actual as Record<string, unknown>).find(([key]) => key === k || key.toLowerCase() === k.toLowerCase())?.[1], v));
 	if (Array.isArray(want)) return Array.isArray(actual) && want.every((w) => actual.some((a) => argsMatch(a, w)));
 	return String(actual ?? "").toLowerCase() === String(want).toLowerCase();
 }
 
 /** `shown`: the screens show_screen put in front of the person during the turn. */
-export function runCheck(check: Check, answer: string, calls: ToolCall[], shown: string[] = []): CheckResult {
+/** `states`: what each state check's read returned after the turn, by label. */
+export function runCheck(check: Check, answer: string, calls: ToolCall[], shown: string[] = [], states: Record<string, string> = {}): CheckResult {
 	const base = { label: check.label, kind: check.kind, ...(check.soft ? { soft: true } : {}) };
 	switch (check.kind) {
 		case "mentions": {
@@ -74,7 +76,27 @@ export function runCheck(check: Check, answer: string, calls: ToolCall[], shown:
 			const pass = check.not ? shown.length === 0 : shown.some((x) => !check.screen || x === check.screen);
 			return { ...base, pass, detail: pass ? undefined : `shown: ${shown.join(", ") || "nothing"}` };
 		}
+		case "state": {
+			const text = states[check.label];
+			if (text === undefined) return { ...base, pass: false, detail: "not read" };
+			const m = new RegExp(check.re, check.flags ?? "i").exec(text);
+			const pass = check.not ? !m : !!m;
+			return { ...base, pass, detail: pass ? undefined : check.not ? `ToolBelt shows: "${m![0].slice(0, 120)}"` : `ToolBelt doesn't show /${check.re}/` };
+		}
+		case "brief": {
+			const words = answer.trim().split(/\s+/).filter(Boolean).length;
+			const markdown = check.plain ? /(^|\n)\s*([-*#|]|\d+\.)\s|\*\*|`/.exec(answer) : null;
+			const pass = words <= check.max && !markdown;
+			return { ...base, pass, detail: pass ? undefined : [words > check.max ? `${words} words` : "", markdown ? "Markdown" : ""].filter(Boolean).join(", ") };
+		}
 		case "maxCalls":
 			return { ...base, pass: calls.length <= check.max, detail: calls.length > check.max ? `${calls.length} calls` : undefined };
 	}
+}
+
+/** Reads what each state check asks for, after a turn: label → the read's text. */
+export async function readStates(checks: Check[], call: (name: string, args: Record<string, unknown>) => Promise<{ text: string; isError: boolean }>): Promise<Record<string, string>> {
+	const states: Record<string, string> = {};
+	for (const c of checks) if (c.kind === "state") states[c.label] = (await call("read_screen", c.read).catch((e) => ({ text: `ERROR ${(e as Error).message}` }))).text;
+	return states;
 }

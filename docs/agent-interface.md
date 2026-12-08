@@ -158,7 +158,7 @@ Capabilities, in both eras: `tools` with `listChanged: false` (the tool list nev
 | `list_screens` | Readable screens as plugin and screen ids, optionally for one plugin, each with its view schema: search, filters with option values (once the screen has rendered) and defaults, sortable tables with their column keys, page controls |
 | `read_screen` | One screen as text (default) or redacted JSON, with `max_rows`, `table` and `offset` paging and `details` (rows' inspector content, off by default), read through the agent's own instance with an optional `view`, or `view: "person"` for the person's |
 | `show_screen` | Shows the person a screen, optionally with a view and a row selected with its details open, on every person's screen that is open, after the person allows it; reports devices that don't show it (see Showing the person a screen) |
-| `search_screens` | Content lines containing every query word, across readable screens or one plugin, grouped by row (a row's line with its matching details, each shortened to 300 characters); when no line has every word, the closest lines; rows the screens' default filters hide; and the screens that couldn't be read |
+| `search_screens` | Content lines containing every query word, across readable screens or one plugin, grouped by row (a row's line with up to 2 matching details, each shortened; at most 20 rows and 6,000 characters); when no line has every word, the closest lines; rows the screens' default filters hide; and the screens that couldn't be read |
 | `list_plugins` | The installation view: every installed plugin agents may see, enabled or not, with version, state (the runtime state while enabled, else `disabled`), access, available update, repository and channel |
 | `read_history` | A plugin's changes made through its screens, newest first, each with who made it, what it was, the rows it touched, how it went and its records (each row's and field's value before and after, masked); by `row`, `since` and `by` (`me`, `person`, `agents`, `anyone`), at most `limit` (see Reading history) |
 | `run_action` | Runs one action a screen offers in the session's acting copy, approved where it matters (see Acting): the outcome, how it was approved, names read, the plugin's data, toasts, navigation and clipboard text it caused, and the acting copy's changes |
@@ -191,6 +191,18 @@ that object serialized, so both carry the same information. Structured times are
 milliseconds with an ISO 8601 copy (`renderedAtIso`, `lastCheckedIso`, and `atIso` beside each
 `at`, `metaAt` and `edited` in trees). Errors are tool results with `isError: true`, not
 JSON-RPC errors.
+
+`read_screen`'s `row` reads one row instead of the screen: its line, its own actions with what
+each does, its details and its drawer (forms with every field, notes, history), and its child
+rows as lines. It takes the row's id, its number as the screen shows it (`#12`), or words from its
+title; words that fit several rows are refused with those rows. A row the read's view hides is
+read with the search and filters cleared, and the text says so. Acting, `read_screen` takes a
+`view` as well (it sets the acting copy's view).
+
+Long choice lists are cut short where a read lists them: a `select`'s options and a tag's values
+beyond 12 read as `one of 38, such as "…"` (any of them can still be passed), and a filter's
+options counted 0 are left out unless chosen. `search_screens` returns at most 20 rows with 2
+matching lines each, up to 6,000 characters, then says how many more matched.
 
 `read_screen`'s `parent` (a row id in `table`) pages that row's child rows with `offset`, as if
 they were the table's rows; an unknown row is refused. Plugin and screen ids match in any case, and by plugin name or screen title. An unknown id gets
@@ -268,7 +280,8 @@ screens share one, `PERSON`; the core opens agent instances of its own through
   options from the person's or the default agent instance's latest tree, so options appear once
   the screen has rendered. For a plugin at `act`, `list_screens` also lists each screen's actions
   (`actions: Done [done] (write), Snooze [snooze] (write: Hides the task until a later date), …`,
-  with the declaration's `describe`) and fillable forms (`forms: task (write), new (draft)`): the
+  with the first sentence of the declaration's `describe` once the screen has rendered; before
+  that the list is the plugin's whole declaration, as ids and effects) and fillable forms (`forms: task (write), new (draft)`): the
   ones its latest tree uses, or every declared one, marked as declared, until it has rendered
   (JSON `actions`, `forms`).
 - A read of an instance nobody has open opens it, waits up to 4 s for its first render and keeps
@@ -290,12 +303,14 @@ screens share one, `PERSON`; the core opens agent instances of its own through
 
 `serialize.ts` turns a tree into text an agent can use:
 
-- **What can be done, at `act` only.** For a plugin agents may act on, reads (and search) say
-  what each action does, from its declaration: action labels get their id in brackets where it
-  differs (`Snooze [snooze]`) and their effect where it writes or asks (`Done (write)`,
-  `Pay (write, asks)` for one with `confirm`, `Delete (destructive, asks)`, `Open (external,
-  asks)`), in toolbar, row, bulk, card and dialog action lists (`Dialog actions: …`, shown only
-  then); a fillable form names its id and what filling it does (`## Form: Task [task] (fill_form;
+- **What can be done, at `act` only.** For a plugin agents may act on, reads (and search) list
+  actions by the label `run_action` takes, in toolbar, row, bulk, card and dialog action lists
+  (`Dialog actions: …`, shown only then). A label gets its id in brackets only where two listed
+  actions share it (`Mark done [done]`, `Mark done [done-all]`), and `(asks)` where it asks the
+  person every time (`Pay (asks)`, `Remove (asks)`). A read of one row (`row`, below) lists that
+  row's actions a line each, with the id where it differs and the first sentence of the
+  declaration's `describe` (`- Settle: Marks the task done: it moves to Settled`), since a label
+  alone doesn't say which action "mark it done" means. A fillable form names its id and what filling it does (`## Form: Task [task] (fill_form;
   saves as it changes, write)` or `(fill_form; a draft: …)`), and lists every field, empty ones
   too, as `- Label [id] (type and choices): value` (secret and sensitive fields say `not offered
   to agents`). JSON action objects carry `effect`. Reads of plugins below `act` don't change,
@@ -467,9 +482,39 @@ instance, `write` changes the plugin's data, `external` reaches outside it, `des
 can't be undone.
 
 ```
-run_action({ plugin, screen?, action, row?, rows?, table?, dialog?, target?, text?, view?, open_window?, format? })
-fill_form({ plugin, screen?, form, values: { [field]: value }, row?, view?, open_window?, format? })
+run_action({ plugin, screen?, action, row?, rows?, values?, table?, dialog?, target?, text?, view?, open_window?, format? })
+fill_form({ plugin, screen?, form?, values: { [field]: value }, row?, view?, open_window?, format? })
 ```
+
+The CLI has the same: `toolbelt read --row`, `toolbelt act --set FIELD=VALUE` for a dialog's
+values, and `toolbelt fill <plugin> <screen> [form]`.
+
+A change takes one call where it can (`act.ts`, `core.ts`), because each call costs a small
+model seconds:
+
+- **A row by its title.** `row` (and each of `rows`) is an id, a number as the screen shows it
+  (`#12`) or words from the row's title. Words fitting several rows are refused with the
+  candidates and nothing is done. A row the acting copy's search or filters hide is found with
+  them cleared, and the acting copy then shows everything.
+- **A dialog in one call.** `run_action` with `values` on an action that opens a dialog (`New
+  task…`, `Watch…`) opens it, fills its form and runs its one changing button, asking the person
+  once. `values` on an action that opens no dialog is refused. A dialog with several changing
+  buttons is left open, and the result says which to run.
+- **Several rows.** `rows` with an action that isn't a bulk action runs it on each row in turn
+  and reports them together. The person is asked once for all the rows (`rowCount`, every row a
+  target) when the action is a `write` without its own confirmation; actions that ask every time
+  (`destructive`, `external`, `confirm`) and actions that take `text` ask for each row. It stops
+  at the first row that fails or is refused, and says how many are left.
+- **An opened dialog.** A call that opens a dialog returns the dialog as a read shows it (its
+  fields with their choices, its buttons), so no read is needed to fill it.
+- **A form without its name.** `fill_form` without `form` fills the only form that has every
+  given field (an open dialog's first; with `row`, that row's). A tag's name works as a field
+  name: `{"Priority": "High"}` sets that tag in the row's tags field.
+- **Tags merge.** A tags field given an object sets those tags and keeps the others
+  (`{"Priority": "High"}`; `null` or `false` removes one). A list or `Key: value` text still
+  replaces the field's tags. Values match by their closest name.
+- **Labels shared by two actions.** When a label names an action that takes text and one that
+  opens a dialog for it ("Add update"), passing `text` picks the first.
 
 ### Acting instances
 
@@ -496,7 +541,8 @@ other agents' and the person's screens never show them.
   without rows, an action on no row. A label the address can't settle is refused with the ids
   (`Snooze [snooze], Snooze [snooze-week]`); a form by id or title
   (a dialog's untitled form by the dialog's title); a field by id or label; an option of a
-  `select`, `combobox` or `tags` field by value or label. The result says how names were read
+  `select`, `combobox` or `tags` field by value or label; a dialog by its title. An action the
+  screen doesn't offer is refused with the row's (or the screen's) actions and what each does. The result says how names were read
   (`Names read as: …`).
 - **Where:** `row` addresses a row's actions (also list items' and those in its drawer:
   composers, timeline entries, detail actions) and a bulk action on that one row; `rows` (at most
@@ -507,10 +553,9 @@ other agents' and the person's screens never show them.
   several places is refused with them; `dialog` (or `table`) picks one. `target` must be one of the
   action's targets, `text` is required for actions that take it and refused otherwise; disabled
   actions are refused.
-- **Rows:** a row not in the acting instance's tree is refused with show_screen's diagnosis
-  (`locateRow`): the search or filter of the acting view that hides it and the full `view` to call
-  again with (`To act on it, call run_action again with row "e3" and view {"filters":{"status":[]}}`),
-  or that the screen has no such row, with close ids.
+- **Rows:** a row the acting instance's view hides is found by clearing its search and filters
+  (the acting copy keeps that view). A row the screen doesn't have is refused with close ids and
+  titles.
 - **Forms:** a form in a row's drawer needs `row`. Page controls are view state, not forms.
   Every value is checked and put in its field's shape before anything is sent: switches take
   true/false or on/off and yes/no, durations minutes or `none`, tags a list or `Key: value,
@@ -665,7 +710,8 @@ they are consent, not authentication.
   plugin's `data` (masked like other plugin text), toasts, the navigation it asked for and
   clipboard text, and the acting instance's changes after its next render (up to 2 s,
   `settleRenderMs`): rows added, removed and changed (with the section a row moved between) in the
-  serializer's row format, field values, the summary and a dialog opened or closed, at most 40
+  serializer's row format, for the rows the call named (other rows that changed meanwhile are
+  counted, not listed), field values, the summary and a dialog opened or closed, at most 40
   lines and then a pointer to `read_screen acting: true` (`changes` in `act.ts`). JSON times are
   epoch ms with an ISO copy. A result whose plugin didn't handle the event, failed or didn't answer
   is `isError`.

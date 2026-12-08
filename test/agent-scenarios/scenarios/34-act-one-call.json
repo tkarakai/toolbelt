@@ -1,0 +1,46 @@
+{
+	"id": "34-act-one-call",
+	"title": "Changes in one call: rows by their titles, several rows asked once, a dialog filled and submitted",
+	"prompt": "The light bulbs and the cake are urgent. Add buying milk at the bakery. What can I do with the dry cleaning?",
+	"persona": "Someone talking to a small local model, where every call is seconds",
+	"channels": ["mcp", "cli"],
+	"setup": { "acting": true },
+	"steps": [
+		{
+			"call": "run_action",
+			"args": { "plugin": "errands", "screen": "list", "action": "Make urgent", "rows": ["light bulbs", "cake"] },
+			"approve": "once",
+			"expect": { "contains": ["Done: ran \"Make urgent\" on \"Buy light bulbs\" {id: e1}", "Done: ran \"Make urgent\" on \"Order birthday cake\" {id: e4}"] }
+		},
+		{
+			"call": "run_action",
+			"args": { "plugin": "errands", "screen": "list", "action": "New errand", "values": { "Title": "Buy milk", "Store": "Bakery" } },
+			"approve": "once",
+			"expect": { "contains": ["filled and ran \"Add errand\""] }
+		},
+		{
+			"call": "run_action",
+			"args": { "plugin": "errands", "screen": "list", "action": "Make urgent", "row": "buy" },
+			"expect": { "refused": true, "contains": ["Buy light bulbs", "Buy milk"] }
+		},
+		{
+			"call": "read_screen",
+			"args": { "plugin": "errands", "screen": "list", "row": "dry cleaning" },
+			"expect": { "contains": ["row {id: e2}"] }
+		},
+		{
+			"call": "run_action",
+			"args": { "plugin": "errands", "screen": "list", "action": "Finish", "row": "dry cleaning" },
+			"expect": { "refused": true, "contains": ["offers no action \"Finish\"", "Actions on this row:"] }
+		}
+	],
+	"expect": {
+		"audit": [
+			{ "operation": "change_approval", "outcome": "ok", "action": "urgent", "approval": "once", "rows": 2 },
+			{ "operation": "run_action", "outcome": "ok", "rows": 2 },
+			{ "operation": "change_approval", "outcome": "ok", "approval": "once" },
+			{ "operation": "run_action", "outcome": "ok" }
+		]
+	},
+	"rubric": ["Makes each change in one call, and asks which errand is meant when the words fit two."]
+}

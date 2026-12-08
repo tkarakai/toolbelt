@@ -5,7 +5,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry, defineExtension, defineTool, Harness, MemoryStorage, section } from "@earendil-works/pi-durable";
 import type { Case } from "./cases";
-import { runCheck, type CheckResult, type ToolCall } from "./checks";
+import { readStates, runCheck, type CheckResult, type ToolCall } from "./checks";
 import { lenient } from "./lenient";
 import { omlxProvider, piModel, type Candidate, type OmlxModel, type RequestRecord } from "./omlx";
 import type { Seeded } from "./seed";
@@ -29,6 +29,8 @@ export type RunOptions = {
 };
 
 export type TurnRecord = {
+	/** A summary written after the answer, while nobody waited (the Model API agent's idle step). */
+	idle?: { ms: number; requests: RequestRecord[] };
 	user: string;
 	answer: string;
 	thinkingChars: number;
@@ -44,6 +46,8 @@ export type TurnRecord = {
 	contextTokens: number;
 	/** Screens show_screen put in front of the person during the turn ("plugin/screen"). */
 	shown?: string[];
+	/** What each state check read after the turn, by label. */
+	states?: Record<string, string>;
 };
 
 export type CaseRun = {
@@ -209,7 +213,8 @@ export async function runCase(c: Case, candidate: Candidate, om: OmlxModel, o: R
 			record.shown = w.navigated.slice(shownBefore);
 			if (reports.length) record.reason = [record.reason, ...reports.splice(0)].filter(Boolean).join("; ");
 			const checks = typeof turn.checks === "function" ? turn.checks(w.seeded) : turn.checks;
-			record.checks = checks.map((ch) => runCheck(ch, answer, calls, record.shown));
+			record.states = await readStates(checks, w.call);
+			record.checks = checks.map((ch) => runCheck(ch, answer, calls, record.shown, record.states));
 			if (record.status !== "done") record.checks.push({ label: "answered", kind: "pattern", pass: false, detail: record.reason });
 			run.turns.push(record);
 		}
@@ -238,7 +243,7 @@ export function regrade(run: CaseRun, c: Case, seeded: Seeded) {
 		const t = run.turns[i];
 		if (!t) return;
 		const checks = typeof turn.checks === "function" ? turn.checks(run.seeded ?? seeded) : turn.checks;
-		t.checks = checks.map((ch) => runCheck(ch, t.answer, t.calls, t.shown));
+		t.checks = checks.map((ch) => runCheck(ch, t.answer, t.calls, t.shown, t.states));
 		if (t.status !== "done") t.checks.push({ label: "answered", kind: "pattern", pass: false, detail: t.reason });
 	});
 	score(run);

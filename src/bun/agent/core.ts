@@ -12,7 +12,7 @@ import type { NavigationSelection } from "../../shared/navigation";
 import type { EventSettled, EventTag, PreviewAnswer } from "../host";
 import { checkEvent, isRefused } from "../../shared/actions";
 import { LIMITS } from "../../shared/package";
-import { changes, detailsDigest, dialogValues, DIALOG_MARKS, fillMarks, keepDetails, placeMarks, targetFinder, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
+import { changes, detailsDigest, dialogValues, DIALOG_MARKS, fillMarks, forAgents, keepDetails, openDialog, placeMarks, rowIds as rowIdSet, rowTitles, targetFinder, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	atLeast,
 	DEFAULT_GRANT,
@@ -43,7 +43,8 @@ import {
 import { AuditLog } from "./audit";
 import type { HistoryEntry, HistoryRecord } from "../../shared/history";
 import { labelled, NameRefusal, resolveNames, type NamedView, type ViewNames } from "./names";
-import { cellText, changeText, effectNote, findRow, maskSecrets, oneLine, recordWho, redact, searchText, stem, treeJson, treeText, TEXT_BUDGET, when, type Declared, type Hidden, type SearchHit } from "./serialize";
+import { cellText, changeText, effectNote, findRow, maskSecrets, oneLine, recordWho, redact, rowText, searchText, stem, treeJson, treeText, when, type Declared, type Hidden, type SearchHit } from "./serialize";
+import { offerings } from "../../shared/actions";
 
 /** The parts of PluginHost the agent interface uses. Instances default to the person's. */
 export type AgentHost = {
@@ -176,6 +177,8 @@ export type CallHooks = { progress?(message: string, progress: number, total: nu
 
 /** Agents' changes a session may start in a minute, at most. */
 export const ACTIONS_PER_MINUTE = 30;
+/** A search result's size limit in characters: enough for a dozen hits, small enough to read in a second or two. */
+export const SEARCH_BUDGET = 6000;
 /** Rows a bulk action may name, at most. */
 export const BULK_ROWS = 200;
 /** How long a change's approval may wait in all while the person inspects its details (ms). */
@@ -423,10 +426,13 @@ function viewInput(state: ViewState): Exclude<ViewInput, "person"> {
 	};
 }
 
+/** A form field's value as agents pass it. */
+const FIELD_VALUE = { anyOf: [{ type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" }, { type: "array" }, { type: "object" }] };
+
 /** The `view` parameter of read_screen and show_screen. */
 const VIEW_PARAM = {
 	description:
-		'Search, filter and sort the screen in this read, as the person would in ToolBelt (list_screens shows each screen\'s view controls): {"search": "text", "filters": {"<filter id or label>": ["<option value or label>", …]}, "sort": {"<table id>": "<column key or title>", "-<column key>" or null for unsorted}, "controls": {"<control id or label>": "<value or label>"}}. Names match ignoring case; read_screen shows ids and values in brackets where they differ from labels, and the result says how names were read. Unset parts keep the screen\'s defaults; an empty filter list means all. Or "person" for exactly what the person\'s screens show now.',
+		'Your own search, filters and sort for this read: {"search": "words", "filters": {"<filter>": ["<option>", …]}, "sort": {"<table>": "<column>" or "-<column>"}, "controls": {"<control>": "<value>"}}. Filters, options and columns go by the labels or ids a read shows, in any case. Parts left out keep the screen\'s defaults; an empty filter list means all its options, hidden ones included. "person" reads what the person\'s screens show now.',
 	anyOf: [
 		{ type: "string", enum: ["person"] },
 		{
@@ -460,7 +466,11 @@ function usedIds(tree: unknown, out = { actions: new Set<string>(), forms: new S
 /** A screen's actions and forms for agents, after its list_screens entry. */
 function actionsText(actions: { id: string; label?: string; effect: ActionEffect; describe?: string }[], forms: { id: string; effect: "view" | "write"; personOnly?: string[] }[], rendered: boolean) {
 	const parts = actions.map((a) => {
-		const note = [effectNote(a.effect, false), a.describe].filter(Boolean).join(": ");
+		// What each does is said where it's used: a read of a row lists its actions with their
+		// descriptions. Here, for a screen that has rendered, the first sentence; for one that hasn't
+		// (its actions are the plugin's whole declaration), the ids and effects.
+		const does = rendered && a.describe ? oneLine(a.describe).split(/(?<=[.!?])\s/)[0].replace(/\.$/, "").slice(0, 100) : "";
+		const note = [effectNote(a.effect, false), does].filter(Boolean).join(": ");
 		return `${a.label ? labelled(a.label, a.id) : a.id}${note ? ` (${note})` : ""}`;
 	});
 	return `${parts.length ? `\n    actions${rendered ? "" : " (declared; read the screen to see which it offers)"}: ${parts.join(", ")}` : ""}${forms.length ? `\n    forms: ${forms.map((f) => `${f.id} (${f.effect === "write" ? "write" : "draft"}${f.personOnly ? `; person only, not fillable: ${f.personOnly.join(", ")}` : ""})`).join(", ")}` : ""}`;
@@ -875,7 +885,7 @@ export class AgentCore {
 	async readScreen(
 		pluginId: unknown,
 		screenId: unknown,
-		options: { format?: "text" | "json"; maxRows?: number; table?: string; offset?: number; details?: boolean; budget?: number; parent?: string; resource?: string; view?: ViewInput; acting?: AgentSession } = {},
+		options: { format?: "text" | "json"; maxRows?: number; table?: string; offset?: number; details?: boolean; budget?: number; parent?: string; resource?: string; view?: ViewInput; acting?: AgentSession; row?: string; forSearch?: boolean } = {},
 	) {
 		const { p, screen } = this.screenOf(pluginId, screenId);
 		if (p.info.state !== "running")
@@ -886,8 +896,7 @@ export class AgentCore {
 		if (options.acting) {
 			// The session's acting copy, dialogs and drafts included, as its last call left it.
 			if (p.effective !== "act") throw new AgentRefusal(`${actLimit(p)} So there's no acting copy to read: read it without acting.`);
-			if (options.view !== undefined) throw new ViewRefusal("acting: true reads your acting copy with the view it has; pass view to run_action or fill_form to change it, or read without acting.");
-			const a = await this.actingInstance(options.acting, p, screen, undefined);
+			const a = await this.actingInstance(options.acting, p, screen, options.view);
 			({ instance, notes: names } = a);
 			state = a.view;
 			snap = this.o.host.snapshot(p.id, surface, instance);
@@ -917,12 +926,97 @@ export class AgentCore {
 			throw new AgentRefusal(`Table "${table}" has no row "${options.parent}". Row ids are shown as {id: …}.`);
 		// Filters the agent chose itself aren't pointed out as hiding rows: it asked for them. Actions
 		// declared `agent: false` are left out; at `act`, reads say what can be done.
-		const read = { ...options, table, now: this.now(), chosen: Object.keys(state.filters ?? {}), declared: this.o.host.declarations?.(p.id) ?? undefined, acting: p.effective === "act" };
+		// A search reads what the screens say, not how their forms are filled.
+		const read = { ...options, table, now: this.now(), chosen: Object.keys(state.filters ?? {}), declared: this.o.host.declarations?.(p.id) ?? undefined, acting: p.effective === "act" && !options.forSearch };
+		// One row: its line, details, actions and forms, and nothing else of the screen.
+		if (options.row !== undefined) {
+			let tree = snap.tree;
+			let found = this.rowNamed(tree, options.row);
+			let widened = "";
+			if (!found.id && !found.candidates.length && !options.acting && instance !== PERSON) {
+				// Not in this view: looked for with its search and filters cleared.
+				const all = this.everything(p.id, surface, tree, state);
+				if (all) {
+					const wide = await this.fresh(p.id, surface, instanceOf(all), all);
+					const again = wide?.tree ? this.rowNamed(wide.tree, options.row) : null;
+					if (wide?.tree && again && (again.id || again.candidates.length)) {
+						tree = wide.tree;
+						found = again;
+						widened = "Found with the screen's search and filters cleared (the default view hides it).";
+					}
+				}
+			}
+			if (!found.id) throw this.noRow(p, screen, tree, options.row, found.candidates, "Nothing was read.");
+			const one = rowText(tree, found.id, read);
+			if (one === null) throw new AgentRefusal(`${p.name} › ${screen.title} has no table row "${options.row}".`);
+			const notes = [...(found.note ? [found.note] : []), ...(widened ? [widened] : [])];
+			return { ref, ...viewOf, names: [...viewOf.names, ...notes], hidden: [] as Hidden[], tree: null, rendered: true, text: one, viewState: [] as string[], at: snap.at, watched: personViewing, row: found.id };
+		}
 		// Only the person's view has state someone set; an agent's own view is what it asked for.
 		const notes = (tree: Node) => (instance === PERSON ? treeText(tree, { maxRows: 0, details: false }).viewState : []);
 		if (options.format === "json") return { ref, ...viewOf, tree: treeJson(snap.tree, read), rendered: true, text: "", viewState: notes(snap.tree), at: snap.at, watched: personViewing };
 		const { text, viewState, hidden } = treeText(snap.tree, read);
 		return { ref, ...viewOf, hidden, tree: null, rendered: true, text, viewState: instance === PERSON ? viewState : [], at: snap.at, watched: personViewing };
+	}
+
+	/**
+	 * The row a name means in a tree: its id, else the one row whose title fits (the same, starting
+	 * with or containing the words, in any case). Several fits are the candidates to choose from.
+	 */
+	private rowNamed(tree: Node, wanted: string): { id?: string; note?: string; candidates: { id: string; title: string }[] } {
+		const present = rowIdSet(tree);
+		if (present.has(wanted)) return { id: wanted, candidates: [] };
+		const rows = rowTitles(tree);
+		const w = wanted.trim().toLowerCase().replace(/^#/, "");
+		if (/^#/.test(wanted.trim()) && present.has(wanted.trim().slice(1))) return { id: wanted.trim().slice(1), candidates: [] };
+		if (!w) return { candidates: [] };
+		// "#6" and "6" are how people and screens write a row's number; ids are matched exactly above.
+		const words = w.split(/\s+/).filter(Boolean);
+		for (const fits of [(t: string) => t === w, (t: string) => t.startsWith(w), (t: string) => t.includes(w), (t: string) => words.every((x) => t.includes(x))]) {
+			const found = rows.filter((r) => fits(r.title.trim().toLowerCase()));
+			if (found.length === 1) return { id: found[0].id, note: `row {id: ${found[0].id}} "${oneLine(found[0].title).slice(0, 80)}" for "${wanted}"`, candidates: [] };
+			if (found.length) return { candidates: found.slice(0, 8) };
+		}
+		return { candidates: [] };
+	}
+
+	/** A view with the screen's search and declared filters cleared, or null when nothing is set that could hide a row. */
+	private everything(plugin: string, surface: string, tree: Node, base: ViewState): ViewState | null {
+		const declared = this.o.host.declaredView(plugin, surface) ?? undefined;
+		const page = tree.type === "page" ? tree : null;
+		const search = page?.search?.query || base.search || "";
+		const filters = (page?.filters ?? []).filter((f) => f.selected.length && Object.hasOwn(declared?.filters ?? {}, f.id));
+		if (!search && !filters.length) return null;
+		return cleanView(declared, { ...base, search: undefined, filters: { ...base.filters, ...Object.fromEntries(filters.map((f) => [f.id, []])) } });
+	}
+
+	/** The refusal for a row name that fits none, or several. */
+	private noRow(p: { name: string }, screen: { title: string }, tree: Node, wanted: string, candidates: { id: string; title: string }[], nothing: string) {
+		if (candidates.length)
+			return new ActRefusal(`"${wanted}" fits ${candidates.length >= 8 ? "8 or more" : candidates.length} rows of ${p.name} › ${screen.title}: ${candidates.map((c) => `"${oneLine(c.title).slice(0, 80)}" {id: ${c.id}}`).join(", ")}. Pass the id of the one meant (ask the person if you can't tell). ${nothing}`, "ambiguous row");
+		const close = suggest(wanted, rowIds(tree).map((r) => ({ id: r })));
+		return new ActRefusal(`${p.name} › ${screen.title} has no row "${wanted}", by id or by title, even with its search and filters cleared.${close.length ? ` Did you mean ${close.slice(0, 3).map((c) => `"${c}"`).join(" or ")}?` : ""} read_screen with view {"search": "…"} finds rows by other words. ${nothing}`, "no such row");
+	}
+
+	/**
+	 * The row an acting call names, in the session's acting copy: by id or title. A row the copy's
+	 * view hides is looked for with the search and filters cleared, and the copy then shows every row.
+	 */
+	private async actingRow<A extends { surface: string; instance: string; tree: Node; view: ViewState; notes: string[] }>(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, a: A, wanted: string): Promise<{ a: A; id: string; notes: string[] }> {
+		const here = this.rowNamed(a.tree, wanted);
+		if (here.id) return { a, id: here.id, notes: here.note ? [here.note] : [] };
+		if (here.candidates.length) throw this.noRow(p, screen, a.tree, wanted, here.candidates, "Nothing was done.");
+		const all = this.everything(p.id, a.surface, a.tree, a.view);
+		if (all) {
+			const wide = await this.fresh(p.id, a.surface, instanceOf(all), all);
+			const there = wide?.tree ? this.rowNamed(wide.tree, wanted) : null;
+			if (wide?.tree && there?.candidates.length) throw this.noRow(p, screen, wide.tree, wanted, there.candidates, "Nothing was done.");
+			if (there?.id) {
+				const moved = (await this.actingInstance(session, p, screen, viewInput(all))) as unknown as A;
+				if (rowIdSet(moved.tree).has(there.id)) return { a: moved, id: there.id, notes: [...(there.note ? [there.note] : []), "your acting copy now shows every row (its view hid that one)"] };
+			}
+		}
+		throw this.noRow(p, screen, a.tree, wanted, [], "Nothing was done.");
 	}
 
 	// ── the person's view: grants, approvals, show and restore ─────────────
@@ -1453,11 +1547,24 @@ export class AgentCore {
 	}
 
 	/** The acting instance's changes as result lines, within the text budget. */
-	private changeLines(before: Node, after: { tree: Node | null; rendered: boolean }) {
+	private changeLines(before: Node, after: { tree: Node | null; rendered: boolean }, focus?: string[]) {
 		if (!after.tree) return ["Your acting copy isn't showing anything now."];
-		const diff = changes(before, after.tree, this.now());
+		const diff = changes(before, after.tree, this.now(), focus ? new Set(focus) : undefined);
 		if (!diff.lines.length) return ["Your acting copy didn't change."];
 		return ["Changes in your acting copy:", ...diff.lines.map((l) => `  ${l}`), ...(diff.more ? [`  (${diff.more} more changes: read_screen with acting: true shows the screen)`] : [])];
+	}
+
+	/**
+	 * A dialog the call opened, as a read shows it (its fields with their choices, its buttons), and
+	 * how to finish it in one call. Without it an agent reads the whole screen to see the dialog.
+	 */
+	private dialogLines(before: Node, after: Node | null, declared: Declared, label: string) {
+		const open = after ? openDialog(after) : null;
+		if (!after || !open || openDialog(before)?.id === open.id) return [];
+		const text = treeText(after, { declared, acting: true, maxRows: 0 }).text;
+		const at = text.indexOf("## Dialog open:");
+		if (at < 0) return [];
+		return [...text.slice(at).split("\n").filter((l) => l.trim()), `To fill and submit it in one call: run_action again with action ${JSON.stringify(label)} and values {"<field>": value, …}.`];
 	}
 
 	/** The approval in words, for the result. */
@@ -1528,7 +1635,7 @@ export class AgentCore {
 	}
 
 	/** run_action: one action in the session's acting instance, approved where it matters. */
-	private async runAction(session: AgentSession, params: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit): Promise<CallResult> {
+	private async runAction(session: AgentSession, params: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit, approved?: "once"): Promise<CallResult> {
 		const { p, screen } = this.screenOf(params.plugin, params.screen);
 		audit.plugin = p.id;
 		audit.screen = screen.id;
@@ -1546,13 +1653,71 @@ export class AgentCore {
 		if (rows !== undefined && (!Array.isArray(rows) || !rows.length || !rows.every((r) => typeof r === "string" && r))) throw new ActRefusal("rows must be a list of row ids.", "malformed call");
 		if (Array.isArray(rows) && rows.length > BULK_ROWS) throw new ActRefusal(`A bulk action takes at most ${BULK_ROWS} rows; split them into calls of ${BULK_ROWS} or fewer. Nothing was done.`, "too many rows");
 		if (rows !== undefined && params.row !== undefined) throw new ActRefusal("Pass row for one row or rows for several, not both.", "malformed call");
+		const values = params.values;
+		if (values !== undefined && (!values || typeof values !== "object" || Array.isArray(values) || !Object.keys(values).length)) throw new ActRefusal('values must be an object: {"<field id or label>": value, …}.', "malformed call");
 		const input = { action, row: text("row"), rows: rows as string[] | undefined, table: text("table"), dialog: text("dialog"), target: text("target"), text: text("text") };
-		const a = await this.actingInstance(session, p, screen, params.view as ViewInput | undefined);
+		let a = await this.actingInstance(session, p, screen, params.view as ViewInput | undefined);
+		// Rows can be named by id or by title.
+		const rowNotes: string[] = [];
+		if (input.row !== undefined) {
+			const r = await this.actingRow(session, p, screen, a, input.row);
+			({ a } = r);
+			input.row = r.id;
+			rowNotes.push(...r.notes);
+		}
+		if (input.rows) {
+			const ids: string[] = [];
+			for (const wanted of input.rows) {
+				const r = await this.actingRow(session, p, screen, a, wanted);
+				({ a } = r);
+				ids.push(r.id);
+				rowNotes.push(...r.notes);
+			}
+			input.rows = [...new Set(ids)];
+		}
 		const declared = this.o.host.declarations?.(p.id) ?? { actions: {}, forms: {} };
-		const picked = await this.picked<Picked>(p, screen, a, pickAction(a.tree, declared, input), "run_action");
+		const pick = pickAction(a.tree, declared, input);
+		// Several rows and an action that takes one: it runs on each row in turn, stopping at the first that fails.
+		if (input.rows && input.rows.length > 1 && "refused" in pick && pick.reason === "not a bulk action") {
+			const lines: string[] = [];
+			// The person is asked once for all of them, where each alone would ask and none of them is
+			// one that asks every time (deleting, reaching outside, an action with its own confirmation).
+			const each = input.rows.map((id) => pickAction(a.tree, declared, { ...input, rows: undefined, row: id }));
+			const all = each.every((e) => "offering" in e) ? (each as Picked[]) : null;
+			const one0 = all?.[0];
+			let together: "once" | undefined;
+			if (all && one0 && all.every((e) => e.offering.name === one0.offering.name && e.offering.action.confirm === undefined) && input.text === undefined) {
+				const effect: ActionEffect = declared.actions[one0.offering.name]?.effect ?? "view";
+				if (effect === "write" && !this.writeGrant(session, p.id)) {
+					const rows = all.flatMap((e) => e.rows);
+					const kept = keepDetails(a.tree, rows, this.now(), { table: one0.offering.table ?? one0.offering.list });
+					audit.action = one0.offering.name;
+					audit.rows = rows.length;
+					await this.approveChange(session, p, screen, { kind: "run", plugin: p.id, pluginName: p.name, screen: screen.title, label: one0.offering.action.label, effect, targets: kept.targets, rowCount: rows.length, grantable: true }, "run_action", params.open_window === true, hooks, audit, kept);
+					together = "once";
+				}
+			}
+			for (const [i, id] of input.rows.entries()) {
+				let one: CallResult;
+				try {
+					one = await this.runAction(session, { ...params, rows: undefined, row: id }, hooks, audit, together);
+				} catch (error) {
+					if (!(error instanceof AgentRefusal) || !i) throw error;
+					return { text: [...lines, `Stopped at row {id: ${id}}, with ${input.rows.length - i} of ${input.rows.length} rows left: ${error.message}`].join("\n"), isError: true, kind: "refused" };
+				}
+				lines.push(...one.text.split("\n").filter((l) => !lines.includes(l)));
+				if (one.isError) return { text: [...lines, ...(i + 1 < input.rows.length ? [`Stopped there: ${input.rows.length - i - 1} of ${input.rows.length} rows left.`] : [])].join("\n"), isError: true, kind: "error" };
+			}
+			audit.rows = input.rows.length;
+			return { text: [...(rowNotes.length ? [`Names read as: ${rowNotes.join("; ")}.`] : []), ...lines].join("\n") };
+		}
+		const picked = await this.picked<Picked>(p, screen, a, pick, "run_action");
 		const name = picked.offering.name;
 		const effect: ActionEffect = declared.actions[name]?.effect ?? "view";
 		const confirm = picked.offering.action.confirm;
+		// Values are for an action that opens a dialog: one that changes things at once has nothing to fill.
+		if (values !== undefined && effect !== "view")
+			throw new ActRefusal(`${labelled(picked.offering.action.label, name)} runs at once and takes no values${picked.offering.text ? " (it takes text)" : ""}. To set a row's fields, use fill_form with row and values. Nothing was done.`, "takes no values");
 		audit.action = name;
 		audit.rows = picked.rows.length;
 		audit.effect = effect;
@@ -1566,6 +1731,8 @@ export class AgentCore {
 		let previewing: Previewing | undefined;
 		if (effect !== "view") {
 			if (!asksAlways && this.writeGrant(session, p.id)) approval = "grant";
+			// Asked already, with the other rows of the call (several rows, an action that takes one).
+			else if (approved && effect === "write" && !asksAlways) approval = approved;
 			else {
 				// What each target's drawer, and the dialog, show now: the person can look before answering.
 				const kept = keepDetails(a.tree, picked.rows, this.now(), { table: picked.offering.table ?? picked.offering.list, dialog: dialog ? picked.offering.dialog : undefined });
@@ -1641,9 +1808,12 @@ export class AgentCore {
 					: s.outcome === "error"
 						? `Failed: ${p.name} reported an error running "${label}"${on}: ${s.error ?? "no details"}.`
 						: `No answer: ${p.name} didn't answer about "${label}" within ${NO_ANSWER_S} seconds; it may still act. Read the screen (read_screen with acting: true) before trying again.`;
-		const names = [...a.notes, ...(picked.notes.length ? [`Names read as: ${picked.notes.join("; ")}.`] : [])];
+		const read = [...rowNotes, ...picked.notes];
+		const names = [...a.notes, ...(read.length ? [`Names read as: ${read.join("; ")}.`] : [])];
 		const shown = previewing?.shown;
-		const lines = [head, this.approvalText(approval, p, session, effect), ...(shown ? previewText(p.name, shown) : []), ...names, ...this.sideEffects(p, [sent.record], [s.data]), ...this.changeLines(before, after)];
+		// An action that opened a dialog, with the values for it: fill the dialog and run its one button.
+		if (values !== undefined && s.outcome === "ok") return this.fillAndRun(session, p, screen, params, values as Record<string, unknown>, hooks, audit, { label, names });
+		const lines = [head, this.approvalText(approval, p, session, effect), ...(shown ? previewText(p.name, shown) : []), ...names, ...this.sideEffects(p, [sent.record], [s.data]), ...this.changeLines(before, after, picked.rows.map((r) => r.id)), ...this.dialogLines(before, after.tree, declared, picked.offering.action.label)];
 		const diff = after.tree ? changes(before, after.tree, this.now()) : { lines: [], more: 0 };
 		const at = Date.now();
 		return {
@@ -1671,19 +1841,61 @@ export class AgentCore {
 		};
 	}
 
+	/**
+	 * The second half of run_action with `values`: the action opened a dialog; fill its form with
+	 * the values and run the dialog's one button that changes something, which asks the person as
+	 * any change does. Values that don't fit leave the dialog open and say what its fields take.
+	 */
+	private async fillAndRun(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, params: Record<string, unknown>, values: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit, opened: { label: string; names: string[] }): Promise<CallResult> {
+		const surface = `screen:${screen.id}`;
+		const instance = `agent:${session.id}:${screen.id}`;
+		const tree = this.o.host.snapshot(p.id, surface, instance)?.tree ?? null;
+		const dialog = tree ? openDialog(tree) : null;
+		if (!tree || !dialog) return { text: `"${opened.label}" ran, but it opened no dialog to fill with values, so nothing was changed. Read the screen (read_screen with acting: true) to see what it did.`, isError: true, kind: "error" };
+		const base = { plugin: p.id, screen: screen.id, ...(params.open_window === true ? { open_window: true } : {}) };
+		let filled: CallResult;
+		try {
+			filled = await this.fillForm(session, { ...base, values }, hooks, audit);
+		} catch (error) {
+			if (!(error instanceof AgentRefusal)) throw error;
+			throw new ActRefusal(`${error.message} Dialog "${dialog.title}" is open in your acting copy and nothing was changed: call run_action again with the same action and corrected values.`, error instanceof ActRefusal ? error.reason : "refused");
+		}
+		if (filled.isError) return filled;
+		const declared = this.o.host.declarations?.(p.id) ?? { actions: {}, forms: {} };
+		const now = this.o.host.snapshot(p.id, surface, instance)?.tree ?? tree;
+		const open = openDialog(now);
+		const buttons = open ? offerings(now).actions.filter((o) => o.dialog === open.id && !o.rows.length && o.kind !== "bulk" && forAgents(declared, o.name) && !o.action.disabled) : [];
+		const changing = [...new Map(buttons.filter((o) => (declared.actions[o.name]?.effect ?? "view") !== "view").map((o) => [o.name, o])).values()];
+		const set = filled.text.split("\n")[0];
+		if (!open || changing.length !== 1)
+			return {
+				text: [`${set}`, `Dialog "${dialog.title}" is filled but not submitted: ${changing.length ? `it has ${changing.length} buttons that change something (${changing.map((o) => labelled(o.action.label, o.name)).join(", ")}); run the one meant with run_action` : "it has no button that changes something"}.`, ...opened.names].join("\n"),
+				...(changing.length ? {} : { isError: true, kind: "error" as const }),
+			};
+		const ran = await this.runAction(session, { ...base, action: changing[0].name, dialog: open.id }, hooks, audit);
+		return { ...ran, text: [ran.text.split("\n")[0].replace(/^Done: ran /, `Done: "${opened.label}" filled and ran `), set.replace(/^Done: set/, "Set"), ...ran.text.split("\n").slice(1), ...opened.names].join("\n") };
+	}
+
 	/** fill_form: field events in the session's acting instance, one per value, in order. */
 	private async fillForm(session: AgentSession, params: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit): Promise<CallResult> {
 		const { p, screen } = this.screenOf(params.plugin, params.screen);
 		audit.plugin = p.id;
 		audit.screen = screen.id;
 		this.mayAct(p);
-		if (typeof params.form !== "string" || !params.form) throw new ActRefusal("form is required: the form's id or title, as read_screen shows it.", "malformed call");
-		audit.form = params.form;
+		if (params.form !== undefined && (typeof params.form !== "string" || !params.form)) throw new ActRefusal("form must be a form's id or title, as read_screen shows it (or leave it out: the form with those fields is used).", "malformed call");
+		if (typeof params.form === "string") audit.form = params.form;
 		const values = params.values;
 		if (!values || typeof values !== "object" || Array.isArray(values)) throw new ActRefusal('values must be an object: {"<field id or label>": value, …}.', "malformed call");
 		if (params.row !== undefined && (typeof params.row !== "string" || !params.row)) throw new ActRefusal("row must be a row id, as read_screen shows it in {id: …}.", "malformed call");
-		const input = { form: params.form, row: params.row as string | undefined, values: values as Record<string, unknown> };
-		const a = await this.actingInstance(session, p, screen, params.view as ViewInput | undefined);
+		const input = { form: params.form as string | undefined, row: params.row as string | undefined, values: values as Record<string, unknown> };
+		let a = await this.actingInstance(session, p, screen, params.view as ViewInput | undefined);
+		const rowNotes: string[] = [];
+		if (input.row !== undefined) {
+			const r = await this.actingRow(session, p, screen, a, input.row);
+			({ a } = r);
+			input.row = r.id;
+			rowNotes.push(...r.notes);
+		}
 		const declared = this.o.host.declarations?.(p.id) ?? { actions: {}, forms: {} };
 		const picked = await this.picked<PickedForm>(p, screen, a, pickForm(a.tree, declared, input, this.now()), "fill_form");
 		const effect: ActionEffect = declared.forms[picked.form]?.effect === "write" ? "write" : "view";
@@ -1755,8 +1967,9 @@ export class AgentCore {
 					worst ? `${done.find((d) => d.settled === worst)!.label}: ${worst.outcome === "not-handled" ? `${p.name} didn't handle it` : worst.outcome === "error" ? `${p.name} reported an error: ${worst.error ?? "no details"}` : `no answer within ${NO_ANSWER_S} seconds (it may still act)`}.` : failure!,
 					...(left > 0 ? [`The other ${left} field${left === 1 ? " wasn't" : "s weren't"} sent.`] : []),
 				].join(" ");
-		const names = [...a.notes, ...(picked.notes.length ? [`Names read as: ${picked.notes.join("; ")}.`] : [])];
-		const lines = [head, effect === "view" ? "No approval needed: the form is a draft in your acting copy; its action makes the change." : this.approvalText(approval, p, session, effect), ...names, ...this.sideEffects(p, records, done.map((d) => d.settled.data)), ...this.changeLines(before, after)];
+		const read = [...rowNotes, ...picked.notes];
+		const names = [...a.notes, ...(read.length ? [`Names read as: ${read.join("; ")}.`] : [])];
+		const lines = [head, effect === "view" ? "No approval needed: the form is a draft in your acting copy; its action makes the change." : this.approvalText(approval, p, session, effect), ...names, ...this.sideEffects(p, records, done.map((d) => d.settled.data)), ...this.changeLines(before, after, picked.row ? [picked.row.id] : [])];
 		const at = Date.now();
 		return {
 			text: lines.join("\n"),
@@ -1932,14 +2145,14 @@ export class AgentCore {
 	private defineOperations(): Operation[] {
 		const str = (description: string) => ({ type: "string", description });
 		const int = (description: string) => ({ type: "integer", minimum: 0, description });
-		const format = { type: "string", enum: ["text", "json"], description: "text (default) is for reading; json returns the same information as structured data." };
+		const format = { type: "string", enum: ["text", "json"], description: "text (default), or json for the same as structured data." };
 		const access = this;
 		return [
 			{
 				name: "toolbelt_status",
 				title: "ToolBelt status",
 				description:
-					"What ToolBelt is running now: the app version and any app update, and each plugin agents can read with its state, badge, screens, any update and its lines. A badge is the plugin's own attention signal (such as unread or overdue items), not a count of everything on its screens: read the screen for totals and filter counts. Lines are what the plugin tells the person needs them now, as the menu bar popover shows them (urgency: waiting on the person, late, soon or later); they are read-only here: to act on one, use the plugin's screen, where its id is a row or item. Start here. list_plugins is the installation view (disabled plugins, repositories, release channels).",
+					"Start here. The plugins you can read and whether you can act in them, each with its screens, badge and any update, and the lines: what each plugin says needs the person now (late, soon, waiting), with the row to read or act on. A badge is a plugin's attention signal, not a count of its rows: read the screen for counts.",
 				risk: "read",
 				params: { type: "object", properties: { format }, additionalProperties: false },
 				run: async () => {
@@ -1955,7 +2168,7 @@ export class AgentCore {
 						"Plugins agents can read:",
 						...plugins.map((p) => `- ${p.name} (${p.id}) ${p.info.manifest.version}: ${p.info.state}${p.info.state !== "running" ? " (can't be read until the person restarts it)" : badgeOf(p.info) !== null ? `, badge ${badgeOf(p.info)}` : ""}${p.update ? `; update available: ${p.update}` : ""}. Screens: ${p.info.manifest.screens.map((s) => `${s.title} (${s.id})`).join(", ")}. Access: ${accessText(p)}`),
 						...(plugins.length ? [] : ["- none"]),
-						...(waiting.length ? ["", "Lines (what these plugins say needs the person now; act through the plugin's screen):", ...waiting.map(({ plugin, line }) => `- [${line.urgency}] ${plugin.name}: ${line.title}${line.reason ? ` (${line.reason})` : ""}; row ${JSON.stringify(line.id)} on screen ${line.screen}`)] : []),
+						...(waiting.length ? ["", "Lines (what these plugins say needs the person now: each plugin's own short list, not everything it has. Read its screen to list or count things, and to act):", ...waiting.map(({ plugin, line }) => `- [${line.urgency}] ${plugin.name}: ${line.title}${line.reason ? ` (${line.reason})` : ""}; row ${JSON.stringify(line.id)} on screen ${line.screen}`)] : []),
 						...(hidden > 0 ? ["", `${hidden} more plugin${hidden === 1 ? " is" : "s are"} not available to agents (the plugin doesn't allow it, or the person hasn't).`] : []),
 					];
 					return {
@@ -1972,7 +2185,8 @@ export class AgentCore {
 			{
 				name: "list_screens",
 				title: "List screens",
-				description: "Every plugin screen agents can read, as plugin and screen ids for read_screen, with each screen's view controls: its search, filters (with option values once the screen has rendered), sortable tables and page controls, to pass as read_screen's view.",
+				description:
+					"Every screen you can read, as plugin and screen ids, with its search, filters and controls, and for plugins you can act in, what their actions do. read_screen shows the same filters with counts, so this is rarely needed.",
 				risk: "read",
 				params: { type: "object", properties: { plugin: str("Only this plugin's screens (plugin id)."), format }, additionalProperties: false },
 				run: async (_s, params) => {
@@ -1998,21 +2212,22 @@ export class AgentCore {
 				name: "read_screen",
 				title: "Read a screen",
 				description:
-					"Read one plugin screen: tables with one line per row (pass details: true for each row's inspector details), lists, forms, stats and logs, with times as absolute and relative. It reads your own copy of the screen as it starts (the plugin's default search, filters and sort), never changing what the person sees. Pass view to search, filter or sort it in the same call (list_screens shows each screen's view controls), or view: \"person\" to read exactly what the person's screens show now. Long tables are paged.",
+					"Read one screen: its filters with counts, and its tables as one line per row with each row's id. Narrow it with view (search, filters) instead of reading everything. Pass row to read just one row: its details, notes and history, and where you can act, the actions it allows and its forms' fields. details: true gives every listed row's details, which is long: use it with a view that leaves few rows. It reads your own copy of the screen and never changes what the person sees. Long tables are paged.",
 				risk: "read",
 				params: {
 					type: "object",
 					properties: {
-						plugin: str("Plugin id, from toolbelt_status or list_screens."),
+						plugin: str("Plugin id, from toolbelt_status."),
 						screen: str("Screen id; omit for the plugin's default screen."),
-						format: { type: "string", enum: ["text", "json"], description: "text (default) is compact; json is the plugin's UI tree with the same metadata." },
-						max_rows: int("Rows per table, nested rows included (default 50); 0 lists no rows, only each table's size and columns."),
-						table: str("The table that `offset` pages."),
-						offset: int("First row of `table` to return, counting top-level rows (or the `parent` row's children)."),
-						parent: str("A row id in `table`: page that row's child rows (such as a process's children) with `offset` instead of the table's rows."),
-						details: { type: "boolean", description: "Include each row's inspector details: its notes, history and drawer, and the actions it allows when fewer than the table's (default false). Narrow with table and offset or a view first on long tables." },
+						format: { type: "string", enum: ["text", "json"], description: "text (default) is compact; json is the plugin's UI tree." },
+						max_rows: int("Rows per table (default 50); 0 gives only the filters, counts and columns."),
+						table: str("The table that offset pages."),
+						offset: int("First row of table to return."),
+						parent: str("A row id: page that row's child rows with offset."),
+						row: str("Read only this row: its id, or words from its title. Gives its details, notes and history, its actions and its forms' fields."),
+						details: { type: "boolean", description: "Include every listed row's details (default false). Long: narrow with a view first, or use row for one." },
 						view: VIEW_PARAM,
-						acting: { type: "boolean", description: "Read your acting copy of the screen instead: the one run_action and fill_form act in, with the dialogs you opened and drafts you filled, and the view you gave them (only for plugins agents may act on)." },
+						acting: { type: "boolean", description: "Read your acting copy instead: the one run_action and fill_form act in, with any dialog you opened." },
 					},
 					required: ["plugin"],
 					additionalProperties: false,
@@ -2027,9 +2242,13 @@ export class AgentCore {
 						offset: typeof params.offset === "number" ? Math.max(0, Math.floor(params.offset)) : undefined,
 						details: typeof params.details === "boolean" ? params.details : undefined,
 						parent: typeof params.parent === "string" ? params.parent : undefined,
+						row: typeof params.row === "string" && params.row ? params.row : undefined,
 						// Set by the MCP adapter for resource reads, so paging hints name the URI to read.
 						resource: typeof params._resource === "string" ? params._resource : undefined,
 					});
+					// One row: a one-line header (the screen, and how its name was read).
+					if ("row" in r && r.row !== undefined && params.format !== "json")
+						return { text: [`# ${r.ref.pluginName} › ${r.ref.title} (plugin "${r.ref.plugin}", screen "${r.ref.screen}"), row {id: ${r.row}}${r.view === "acting" ? " in your acting copy" : ""}`, ...(r.names.length ? [`Names read as: ${r.names.join("; ")}.`] : []), r.text].join("\n"), data: { ...r.ref, row: r.row, text: r.text } };
 					const age = r.at ? `rendered ${when(r.at, this.now()).replace(/^.*\((.*)\)$/, "$1")}` : "";
 					const viewLine = r.view === "person"
 						? `The person's view${r.viewState.length ? `, currently showing ${r.viewState.join("; ")}. Rows outside it are not listed.` : " (nothing set beyond the defaults)."}`
@@ -2046,7 +2265,7 @@ export class AgentCore {
 				name: "search_screens",
 				title: "Search all screens",
 				description:
-					"Find lines mentioning every word of a query across all screens agents can read (tasks, updates, notes, settings). Returns matching lines with their plugin, screen and section; read_screen gives the full context. When no line has every word, it returns the closest lines, ignoring word endings. Screens are searched as they start, so rows their default filters hide (such as archived tasks) aren't searched; the result names them and how to read them.",
+					"Find the lines that mention every word of a query, across all screens (tasks, updates, notes, settings) or one plugin's. Returns each hit with its plugin, screen and row id; read_screen with row gives the rest. With no exact hit it returns the closest lines. Rows a screen hides by default (such as archived ones) aren't searched: the result says which, and how to read them.",
 				risk: "read",
 				params: {
 					type: "object",
@@ -2065,7 +2284,7 @@ export class AgentCore {
 						screens.map(async (s) => {
 							try {
 								// The whole screen: search isn't bound by a read's size limit.
-								const r = await this.readScreen(s.plugin, s.screen, { maxRows: 5000, budget: Number.MAX_SAFE_INTEGER, details: true });
+								const r = await this.readScreen(s.plugin, s.screen, { maxRows: 5000, budget: Number.MAX_SAFE_INTEGER, details: true, forSearch: true });
 								if (r.rendered) return r;
 								failed.push({ plugin: s.plugin, screen: s.screen, reason: "it hasn't rendered yet" });
 							} catch (error) {
@@ -2087,27 +2306,32 @@ export class AgentCore {
 						if (hits.length) closest = need;
 					}
 					if (closest !== null) hits.splice(15);
-					// Shown until the text's size limit, at most 40 hits of 3 matched lines each.
+					// Shown until the text's size limit, at most 20 hits of 2 matched lines each.
 					const shown: typeof hits = [];
 					let size = 0;
-					for (const h of hits.slice(0, 40)) {
-						size += h.line.length + h.matched.slice(0, 3).reduce((n, m) => n + m.length + 8, 0) + 80;
-						if (size > TEXT_BUDGET / 2 && shown.length) break;
+					for (const h of hits.slice(0, 20)) {
+						size += h.line.length + h.matched.slice(0, 2).reduce((n, m) => n + m.length + 8, 0) + 80;
+						if (size > SEARCH_BUDGET && shown.length) break;
 						shown.push(h);
 					}
 					const names = new Map(screens.map((s) => [`${s.plugin}/${s.screen}`, `${s.pluginName} › ${s.title}`]));
 					const plural = (n: number) => `${n} screen${n === 1 ? "" : "s"}`;
+					// Several rows fit the words: said first and last, since this is where an agent picks one and changes it.
+					const rowsMatched = shown.filter((h) => /\{id: [^}]*\}/.test(h.line)).length;
 					const lines = shown.length
 						? [
+								...(rowsMatched > 1 && closest === null ? [`${rowsMatched} rows mention "${words.join(" ")}":`] : []),
 								...(closest !== null
 									? [`No line mentions every word of "${words.join(" ")}". Closest lines (${closest === words.length ? "every word, ignoring word endings" : `${closest} of the ${words.length} words, ignoring word endings`}):`]
 									: []),
 								...shown.flatMap((h) => [
 									`- ${names.get(`${h.plugin}/${h.screen}`)}${h.section ? ` › ${h.section}` : ""}: ${h.line}`,
-									...h.matched.slice(0, 3).map((m) => `    ↳ ${m}`),
-									...(h.matched.length > 3 ? [`    ↳ (${h.matched.length - 3} more matching lines; read_screen shows the row)`] : []),
+									...h.matched.slice(0, 2).map((m) => `    ↳ ${m}`),
+									...(h.matched.length > 2 ? [`    ↳ (${h.matched.length - 2} more matching lines; read_screen with row shows them)`] : []),
 								]),
 								...(hits.length > shown.length ? [`(${hits.length - shown.length} more matches; narrow the query or pass plugin)`] : []),
+								// Several rows fit the words: the point where an agent picks one and changes it.
+								...(rowsMatched > 1 ? [`(If the person means one of these ${rowsMatched} rows and their words fit more than one, ask which before changing anything.)`] : []),
 							]
 						: [searched ? `Nothing on ${plural(searched)} mentions "${words.join(" ")}".` : "No screen could be searched."];
 					// Rows the screens' default filters hide weren't searched: say which, and how to read them.
@@ -2130,16 +2354,16 @@ export class AgentCore {
 				name: "show_screen",
 				title: "Show the person a screen",
 				description:
-					"Show the person a plugin screen on every ToolBelt screen they have open (the Mac's window and paired devices), optionally with a view: search, filters, sort and controls, as if they had set them, and optionally with one row selected and its details open. Use it when the person asks you to show them something; to show them a task's (or any row's) details, pass its row id as row. If the row isn't on the screen with that view, nothing changes and the result says which search or filter hides it and the view to pass instead. The first time, their screens ask them to allow it and for how long; the call waits up to a minute for the answer (up to 5 minutes while the person looks at the details). The result says which devices show it and which don't: tell the person about the ones that don't and ask what to do. The person can Restore their previous view.",
+					"Show the person a screen on their ToolBelt screens (the Mac's window and paired devices) when they ask to see something, optionally with a view (search, filters, sort) and one row selected with its details open. The first time, their screens ask them to allow it, and the call waits for the answer. The result says which devices show it. If the row isn't on the screen with that view, nothing changes and the result says what view to pass.",
 				risk: "view",
 				params: {
 					type: "object",
 					properties: {
 						plugin: str("Plugin id."),
 						screen: str("Screen id; omit for the plugin's default screen."),
-						view: { ...VIEW_PARAM, description: "The view to show: the screen's defaults overlaid with these. Omit to show the screen as the person last left it." },
-						row: str("A row to select and scroll to, with its details open (the drawer beside the table, or a sheet on a phone): the row's id as read_screen and search_screens show it in {id: …}. It must be on the screen with the view shown."),
-						open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac if it's closed (only when the person asked for it, or agreed)." },
+						view: { ...VIEW_PARAM, description: "The view to show (as read_screen's view). Omit to show the screen as the person left it." },
+						row: str("A row to select, with its details open: its id as reads show it in {id: …}. It must be on the screen with the view shown."),
+						open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac if it's closed (only when the person agreed)." },
 						format,
 					},
 					required: ["plugin"],
@@ -2150,7 +2374,8 @@ export class AgentCore {
 			{
 				name: "list_plugins",
 				title: "Installed plugins",
-				description: "What's installed: every plugin agents may see, enabled or not, with its version, state, repository, release channel and any update. toolbelt_status is the runtime view (badges, screens).",
+				description:
+					"What's installed, enabled or not: each plugin's version, state, repository, release channel and any update. toolbelt_status is the one to start with.",
 				risk: "read",
 				params: { type: "object", properties: { format }, additionalProperties: false },
 				run: async () => {
@@ -2183,16 +2408,16 @@ export class AgentCore {
 				name: "read_history",
 				title: "Read a plugin's history",
 				description:
-					"What changed in a plugin's data through its screens, newest first: each change (journal entry) with when, who made it (the person, on the Mac or a paired device, or an agent: you, or another), what it was (the action or field, as the screens name it), the rows it touched, how it went, and its records: per row and field, the value before and after (sensitive values masked). Filter by row (its id as read_screen shows it in {id: …}), since (a time, or a span back like \"24h\" or \"7d\") and by: \"me\" (your own changes, in any session), \"person\", \"agents\" or \"anyone\" (default). \"What did you change yesterday?\" is one call: by \"me\", since \"1d\". You can read history but not revert or restore it: the person does that in ToolBelt.",
+					"What changed in a plugin's data, newest first: when, who (the person, you or another agent), which action or field, on which rows, and the values before and after. Filter by row, since (\"24h\", \"7d\", a date) and by (\"me\" for your own changes). \"What did you change today?\" is one call: by \"me\", since \"1d\". Only the person can revert a change, in ToolBelt.",
 				risk: "read",
 				params: {
 					type: "object",
 					properties: {
-						plugin: str("Plugin id, from toolbelt_status or list_screens."),
-						row: str("Only changes to this row: its id, as read_screen shows it in {id: …}."),
-						since: str('Only changes from this time on: an ISO 8601 date or time ("2026-11-30", "2026-11-30T09:00"), a span back from now ("90m", "24h", "7d", "2w"), or epoch milliseconds.'),
-						by: { type: "string", enum: [...HISTORY_BY], description: 'Whose changes: "me" (yours, in any session), "person" (the person, on the Mac or a paired device), "agents" (any agent) or "anyone" (default).' },
-						limit: { type: "integer", minimum: 1, maximum: 100, description: "Changes to return, newest first (default 20, at most 100)." },
+						plugin: str("Plugin id, from toolbelt_status."),
+						row: str("Only changes to this row (its id)."),
+						since: str('Only changes since then: a span back ("90m", "24h", "7d") or a date ("2026-11-30", "2026-11-30T09:00").'),
+						by: { type: "string", enum: [...HISTORY_BY], description: 'Whose changes: "me" (yours), "person", "agents" or "anyone" (default).' },
+						limit: { type: "integer", minimum: 1, maximum: 100, description: "How many, newest first (default 20)." },
 						format,
 					},
 					required: ["plugin"],
@@ -2204,7 +2429,7 @@ export class AgentCore {
 				name: "run_action",
 				title: "Run an action",
 				description:
-					"Run one action a plugin screen offers, as the person would in ToolBelt: a row's action (row, or rows for a bulk action), a toolbar or card button, or a button in a dialog you opened. Only for plugins agents may act on: read_screen lists each action with its id and what it does: (write) changes data, (external, asks) or (destructive, asks) reach outside the plugin or can't be undone. It runs in your acting copy of the screen (read it with read_screen acting: true); view replaces that copy's view, view: \"person\" copies the person's. Actions that only open or change something in your copy run at once; changes ask the person on their ToolBelt screens first, unless they allowed changes in that plugin, and the call waits up to a minute for the answer (up to 5 minutes while the person looks at the details). Destructive, external and confirmed actions ask every time. Don't run changes the person didn't ask for or agree to. If no ToolBelt screen is open, it's refused: ask the person, and pass open_window: true only when they agree. A refused or unanswered approval means nothing changed: after no answer, ask whether to try again; after a refusal, don't ask again unless they ask. The result says what the plugin did, any toast, clipboard text or navigation (none of which reaches the person's screens except toasts of changes), and what changed in your copy.",
+					"Run an action of a screen, as the person would press it: a row's action (pass row, or rows for several), or a toolbar or dialog button. Name the action by its label or id as read_screen lists it. An action whose label ends in … opens a dialog: pass values ({\"<field>\": value}) to fill the dialog and submit it in this call; without values the dialog opens in your acting copy, to fill with fill_form. Pass text to an action that takes text, such as adding a note. Changes ask the person on their ToolBelt screens first and the call waits for the answer; ones marked (asks) ask every time. Run only what the person asked for. A refusal or no answer means nothing changed: say so, and don't retry a refusal. The result says what was done and how the row reads now. Only in plugins you can act in.",
 				risk: "act",
 				annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
 				audits: true,
@@ -2213,15 +2438,16 @@ export class AgentCore {
 					properties: {
 						plugin: str("Plugin id."),
 						screen: str("Screen id; omit for the plugin's default screen."),
-						action: str("The action's id or label, as read_screen lists it (a label shared by a row action and a bulk action is read by row/rows; one the address can't settle is refused with the ids)."),
-						row: str("The row it acts on: the row's id as read_screen shows it in {id: …}."),
-						rows: { type: "array", items: { type: "string" }, minItems: 1, maxItems: BULK_ROWS, description: `Rows for a bulk action (at most ${BULK_ROWS}).` },
+						action: str("The action's label or id, as read_screen lists it."),
+						row: str("The row it acts on: its id, or words from its title."),
+						rows: { type: "array", items: { type: "string" }, minItems: 1, maxItems: BULK_ROWS, description: "Several rows (ids or title words): the action runs on each." },
+						values: { type: "object", minProperties: 1, additionalProperties: FIELD_VALUE, description: 'For an action that opens a dialog (its label ends in …): {"<field label or id>": value}, as fill_form takes them. The dialog is filled and submitted in this call.' },
+						text: str("The text for an action that takes text."),
 						table: str("The table, when row ids repeat across tables."),
-						dialog: str("The dialog the action is in, when it's offered in several places."),
+						dialog: str("The open dialog the action is in, when it's offered in several places."),
 						target: str("One of the action's targets, when it has them."),
-						text: str("What to send with an action that takes text (an input or composer)."),
-						view: { ...VIEW_PARAM, description: 'Replace your acting copy\'s view first: the screen\'s defaults overlaid with this (as read_screen\'s view), or "person" to copy the person\'s current view, to act on a row you found there. Omit to keep the view your copy has.' },
-						open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac to ask for approval if no ToolBelt screen is open (only when the person asked for it, or agreed)." },
+						view: { ...VIEW_PARAM, description: "Rarely needed: replace your acting copy's view first (as read_screen's view)." },
+						open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac to ask for approval if no ToolBelt screen is open (only when the person agreed)." },
 						format,
 					},
 					required: ["plugin", "action"],
@@ -2233,7 +2459,7 @@ export class AgentCore {
 				name: "fill_form",
 				title: "Fill in a form",
 				description:
-					"Set fields of a form on a plugin screen, as the person would type or pick them in ToolBelt: a dialog's form (a draft; its action, run with run_action, makes the change) or a form that saves as it changes, such as a row's drawer (pass row). Only for plugins agents may act on: read_screen lists each fillable form with its id, each field's id and type, and the options of choice fields. Fields and options can be named by id or label. Values are checked before anything is sent. Secret and sensitive fields can't be filled. A draft never asks; a form that saves asks the person on their ToolBelt screens first, unless they allowed changes in that plugin, as run_action does. It works in your acting copy of the screen (view as in run_action). The result says what was set and what changed in your copy.",
+					"Change fields of a row (pass row), or fill an open dialog's form, as the person would type or pick them. values is {\"<field label or id>\": value}: a date as YYYY-MM-DD, an option by its label, true or false for a switch. A tag goes by its own name ({\"Priority\": \"High\"}; null removes it) and leaves the row's other tags as they are. read_screen with row lists a row's fields and what each takes. Changing a row asks the person first, as run_action does; filling a dialog doesn't, until its button is run. Values are checked before anything is sent, and a refusal says what the field takes. Only in plugins you can act in.",
 				risk: "act",
 				annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 				audits: true,
@@ -2242,19 +2468,14 @@ export class AgentCore {
 					properties: {
 						plugin: str("Plugin id."),
 						screen: str("Screen id; omit for the plugin's default screen."),
-						form: str("The form's id or title, as read_screen shows it."),
-						values: {
-							type: "object",
-							minProperties: 1,
-							additionalProperties: { anyOf: [{ type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" }, { type: "array" }] },
-							description: 'Field id or label → value: text; an option\'s value or label; true/false (or "on"/"off") for a switch; minutes for a duration; a list (or "Key: value, Flag" text) for tags.',
-						},
-						row: str("The row whose drawer holds the form: its id as read_screen shows it in {id: …}."),
-						view: { ...VIEW_PARAM, description: 'Replace your acting copy\'s view first, as in run_action ("person" copies the person\'s current view).' },
-						open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac to ask for approval if no ToolBelt screen is open (only when the person asked for it, or agreed)." },
+						row: str("The row to change: its id, or words from its title. Omit to fill the open dialog."),
+						values: { type: "object", minProperties: 1, additionalProperties: FIELD_VALUE, description: 'Field label or id → value: text; a date as YYYY-MM-DD (or YYYY-MM-DDTHH:MM); an option by label; true or false for a switch; minutes for a duration; a tag by its name ({"Priority": "High"}, null removes it).' },
+						form: str("The form's id, when a row or dialog has several with the same fields. Usually omitted."),
+						view: { ...VIEW_PARAM, description: "Rarely needed: replace your acting copy's view first (as read_screen's view)." },
+						open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac to ask for approval if no ToolBelt screen is open (only when the person agreed)." },
 						format,
 					},
-					required: ["plugin", "form", "values"],
+					required: ["plugin", "values"],
 					additionalProperties: false,
 				},
 				run: async (session, params, hooks) => this.act(session, "fill_form", params, (audit) => this.fillForm(session, params, hooks, audit)),
