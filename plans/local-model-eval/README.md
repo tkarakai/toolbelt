@@ -295,3 +295,124 @@ strictly comparable. Timings are.
 - **The one miss** was the archived task again: the model read the archived tasks and still
   described one as in the inbox.
 - **Run folder:** `results/v3-model-api`. Summary: `summaries/v4-model-api.json`.
+
+## Fifth evaluation: changing things, in few calls and few words
+
+The earlier evaluations only asked questions. This one asks for changes too (settle a task, add a
+note, a new task, a label, a due date, watch, schedule, two rows at once, something ambiguous,
+something the person declines), sends some questions as voice does, and holds one 20-turn
+conversation. Qwen3.8-27B-4bit on oMLX, thinking off, through the plugin's Direct agent, 32k
+context. Changes are graded by what the screen shows afterwards.
+
+### Where the time went
+
+A change took the model 8 to 10 calls and 20 to 100 seconds:
+
+- **Finding the row.** It read the whole screen for a row's id: 14k characters, most of it the
+  choices of the "related task" fields, which listed all 38 tasks seven times per row.
+- **Dialogs.** New task and Watch were four calls each: open, read the screen for the fields,
+  fill, submit. Each wrote 40 to 80 tokens of JSON at 30 tokens a second.
+- **Narration.** "I'll now open the dialog…" before each call: half of the tokens it wrote.
+- **Refusals.** 14 refused calls in 18 conversations: a label two actions share, a dialog named by
+  its title, a tag set by its name, a view passed while acting.
+- **Checking.** A read of the screen after each change to see that it took.
+
+The model reads some 350 tokens a second and writes some 30, and every request has a fixed
+second or two. So the cost of a turn is the number of requests and the words written, and a long
+read is cheap by comparison only when it happens once.
+
+### What changed
+
+In ToolBelt: a row named by words from its title, `run_action` with `values` (a dialog in one
+call), `fill_form` that finds its form and merges tags, `read_screen` with `row`, shorter choice
+lists and search results, actions listed with what they do, names accepted as reads print them,
+one approval for several rows, and shorter instructions and tool descriptions (16.0k to 13.0k
+characters). In the plugin: a system prompt that asks for no words between calls, few calls and
+short answers; reads of different rows are all kept (a bug: reading a second row dropped the
+first, and the model read them in turns to its step limit); a repeated read isn't sent; an
+answer that keeps repeating a call is stopped with a plain reply; summaries keep figures and name
+rows by title.
+
+### Results
+
+The 18 new cases, before and after:
+
+| | Passed | Median per answer | Calls per answer | Tokens written | Refused calls |
+|---|---|---|---|---|---|
+| Before (host 0.20.0, plugin 0.6.1), once each | 14/18 | 33.6 s (p90 56 s) | 3.8 | 336 | 14 |
+| After, twice each | 35/36 | 9.3 s (p90 13 s) | 2.5 | 159 | 6 |
+
+| Change | Before | After |
+|---|---|---|
+| Add a note to a task | 35 s, 10 calls | 6 s, 3 calls |
+| Set a label | 30 s | 4 s |
+| New task with a date and a label | 28 s, 8 calls | 11 s, 4 calls |
+| Watch a task, waiting on someone | 100 s, no answer | 22 s |
+| Settle two tasks | 54 s | 14 s |
+| A spoken follow-up question | 41 s | 5 s |
+
+All 41 quick cases twice (82 conversations, 90 answers): 81 passed. Median 9.5 s per answer,
+p90 14.1 s, 2.7 calls and 187 tokens written per answer. The miss, in both runs: "mark the budget
+task as done" with two budget tasks, where the model settled one of them instead of asking.
+
+The 20-turn conversation: 140 s for 20 answers, most of them 3 to 6 s. With the first build its
+context reached 24k at turn 16, a summary ran while the person waited (36 s), and afterwards the
+model changed the wrong row from an id it remembered and gave a wrong figure. With leaner reads
+the context grows more slowly; the summary runs at half the context while nobody waits (28 s,
+after turn 10), and after it the right row is changed and the figures are right.
+
+In one run of the long conversation the model changed a task that resembled the one named: it
+had the id of a task "waiting on the Security team" in mind and used it for "the security
+questionnaire". The plugin's prompt now asks it to name a row by the person's words, which
+ToolBelt resolves (and refuses when they fit several rows); `act-near-miss` is that case.
+
+- **Run folders:** `results/b1-actions` (before), `results/h5-all` and `results/n2` (after),
+  `results/h2-workday`, `results/h3-workday` and `results/h5-workday`, `results/t06`, `t02` and
+  `t00` (temperatures).
+
+### Model settings
+
+Tried on the eight least stable cases, four times each (32 conversations per setting), with the
+finished host and plugin:
+
+| Temperature | Passed | Refused calls | Tokens written per answer | Median per answer |
+|---|---|---|---|---|
+| 0.6 (the model's setting in oMLX) | 29/32 | 18 | 216 | 10.6 s |
+| 0.2 | 30/32 | 10 | 191 | 10.5 s |
+| 0 | 32/32 | 8 | 181 | 10.8 s |
+
+A lower temperature makes the model's calls more often right the first time, at the same speed.
+The plugin now sends `temperature: 0` to a server on this Mac when thinking is off (the person's
+extra request fields replace it), so nothing needs changing in oMLX. At 0 the four repeats of a
+case are nearly the same conversation, so read 32/32 as eight cases, not 32 samples.
+
+Speculative decoding (oMLX's DFlash, with the `incoai/Qwen3.8-27B-DFlash2` draft) was tried as a
+profile served beside the model (`bun src/profile.ts set Qwen3.8-27B-4bit toolbelt-dflash
+'{"dflash_enabled":true,"dflash_draft_model":"incoai/Qwen3.8-27B-DFlash2"}'`, then requests to
+`Qwen3.8-27B-4bit:toolbelt-dflash`). Five requests of prose and five of tool calls each, model,
+profile, model again:
+
+| | Prose, tokens/s | Tool calls, tokens/s |
+|---|---|---|
+| Model | 39 | 85 |
+| DFlash profile | 36 | 69 |
+| Model again | 35 | 68 |
+
+No gain: the differences are the Mac warming up over the minutes. The profile was removed, and
+oMLX is as it was. Writing speed also falls as the context grows (about 80 tokens/s at 1.6k
+tokens of context, 48 at 6k), which is one more reason for short reads.
+
+Thinking stays off, as in the earlier evaluations. Context stays at 32k: with the leaner reads a
+20-turn conversation reaches about 17k, and a larger window would only move the summary later.
+
+### What's left
+
+- **Ambiguity.** When words fit two rows and the model has their ids from a search, it can still
+  pick one: asked to finish "the budget task" with two budget tasks, it asked which in half the
+  runs at temperature 0.6 and settled one of them at 0. ToolBelt refuses ambiguous words, but
+  not an id, and neither ToolBelt nor the plugin can tell that an id is a guess. The approval
+  names the row, so the person can still say no.
+- **The first call.** Half of the first answers start with `toolbelt_status` to learn which
+  plugin has what. About two seconds.
+- **Field names in dialogs.** "Title" for a field called Name costs a refused call. The refusal
+  lists the fields and the next call is right.

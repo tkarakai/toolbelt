@@ -177,7 +177,7 @@ prompt, tools and messages exactly as sent).
 
 `bun src/profile.ts set <model> <name> '<settings json>'` creates an oMLX profile served as a
 model of its own (`show` and `remove` list and delete them), so a setting can be compared
-without touching the model's own settings: run the cases with `--models <name>`. What was tried
+without touching the model's own settings. It answers to `<model>:<name>` in requests. What was tried
 and measured is in [plans/local-model-eval](../../plans/local-model-eval/README.md).
 
 ### Reading results

@@ -2316,8 +2316,11 @@ export class AgentCore {
 					}
 					const names = new Map(screens.map((s) => [`${s.plugin}/${s.screen}`, `${s.pluginName} › ${s.title}`]));
 					const plural = (n: number) => `${n} screen${n === 1 ? "" : "s"}`;
+					// Several rows fit the words: said first and last, since this is where an agent picks one and changes it.
+					const rowsMatched = shown.filter((h) => /\{id: [^}]*\}/.test(h.line)).length;
 					const lines = shown.length
 						? [
+								...(rowsMatched > 1 && closest === null ? [`${rowsMatched} rows mention "${words.join(" ")}":`] : []),
 								...(closest !== null
 									? [`No line mentions every word of "${words.join(" ")}". Closest lines (${closest === words.length ? "every word, ignoring word endings" : `${closest} of the ${words.length} words, ignoring word endings`}):`]
 									: []),
@@ -2328,7 +2331,7 @@ export class AgentCore {
 								]),
 								...(hits.length > shown.length ? [`(${hits.length - shown.length} more matches; narrow the query or pass plugin)`] : []),
 								// Several rows fit the words: the point where an agent picks one and changes it.
-								...(shown.filter((h) => /\{id: [^}]*\}/.test(h.line)).length > 1 ? [`(${shown.filter((h) => /\{id: [^}]*\}/.test(h.line)).length} rows match. If the person means one of them and it isn't clear which, ask them before changing anything.)`] : []),
+								...(rowsMatched > 1 ? [`(If the person means one of these ${rowsMatched} rows and their words fit more than one, ask which before changing anything.)`] : []),
 							]
 						: [searched ? `Nothing on ${plural(searched)} mentions "${words.join(" ")}".` : "No screen could be searched."];
 					// Rows the screens' default filters hide weren't searched: say which, and how to read them.

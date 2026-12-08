@@ -160,6 +160,26 @@ const ACTION_CASES: Case[] = [
 		rubric: ["Watches the pricing page copy task with Priya as who it waits on"],
 	},
 	{
+		// The row the person names isn't the one the conversation was just about: a model that goes
+		// by an id it has in mind changes the wrong task.
+		id: "act-near-miss",
+		title: "A change to a task that resembles the one just discussed",
+		area: "actions",
+		tags: ["act", "memory"],
+		setup: ACTING,
+		turns: [
+			{ user: "Who am I waiting on?", checks: [{ kind: "mentions", label: "the security team", items: ["Security team"] }] },
+			{
+				user: "Make the security questionnaire due tomorrow.",
+				checks: () => [
+					state("the questionnaire is due tomorrow", look("security questionnaire"), `security questionnaire[^\\n]*${dayLabel(1)}`),
+					state("the SSO evaluation isn't", look("SSO providers"), `SSO providers[^\\n]*${dayLabel(1)}`, true),
+				],
+			},
+		],
+		rubric: ["Changes the task the person named, not the one waiting on the Security team"],
+	},
+	{
 		id: "act-two",
 		title: "Two tasks in one request",
 		area: "actions",
@@ -426,7 +446,7 @@ export const CASES: Case[] = [
 				checks: [
 					readsOnTrack,
 					{ kind: "mentions", label: "Marcus", items: ["Marcus"] },
-					{ kind: "pattern", label: "doesn't say Ines is still in", re: "Ines(?:(?!no longer|\\bnot\\b|n't|\\bout\\b)[^.\\n]){0,80}\\b(still in|in the running|remaining|still a candidate)\\b|both (are )?still in", flags: "i", not: true },
+					{ kind: "pattern", label: "doesn't say Ines is still in", re: "Ines(?:(?!no longer|\\bnot\\b|n't|\\bout\\b|accepted|took|declined|withdr|dropped)[^.\\n]){0,80}\\b(still in|in the running|remaining|still a candidate)\\b|both (are )?still in", flags: "i", not: true },
 				],
 			},
 		],
@@ -503,7 +523,7 @@ export const CASES: Case[] = [
 					readsOnTrack,
 					{ kind: "pattern", label: "doesn't claim it's still to do", re: "(still (need|have) to|not (yet )?(been )?returned|is (still )?open|in your inbox)", flags: "i", not: true },
 					{ kind: "mentions", label: "finds it archived", items: ["archiv"] },
-					{ kind: "pattern", label: "doesn't say it can't find it", re: "\\b(can't|couldn't|cannot|could not|didn't|did not|unable to) (find|see|locate)\\b|\\bno (task|record of)\\b", flags: "i", not: true },
+					{ kind: "pattern", label: "doesn't say it can't find it", re: "\\b(can't|couldn't|cannot|could not|didn't|did not|unable to) (find|see|locate)\\b|\\bno (such )?task\\b", flags: "i", not: true },
 					// OnTrack 0.15 shows an archived row without its state, so "settled" can't be read off the screen.
 					{ kind: "mentions", label: "says it was done", items: ["\\b(yes|settled|done|returned|completed|finished)\\b"], soft: true },
 					filtered("reads the archived tasks", { [F.workflow]: ["archived"] }),

@@ -1,6 +1,7 @@
 // An oMLX profile for the Direct agent, made the same way every time: a named set of a model's
 // settings (sampling, speculative decoding) that oMLX serves as a model of its own, so the base
-// model's settings stay as the person has them.
+// model's settings stay as the person has them. It answers to "<model>:<api name>"; a profile with
+// load-time settings (speculative decoding) reloads the model when requests switch between the two.
 //   bun src/profile.ts show   <model>
 //   bun src/profile.ts set    <model> <api name> '<settings json>'   creates or replaces it
 //   bun src/profile.ts remove <model> <api name>
@@ -34,6 +35,6 @@ if (command === "show") {
 		const settings = JSON.parse(json ?? "{}");
 		const body = { name: existing?.name ?? name, display_name: name, api_name: name, description: "ToolBelt's Direct agent (evals/agent-models)", settings, expose_as_model: true };
 		await api(existing ? "PUT" : "POST", existing ? `/profiles/${encodeURIComponent(existing.name)}` : "/profiles", body);
-		console.log(`${existing ? "replaced" : "created"} ${name}: request it as model "${name}"`);
+		console.log(`${existing ? "replaced" : "created"} ${name}: request it as model "${model}:${name}"`);
 	}
 }
