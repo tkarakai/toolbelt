@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.22.0 — 2026-12-08
 - **Choose a color for each plugin.** In a plugin's details in Settings → Plugins, pick one of the theme's colors. Its icon then shows in that color everywhere the plugin appears: a filled tile in the popover's tool row and lines, Settings, Agent Access and History, and colored strokes in the sidebar.
 - **The popover works fully from the keyboard.** Tab and ⇧Tab go round the header's buttons, the list, an open line's buttons and the tool row (now reachable with Tab, ←/→ moving along it), wrapping at either end. A line is highlighted only while the list has focus, so you can always tell where the keyboard is; every other control shows the same focus ring. ↑/↓ from any control bring you back to the list. In the list, Home/End jump to the first or last line, Space opens or closes a line, and each group's "+N more" can be reached and opened with ↵.
 - The popover's Available updates panel is no longer cut off at the left edge.
