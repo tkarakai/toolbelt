@@ -8,7 +8,7 @@ import { Button } from "./components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
 import { SettingsGroup } from "./components/settings-layout";
-import { Icon } from "./lib/icon";
+import { PluginTile } from "./lib/plugin-icon";
 import { cn } from "./lib/utils";
 import { pillClass, textClass } from "./renderer/colors";
 import { agentAudit, agentsRequest, useAgents } from "./lib/store";
@@ -293,9 +293,7 @@ function PluginAccessGroup({ plugins }: { plugins: AgentPlugin[] }) {
 				<div key={p.id} className="px-5 py-3">
 					<div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)_9rem]">
 						<div className="flex min-w-0 items-center gap-3">
-							<div className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted/40">
-								<Icon name={p.icon} className="size-4" />
-							</div>
+							<PluginTile plugin={p.id} icon={p.icon} plain="bg-muted/40" className="size-8 rounded-lg" iconClassName="size-4" />
 							<div className="min-w-0">
 								<h3 className="truncate text-sm font-medium">{p.name}</h3>
 								<p className="truncate text-xs text-muted-foreground sm:hidden">{PLUGIN_TEXT(p)}</p>

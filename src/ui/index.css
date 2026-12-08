@@ -449,6 +449,19 @@ html:not([data-input-modality="keyboard"]) :focus-visible:not(input:not([type="c
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ring) 18%, transparent), 0 10px 24px #0002;
 }
 
+/* Drawer sections (a pane's titled cards, a row's details): a soft rule, faded at both ends,
+   centered in the room above each section that follows other content in the drawer. Closed
+   collapsible sections in a run sit closer, each one line of a list. This owns the gap: the
+   container's `space-y` and margins step aside. */
+[data-drawer-body] > :has(+ [data-drawer-section]) { margin-block-end: 0 !important; }
+[data-drawer-body] > * + [data-drawer-section] { position: relative; padding-top: 1.75rem; }
+[data-drawer-section][data-collapsible] + [data-drawer-section][data-collapsible] { padding-top: 1rem; }
+[data-drawer-body] > * + [data-drawer-section]::before {
+  content: ""; position: absolute; top: 0.875rem; left: 8%; right: 8%; height: 1px; pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
+}
+[data-drawer-section][data-collapsible] + [data-drawer-section][data-collapsible]::before { top: 0.5rem; }
+
 /* Tab strips retain trackpad, touch and wheel scrolling without scrollbar chrome. */
 .tab-viewport { scrollbar-width: none; overscroll-behavior-y: none; touch-action: pan-x pinch-zoom; }
 .tab-viewport::-webkit-scrollbar { display: none; }

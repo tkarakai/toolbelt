@@ -2856,7 +2856,7 @@ export function ReadOnlyDetails({ details, surface }: { details: ApprovalDetails
 							</InDialog.Provider>
 						) : content.row.pane ? (
 							<PaneRow.Provider value={content.row.id}>
-								<div data-read-only-details className="min-h-0 flex-1 space-y-5 overflow-auto px-4 pt-3 pb-8">{body(content.row.pane)}</div>
+								<div data-read-only-details data-drawer-body className="min-h-0 flex-1 space-y-5 overflow-auto px-4 pt-3 pb-8">{body(content.row.pane)}</div>
 							</PaneRow.Provider>
 						) : (
 							<div data-read-only-details className="flex min-h-0 flex-1 flex-col">
@@ -2986,7 +2986,7 @@ function RowDetails({ row, actions, enter, sheet, run }: { row: Row; actions: Ac
 				)}
 			</DrawerHeader>
 			<div className="relative flex min-h-0 flex-1 flex-col">
-			<div className={cn("min-h-0 flex-1 space-y-4 overflow-auto px-4 pt-4", !dock ? "pb-4" : sheet ? "pb-4" : DOCK_ROOM)}>
+			<div data-drawer-body className={cn("min-h-0 flex-1 space-y-4 overflow-auto px-4 pt-4", !dock ? "pb-4" : sheet ? "pb-4" : DOCK_ROOM)}>
 				{row.stats && row.stats.length > 0 && (
 					<div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(3, row.stats.length)}, minmax(0, 1fr))` }}>
 						{row.stats.map((s) => (
@@ -2995,8 +2995,8 @@ function RowDetails({ row, actions, enter, sheet, run }: { row: Row; actions: Ac
 					</div>
 				)}
 				{detailSections(row.details ?? []).map((s, i) => (
-					<section key={s.title ?? i} className="space-y-1.5">
-						{s.title && <h3 className="px-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{s.title}</h3>}
+					<section key={s.title ?? i} data-drawer-section className="space-y-2">
+						{s.title && <h3 className={cn("px-1", DRAWER_SECTION_TITLE)}>{s.title}</h3>}
 						<dl className="divide-y overflow-hidden rounded-lg border bg-background">
 							{s.items.map((d) => (
 								<DetailRow key={d.label + (d.actionRow ?? "") + (d.target ?? "")} d={d} run={(a) => run(a, { row: d.actionRow ?? row.id, ...(d.target !== undefined ? { target: d.target } : {}) })} />
@@ -3028,7 +3028,7 @@ function RowPane({ row, pane, actions, enter, sheet, run, emit }: { row: Row; pa
 	const dock = actions.length > 0;
 	return (
 		<div className="relative flex min-h-0 flex-1 flex-col">
-			<div data-pane className={cn("min-h-0 flex-1 space-y-5 overflow-auto px-4 pt-3", !dock ? "pb-8" : sheet ? "pb-6" : DOCK_ROOM)}>
+			<div data-pane data-drawer-body className={cn("min-h-0 flex-1 space-y-5 overflow-auto px-4 pt-3", !dock ? "pb-8" : sheet ? "pb-6" : DOCK_ROOM)}>
 				<PaneRow.Provider value={row.id}>
 					{/* The drawer's lists choose within the drawer: hovering or picking one of their
 					    items must not replace the table's selected row, which would close the drawer.
@@ -3683,8 +3683,9 @@ function InlineForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emi
 					);
 				if (!f.label || (f.type === "text" && f.heading))
 					return (
-						// A label-less field with `indent` (a description under the heading) is set in beside a dim rule.
-						<div key={f.id} data-pane-id={f.id} className={cn("col-span-2 min-w-0", f.type === "text" && f.heading ? "mb-1.5" : "mt-1.5", f.indent && !(f.type === "text" && f.heading) && "mt-0 mb-3 ml-0.5 border-l-2 border-border/80 pl-3")}>
+						// A label-less field with `indent` (a description under the heading) is set in beside a dim
+						// rule, except Markdown, whose box (a composer's) already sets it apart.
+						<div key={f.id} data-pane-id={f.id} className={cn("col-span-2 min-w-0", f.type === "text" && f.heading ? "mb-1.5" : "mt-1.5", f.indent && !(f.type === "text" && f.heading) && (f.type === "textarea" && f.markdown ? "mt-0 mb-3" : "mt-0 mb-3 ml-0.5 border-l-2 border-border/80 pl-3"))}>
 							{/* `note`: a small pill above the heading (an id), like a cell's `prefix`. */}
 							{f.type === "text" && f.heading && f.note && <div className="mb-1 flex select-text"><TagPill tag={{ text: f.note }} /></div>}
 							{control}
@@ -4077,6 +4078,9 @@ function DescriptionAt({ text, at }: { text?: string; at: number }) {
 	);
 }
 
+/** A drawer section's title (a pane's titled card, a row's details): large enough to find at a glance. */
+const DRAWER_SECTION_TITLE = "text-sm font-semibold tracking-[-0.005em] text-foreground";
+
 function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit: Emit }) {
 	const { run, dialog } = useConfirm(emit);
 	const paneRow = useContext(PaneRow);
@@ -4112,7 +4116,7 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 		) : (
 			children
 		);
-		const titleClass = "shrink-0 text-[11px] font-medium tracking-wide text-muted-foreground uppercase";
+		const titleClass = cn("shrink-0", DRAWER_SECTION_TITLE);
 		// What the section adds up to, right-aligned against its actions: the bar, then the words.
 		const summary = (node.description || node.descriptionAt !== undefined || node.segments?.length) && (
 			<span className="ml-auto flex min-w-0 items-center justify-end gap-2 pl-3">
@@ -4125,15 +4129,16 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 			</span>
 		);
 		const pinned = node.pinned?.length ? (
-			<div data-section-pinned className={cn("flex flex-col gap-2", collapsible && "pt-2")}>
+			// Under a collapsible title, it starts where the title's text does (past the chevron: 12 px and a 6 px gap).
+			<div data-section-pinned className={cn("flex flex-col gap-2", collapsible && "pt-2 pl-[1.125rem]")}>
 				{node.pinned.map((c, i) => (
 					<Render key={(c as { id?: string }).id ?? `${c.type}${i}`} node={c} emit={emit} />
 				))}
 			</div>
 		) : null;
 		return (
-			// Collapsible sections in a row sit closer together: closed, each is one line of a list.
-			<section className={cn(RAIL_IN_SECTION, !collapsible && "space-y-2", collapsible && "has-[+section[data-collapsible]]:!mb-2")} data-collapsible={collapsible || undefined} data-pane-id={node.id}>
+			// Spacing and the rule between neighbouring sections: index.css, `[data-drawer-section]`.
+			<section className={cn(RAIL_IN_SECTION, !collapsible && "space-y-2")} data-drawer-section data-collapsible={collapsible || undefined} data-pane-id={node.id}>
 				{!!(node.title || node.actions?.length) && (
 					<div className="flex min-h-7 items-center gap-2">
 						{collapsible ? (
