@@ -260,7 +260,7 @@ manager.subscribe((state) => broadcast("pluginManagerState", state));
 
 // A pretend update, to design the Updates card and dialog: a newer release is "available";
 // Update runs through the phases on a timer. GET /update?phase=failed (downloading, verifying,
-// installing, relaunching, idle) or /update?available=0 sets the state directly.
+// installing, relaunching, idle), /update?available=0 or /update?updatedFrom=0.0.9 sets the state directly.
 const release = {
   version: "0.2.0",
   notes:
@@ -269,6 +269,7 @@ const release = {
   dmg: "",
   size: 34_600_000,
   sha256: null,
+  commit: "3f9c2d1e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",
   published: Date.now() - 2 * 86_400_000,
 };
 let update: UpdateState = {
@@ -284,6 +285,7 @@ let update: UpdateState = {
   available: release,
   phase: { kind: "idle" },
   appPath: "/Applications/Toolbelt.app",
+  updatedFrom: null,
 };
 let sim: ReturnType<typeof setInterval> | null = null;
 const setUpdate = (u: Partial<UpdateState>) =>
@@ -455,6 +457,8 @@ function updateRoute(url: URL): Response {
       version: q.get("available") === "0" ? release.version : "0.1.0",
     });
   if (q.has("error")) setUpdate({ lastError: q.get("error") || null });
+  // /update?updatedFrom=0.0.9 stands in for the first launch after an upgrade (its toast).
+  if (q.has("updatedFrom")) setUpdate({ updatedFrom: q.get("updatedFrom") || null });
   if (q.has("recovery")) {
     const kind = q.get("recovery") as "quota" | "throttled" | "missing" | "network" | "service";
     const message = kind === "quota" ? "GitHub’s request quota is exhausted." : kind === "throttled" ? "GitHub is temporarily slowing requests." : kind === "missing" ? "No public release was found for this channel." : kind === "network" ? "Couldn’t connect to GitHub. Check your connection and try again." : "GitHub’s release service is having trouble.";
@@ -560,6 +564,7 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
     return true;
   },
   dismissUpdate: () => (setPhase({ kind: "idle" }), true),
+  acknowledgeUpdated: () => (setUpdate({ updatedFrom: null }), true),
 };
 
 const server = startRemoteServer({

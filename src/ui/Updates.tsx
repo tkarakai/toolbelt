@@ -52,7 +52,7 @@ function simulate(kind: string) {
   simulatedKind = kind;
   if (kind === "off") simulated = null;
   else {
-    const release = {version:"99.0.0",notes:"## Preview release\n\nSample improvements for reviewing the update experience.",page:"https://github.com/tkarakai/toolbelt/releases",dmg:"",size:48*1048576,sha256:null,published:Date.now()};
+    const release = {version:"99.0.0",notes:"## Preview release\n\nSample improvements for reviewing the update experience.",page:"https://github.com/tkarakai/toolbelt/releases",dmg:"",size:48*1048576,sha256:null,commit:"3f9c2d1e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",published:Date.now()};
     const checkFailed = kind === "check-failed" || kind === "check-failed-cached";
     simulated = {...current, enabled:true, available:kind === "check-failed" || kind === "up-to-date" ? null : release, latest:kind === "check-failed" || kind === "up-to-date" ? null : release, checking:false, lastError:checkFailed ? "GitHub’s request quota is exhausted." : null,
       failure:checkFailed ? {at:Date.now(),kind:"quota", message:"GitHub’s request quota is exhausted.", status:403, detail:"API rate limit exceeded", retryAt:Date.now()+12*60000} : undefined,
@@ -61,7 +61,7 @@ function simulate(kind: string) {
   }
   local.forEach(l => l());
 }
-function updateAction(action: "installUpdate"|"cancelUpdate"|"dismissUpdate"|"checkForUpdates") {
+function updateAction(action: "installUpdate"|"cancelUpdate"|"dismissUpdate"|"checkForUpdates"|"acknowledgeUpdated") {
   if (simulated) { simulate(action === "checkForUpdates" ? simulatedKind : action === "installUpdate" ? "downloading" : "idle"); return; }
   void rpc.request[action]({});
 }
@@ -94,6 +94,22 @@ export function useUpdateState(): UpdateState | null {
     return () => void local.delete(l);
   }, []);
   return simulated ?? current;
+}
+
+/** The first window after an upgrade says which version is now running, once per launch. */
+export function UpdatedToast() {
+  const s = useUpdateState();
+  const from = s?.updatedFrom;
+  useEffect(() => {
+    if (!s || !from) return;
+    const notes = s.latest?.version === s.version ? s.latest.page : null;
+    toast.success(`ToolBelt was updated to ${s.version}`, {
+      description: `Previously version ${from}.`,
+      action: notes ? { label: "What’s new", onClick: () => openUrl(notes) } : undefined,
+    });
+    updateAction("acknowledgeUpdated");
+  }, [from]);
+  return null;
 }
 
 /** The newer version, if there is one. */
@@ -250,7 +266,7 @@ export function UpdateDialog({ s }: { s: UpdateState }) {
               <div className="flex items-center gap-2">
                 <Pill>Version {s.version} ({buildInfo.commit})</Pill>
                 <ArrowRight className="size-3.5" />
-                <Pill current>v{r?.version ?? "?"}</Pill>
+                <Pill current>v{r?.version ?? "?"}{r?.commit ? ` (${r.commit.slice(0, 7)})` : ""}</Pill>
               </div>
             </DialogDescription>
           </div>

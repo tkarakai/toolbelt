@@ -5,6 +5,7 @@ import "./lib/scroll-activity";
 import App from "./App";
 import Popover from "./Popover";
 import { Toaster } from "@/components/ui/sonner";
+import { UpdatedToast } from "./Updates";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setTheme } from "@/lib/theme";
 import { useSettings } from "@/lib/store";
@@ -50,6 +51,7 @@ createRoot(document.getElementById("root")!).render(
 			{isPopover ? <Popover /> : <App />}
 			{/* On a phone, toasts span the width just above the bottom tab bar. */}
 			{!isPopover && <Toaster position="bottom-right" mobileOffset={{ bottom: "calc(var(--mobile-tab-bar, env(safe-area-inset-bottom)) + 12px)", left: 12, right: 12 }} />}
+			{!remoteClient && !isPopover && <UpdatedToast />}
 			{!inApp && <ConnectionBanner />}
 			{!inApp && !isPopover && <InstallCard />}
 			{remoteClient && <BadgeSync />}

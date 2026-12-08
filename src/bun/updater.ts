@@ -39,6 +39,8 @@ export type Release = {
   dmg: string;
   size: number;
   sha256: string | null;
+  /** The release's full source commit SHA, when the release records one. */
+  commit: string | null;
   /** ms since the epoch */
   published: number | null;
 };
@@ -75,6 +77,8 @@ export type UpdateState = {
   phase: Phase;
   /** The bundle an update would replace. */
   appPath: string | null;
+  /** The version that ran before this one, when this launch is the first after an upgrade. */
+  updatedFrom: string | null;
 };
 
 export const isBusy = (p: Phase) =>
@@ -98,6 +102,7 @@ export function releaseNotes(body: string | null | undefined): string {
 export function parseRelease(json: unknown): Release {
   const r = json as {
     tag_name?: unknown;
+    target_commitish?: unknown;
     body?: unknown;
     html_url?: unknown;
     published_at?: unknown;
@@ -134,6 +139,8 @@ export function parseRelease(json: unknown): Release {
     dmg: dmg.browser_download_url,
     size: typeof dmg.size === "number" ? dmg.size : 0,
     sha256: digest,
+    // Releases created from an exact source commit record it here; older ones name a branch.
+    commit: typeof r.target_commitish === "string" && /^[0-9a-f]{40}$/.test(r.target_commitish) ? r.target_commitish : null,
     published: Number.isFinite(published) ? published : null,
   };
 }
@@ -183,6 +190,8 @@ export type Persisted = {
   latest?: Release | null;
   failure?: GitHubFailure;
   feed?: string;
+  /** The version of the last launch, to notice the first launch after an upgrade. */
+  ranVersion?: string;
 };
 
 /** Runs a command; resolves with its output, rejects with an UpdateError on a non-zero exit. */
@@ -248,6 +257,7 @@ export class Updater {
   private available: Release | null = null;
   private lastError: string | null = null;
   private phase: Phase = { kind: "idle" };
+  private updatedFrom: string | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private abort: AbortController | null = null;
   private mounted: string | null = null;
@@ -284,7 +294,8 @@ export class Updater {
       if (p.feed === this.o.feed && p.latest) {
         // Validate persisted metadata before exposing it to installation.
         const r = p.latest;
-        if (typeof r.version === "string" && typeof r.dmg === "string" && typeof r.page === "string" && typeof r.notes === "string" && Number.isFinite(r.size) && r.size >= 0 && (r.sha256 === null || (typeof r.sha256 === "string" && /^[a-f0-9]{64}$/.test(r.sha256))) && (r.published === null || Number.isFinite(r.published))) {
+        if (typeof r.version === "string" && typeof r.dmg === "string" && typeof r.page === "string" && typeof r.notes === "string" && Number.isFinite(r.size) && r.size >= 0 && (r.sha256 === null || (typeof r.sha256 === "string" && /^[a-f0-9]{64}$/.test(r.sha256))) && (r.commit == null || (typeof r.commit === "string" && /^[0-9a-f]{40}$/.test(r.commit))) && (r.published === null || Number.isFinite(r.published))) {
+          r.commit ??= null;
           const available = isNewer(r.version, this.o.version) ? r : null;
           this.latest = r;
           this.available = available;
@@ -294,7 +305,12 @@ export class Updater {
         typeof p.lastChecked === "number" ? p.lastChecked : null;
       this.lastAttempt =
         typeof p.lastAttempt === "number" ? p.lastAttempt : null;
-    } catch {}
+      if (this.enabled && typeof p.ranVersion === "string" && /^\d+\.\d+\.\d+/.test(p.ranVersion) && isNewer(this.o.version, p.ranVersion))
+        this.updatedFrom = p.ranVersion;
+      if (p.ranVersion !== this.o.version) this.persist();
+    } catch {
+      this.persist();
+    }
   }
 
   state(): UpdateState {
@@ -313,6 +329,7 @@ export class Updater {
       available: this.available,
       phase: this.phase,
       appPath: this.o.appPath,
+      updatedFrom: this.updatedFrom,
     };
   }
 
@@ -331,6 +348,7 @@ export class Updater {
           latest: this.latest,
           feed: this.o.feed,
           failure: this.failure,
+          ranVersion: this.o.version,
         } satisfies Persisted) + "\n",
       );
     } catch {}
@@ -401,6 +419,13 @@ export class Updater {
   dismiss() {
     if (isBusy(this.phase)) return;
     this.phase = { kind: "idle" };
+    this.changed();
+  }
+
+  /** The window has announced the upgrade; later windows of this launch don't repeat it. */
+  acknowledgeUpdated() {
+    if (this.updatedFrom === null) return;
+    this.updatedFrom = null;
     this.changed();
   }
 

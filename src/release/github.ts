@@ -221,6 +221,8 @@ export async function publish(
   if (!release)
     release = await gh.request("releases", "POST", {
       tag_name: tag,
+      // Recorded on the release so update checks can show the new version's commit.
+      target_commitish: record.source,
       name: `${record.product === "app" ? "Toolbelt" : record.product === "sdk" ? "Toolbelt SDK" : config.repo.split("/")[1]} ${record.version}`,
       body: record.notes,
       draft: true,

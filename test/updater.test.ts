@@ -57,8 +57,15 @@ describe("parsing", () => {
       dmg: "https://example.test/Toolbelt-0.2.0-arm64.dmg",
       size: 1234,
       sha256: "abcdef",
+      commit: null,
       published: Date.parse("2026-11-01T10:00:00Z"),
     });
+  });
+  test("the source commit, when the release records an exact one", () => {
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    expect(parseRelease(release({ target_commitish: sha })).commit).toBe(sha);
+    expect(parseRelease(release({ target_commitish: "main" })).commit).toBeNull();
+    expect(parseRelease(release({ target_commitish: sha.toUpperCase() })).commit).toBeNull();
   });
   test("no v prefix, no digest, no date", () => {
     const r = parseRelease(
@@ -433,6 +440,30 @@ describe("updater", () => {
     expect(resumed).toBe(1);
     expect(s.relaunched()).toBeNull();
   });
+});
+
+test("the first launch after an upgrade reports the previous version once", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tb-upgraded-"));
+  try {
+    const stateFile = join(dir, "update.json");
+    const launch = (version: string, channel = "stable") => {
+      const changes: UpdateState[] = [];
+      const u = new Updater({ version, channel, stateFile, appPath: null, onChange: (s) => changes.push(s), relaunch: () => {}, fetch: (async () => Response.json({})) as unknown as typeof fetch });
+      return { u, changes };
+    };
+    expect(launch("0.1.0").u.state().updatedFrom).toBeNull(); // first install: nothing to compare
+    expect(JSON.parse(readFileSync(stateFile, "utf8")).ranVersion).toBe("0.1.0");
+    const { u, changes } = launch("0.2.0");
+    expect(u.state().updatedFrom).toBe("0.1.0");
+    u.acknowledgeUpdated();
+    expect(u.state().updatedFrom).toBeNull();
+    expect(changes.at(-1)?.updatedFrom).toBeNull();
+    expect(launch("0.2.0").u.state().updatedFrom).toBeNull(); // a plain restart
+    expect(launch("0.1.5").u.state().updatedFrom).toBeNull(); // a downgrade isn't an upgrade
+    expect(launch("0.3.0", "dev").u.state().updatedFrom).toBeNull(); // builds that can't update stay quiet
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("release checks retain dated results and ETags through failure and restart, and enforce cooldowns", async () => {
