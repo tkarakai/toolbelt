@@ -11,6 +11,8 @@
 - **A task's description sits in a box like the Add an update field**, filled or empty, instead of beside a vertical line, and looks the same while you edit it.
 - A field's chosen labels (a task's Labels) are shorter, more compact pills.
 - Toasts have their own background, tinted with the theme's accent color, so they stand out from the page.
+- The update dialog shows the new version's commit next to its number, as it already did for the installed version. Releases published from now on carry it.
+- After ToolBelt updates itself (or you install a newer version yourself), it says which version it was updated to, and from, when it reopens.
 
 ## 0.21.0 — 2026-12-08
 - Agents change things in one step where it used to take several, which makes a small local model several times faster and makes it ask you once instead of twice:

@@ -78,6 +78,7 @@ Choose **Check failed / manual guide** to preview the GitHub recovery card and D
 installation, restart or failure stages inside the dialog. Off restores live state.
 The browser preview accepts `/update?recovery=quota`, `throttled`, `missing`, `network` or
 `service` to exercise recovery cards; quota/throttling simulate a twelve-minute cooldown.
+`/update?updatedFrom=0.0.9` shows the toast of the first launch after an upgrade.
 This renderer-only simulation intercepts update actions and never downloads, replaces
 or restarts an app. The browser preview also has its existing simulated update flow.
 

@@ -473,6 +473,7 @@ function requestHandlers(view: () => View): RequestHandlers {
         installUpdate: () => (void updater.install(), true),
         cancelUpdate: () => (updater.cancel(), true),
         dismissUpdate: () => (updater.dismiss(), true),
+        acknowledgeUpdated: () => (updater.acknowledgeUpdated(), true),
   };
 }
 

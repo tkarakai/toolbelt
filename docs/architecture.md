@@ -1009,6 +1009,9 @@ App updates are a separate signed-DMG flow in `updater.ts`, with installed-plugi
 preflight and busy-plugin preparation. Development builds permit manual metadata checks,
 but scheduled app checks and app installation require a stable build or an explicit test
 feed. The check button follows the request cooldown independently of installation support.
+`update.json` records the version of the last launch; the first launch of a newer version on an
+updating build reports `updatedFrom`, which the Mac window (not the popover or a paired device) announces once with a toast and
+acknowledges.
 The app release contains its DMG. The SDK has a canonical, independently versioned sdk-v release. Plugin packages and terminal distributions have independent releases. Build and
 release procedures are in [releases.md](releases.md); maintenance is in
 [maintenance.md](maintenance.md), and author contracts are in

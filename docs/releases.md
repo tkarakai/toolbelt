@@ -64,7 +64,9 @@ The candidate is built once and saved with `release-record.json`: source, reposi
 version, channel, tooling version, filenames, sizes, hashes and notes. CI retains the candidate
 artifact for 90 days. Publication has a separate job with Contents write; build/native jobs have
 read permissions. The publisher creates an annotated tag and draft, uploads exact frozen bytes,
-downloads and compares every file and checks inventory before publishing. The release record is
+downloads and compares every file and checks inventory before publishing. The release's
+`target_commitish` is the full source SHA, which the app updater shows for the new version
+(older releases name a branch and show none). The release record is
 also a release asset. Existing differing tags or bytes are conflicts, never overwritten.
 
 Stable app releases advance ToolBelt Latest only when newer than the current stable version. SDK releases and all prereleases use Latest=false.

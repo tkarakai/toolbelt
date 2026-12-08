@@ -78,6 +78,8 @@ export type ToolbeltRPC = {
 			cancelUpdate: { params: {}; response: true };
 			/** Close a failed update (back to idle). */
 			dismissUpdate: { params: {}; response: true };
+			/** The window announced the upgrade (`updatedFrom`); clear it for this launch. */
+			acknowledgeUpdated: { params: {}; response: true };
 		};
 		messages: {
 			/** From the popover: show the main window on this plugin (and screen). */
