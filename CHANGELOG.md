@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.21.0 — 2026-12-08
 - Agents change things in one step where it used to take several, which makes a small local model several times faster and makes it ask you once instead of twice:
   - A row can be named by words from its title (or its number, `#12`) instead of its id. Words that fit several rows are refused with the candidates, and nothing is done.
   - `run_action` with `values` opens a dialog (New task…, Watch…), fills it and submits it in one call. `fill_form` finds the form from the fields given, and a tag can be set by its name (`{"Priority": "High"}`) without replacing the row's other tags.
