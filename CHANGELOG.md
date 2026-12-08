@@ -5,6 +5,7 @@
 - **The popover works fully from the keyboard.** Tab and ⇧Tab go round the header's buttons, the list, an open line's buttons and the tool row (now reachable with Tab, ←/→ moving along it), wrapping at either end. A line is highlighted only while the list has focus, so you can always tell where the keyboard is; every other control shows the same focus ring. ↑/↓ from any control bring you back to the list. In the list, Home/End jump to the first or last line, Space opens or closes a line, and each group's "+N more" can be reached and opened with ↵.
 - The popover's Available updates panel is no longer cut off at the left edge.
 - On a phone or tablet, the disconnected banner shows sharp and clickable above any open sheet or dialog, for example while the Mac restarts after an update.
+- **Details drawer sections are easier to tell apart.** Section titles are larger and in the body text color, with a soft divider and more room between sections.
 - Toasts have their own background, tinted with the theme's accent color, so they stand out from the page.
 
 ## 0.21.0 — 2026-12-08

@@ -282,7 +282,7 @@ drags the boundary between two columns: the columns to its right pay for the cha
 columns to its left stay put. The details drawer's open state is a per-plugin renderer
 preference toggled from the pane header (`PaneActionsContext` gives renderers that slot).
 `renderer/pure.ts` contains testable layout
-rules, including column layout and ordering. Themes use separate selection tokens and enforce AA contrast. Toasts have their own fill (`toastTokens`: the card color tinted with the theme's `group` hue, a hairline of that hue, AA body and secondary text) so they stand out from the page and its cards. Motion is 200 ms easing
+rules, including column layout and ordering. Themes use separate selection tokens and enforce AA contrast. Toasts have their own fill (`toastTokens`: the card color tinted with the theme's `group` hue, a hairline of that hue, AA body and secondary text) so they stand out from the page and its cards. Drawer sections (`data-drawer-section`: a pane's titled cards, a row's detail groups) use `DRAWER_SECTION_TITLE` (14 px semibold, body color); index.css owns the room between them inside a `data-drawer-body`, centering a rule faded at both ends above each section that follows other content (tighter between closed collapsible sections). Motion is 200 ms easing
 out, with shorter exits and global reduced-motion support; continuously changing values do
 not animate. `renderer/row-motion.ts` animates the rows of tables, lists and timelines
 whoever changed them: moved rows slide over 300 ms (FLIP, carrying
