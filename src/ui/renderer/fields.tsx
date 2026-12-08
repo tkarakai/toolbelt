@@ -375,8 +375,8 @@ function TagPillEditor({ k, tag, onSet, onOpen, onRemove }: { k: TagKey; tag: Ta
 	const color = valueColor(k, tag.value);
 	const shaded = tag.value === undefined ? undefined : shadeStyle(color, k.shades?.[tag.value]);
 	return (
-		// 24 px: a little shorter than the controls beside it, so a row of them reads as values, not buttons.
-		<span style={shaded} className={cn("inline-flex h-6 items-center overflow-hidden rounded-md text-xs font-medium", !shaded && pillClass(color ?? "default"))}>
+		// 20 px: clearly shorter than the controls beside it, so a row of them reads as values, not buttons.
+		<span style={shaded} className={cn("inline-flex h-5 items-center overflow-hidden rounded-md text-xs font-medium", !shaded && pillClass(color ?? "default"))}>
 			{k.flag ? (
 				onOpen ? (
 					// `open`: a flag has no value to change, so its whole text is the link.
