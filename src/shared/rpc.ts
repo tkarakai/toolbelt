@@ -46,7 +46,9 @@ export type ToolbeltRPC = {
 			 */
 			voiceStart: { params: Surface & { composer: string }; response: { session: string; rate: number } | { refused: string } };
 			restartPlugin: { params: { plugin: string }; response: true };
-			settings: { params: {}; response: { shortcut: string; shortcutLabel: string; shortcutError: string | null; theme: string; mode: "system" | "light" | "dark"; badgePlugins: string[]; popover: import("./lines").PopoverSettings } };
+			settings: { params: {}; response: { shortcut: string; shortcutLabel: string; shortcutError: string | null; theme: string; mode: "system" | "light" | "dark"; badgePlugins: string[]; popover: import("./lines").PopoverSettings; pluginColors: Record<string, import("./protocol").Hue> } };
+			/** The color of a plugin's icon wherever it shows (null: the plain icon). Every person's screen. */
+			setPluginColor: { params: { plugin: string; color: import("./protocol").Hue | null }; response: true };
 			/** Settings → Popover: changes how lines show (the fields given; the rest stay). */
 			setPopover: { params: Partial<import("./lines").PopoverSettings>; response: true };
 			/** Remote access (docs/remote-access.md); changes arrive as `remoteAccessState`. */

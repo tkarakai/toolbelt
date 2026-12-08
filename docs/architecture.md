@@ -68,7 +68,7 @@ A development profile's `profile.json` records whether it is sandboxed.
 
 | Relative path | Purpose |
 | --- | --- |
-| `settings.json` | Host appearance, shortcut, remote access and agent access preferences |
+| `settings.json` | Host appearance, shortcut, remote access and agent access preferences, and each plugin's icon color (`pluginColors`) |
 | `agent.sock` | The agent interface's Unix socket while it is on (config folder, not the development profile) |
 | `agent-audit.jsonl` | Every agent operation, append-only ([agent-interface.md](agent-interface.md)) |
 | `journal/changes-<YYYY-MM>.jsonl` | Every change made through a plugin's screens, one file per month, append-only and hash-chained across files; `journal/changes.jsonl`, from before monthly files, is the first file (see "Change journal") |
@@ -282,7 +282,7 @@ drags the boundary between two columns: the columns to its right pay for the cha
 columns to its left stay put. The details drawer's open state is a per-plugin renderer
 preference toggled from the pane header (`PaneActionsContext` gives renderers that slot).
 `renderer/pure.ts` contains testable layout
-rules, including column layout and ordering. Themes use separate selection tokens and enforce AA contrast. Motion is 200 ms easing
+rules, including column layout and ordering. Themes use separate selection tokens and enforce AA contrast. Toasts have their own fill (`toastTokens`: the card color tinted with the theme's `group` hue, a hairline of that hue, AA body and secondary text) so they stand out from the page and its cards. Motion is 200 ms easing
 out, with shorter exits and global reduced-motion support; continuously changing values do
 not animate. `renderer/row-motion.ts` animates the rows of tables, lists and timelines
 whoever changed them: moved rows slide over 300 ms (FLIP, carrying
@@ -299,10 +299,26 @@ new plugins append to the saved order, which also determines numbered navigation
 The popover is one sheet of [lines](#lines) over a row of tool icons (`Popover.tsx`,
 `components/lines-sheet.tsx`). Its native window is as wide as the sheet and as tall as its
 content, up to `POPOVER_MAX_HEIGHT` and the work area (`shared/popover.ts`); past that the sheet
-scrolls. Up/Down move through the lines, Enter or Right opens the selected one and Enter then
-presses its main button, Left or Escape closes it, ⌘G regroups for the moment, ⌘O opens the
-main window, and a tool's letter or number focuses its icon. Inputs, dialogs and menus
+scrolls. Keyboard: Tab and ⇧Tab cycle, wrapping at both ends, through the header's controls, the
+list of lines (one stop, `LinesSheet` with `keyboard`: DOM focus on the list, the selected line as
+`aria-activedescendant`), an open line's buttons and the tool row (one roving stop, ←/→ and
+Home/End). Focus shows in exactly one place: a control's ring (the buttons' `ring-3`, the tool
+icons included) or the selected line, which is highlighted only while the list has focus, never
+otherwise. In the list Up/Down and Home/End move (each group's "+N more" is a stop too; Enter or
+Space shows the rest and selects the first of them), Right or Space opens the selected line, Enter
+opens it and then presses its main button, ⌘Enter shows it in its tool, Left or Escape closes it.
+Up/Down from any other control return focus to the list where it was; Escape closes an open line
+from anywhere, then the popover. ⌘G regroups for the moment, ⌘O opens the main window, ⌘Z undoes
+the last line handled, and a tool's letter or number focuses its icon. Inputs, dialogs and menus
 retain their own keys.
+
+A plugin's icon takes the color the person chose for it in its details in Settings → Plugins
+(`settings.pluginColors`, set with `setPluginColor`; `src/ui/lib/plugin-icon.tsx`) wherever the
+plugin shows: `PluginTile` fills its square with the hue's strongest shade but one
+(`--shade-<hue>-3`) and turns the icon that shade's AA text color (the popover's tool row and
+lines, Settings, Agent Access, History, a screen's header); `PluginGlyph` colors the icon's strokes
+with the hue's text tone (sidebar, popover group headings, Popover settings). Without a color both
+look as they always did.
 Popover entrance animations hold their initial pose until two renderer animation frames
 after showing, avoiding hidden WKWebView animation-clock advancement.
 A tool's icon opens the main window on that tool. A line's link and a `leaves` button's
@@ -1016,7 +1032,9 @@ for commands, permissions and recovery.
 ## Update navigation
 
 The popover header keeps the app shortcut beside the ToolBelt name. A neutral Updates
-button summarizes available app and plugin releases after 200 ms of pointer hover.
+button summarizes available app and plugin releases after 200 ms of pointer hover; in the popover
+the summary hangs from the header's right edge, not the button's, so it stays inside the panel, and
+leaving the button closes it after 150 ms (the pointer crosses a strip of header on the way).
 Plugin availability dates record the first successful discovery of the current candidate;
 app dates are release publication dates. Keyboard focus clears the plugin row highlight
 and does not open the summary. Click or Enter opens `#/toolbelt/updates`, selecting About in Settings and revealing its Updates section. Individual plugin release controls live in Installed Tools.

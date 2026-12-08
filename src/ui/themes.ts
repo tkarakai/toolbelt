@@ -77,6 +77,7 @@ export function tokens(p: Palette): Record<string, string> {
         ...inactiveSelectionTokens(p),
         ...shadeTokens(p),
         ...pillTokens(p),
+        ...toastTokens(p),
 		background: p.bg,
 		foreground: p.fg,
 		card: p.surface,
@@ -152,7 +153,25 @@ export function textPairs(p: Palette): [string, string, string][] {
 		["destructive text", p.destructive, p.bg],
 		["group header on page", p.group, p.bg],
 		["group header on subtle", p.group, p.subtle],
+		["text on toast", p.fg, toastTokens(p).toast!],
+		["muted on toast", toastTokens(p)["toast-muted"]!, toastTokens(p).toast!],
 	];
+}
+
+/** How strongly a toast takes the theme's `group` hue over the card color, at most. */
+export const TOAST_TINT = 0.14;
+
+/**
+ * Toasts stand apart from the page and its cards: a fill tinted with the theme's `group` hue
+ * (backed off only as far as AA for secondary text needs), a hairline of the same hue, the body
+ * text, and secondary text no weaker than AA allows.
+ */
+export function toastTokens(p: Palette): Record<string, string> {
+    let toast = mix(p.group, p.surface, TOAST_TINT);
+    for (let t = TOAST_TINT; t > 0 && Math.min(contrast(p.mutedFg, toast), contrast(p.fg, toast)) < 4.5; t -= 0.01) toast = mix(p.group, p.surface, t);
+    let muted = p.mutedFg;
+    for (let t = 0; t <= 1 && contrast(muted, toast) < 4.5; t += 0.05) muted = mix(p.fg, p.mutedFg, t);
+    return { toast, "toast-foreground": p.fg, "toast-muted": muted, "toast-border": mix(p.group, p.surface, 0.4) };
 }
 
 /** Preserve semantic hue on the selection fill while meeting AA in every theme. */

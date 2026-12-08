@@ -534,7 +534,10 @@ running with remote access on, Tailscale connected on both devices) and **Try ag
 keeps retrying. The app's "no plugins installed" state appears only once the Mac has sent its
 plugin list. After that first connection, the banner reports reconnecting, "Can't reach your
 Mac" and remote access off (both in red, with **Retry now**), and the Disconnect dialog; an
-unpaired connection shows the pairing screen.
+unpaired connection shows the pairing screen. All of these are portalled to the end of the body
+above every dialog and sheet (`z-[90]`, below toasts) with pointer events on, so a lost Mac stays
+visible and clickable over an open sheet's blurred backdrop, such as the update sheet while the
+Mac restarts.
 
 ## Deferred
 

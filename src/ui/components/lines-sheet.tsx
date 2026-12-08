@@ -10,7 +10,8 @@ import type { LineUrgency, Tone } from "../../shared/protocol";
 import type { PluginInfo } from "../../shared/rpc";
 import { groupLines, lineTime, nextLineChange, pressing, sheetLines, URGENCY_TITLES, type PopoverSettings, type SheetGroup, type SheetLine } from "../../shared/lines";
 import { lineKey, pressLine, undoLine, useLineState, withHandled, type LineTransport } from "@/lib/lines";
-import { Icon } from "@/lib/icon";
+import { PluginGlyph, PluginTile } from "@/lib/plugin-icon";
+import { itemDomId } from "@/lib/keyboard";
 import { Button } from "@/components/ui/button";
 import { dotClass, textClass } from "@/renderer/colors";
 import { cn } from "@/lib/utils";
@@ -40,7 +41,11 @@ export function useSheet(plugins: PluginInfo[], settings: Pick<PopoverSettings, 
 	return { groups, lines, live, handled, notes, now };
 }
 
-export function LinesSheet({ plugins, sheet, group, perGroup, transport, onOpen, openFirst, epoch, handle, onEnterHint, roomy = false, className }: {
+/** The keyboard's stop after a group's shown lines, standing for its "+N more". */
+const moreKey = (group: string) => `more:${group}`;
+const isMore = (key: string | null) => !!key?.startsWith("more:");
+
+export function LinesSheet({ plugins, sheet, group, perGroup, transport, onOpen, openFirst, epoch, handle, onEnterHint, keyboard = false, roomy = false, className }: {
 	plugins: PluginInfo[];
 	sheet: ReturnType<typeof useSheet>;
 	group: PopoverSettings["group"];
@@ -53,8 +58,14 @@ export function LinesSheet({ plugins, sheet, group, perGroup, transport, onOpen,
 	/** Changes when the view starts over (the popover opens): selection, open line and folds reset. */
 	epoch: number;
 	handle?: Ref<LinesSheetHandle>;
-	/** What ↵ does now, for a key hint: "Open", the open line's main button, or null with no line selected. */
+	/** What ↵ does now, for a key hint: "Open", the open line's main button, or null with no line selected (or, with `keyboard`, while the list doesn't have focus). */
 	onEnterHint?: (hint: string | null) => void;
+	/**
+	 * The list is one Tab stop that holds the keyboard itself (the popover): ↑/↓ move through the lines,
+	 * each group's "+N more" included. The selected line shows only while the list has focus, so
+	 * what's highlighted always says where keys go.
+	 */
+	keyboard?: boolean;
 	/** A page for fingers (a paired device) instead of the compact popover: larger text and targets. */
 	roomy?: boolean;
 	className?: string;
@@ -65,11 +76,17 @@ export function LinesSheet({ plugins, sheet, group, perGroup, transport, onOpen,
 	const [more, setMore] = useState<Set<string>>(() => new Set());
 	const [folded, setFolded] = useState<Set<string>>(() => new Set());
 	const root = useRef<HTMLDivElement>(null);
+	const [focused, setFocused] = useState(false);
 	const byId = useMemo(() => new Map(plugins.map((p) => [p.manifest.id, p])), [plugins]);
 
 	const shownIn = useCallback((g: SheetGroup) => (folded.has(g.key) ? [] : group === "none" || more.has(g.key) ? g.lines : g.lines.slice(0, perGroup)), [folded, more, group, perGroup]);
-	// The lines the keyboard moves through: shown ones the person hasn't handled.
-	const keys = useMemo(() => groups.flatMap((g) => shownIn(g)).map((l) => lineKey(l.plugin, l.line.id)).filter((k) => !Object.hasOwn(handled, k)), [groups, shownIn, handled]);
+	// The stops the keyboard moves through: shown lines the person hasn't handled, and a group's
+	// "+N more" after its lines.
+	const keys = useMemo(() => groups.flatMap((g) => {
+		const shown = shownIn(g);
+		const lines = shown.map((l) => lineKey(l.plugin, l.line.id)).filter((k) => !Object.hasOwn(handled, k));
+		return !folded.has(g.key) && shown.length < g.lines.length ? [...lines, moreKey(g.key)] : lines;
+	}), [groups, shownIn, handled, folded]);
 	const lineOf = useCallback((key: string | null) => groups.flatMap((g) => g.lines).find((l) => lineKey(l.plugin, l.line.id) === key), [groups]);
 
 	// The view starts over: nothing folded, and the first line selected (open, when asked).
@@ -81,7 +98,7 @@ export function LinesSheet({ plugins, sheet, group, perGroup, transport, onOpen,
 		setMore(new Set());
 		setFolded(new Set());
 		setSelected(keys[0] ?? null);
-		setOpen(openFirst ? (keys[0] ?? null) : null);
+		setOpen(openFirst && !isMore(keys[0] ?? null) ? (keys[0] ?? null) : null);
 	}, [epoch, keys, openFirst]);
 	// A line that went away (its plugin dropped it, or it was handled) passes the selection on.
 	useEffect(() => {
@@ -89,7 +106,7 @@ export function LinesSheet({ plugins, sheet, group, perGroup, transport, onOpen,
 		if (open !== null && !keys.includes(open)) setOpen(null);
 	}, [keys, selected, open]);
 	useEffect(() => {
-		if (selected !== null) root.current?.querySelector(`[data-line="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" });
+		if (selected !== null) root.current?.querySelector(`[${isMore(selected) ? "data-more" : "data-line"}="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" });
 	}, [selected, open]);
 
 	const press = (line: SheetLine, index: number) => {
@@ -104,13 +121,23 @@ export function LinesSheet({ plugins, sheet, group, perGroup, transport, onOpen,
 		}
 		void pressLine(transport, line, action);
 	};
+	// "+N more": the group shows every line, and the first of those it hid takes the selection.
+	const showMore = (g: SheetGroup) => {
+		const revealed = g.lines.slice(shownIn(g).length).map((l) => lineKey(l.plugin, l.line.id)).find((k) => !Object.hasOwn(handled, k));
+		setMore((m) => new Set(m).add(g.key));
+		if (revealed) setSelected(revealed);
+		setOpen(null);
+	};
+	const groupOfMore = (key: string) => groups.find((g) => moreKey(g.key) === key);
+	// A click on a line or "+N more" leaves the keyboard with the list, as an arrow would.
+	const keepFocus = () => { if (keyboard) root.current?.focus({ preventScroll: true }); };
 	const openTool = (line: SheetLine) => {
 		const plugin = byId.get(line.plugin);
 		if (plugin) onOpen(plugin, line);
 	};
 
 	const enterLine = lineOf(selected);
-	const enterHint = !enterLine ? null : open !== selected ? "Open" : (enterLine.line.actions?.[0]?.label ?? byId.get(enterLine.plugin)?.manifest.name ?? "Open");
+	const enterHint = keyboard && !focused ? null : isMore(selected) ? "Show all" : !enterLine ? null : open !== selected ? "Open" : (enterLine.line.actions?.[0]?.label ?? byId.get(enterLine.plugin)?.manifest.name ?? "Open");
 	useEffect(() => onEnterHint?.(enterHint), [enterHint, onEnterHint]);
 
 	useImperativeHandle(handle, () => ({
@@ -129,6 +156,7 @@ export function LinesSheet({ plugins, sheet, group, perGroup, transport, onOpen,
 				return true;
 			}
 			if (event.metaKey || event.ctrlKey || event.altKey) return false;
+			const more = selected !== null && isMore(selected) ? groupOfMore(selected) : undefined;
 			switch (event.key) {
 				case "ArrowDown":
 				case "ArrowUp": {
@@ -138,6 +166,20 @@ export function LinesSheet({ plugins, sheet, group, perGroup, transport, onOpen,
 					setOpen(null);
 					return true;
 				}
+				case "Home":
+				case "End": {
+					const next = event.key === "Home" ? keys[0] : keys[keys.length - 1];
+					if (next === undefined) return false;
+					setSelected(next);
+					setOpen(null);
+					return true;
+				}
+				case " ":
+					// Space opens or closes the line, as a click does; on "+N more", shows them.
+					if (more) { showMore(more); return true; }
+					if (!line) return false;
+					setOpen(open === selected ? null : selected);
+					return true;
 				case "ArrowRight":
 					if (!line || open === selected) return false;
 					setOpen(selected);
@@ -148,6 +190,7 @@ export function LinesSheet({ plugins, sheet, group, perGroup, transport, onOpen,
 					setOpen(null);
 					return true;
 				case "Enter":
+					if (more) { showMore(more); return true; }
 					if (!line) return false;
 					if (open !== selected) setOpen(selected);
 					else if (line.line.actions?.length) press(line, 0);
@@ -167,7 +210,13 @@ export function LinesSheet({ plugins, sheet, group, perGroup, transport, onOpen,
 		);
 
 	return (
-		<div ref={root} className={className}>
+		<div ref={root} className={cn(keyboard && "outline-none", className)}
+			{...(keyboard ? {
+				tabIndex: 0, role: "group", "aria-label": "Lines for you", "data-lines-list": "", "data-region-default": "",
+				"aria-activedescendant": focused && selected !== null && keys.includes(selected) ? itemDomId("tb-line", selected) : undefined,
+				onFocus: (e: React.FocusEvent) => { if (e.target === e.currentTarget) setFocused(true); },
+				onBlur: (e: React.FocusEvent) => { if (e.target === e.currentTarget) setFocused(false); },
+			} : {})}>
 			{groups.map((g, gi) => {
 				const live = g.lines.filter((l) => !Object.hasOwn(handled, lineKey(l.plugin, l.line.id)));
 				const shown = shownIn(g);
@@ -182,7 +231,7 @@ export function LinesSheet({ plugins, sheet, group, perGroup, transport, onOpen,
 								className={cn("flex w-full items-center gap-2 rounded-md px-2.5 text-left font-semibold outline-none hover:bg-accent", roomy ? "min-h-10 py-2 text-[15px]" : "py-1 text-[13px]")}>
 								<ChevronRight className={cn("size-3 shrink-0 text-muted-foreground/60 transition-transform duration-200 ease-out motion-reduce:transition-none", !folded.has(g.key) && "rotate-90")} />
 								{g.urgency ? <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", dotClass(URGENCY_TONE[g.urgency], g.urgency === "later"))} />
-									: <Icon name={plugin?.manifest.icon} className="size-3.5 shrink-0" />}
+									: <PluginGlyph plugin={plugin?.manifest.id} icon={plugin?.manifest.icon} className="size-3.5 shrink-0" />}
 								<span className="min-w-0 flex-1 truncate">{title}</span>
 								{live.length > 0 && <Count n={live.length} hot={live.some((l) => pressing(l.urgency))} />}
 							</button>
@@ -199,16 +248,17 @@ export function LinesSheet({ plugins, sheet, group, perGroup, transport, onOpen,
 									</div>
 								);
 							const isOpen = open === key;
-							const active = selected === key;
+							// Highlighted only while the list has the keyboard (the popover), never on a page for fingers.
+							const active = keyboard && focused && selected === key;
 							const time = lineTime(l.line, now);
 							const tool = byId.get(l.plugin);
 							const reason = [l.line.reason, time].filter(Boolean).join(" · ");
 							return (
 								<div key={key} data-line={key} className={cn("rounded-lg", isOpen && "bg-muted/50")}>
-									<button type="button" tabIndex={-1} aria-expanded={isOpen} data-active={active}
-										onClick={() => { setSelected(key); setOpen(isOpen ? null : key); }}
+									<button type="button" tabIndex={-1} id={keyboard ? itemDomId("tb-line", key) : undefined} aria-expanded={isOpen} data-active={active}
+										onClick={() => { setSelected(key); setOpen(isOpen ? null : key); keepFocus(); }}
 										className={cn("flex w-full items-start gap-2.5 rounded-lg px-2.5 text-left outline-none hover:bg-accent data-[active=true]:bg-selected data-[active=true]:text-selected-foreground", roomy ? "py-2.5" : "py-1.5")}>
-										{group !== "tool" && <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md border bg-background text-foreground"><Icon name={tool?.manifest.icon} className="size-3" /></span>}
+										{group !== "tool" && <PluginTile plugin={tool?.manifest.id} icon={tool?.manifest.icon} className="mt-0.5 size-5 rounded-md" iconClassName="size-3" />}
 										<span className="min-w-0 flex-1">
 											<span className={cn("block font-medium", roomy ? "text-[15px] leading-5" : "truncate text-[13px] leading-5")}>{l.line.title}</span>
 											{reason && <span className={cn("block", roomy ? "text-[13px]" : "truncate text-xs", textClass(URGENCY_TONE[l.urgency]))}>{reason}</span>}
@@ -253,8 +303,9 @@ export function LinesSheet({ plugins, sheet, group, perGroup, transport, onOpen,
 							);
 						})}
 						{rest > 0 && (
-							<button type="button" tabIndex={-1} onClick={() => setMore((m) => new Set(m).add(g.key))}
-								className={cn("block w-full rounded-md px-2.5 text-left text-muted-foreground outline-none hover:bg-accent hover:text-foreground", roomy ? "min-h-10 py-2 text-[13px]" : "py-1 text-xs", group !== "tool" && "pl-10")}>
+							<button type="button" tabIndex={-1} id={keyboard ? itemDomId("tb-line", moreKey(g.key)) : undefined} data-active={keyboard && focused && selected === moreKey(g.key)} data-more={moreKey(g.key)}
+								onClick={() => { showMore(g); keepFocus(); }}
+								className={cn("block w-full rounded-md px-2.5 text-left text-muted-foreground outline-none hover:bg-accent hover:text-foreground data-[active=true]:bg-selected data-[active=true]:text-selected-foreground", roomy ? "min-h-10 py-2 text-[13px]" : "py-1 text-xs", group !== "tool" && "pl-10")}>
 								+{rest} more
 							</button>
 						)}

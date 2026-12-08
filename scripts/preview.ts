@@ -21,7 +21,7 @@ import { RemoteAccess } from "../src/bun/remote-access";
 import { deviceName } from "../src/bun/pairing";
 import { REMOTE_CLOSE } from "../src/shared/remote";
 import type { Runner } from "../src/bun/tailscale";
-import { DEFAULTS, type Settings } from "../src/bun/settings";
+import { DEFAULTS, pluginColors, type Settings } from "../src/bun/settings";
 import { displayAccelerator } from "../src/bun/hotkey";
 import { FileIcons } from "../src/bun/file-icon";
 import type { Phase, UpdateState } from "../src/bun/updater";
@@ -508,6 +508,12 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
   }),
   setPopover: (p) => {
     settings = { ...settings, popover: popoverSettings({ ...settings.popover, ...p }) };
+    broadcast("settingsChanged", {});
+    return true;
+  },
+  setPluginColor: ({ plugin, color }) => {
+    const { [plugin]: _, ...rest } = settings.pluginColors;
+    settings = { ...settings, pluginColors: pluginColors(color === null ? rest : { ...rest, [plugin]: color }) };
     broadcast("settingsChanged", {});
     return true;
   },

@@ -1,7 +1,8 @@
 // What a browser view adds on top of the app (docs/remote-access.md): the connection banner, the
 // home-screen badge, the service worker and help installing to the home screen. Inside the app
 // none of this renders.
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Bell, Copy, Ellipsis, EllipsisVertical, KeyRound, Loader2, Menu, PowerOff, RefreshCw, Share, SquarePlus, Unplug, WifiOff, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -38,6 +39,15 @@ export function BadgeSync() {
 	return null;
 }
 
+/**
+ * Above everything the app opens (sheets, dialogs and their blurred backdrops), so losing the Mac
+ * always shows, sharp and clickable: a child of the body, after the dialogs' portals, at a layer
+ * over theirs (toasts stay on top). A modal dialog turns pointer events off on the body; this
+ * turns them back on.
+ */
+const ABOVE_DIALOGS = "z-[90] pointer-events-auto";
+const OnTop = ({ children }: { children: ReactNode }) => createPortal(children, document.body);
+
 /** Shows when the browser connection to the Mac isn't live. */
 export function ConnectionBanner() {
 	const [status, reconnect] = useConnection();
@@ -50,13 +60,14 @@ export function ConnectionBanner() {
 	}, [status]);
 	const everConnected = useEverConnected();
 	if (inApp || status === "open") return null;
-	if (status === "unpaired") return <PairingScreen />;
+	if (status === "unpaired") return <OnTop><PairingScreen /></OnTop>;
 	// Nothing from the Mac yet: a start screen, never an empty app that looks like no plugins.
-	if (!everConnected) return <StartScreen status={status} late={late} reconnect={reconnect} />;
+	if (!everConnected) return <OnTop><StartScreen status={status} late={late} reconnect={reconnect} /></OnTop>;
 	if (status === "connecting" && !late) return null;
 	if (status === "disconnected")
 		return (
-			<div className="fixed inset-0 z-50 grid place-items-center bg-background/80 p-4 backdrop-blur-sm animate-in fade-in-0 duration-200" role="alertdialog" aria-labelledby="tb-disconnected-title" aria-describedby="tb-disconnected-text">
+			<OnTop>
+			<div className={cn("fixed inset-0 grid place-items-center bg-background/80 p-4 backdrop-blur-sm animate-in fade-in-0 duration-200", ABOVE_DIALOGS)} role="alertdialog" aria-labelledby="tb-disconnected-title" aria-describedby="tb-disconnected-text">
 				<div className="w-full max-w-sm space-y-4 rounded-xl border bg-card p-6 text-center shadow-lg animate-in fade-in-0 zoom-in-95 duration-200">
 					<Unplug className="mx-auto size-8 text-muted-foreground" aria-hidden="true" />
 					<div className="space-y-1">
@@ -69,6 +80,7 @@ export function ConnectionBanner() {
 					</Button>
 				</div>
 			</div>
+			</OnTop>
 		);
 	const text =
 		status === "off"
@@ -81,10 +93,12 @@ export function ConnectionBanner() {
 	const off = status === "off";
 	const alarm = off || status === "offline";
 	return (
+		<OnTop>
 		<div
 			role={alarm ? "alert" : "status"}
 			className={cn(
-				"fixed inset-x-0 top-0 z-50 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b px-4 py-2 text-sm shadow-sm animate-in fade-in-0 slide-in-from-top-2 duration-200",
+				ABOVE_DIALOGS,
+				"fixed inset-x-0 top-0 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b px-4 py-2 text-sm shadow-sm animate-in fade-in-0 slide-in-from-top-2 duration-200",
 				alarm ? "border-red-800 bg-red-600 font-medium text-white dark:bg-red-700" : "bg-card/95 backdrop-blur",
 			)}
 			style={{ paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}
@@ -97,6 +111,7 @@ export function ConnectionBanner() {
 				</Button>
 			)}
 		</div>
+		</OnTop>
 	);
 }
 
@@ -107,7 +122,7 @@ export function ConnectionBanner() {
 function StartScreen({ status, late, reconnect }: { status: string; late: boolean; reconnect: () => void }) {
 	const failed = status === "offline" || status === "off";
 	return (
-		<div className="fixed inset-0 z-50 overflow-y-auto bg-background" role={failed ? "alert" : "status"} aria-live="polite">
+		<div className={cn("fixed inset-0 overflow-y-auto bg-background", ABOVE_DIALOGS)} role={failed ? "alert" : "status"} aria-live="polite">
 			<div className="flex min-h-full items-center justify-center p-6" style={{ paddingTop: "max(1.5rem, env(safe-area-inset-top))", paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))" }}>
 				{failed ? (
 					<div className="w-full max-w-sm space-y-6 animate-in fade-in-0 duration-200">
@@ -205,7 +220,7 @@ function PairingScreen() {
 		if (digits.length === 6) void pair(digits);
 	};
 	return (
-		<div className="fixed inset-0 z-50 overflow-y-auto bg-background animate-in fade-in-0 duration-200" role="dialog" aria-modal="true" aria-labelledby="tb-pair-title">
+		<div className={cn("fixed inset-0 overflow-y-auto bg-background animate-in fade-in-0 duration-200", ABOVE_DIALOGS)} role="dialog" aria-modal="true" aria-labelledby="tb-pair-title">
 			<div className="flex min-h-full items-center justify-center p-4" style={{ paddingTop: "max(1rem, env(safe-area-inset-top))", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
 				<form className="w-full max-w-sm space-y-6 rounded-2xl border bg-card p-6 shadow-lg" onSubmit={(e) => (e.preventDefault(), code.length === 6 && void pair(code))}>
 					<div className="space-y-2">
