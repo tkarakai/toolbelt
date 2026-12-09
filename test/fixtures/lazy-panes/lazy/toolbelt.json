@@ -1,0 +1,2 @@
+{ "id": "lazy", "name": "Lazy", "icon": "list", "version": "1.0.0", "protocol": 3, "agent": { "access": "read" }, "entry": "index.ts",
+  "screens": [{ "id": "main", "title": "Main", "default": true }] }

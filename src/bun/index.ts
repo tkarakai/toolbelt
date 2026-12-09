@@ -297,6 +297,14 @@ const views = new Set<View>();
 // Which surfaces each view has open, so a closed window releases them.
 const opened = new Map<View, Set<string>>();
 const remoteViews = new WeakSet<View>();
+/** Each view's name as a source of pane asks (`ui.lazy-panes`): the rows whose drawers it shows. */
+const paneSources = new WeakMap<View, string>();
+let paneSourceCount = 0;
+const paneSource = (view: View) => {
+  let name = paneSources.get(view);
+  if (!name) paneSources.set(view, (name = `view:${++paneSourceCount}`));
+  return name;
+};
 /** Paired devices' names, by their connection's view. */
 const remoteDevices = new WeakMap<View, string>();
 /** The view that sent each recent plugin event: its navigation goes back there. */
@@ -370,7 +378,15 @@ function requestHandlers(view: () => View): RequestHandlers {
           return treeFor(view(), host.open(plugin, surface));
         },
         close: ({ plugin, surface }) => {
-          if (opened.get(view())?.delete(`${plugin}\n${surface}`)) host.close(plugin, surface);
+          if (opened.get(view())?.delete(`${plugin}\n${surface}`)) {
+            host.setPanes(plugin, surface, PERSON, paneSource(view()), null);
+            host.close(plugin, surface);
+          }
+          return true;
+        },
+        // The rows whose drawers this view may show (`ui.lazy-panes`): its tables' selected rows and those beside them.
+        panes: ({ plugin, surface, rows }) => {
+          if (opened.get(view())?.has(`${plugin}\n${surface}`)) host.setPanes(plugin, surface, PERSON, paneSource(view()), rows);
           return true;
         },
         event: async ({ plugin, surface, name, payload }): Promise<true> => {
@@ -514,6 +530,7 @@ function releaseView(rpc: View) {
   voice.viewClosed(rpc);
   for (const key of opened.get(rpc) ?? []) {
     const [plugin, surface] = key.split("\n");
+    host.setPanes(plugin, surface, PERSON, paneSource(rpc), null);
     host.close(plugin, surface);
   }
   opened.delete(rpc);

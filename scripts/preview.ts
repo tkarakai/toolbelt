@@ -489,7 +489,14 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
     return treeFor(client, host.open(p.plugin, p.surface));
   },
   close: (p, client) => {
-    if (client.opened.delete(`${p.plugin}\n${p.surface}`)) host.close(p.plugin, p.surface);
+    if (client.opened.delete(`${p.plugin}\n${p.surface}`)) {
+      host.setPanes(p.plugin, p.surface, PERSON, `view:${client.id}`, null);
+      host.close(p.plugin, p.surface);
+    }
+    return true;
+  },
+  panes: (p, client) => {
+    if (client.opened.has(`${p.plugin}\n${p.surface}`)) host.setPanes(p.plugin, p.surface, PERSON, `view:${client.id}`, p.rows);
     return true;
   },
   event: (p, client) => {
@@ -603,7 +610,11 @@ const server = startRemoteServer({
   },
   closed: (client) => {
     voice.viewClosed(client);
-    for (const k of client.opened) host.close(...(k.split("\n") as [string, string]));
+    for (const k of client.opened) {
+      const [plugin, surface] = k.split("\n") as [string, string];
+      host.setPanes(plugin, surface, PERSON, `view:${client.id}`, null);
+      host.close(plugin, surface);
+    }
   },
 });
 broadcast = server.broadcast;

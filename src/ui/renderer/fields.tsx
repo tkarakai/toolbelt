@@ -14,6 +14,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/compon
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { dotClass, pillClass, pillTint, shadeStyle, textClass } from "./colors";
 import { freshCommit, pickerSections, TAG_ADD_EVENT, type PickerRow, type Sent } from "./pure";
+import { keyValues } from "../../shared/catalogs";
 
 /** The page's value catalogs (`ui.rich-tag-picker`), for the `tags` fields on it (its rows' panes and its dialog). */
 export const TagCatalogs = createContext<Record<string, TagCatalog> | undefined>(undefined);
@@ -217,7 +218,7 @@ function RowPill({ tag }: { tag: Tag }) {
 function RichPicker({ k, catalog, placeholder, onPick, onPickKeep, create }: { k: TagKey; catalog?: TagCatalog; placeholder: string; onPick: (v: string) => void; onPickKeep?: (v: string) => void; create?: Create }) {
 	const [query, setQuery] = useState("");
 	const typed = query.trim();
-	const sections = useMemo(() => pickerSections(k.values ?? [], catalog, k.suggested, k.unavailable, typed), [k, catalog, typed]);
+	const sections = useMemo(() => pickerSections(keyValues(k, catalog && k.catalog ? { [k.catalog]: catalog } : undefined) ?? [], catalog, k.suggested, k.unavailable, typed), [k, catalog, typed]);
 	// Items are keyed by position: cmdk compares values as given, and a value is any text.
 	const rows = sections.flatMap((s) => s.rows);
 	const idOf = (r: PickerRow) => `v${rows.indexOf(r)}`;

@@ -607,6 +607,15 @@ export type Row = {
 	 * above it. Events from inside carry the row's id as `rowId`. Esc goes back to the table.
 	 */
 	pane?: Node[];
+	/**
+	 * Capability `ui.lazy-panes`: the row has a details drawer (`pane`) that the plugin sends only
+	 * while ToolBelt asks for it (`panes`), so a long table doesn't carry every row's drawer.
+	 * ToolBelt asks for the rows whose drawers someone may look at (the selected row and those
+	 * beside it, on every person's screen, and the rows an agent reads or acts on) and shows the
+	 * drawer as loading until the row comes back with its `pane`. The SDK sets it, and fills
+	 * `pane` when asked, for a `pane` made with `lazyPane`.
+	 */
+	lazyPane?: boolean;
 };
 
 /**
@@ -645,6 +654,13 @@ export type Section = {
 	 * way rows show the same value as a `Tag` (a label's value as a group). `shade` as on a tag.
 	 */
 	pill?: { color?: Tone | Hue; shade?: number };
+	/**
+	 * Capability `ui.section-more`: a button on the section's header (and in its summary in the
+	 * details drawer) for rows the plugin leaves out of it, such as "Show 100 older". Pressing it
+	 * sends its action with `{ table, section }`; the plugin then sends more rows. A section that
+	 * holds no rows of its own can carry it to say what's left out (with `empty`).
+	 */
+	more?: Action;
 	/**
 	 * Sections nested in this one: sub-sections (capability `ui.sub-sections`), which can have
 	 * their own with capability `ui.nested-sections`, up to `MAX_SECTION_DEPTH` (10) levels
@@ -862,7 +878,10 @@ export type TagKey = {
 	/**
 	 * Capability `ui.rich-tag-picker`: the id of one of the page's `tagCatalogs`, whose details
 	 * draw this key's values in its pickers as rich rows (see `TagCatalog`). `values` still lists
-	 * what the key takes.
+	 * what the key takes, unless left out: with capability `ui.catalog-values`, a key with a
+	 * catalog and no `values` takes every value its catalog details, in the catalog's order, so
+	 * many keys over the same values (a task's relations) don't each list them. The SDK fills
+	 * `values` in for hosts without the capability.
 	 */
 	catalog?: string;
 	/**
@@ -1311,6 +1330,12 @@ export type HostMessage =
 	| { type: "close"; surface: string; instance: string }
 	/** The host sets an instance's view (an agent showing the person something, Restore). */
 	| { type: "view"; surface: string; instance: string; view: ViewState }
+	/**
+	 * Capability `ui.lazy-panes`: the rows (table id → row ids) whose `lazyPane` drawers an
+	 * instance should send as `pane`; every other `lazyPane` row leaves it out. Each message
+	 * replaces the instance's previous one; an instance starts with none.
+	 */
+	| { type: "panes"; surface: string; instance: string; rows: Record<string, string[]> }
 	/**
 	 * Someone did something on an instance. `id` is unique per event: the plugin answers it with a
 	 * `result`, and tags the toasts, clipboard text and navigation it sends while handling it.

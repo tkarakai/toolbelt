@@ -681,7 +681,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1485,6 +1485,12 @@ selection color, showing they're the same thing.
 - `ui.section-pill`: `Section.pill` (`{ color?, shade? }`, as on a `Tag`) draws a section's
   label as a colored pill sized to its header: the same look rows give that value as a tag
   (a label's value used as a group).
+- `ui.section-more`: `Section.more` (an `Action`) is a quiet button on the section's header,
+  and an outlined one in its summary when the header is selected, for rows the plugin leaves out
+  ("Show 100 older"): a long table sends only so many and offers the rest. Pressing it sends its
+  action with `{ table, section }` (the host checks both against the tree); the plugin then sends
+  more rows. A section without rows of its own can carry it, with `empty` saying what's left out
+  ("312 older settled tasks"). Agents read it under the table with the action to run.
 - `ui.pane-buttons`: the table's `paneButtons: true` is accepted for compatibility. Since
   ToolBelt 0.18.0 every details drawer, `details` or `pane`, shows its row's actions in the
   dock (see [The drawer's dock](#the-drawers-dock)), so it no longer changes the layout.
@@ -1543,7 +1549,14 @@ selection color, showing they're the same thing.
   by how well they match. ↵ picks; in an `addOnly` field ⌘↵ picks and keeps the picker open for
   the next, showing the values as the plugin renders them again. The list has no scrollbar of its
   own: a slim one shows only while it scrolls, as everywhere in ToolBelt. Keep `values` complete:
-  agents and older hosts read only it, and older hosts draw a plain picker.
+  agents and older hosts read only it, and older hosts draw a plain picker. With
+  `ui.catalog-values` a key with a `catalog` may leave `values` out: it takes every value its
+  catalog details, in the catalog's order. Many keys over the same values (a task's relations to
+  any other task) then don't each list them: seven keys over a thousand tasks are 7,000 values in
+  every drawer otherwise. The SDK lists them on the key for hosts without the capability, and
+  ToolBelt lists them for agents. The SDK also leaves out a catalog no key in the rendered tree
+  names (the drawers and dialogs that use it are closed), so a large catalog costs nothing while
+  it isn't needed.
 
 - `ui.list-open`: a `list`'s `open` (an `Action`) makes its items links: clicking an item, or ↵
   on it, sends that action with `{ list, item }` instead of only selecting it (its own actions
@@ -1748,6 +1761,35 @@ A selected item of a section's list shows only while the keyboard is in that lis
 leaves it, the selection clears, so no section shows an item selected that keys no longer reach. Key nodes by `id`: a node
 that keeps its id keeps its state (and focus) across renders even when nodes before it come
 and go.
+
+#### Drawers sent when asked (`ui.lazy-panes`)
+
+A drawer sent with every row makes a long table heavy: a few hundred rows with full drawers pass
+the tree's `LIMITS.nodes` (50,000 values), and the screen then can't be shown at all. With
+`ui.lazy-panes`, build each drawer with `lazyPane(() => nodes)` instead of a plain list:
+
+```ts
+rows: tasks.map((t) => ({ id: String(t.id), cells: cells(t), pane: lazyPane(() => taskPane(t)) }))
+```
+
+The SDK sends such a row with `lazyPane: true` and no `pane`, and calls the builder only for the
+rows ToolBelt asks for, in the render that sends them. ToolBelt asks with a `panes` message
+(`{ surface, instance, rows: { <table id>: [row ids] } }`, each replacing the instance's last) for:
+
+- on every person's screen (the window, the popover, paired devices), each table's selected row
+  and the rows just above and below it, as the selection moves, so stepping with the arrow keys
+  finds the next drawer ready. The instance's ask is the union of its screens' (at most
+  `PANE_ROWS`, 32, per table);
+- for an agent, the rows it reads with `row` or `details: true` (the first 10 listed) and the
+  rows it acts on, before it reads or acts.
+
+Until the drawer comes, the details drawer (or sheet) shows the row's actions and, after a
+moment, placeholder lines; an action with `focus` waits for the drawer and then goes in. Each
+`panes` message renders only that instance again; screens that ask for nothing render as before.
+The builder runs synchronously with the data the rest of the tree saw; one that throws shows its
+error in the drawer, not in place of the screen. On a host without the capability, the SDK builds
+every drawer, as with a plain `pane`, so the same code serves older hosts until the plugin
+requires a host that has it. Test kits ask with `fakeHost().panes(surface, rows, instance?)`.
 
 A form with `appearance: "inline"` is a dense property sheet: labels in a narrow column, controls
 that read as text until hovered or focused, and each field committing on its own (one-line text

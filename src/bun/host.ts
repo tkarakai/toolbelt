@@ -51,6 +51,7 @@ import type { HistoryActorFilter, RowHistoryPage } from "../shared/history";
 import { fillHistory, hasHistory, historyNodes, HISTORY_PAGE, withoutRevert, nodeRecord, type RowRecords } from "./history-node";
 import { checkEvent, isRefused, offerings, screenNames, undeclared, type ScreenNames } from "../shared/actions";
 import { humanize } from "../shared/humanize";
+import { withCatalogValues } from "../shared/catalogs";
 import { fieldText, oneLine } from "./agent/serialize";
 import {
   annotateSecrets,
@@ -105,6 +106,27 @@ export function discover(
  */
 export const instanceKey = (surface: string, instance: string = PERSON) =>
   instance === PERSON ? surface : `${surface}\n${instance}`;
+/** Trees as agents read them, with keys' catalog values listed; made once per tree. */
+const readableTrees = new WeakMap<Node, Node>();
+function readable(tree: Node): Node {
+  let out = readableTrees.get(tree);
+  if (!out) readableTrees.set(tree, (out = withCatalogValues(tree)));
+  return out;
+}
+
+/** The most rows of one table whose drawers an instance is sent at once (`ui.lazy-panes`). */
+export const PANE_ROWS = 32;
+/** A source's pane ask, bounded: at most 8 tables of `PANE_ROWS` row ids of up to 512 characters. */
+function boundedPanes(rows: Record<string, string[]>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!rows || typeof rows !== "object") return out;
+  for (const [table, ids] of Object.entries(rows).slice(0, 8)) {
+    if (typeof table !== "string" || table.length > 512 || !Array.isArray(ids)) continue;
+    const kept = [...new Set(ids.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 512))].slice(0, PANE_ROWS);
+    if (kept.length) out[table] = kept;
+  }
+  return out;
+}
 const splitKey = (key: string) => {
   const i = key.indexOf("\n");
   return i < 0 ? { surface: key, instance: PERSON } : { surface: key.slice(0, i), instance: key.slice(i + 1) };
@@ -422,6 +444,13 @@ export class PluginProcess {
   viewers = new Map<string, number>();
   /** Agent instance key → the view it was opened with, as the plugin last reported it. */
   instanceViews = new Map<string, ViewState>();
+  /**
+   * Instance key → who asks for which rows' `lazyPane` drawers (`ui.lazy-panes`): each of the
+   * person's screens, and agents, by a source name of their own. The plugin gets their union.
+   */
+  private paneSources = new Map<string, Map<string, Record<string, string[]>>>();
+  /** Instance key → the union last sent to the running process (JSON). */
+  private panesSent = new Map<string, string>();
   /** Surface → its view declaration, from the handshake (or the latest `declarations`). */
   declaredViews: Record<string, ViewDeclaration> = {};
   /** Action id → its declaration; trees may use only these. */
@@ -518,6 +547,7 @@ export class PluginProcess {
     this.stderrTail = [];
     // A new process renders afresh: trees from the previous one no longer describe it.
     this.trees.clear();
+    this.panesSent.clear();
     this.treeAt.clear();
     this.renderErrors.clear();
     this.toastActions = [];
@@ -637,9 +667,43 @@ export class PluginProcess {
     const n = (this.viewers.get(key) ?? 0) + 1;
     this.viewers.set(key, n);
     if (n === 1 && instance !== PERSON) this.instanceViews.set(key, view ?? {});
-    if (n === 1 && this.state === "running")
+    if (n === 1 && this.state === "running") {
       this.send({ type: "open", surface, instance, view: this.viewOf(surface, instance) });
+      this.sendPanes(surface, instance);
+    }
     return this.trees.get(key) ?? null;
+  }
+
+  /**
+   * Sets the rows (table id → row ids) whose `lazyPane` drawers `source` wants of an instance
+   * (`ui.lazy-panes`); null or no rows drops its ask. The plugin is told when the union changes.
+   */
+  setPanes(surface: string, instance: string, source: string, rows: Record<string, string[]> | null) {
+    const key = instanceKey(surface, instance);
+    let of = this.paneSources.get(key);
+    const kept = rows ? boundedPanes(rows) : {};
+    if (Object.keys(kept).length) {
+      if (!of) this.paneSources.set(key, (of = new Map()));
+      of.set(source, kept);
+    } else if (of) {
+      of.delete(source);
+      if (!of.size) this.paneSources.delete(key);
+    }
+    this.sendPanes(surface, instance);
+  }
+
+  /** Tells the running process an instance's pane union, when it changed since it was last told. */
+  private sendPanes(surface: string, instance: string) {
+    const key = instanceKey(surface, instance);
+    if (this.state !== "running" || !this.viewers.get(key)) return;
+    const union: Record<string, string[]> = {};
+    for (const rows of this.paneSources.get(key)?.values() ?? [])
+      for (const [table, ids] of Object.entries(rows)) union[table] = [...new Set([...(union[table] ?? []), ...ids])].slice(0, PANE_ROWS);
+    // Compared without order: the same rows asked in another order change nothing.
+    const json = JSON.stringify(Object.fromEntries(Object.entries(union).sort(([a], [b]) => a.localeCompare(b)).map(([t, ids]) => [t, [...ids].sort()])));
+    if ((this.panesSent.get(key) ?? "{}") === json) return;
+    this.panesSent.set(key, json);
+    this.send({ type: "panes", surface, instance, rows: union });
   }
 
   close(surface: string, instance: string = PERSON) {
@@ -648,9 +712,12 @@ export class PluginProcess {
     this.viewers.set(key, n);
     if (n === 0) {
       this.send({ type: "close", surface, instance });
+      // The plugin forgets a closed instance's panes; they're sent again when it opens.
+      this.panesSent.delete(key);
       if (instance !== PERSON) {
         this.viewers.delete(key);
         this.instanceViews.delete(key);
+        this.paneSources.delete(key);
         this.trees.delete(key);
         this.treeAt.delete(key);
         this.renderErrors.delete(key);
@@ -874,6 +941,7 @@ export class PluginProcess {
         if (n > 0) {
           const { surface, instance } = splitKey(key);
           this.send({ type: "open", surface, instance, view: this.viewOf(surface, instance) });
+          this.sendPanes(surface, instance);
         }
       this.changed();
       return;
@@ -1756,6 +1824,11 @@ export class PluginHost {
     this.plugins.get(plugin)?.close(surface, instance);
   }
 
+  /** Sets which rows' `lazyPane` drawers `source` (one of the person's screens, an agent) wants of an instance. */
+  setPanes(plugin: string, surface: string, instance: string, source: string, rows: Record<string, string[]> | null) {
+    this.plugins.get(plugin)?.setPanes(surface, instance, source, rows);
+  }
+
   /** Sets an open instance's view: the person's (an agent showing them something, Restore). */
   setView(plugin: string, surface: string, instance: string, view: ViewState) {
     this.get(plugin).setView(surface, instance, view);
@@ -1796,13 +1869,17 @@ export class PluginHost {
     return { records: device ? withoutRevert(records) : records, more: page.more, actors: this.opts.history?.rowActors(plugin, row) ?? [] };
   }
 
-  /** The latest tree of an instance with when it arrived, and how many viewers have it open. */
+  /**
+   * The latest tree of an instance with when it arrived, and how many viewers have it open. Its
+   * `tags` keys list their catalogs' values (`ui.catalog-values`), as agents read them.
+   */
   snapshot(plugin: string, surface: string, instance: string = PERSON) {
     const p = this.plugins.get(plugin);
     if (!p) return null;
     const key = instanceKey(surface, instance);
+    const tree = p.renderErrors.has(key) ? null : (p.trees.get(key) ?? null);
     return {
-      tree: p.renderErrors.has(key) ? null : (p.trees.get(key) ?? null),
+      tree: tree && readable(tree),
       at: p.treeAt.get(key) ?? 0,
       viewers: p.viewers.get(key) ?? 0,
       ...(p.renderErrors.has(key) ? { error: p.renderErrors.get(key)! } : {}),
