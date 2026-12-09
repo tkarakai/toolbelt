@@ -655,6 +655,13 @@ export type Section = {
 	 */
 	pill?: { color?: Tone | Hue; shade?: number };
 	/**
+	 * Capability `ui.section-more`: a button on the section's header (and in its summary in the
+	 * details drawer) for rows the plugin leaves out of it, such as "Show 100 older". Pressing it
+	 * sends its action with `{ table, section }`; the plugin then sends more rows. A section that
+	 * holds no rows of its own can carry it to say what's left out (with `empty`).
+	 */
+	more?: Action;
+	/**
 	 * Sections nested in this one: sub-sections (capability `ui.sub-sections`), which can have
 	 * their own with capability `ui.nested-sections`, up to `MAX_SECTION_DEPTH` (10) levels
 	 * counting the top. Ids are unique across the whole table.

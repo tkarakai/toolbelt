@@ -1485,6 +1485,12 @@ selection color, showing they're the same thing.
 - `ui.section-pill`: `Section.pill` (`{ color?, shade? }`, as on a `Tag`) draws a section's
   label as a colored pill sized to its header: the same look rows give that value as a tag
   (a label's value used as a group).
+- `ui.section-more`: `Section.more` (an `Action`) is a quiet button on the section's header,
+  and an outlined one in its summary when the header is selected, for rows the plugin leaves out
+  ("Show 100 older"): a long table sends only so many and offers the rest. Pressing it sends its
+  action with `{ table, section }` (the host checks both against the tree); the plugin then sends
+  more rows. A section without rows of its own can carry it, with `empty` saying what's left out
+  ("312 older settled tasks"). Agents read it under the table with the action to run.
 - `ui.pane-buttons`: the table's `paneButtons: true` is accepted for compatibility. Since
   ToolBelt 0.18.0 every details drawer, `details` or `pane`, shows its row's actions in the
   dock (see [The drawer's dock](#the-drawers-dock)), so it no longer changes the layout.

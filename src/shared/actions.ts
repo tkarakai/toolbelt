@@ -229,6 +229,9 @@ function offered(tree: Node): Offered {
 			r.children?.forEach(visit);
 		};
 		node.rows.forEach(visit);
+		// `Section.more`: what a section leaves out, sent with the table and section.
+		for (const s of flatSections(node.sections))
+			if (s.more) offer(ctx, { name: s.more.id, kind: "section", action: s.more, place: `section ${quote(s.label)} of table ${quote(node.id)}`, base: { table: node.id, section: s.id }, rows: [], table: node.id, text: false });
 		for (const a of withAlternatives(node.bulkActions ?? []))
 			offer(ctx, { name: a.id, kind: "bulk", action: a, place: `bulk actions of table ${quote(node.id)}`, base: {}, bulk: titles, rows: [], table: node.id });
 	};

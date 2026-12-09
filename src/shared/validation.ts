@@ -288,6 +288,7 @@ const sectionFields = {
   dropLabel: optional(text),
   dropIcon: optional(text),
   pill: optional(object({ color: optional(color), shade: optional(shade) })),
+  more: optional(action),
 };
 /** Nested sections (`Section.sections`) go at most `MAX_SECTION_DEPTH` levels deep, counting the top. */
 const sectionAt = (depth: number): Schema => (v, p) => {

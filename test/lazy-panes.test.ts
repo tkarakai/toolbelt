@@ -11,6 +11,8 @@ import { lazyPane, type Node, type Row } from "../src/sdk";
 import { fakeHost } from "../src/sdk/testing";
 import { CAPABILITIES } from "../src/shared/package";
 import { validateTree } from "../src/shared/validation";
+import { checkEvent, undeclared } from "../src/shared/actions";
+import { treeText } from "../src/bun/agent/serialize";
 
 type Table = Extract<Node, { type: "table" }>;
 const rowsOf = (tree: Node | undefined): Row[] => ((tree as { children?: Node[] })?.children?.[0] as Table).rows;
@@ -225,4 +227,31 @@ test("agents read a row's drawer, and the first rows' with details, by asking fo
 	} finally {
 		await host.stopPlugin("lazy");
 	}
+});
+
+describe("a section's more (ui.section-more)", () => {
+	const tree = {
+		type: "page",
+		children: [
+			{
+				type: "table",
+				id: "tasks",
+				columns: [{ key: "name", title: "Name" }],
+				sections: [{ id: "settled", label: "Settled" }, { id: "older", label: "Older", empty: "312 older tasks", more: { id: "show-older", label: "Show 100 more" } }],
+				rows: [{ id: "1", group: "settled", cells: { name: "One" } }],
+			},
+		],
+	} as unknown as Node;
+
+	test("validates, and is offered with its table and section", () => {
+		expect(() => validateTree(tree)).not.toThrow();
+		expect(checkEvent(tree, "show-older", { table: "tasks", section: "older" })).not.toHaveProperty("refused");
+		expect(checkEvent(tree, "show-older", { table: "tasks", section: "settled" })).toHaveProperty("refused");
+		expect(undeclared(tree, { actions: {} })).toContain("show-older");
+	});
+
+	test("agents read what it shows and how to run it", () => {
+		const text = treeText(tree).text;
+		expect(text).toContain('Section Older (312 older tasks): "Show 100 more" shows more of its rows (run_action "show-older" with table "tasks")');
+	});
 });

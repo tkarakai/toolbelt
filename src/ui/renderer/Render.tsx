@@ -2490,6 +2490,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 		if (focusIsIdle(wrap.current)) wrap.current?.focus({ preventScroll: true });
 	}, [node.rows.length > 0]);
 
+	const sendMore = (section: Section) => void (section.more && emit(section.more.id, { table: node.id, section: section.id }));
 	if (!node.rows.length) return node.empty ? <EmptyState {...node.empty} /> : null;
 
 	const sortBy = (c: Column) => {
@@ -2498,6 +2499,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 	};
 
 	return (
+		<SectionMore.Provider value={sendMore}>
 		<div ref={outer} className="@container flex min-h-0 min-w-0 w-full flex-1">
 			<div className="flex min-w-0 flex-1 flex-col">
 				{checked.size > 0 && (
@@ -2728,6 +2730,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 			)}
 			{dialog}
 		</div>
+		</SectionMore.Provider>
 	);
 }
 
@@ -2796,6 +2799,7 @@ function GroupHeader({ domPrefix, item, doc, columns, bulk, selected, leaving, r
 						</Badge>
 					)}
 					{count === 0 && item.section?.empty && <span className="truncate text-xs font-normal text-muted-foreground">{item.section.empty}</span>}
+					{item.section?.more && <MoreButton section={item.section} />}
 					<span aria-label={`${count} ${count === 1 ? "item" : "items"}`} className={cn("shrink-0 rounded-md px-1.5 py-0.5 text-[11px] leading-none font-medium tabular-nums", selected ? "bg-selected-foreground/15 text-selected-foreground" : "bg-muted text-muted-foreground")}>{count}</span>
                     {(g.summary?.column === undefined || index === 0) && <span className="ml-auto">{summary}</span>}
 				</div>
@@ -2980,7 +2984,8 @@ function GroupSummary({ item, onToggle }: { item: Extract<Item, { kind: "header"
 				</div>
                 {g.summary?.description && <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{g.summary.description}</p>}
 			</div>
-			<div className="border-t p-3">
+			<div className="flex flex-wrap gap-2 border-t p-3">
+				{item.section?.more && <MoreButton section={item.section} summary />}
 				<Button size="sm" variant="outline" aria-keyshortcuts="Enter" onClick={onToggle}>
 					<ChevronRight className={cn("transition-transform duration-200", !item.collapsed && "rotate-90")} />
 					{item.collapsed ? "Expand" : "Collapse"}
@@ -3059,6 +3064,34 @@ const paneMenuClosed = (e: Event) => {
 	if (document.activeElement?.closest("[data-pane]")) return;
 	(document.querySelector(TABLE) as HTMLElement | null)?.focus({ preventScroll: true });
 };
+
+/** Sends a section's `more` (`ui.section-more`) for the table it's in: set by each table. */
+const SectionMore = createContext<((section: Section) => void) | null>(null);
+
+/** A section's `more` button: quiet on its header, outlined in its summary. */
+function MoreButton({ section, summary }: { section: Section; summary?: boolean }) {
+	const send = useContext(SectionMore);
+	const more = section.more;
+	if (!more || !send) return null;
+	if (summary)
+		return (
+			<Button size="sm" variant="outline" onClick={() => send(section)}>
+				{more.icon && <Icon name={more.icon} />}
+				{more.label}
+			</Button>
+		);
+	return (
+		<button
+			type="button"
+			tabIndex={-1}
+			onClick={(e) => (e.stopPropagation(), send(section))}
+			onDoubleClick={(e) => e.stopPropagation()}
+			className="shrink-0 truncate rounded-md px-1.5 py-0.5 text-xs font-medium text-muted-foreground underline-offset-2 hover:bg-accent hover:text-foreground hover:underline"
+		>
+			{more.label}
+		</button>
+	);
+}
 
 /** Whether a row has a details drawer of its own: its `pane`, or one the plugin sends when asked (`lazyPane`). */
 const hasPane = (r: Row) => !!r.pane || !!r.lazyPane;

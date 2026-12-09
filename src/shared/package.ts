@@ -69,6 +69,7 @@ export const CAPABILITIES = [
   "move-on",
   "ui.lines",
   "ui.lazy-panes",
+  "ui.section-more",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,

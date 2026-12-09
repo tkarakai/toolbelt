@@ -609,6 +609,9 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			// Empty sections are only known when every row was looked at.
 			const empty = [...sections].filter(([id]) => !used.has(id)).map(([, p]) => p.labels.filter((l, i, all) => l !== all[i - 1]).join(" › "));
 			if (empty.length && offset === 0 && rows.length === total && stopped === null && !parent) out.lines.push(`Empty sections: ${empty.join(", ")}`);
+			// `Section.more`: rows a section leaves out, and the action that shows them.
+			const more = (list: Section[]): Section[] => list.flatMap((s) => [s, ...more(s.sections ?? [])]).filter((s) => s.more);
+			for (const s of more(node.sections ?? [])) out.lines.push(`Section ${s.label}${s.empty ? ` (${oneLine(s.empty)})` : ""}: "${s.more!.label}" shows more of its rows (run_action "${s.more!.id}" with table "${node.id}")`);
 			// Offsets and "of N" count top-level rows; max_rows counts nested rows too.
 			const unit = nested > total ? " (offsets count top-level rows; max_rows counts nested rows too)" : "";
 			const under = parent?.id;
