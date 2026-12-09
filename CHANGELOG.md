@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.23.1 — 2026-12-09
 - The popover's Quit is a button you can click, or reach with Tab and press with ↵ or Space, not only a ⌘Q hint.
 - In a details drawer, an Add button that adds to the sections under it (a task's Add relationship) sits with them: the divider goes above the button, not between it and the first section. With no such section yet, the divider stays below the button.
 
