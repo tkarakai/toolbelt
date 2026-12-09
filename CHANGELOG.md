@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Long lists with details drawers work.** A plugin can now send a row's details only while someone may look at it: the selected row and the rows beside it, on the Mac and on paired devices, and the rows an agent reads or acts on. A plugin that does stays quick and within ToolBelt's limits with thousands of rows, where before a few hundred rows with drawers could make the screen fail with "Protocol complexity limit". While a row's details are on their way, the drawer shows its actions and, after a moment, placeholder lines.
 
 ## 0.22.1 — 2026-12-08
 - The update dialog shows the new version's commit next to its number, as it already did for the installed version. Releases published from now on carry it.

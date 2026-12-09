@@ -122,7 +122,13 @@ set an instance's `view`. The SDK owns each instance's
 view (search, filters, sort, page controls) and reports the person's, which the host saves in
 `views.json` ([plugins.md](plugins.md#views)), or reports a refused change (`view` with
 `refused`), which the host logs and passes to listeners (`viewRefused`). Only the person's
-instance's trees reach the web views and remote clients. Protocol 3 is the only one the host
+instance's trees reach the web views and remote clients. Rows whose drawers the plugin sends
+only when asked (`lazyPane`, `ui.lazy-panes`) are asked for per instance with `panes`
+(`PluginProcess.setPanes`): each web view and remote client is a source (`view:<n>`, its tables'
+selected rows and their neighbours, sent by the `panes` RPC request and dropped when it closes
+the surface or goes away) and agents are another (`agent`, `AgentCore.withPanes`); the plugin
+gets their union, at most `PANE_ROWS` per table, again after an `open` or a restart, and only
+when it changed. Protocol 3 is the only one the host
 accepts. The plugin's hello carries its declarations (views, and the action and form ids its
 trees may use, with their effects), replaced by `declarations` messages. Plugin messages include
 complete render trees, badges, toasts, clipboard requests, screen navigation and event results.

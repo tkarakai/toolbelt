@@ -373,7 +373,7 @@ function resume(opts: WalkOptions, table: string, next: number, parent?: string)
 const detailsOff = (opts: WalkOptions) => (opts.resource ? "add details=false" : "pass details: false");
 const detailsOn = (opts: WalkOptions) => (opts.resource ? "add details=true" : "pass details: true");
 /** Whether any row (at any depth) has inspector content that `details: false` leaves out. */
-const hasDetails = (rows: Row[]): boolean => rows.some((r) => !!(r.details?.length || r.stats?.length || r.pane?.length) || hasDetails(r.children ?? []));
+const hasDetails = (rows: Row[]): boolean => rows.some((r) => !!(r.details?.length || r.stats?.length || r.pane?.length || r.lazyPane) || hasDetails(r.children ?? []));
 /** A value as the drawer comparison sees it: on one line, trimmed. */
 const norm = (s: string) => oneLine(s).trim();
 /** Whether the previous line is a heading with nothing under it yet: a timeline or list there doesn't add its own. */
@@ -491,7 +491,7 @@ function rowLines(row: Row, cols: Columns, depth: number, opts: WalkOptions, out
 			}
 			for (const node of row.pane) walk(node, { ...opts, maxRows: Math.min(opts.maxRows, 20), drawer }, pane);
 			for (const line of pane.lines) for (const part of line.split("\n")) if (part.trim()) out.lines.push(`${indent}    ${part.replace(/^#+ /, "")}`);
-		}
+		} else if (row.lazyPane) out.lines.push(`${indent}    (details not listed here: read this row with row "${row.id}" for them)`);
 	}
 	for (const child of row.children ?? []) rowLines(child, cols, depth + 1, opts.single ? { ...opts, single: false, details: false } : opts, out, { ...ctx, parentCells: plain });
 	const omitted = (row as PagedRow).omittedChildren;

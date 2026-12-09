@@ -2,6 +2,7 @@ import { SharedSelectionProvider, writeSharedSelection } from "./lib/shared-sele
 import { findSelectionTarget, settingsReturnHash, type NavigationSelection } from "../shared/navigation";
 import { SelectionHandoffContext, SelectionRequestContext } from "./lib/selection-handoff";
 import { PaneActionsContext } from "./lib/pane-actions";
+import { PaneAskContext, type PaneAsk } from "./lib/pane-ask";
 import { LinesSheet, useSheet } from "@/components/lines-sheet";
 import { resetLines } from "@/lib/lines";
 import { lineTransport } from "@/lib/line-transport";
@@ -26,7 +27,7 @@ import { Icon } from "@/lib/icon";
 import { PluginGlyph, PluginTile } from "@/lib/plugin-icon";
 import { pillClass } from "@/renderer/colors";
 import { cn } from "@/lib/utils";
-import { committed, rpc, sendEvent, useCommand, useDevelopment, useNavigate, usePlugins, usePluginsKnown, useSettings, useSurface } from "@/lib/store";
+import { askPanes, committed, rpc, sendEvent, useCommand, useDevelopment, useNavigate, usePlugins, usePluginsKnown, useSettings, useSurface } from "@/lib/store";
 import { THEMES, tokens } from "./themes";
 import { QuitDialog } from "./QuitDialog";
 import { ShownNotice, ViewApprovalDialog } from "./AgentPrompts";
@@ -522,6 +523,7 @@ function PluginPane({ info, screen, chosen, go, handoff, onHandoffApplied }: { i
 function Screen({ plugin, surface, handoff, onHandoffApplied }: { plugin: string; surface: string; handoff: { selection: NavigationSelection; token: number } | null; onHandoffApplied: () => void }) {
 	const tree = useSurface(plugin, surface);
 	const emit = useCallback((name: string, payload?: unknown) => sendEvent(plugin, surface, name, payload), [plugin, surface]);
+	const askPane = useCallback<PaneAsk>((asker, rows) => askPanes(plugin, surface, asker, rows), [plugin, surface]);
 	useLayoutEffect(() => committed(plugin, surface), [tree, plugin, surface]);
     const target = tree && handoff ? findSelectionTarget(tree, handoff.selection) : null;
 	if (!tree) return <Loading />;
@@ -532,7 +534,7 @@ function Screen({ plugin, surface, handoff, onHandoffApplied }: { plugin: string
 			<div className="flex h-full min-h-0 flex-col animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
 				<ShownNotice plugin={plugin} surface={surface} />
 				<div className="min-h-0 flex-1">
-					<SharedSelectionProvider plugin={plugin} tree={tree} seedLegacy><Render node={tree} emit={emit} /></SharedSelectionProvider>
+					<PaneAskContext.Provider value={askPane}><SharedSelectionProvider plugin={plugin} tree={tree} seedLegacy><Render node={tree} emit={emit} /></SharedSelectionProvider></PaneAskContext.Provider>
 				</div>
 			</div>
             </SelectionHandoffContext.Provider>

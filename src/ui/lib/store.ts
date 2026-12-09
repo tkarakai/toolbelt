@@ -255,12 +255,63 @@ function resync() {
   void rpc.request.plugins({}).then((plugins) => handlers.plugins(plugins)).catch(() => {});
   // A reconnect while hidden leaves surfaces closed; showing the page opens them.
   if (document.visibilityState === "hidden") return;
-  for (const { plugin, surface } of watched.values()) void openSurface(plugin, surface).catch(() => {});
+  // The main process forgot this view's pane asks with its surfaces: say them again once open.
+  paneSent.clear();
+  for (const { plugin, surface } of watched.values()) {
+    void openSurface(plugin, surface).catch(() => {});
+    sendPanesSoon(plugin, surface);
+  }
 }
 /** The page is hidden: stop receiving trees until it's shown again. */
 function suspendSurfaces() {
   for (const { plugin, surface } of watched.values())
     void rpc.request.close({ plugin, surface }).catch(() => {});
+  paneSent.clear();
+}
+
+// Capability `ui.lazy-panes`: the rows whose drawers this view may show, per surface, by the
+// table (or other component) asking. The main process hears their union, at most every
+// `PANE_GAP_MS` (holding an arrow key mustn't make the plugin render past its rate).
+const paneAsks = new Map<string, Map<symbol, Record<string, string[]>>>();
+const paneSent = new Map<string, string>();
+const paneTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const paneLast = new Map<string, number>();
+const PANE_GAP_MS = 80;
+function sendPanesSoon(plugin: string, surface: string) {
+  const k = key(plugin, surface);
+  if (paneTimers.has(k)) return;
+  const wait = Math.max(0, PANE_GAP_MS - (performance.now() - (paneLast.get(k) ?? -Infinity)));
+  paneTimers.set(
+    k,
+    setTimeout(() => {
+      paneTimers.delete(k);
+      if (!watched.has(k)) return;
+      const rows: Record<string, string[]> = {};
+      for (const ask of paneAsks.get(k)?.values() ?? [])
+        for (const [table, ids] of Object.entries(ask)) rows[table] = [...new Set([...(rows[table] ?? []), ...ids])];
+      const json = JSON.stringify(rows);
+      if ((paneSent.get(k) ?? "{}") === json) return;
+      paneSent.set(k, json);
+      paneLast.set(k, performance.now());
+      void rpc.request.panes({ plugin, surface, rows }).catch(() => paneSent.delete(k));
+    }, wait),
+  );
+}
+/**
+ * Says which rows' `lazyPane` drawers `asker` may show on a surface (table id → row ids; null
+ * when it no longer shows any). The plugin then sends those rows with their `pane`.
+ */
+export function askPanes(plugin: string, surface: string, asker: symbol, rows: Record<string, string[]> | null) {
+  const k = key(plugin, surface);
+  let asks = paneAsks.get(k);
+  if (rows && Object.keys(rows).length) {
+    if (!asks) paneAsks.set(k, (asks = new Map()));
+    asks.set(asker, rows);
+  } else if (asks) {
+    asks.delete(asker);
+    if (!asks.size) paneAsks.delete(k);
+  } else return;
+  sendPanesSoon(plugin, surface);
 }
 
 /** A surface's latest tree, if this view has one (for keyboard shortcuts outside React). */
@@ -285,6 +336,7 @@ export function useSurface(plugin: string, surface: string): Node | null {
       const current = watched.get(k);
       if (current && --current.count > 0) return;
       watched.delete(k);
+      paneSent.delete(k);
       void rpc.request.close({ plugin, surface }).catch(() => {});
     };
   }, [plugin, surface, k]);

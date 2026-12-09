@@ -607,6 +607,15 @@ export type Row = {
 	 * above it. Events from inside carry the row's id as `rowId`. Esc goes back to the table.
 	 */
 	pane?: Node[];
+	/**
+	 * Capability `ui.lazy-panes`: the row has a details drawer (`pane`) that the plugin sends only
+	 * while ToolBelt asks for it (`panes`), so a long table doesn't carry every row's drawer.
+	 * ToolBelt asks for the rows whose drawers someone may look at (the selected row and those
+	 * beside it, on every person's screen, and the rows an agent reads or acts on) and shows the
+	 * drawer as loading until the row comes back with its `pane`. The SDK sets it, and fills
+	 * `pane` when asked, for a `pane` made with `lazyPane`.
+	 */
+	lazyPane?: boolean;
 };
 
 /**
@@ -1311,6 +1320,12 @@ export type HostMessage =
 	| { type: "close"; surface: string; instance: string }
 	/** The host sets an instance's view (an agent showing the person something, Restore). */
 	| { type: "view"; surface: string; instance: string; view: ViewState }
+	/**
+	 * Capability `ui.lazy-panes`: the rows (table id → row ids) whose `lazyPane` drawers an
+	 * instance should send as `pane`; every other `lazyPane` row leaves it out. Each message
+	 * replaces the instance's previous one; an instance starts with none.
+	 */
+	| { type: "panes"; surface: string; instance: string; rows: Record<string, string[]> }
 	/**
 	 * Someone did something on an instance. `id` is unique per event: the plugin answers it with a
 	 * `result`, and tags the toasts, clipboard text and navigation it sends while handling it.

@@ -462,6 +462,81 @@ export type PluginDefinition = {
   onClose?: (surface: string, ctx: Context, info: InstanceInfo) => void;
 };
 
+const LAZY = Symbol.for("toolbelt.lazyPane");
+type LazyPane = Node[] & { [LAZY]?: () => Node[] };
+
+/**
+ * A row's details drawer (`Row.pane`) built only when someone may look at it (capability
+ * `ui.lazy-panes`): ToolBelt asks for the drawers of the rows a screen has selected (and those
+ * beside them) and of the rows an agent reads or acts on, and the SDK calls `build` for those
+ * alone, in the render that sends them. Every other row goes without its drawer (`lazyPane`), so
+ * a table of thousands of rows stays small and quick to render. `build` runs synchronously in the
+ * render, with the same data the rest of the tree saw. On a host without the capability, every
+ * row's drawer is built, as with a plain `pane`.
+ *
+ *   rows: tasks.map((t) => ({ id: String(t.id), cells, pane: lazyPane(() => taskPane(t)) }))
+ */
+export function lazyPane(build: () => Node[]): Node[] {
+  const marker: LazyPane = [];
+  Object.defineProperty(marker, LAZY, { value: build });
+  return marker;
+}
+
+/**
+ * A rendered tree with its `lazyPane` drawers filled or dropped: a requested row (table id → row
+ * ids) gets its drawer built, every other one is marked `lazyPane` without it. Without the host
+ * capability (`all`), every drawer is built. A drawer that throws shows the error in its place.
+ * The plugin's own objects are never changed (a plugin may reuse rows across renders): what
+ * changes is copied, the rest is shared.
+ */
+function resolvePanes<T>(tree: T, requested: Record<string, string[]> | undefined, all: boolean): T {
+  const build = (fn: () => Node[]): Node[] => {
+    try {
+      return fn();
+    } catch (e) {
+      return [{ type: "empty", icon: "triangle-alert", title: "These details failed to render", description: String((e as Error)?.message ?? e) }];
+    }
+  };
+  const row = (r: unknown, wanted: Set<string> | undefined): unknown => {
+    if (!r || typeof r !== "object" || Array.isArray(r)) return r;
+    const o = r as { id?: unknown; pane?: LazyPane; lazyPane?: boolean; children?: unknown };
+    const fn = Array.isArray(o.pane) ? o.pane[LAZY] : undefined;
+    let out: Record<string, unknown> = o;
+    if (fn) {
+      const { pane: _, ...rest } = o;
+      out = all ? { ...rest, pane: build(fn) } : { ...rest, lazyPane: true, ...(typeof o.id === "string" && wanted?.has(o.id) ? { pane: build(fn) } : {}) };
+    }
+    const pane = Array.isArray(out.pane) ? walk(out.pane) : out.pane;
+    const children = Array.isArray(o.children) ? rows(o.children, wanted) : o.children;
+    if (pane !== out.pane || children !== o.children) out = { ...out, pane, ...(children !== undefined ? { children } : {}) };
+    if (out.pane === undefined) delete out.pane;
+    return out;
+  };
+  const rows = (list: unknown[], wanted: Set<string> | undefined): unknown[] => {
+    const next = list.map((r) => row(r, wanted));
+    return next.some((r, i) => r !== list[i]) ? next : list;
+  };
+  const walk = (v: unknown): unknown => {
+    if (!v || typeof v !== "object") return v;
+    if (Array.isArray(v)) {
+      const next = v.map(walk);
+      return next.some((x, i) => x !== v[i]) ? next : v;
+    }
+    const o = v as Record<string, unknown>;
+    let out: Record<string, unknown> | null = null;
+    for (const [k, child] of Object.entries(o)) {
+      if (!child || typeof child !== "object") continue;
+      const next =
+        k === "rows" && o.type === "table" && Array.isArray(child)
+          ? rows(child, typeof o.id === "string" && requested?.[o.id] ? new Set(requested[o.id]) : undefined)
+          : walk(child);
+      if (next !== child) (out ??= { ...o })[k] = next;
+    }
+    return out ?? o;
+  };
+  return walk(tree) as T;
+}
+
 /** Whether an instance belongs to the person or an agent. */
 const originOf = (instance: string): Origin => (instance === PERSON ? "person" : "agent");
 const hasView = (state: ViewState) => Object.keys(state).length > 0;
@@ -480,6 +555,8 @@ export function definePlugin(
   const open = new Set<string>();
   /** Surface → instance → its view state. */
   const instances = new Map<string, Map<string, ViewState>>();
+  /** `${surface}\n${instance}` → the rows whose `lazyPane` drawers it asked for (`panes`). */
+  const panes = new Map<string, Record<string, string[]>>();
   const capabilities = new Set<string>();
   const last = new Map<string, string>();
   let pending: Set<string> | "all" | null = null;
@@ -554,7 +631,7 @@ export function definePlugin(
     const view = resolveView(declared, state, instance);
     let tree: Node;
     try {
-      tree = applyView(await fn(ctx, view), view, declared);
+      tree = resolvePanes(applyView(await fn(ctx, view), view, declared), panes.get(`${surface}\n${instance}`), !capabilities.has("ui.lazy-panes"));
     } catch (e) {
       tree = {
         type: "empty",
@@ -856,6 +933,7 @@ export function definePlugin(
         if (!of?.has(instance)) break;
         of.delete(instance);
         last.delete(`${msg.surface}\n${instance}`);
+        panes.delete(`${msg.surface}\n${instance}`);
         if (of.size === 0) {
           instances.delete(msg.surface);
           open.delete(msg.surface);
@@ -866,6 +944,18 @@ export function definePlugin(
       case "view": {
         // The host sets an instance's view; it gets the cleaned state back (or a refusal).
         changeView(msg.surface, msg.instance, msg.view);
+        break;
+      }
+      case "panes": {
+        // Only that instance renders again: the rows whose drawers it shows changed.
+        const instance = typeof msg.instance === "string" ? msg.instance : PERSON;
+        const state = instances.get(msg.surface)?.get(instance);
+        if (!state || !msg.rows || typeof msg.rows !== "object") break;
+        const rows: Record<string, string[]> = {};
+        for (const [table, ids] of Object.entries(msg.rows))
+          if (Array.isArray(ids)) rows[table] = ids.filter((id): id is string => typeof id === "string");
+        panes.set(`${msg.surface}\n${instance}`, rows);
+        await renderInstance(msg.surface, instance, state);
         break;
       }
       case "secret": {

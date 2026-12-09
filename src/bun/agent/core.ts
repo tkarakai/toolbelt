@@ -69,6 +69,8 @@ export type AgentHost = {
 	declarations?(plugin: string): Declared | null;
 	/** Sets an open agent instance's view (an acting instance's `view`). */
 	setView?(plugin: string, surface: string, instance: string, view: ViewState): void;
+	/** Asks an open instance for these rows' `lazyPane` drawers (table id → row ids), as `source`; null drops the ask. */
+	setPanes?(plugin: string, surface: string, instance: string, source: string, rows: Record<string, string[]> | null): void;
 	/** An agent's event on one of its own instances: its id, or why the host refused it. */
 	agentEvent?(plugin: string, surface: string, instance: string, name: string, payload: unknown, actor: { kind: "agent"; client: string; session: string; mode: AgentMode }, approval: "none" | "grant" | "once"): { id: string } | { refused: string };
 	/** Asks the plugin to describe an agent's event before the person is asked to allow it (an approval preview). */
@@ -371,6 +373,74 @@ function tableNode(tree: unknown, id: string): Extract<Node, { type: "table" }> 
 	return tableOf(tree, id) as Extract<Node, { type: "table" }> | undefined;
 }
 
+/** The most rows whose `lazyPane` drawers one agent call reads or acts with. */
+export const AGENT_PANES = 10;
+
+/** The named rows that have a `lazyPane` drawer, by table id. */
+function lazyRows(tree: unknown, ids: readonly string[]): Record<string, string[]> {
+	const wanted = new Set(ids);
+	const out: Record<string, string[]> = {};
+	const rows = (table: string, list: Row[]) => {
+		for (const r of list) {
+			if (r.lazyPane && wanted.has(r.id)) (out[table] ??= []).push(r.id);
+			if (r.children) rows(table, r.children);
+		}
+	};
+	const walk = (v: unknown): void => {
+		if (!v || typeof v !== "object") return;
+		if (Array.isArray(v)) return v.forEach(walk);
+		const o = v as { type?: unknown; id?: unknown; rows?: unknown };
+		if (o.type === "table" && typeof o.id === "string" && Array.isArray(o.rows)) rows(o.id, o.rows as Row[]);
+		for (const [k, child] of Object.entries(o)) if (k !== "rows" && child && typeof child === "object") walk(child);
+	};
+	walk(tree);
+	return out;
+}
+
+/** Row ids of a tree's tables (or the one named, or under one row of it) in order, nested rows after their parent. */
+function listedRows(tree: unknown, table?: string, parent?: string): string[] {
+	const out: string[] = [];
+	const rows = (list: Row[]) => {
+		for (const r of list) {
+			out.push(r.id);
+			if (r.children) rows(r.children);
+		}
+	};
+	const walk = (v: unknown): void => {
+		if (!v || typeof v !== "object") return;
+		if (Array.isArray(v)) return v.forEach(walk);
+		const o = v as { type?: unknown; id?: unknown; rows?: unknown };
+		if (o.type === "table" && Array.isArray(o.rows) && (table === undefined || o.id === table)) {
+			const under = parent !== undefined ? findRow(o.rows as Row[], parent)?.children : (o.rows as Row[]);
+			rows(under ?? []);
+			return;
+		}
+		for (const child of Object.values(o)) if (child && typeof child === "object") walk(child);
+	};
+	walk(tree);
+	return out;
+}
+
+/** Whether a tree still lacks the drawer of a row asked for (one that is there, with `lazyPane` but no `pane`). */
+function lacksPanes(tree: unknown, wanted: Record<string, string[]>): boolean {
+	let lacking = false;
+	const rows = (ids: Set<string>, list: Row[]) => {
+		for (const r of list) {
+			if (ids.has(r.id) && r.lazyPane && !r.pane) lacking = true;
+			if (r.children) rows(ids, r.children);
+		}
+	};
+	const walk = (v: unknown): void => {
+		if (lacking || !v || typeof v !== "object") return;
+		if (Array.isArray(v)) return v.forEach(walk);
+		const o = v as { type?: unknown; id?: unknown; rows?: unknown };
+		if (o.type === "table" && typeof o.id === "string" && Array.isArray(o.rows) && wanted[o.id]) rows(new Set(wanted[o.id]), o.rows as Row[]);
+		for (const [k, child] of Object.entries(o)) if (k !== "rows" && child && typeof child === "object") walk(child);
+	};
+	walk(tree);
+	return lacking;
+}
+
 /** Where a row or list item is in a tree: its collection as the renderer names it (`table:<id>`), a label, and whether it has details to open. */
 export function locateRow(tree: unknown, id: string, now = Date.now()): { collection: string; table: string; label: string; details: boolean } | null {
 	if (Array.isArray(tree)) {
@@ -388,7 +458,7 @@ export function locateRow(tree: unknown, id: string, now = Date.now()): { collec
 				// The cell's own text, without its prefix or tags: how the person would name the row.
 				const plain = (c: Cell | undefined) => (c && typeof c === "object" ? (c.at !== undefined ? cellText(c, now, false) : c.text) : c === null || c === undefined ? "" : String(c)).replace(/\s+/g, " ").trim();
 				const label = (first ? plain(row.cells[first]) : "") || Object.values(row.cells).map(plain).find(Boolean) || id;
-				return { collection: `table:${t.id}`, table: t.id, label, details: !!(row.details?.length || row.pane) };
+				return { collection: `table:${t.id}`, table: t.id, label, details: !!(row.details?.length || row.pane || row.lazyPane) };
 			}
 		}
 		if (o.type === "list" && typeof o.id === "string" && Array.isArray(o.items)) {
@@ -933,6 +1003,7 @@ export class AgentCore {
 			let tree = snap.tree;
 			let found = this.rowNamed(tree, options.row);
 			let widened = "";
+			let at = instance;
 			if (!found.id && !found.candidates.length && !options.acting && instance !== PERSON) {
 				// Not in this view: looked for with its search and filters cleared.
 				const all = this.everything(p.id, surface, tree, state);
@@ -942,11 +1013,14 @@ export class AgentCore {
 					if (wide?.tree && again && (again.id || again.candidates.length)) {
 						tree = wide.tree;
 						found = again;
+						at = instanceOf(all);
 						widened = "Found with the screen's search and filters cleared (the default view hides it).";
 					}
 				}
 			}
 			if (!found.id) throw this.noRow(p, screen, tree, options.row, found.candidates, "Nothing was read.");
+			// Its drawer, when the plugin sends drawers only when asked (`ui.lazy-panes`).
+			tree = (await this.withPanes(p.id, surface, at, [found.id])) ?? tree;
 			const one = rowText(tree, found.id, read);
 			if (one === null) throw new AgentRefusal(`${p.name} › ${screen.title} has no table row "${options.row}".`);
 			const notes = [...(found.note ? [found.note] : []), ...(widened ? [widened] : [])];
@@ -954,8 +1028,14 @@ export class AgentCore {
 		}
 		// Only the person's view has state someone set; an agent's own view is what it asked for.
 		const notes = (tree: Node) => (instance === PERSON ? treeText(tree, { maxRows: 0, details: false }).viewState : []);
-		if (options.format === "json") return { ref, ...viewOf, tree: treeJson(snap.tree, read), rendered: true, text: "", viewState: notes(snap.tree), at: snap.at, watched: personViewing };
-		const { text, viewState, hidden } = treeText(snap.tree, read);
+		// Every listed row's details: the drawers the plugin sends only when asked, for the first rows read (`ui.lazy-panes`).
+		let shown: Node = snap.tree;
+		if (options.details && !options.forSearch) {
+			const ids = listedRows(shown, table, options.parent).slice(options.offset ?? 0).slice(0, AGENT_PANES);
+			shown = (await this.withPanes(p.id, surface, instance, ids)) ?? shown;
+		}
+		if (options.format === "json") return { ref, ...viewOf, tree: treeJson(shown, read), rendered: true, text: "", viewState: notes(shown), at: snap.at, watched: personViewing };
+		const { text, viewState, hidden } = treeText(shown, read);
 		return { ref, ...viewOf, hidden, tree: null, rendered: true, text, viewState: instance === PERSON ? viewState : [], at: snap.at, watched: personViewing };
 	}
 
@@ -1298,6 +1378,34 @@ export class AgentCore {
 	}
 
 	/** Resolves once the instance renders again, or after `ms`; true when it rendered. */
+	/**
+	 * A tree of an instance with the `lazyPane` drawers of the rows named (at most `AGENT_PANES`):
+	 * asked for, then waited for (up to the render wait). Rows without one, or a host that can't
+	 * ask, leave the tree as it is; a drawer that doesn't come in time leaves the row without it.
+	 */
+	private async withPanes(plugin: string, surface: string, instance: string, ids: readonly string[]): Promise<Node | null> {
+		const tree = this.o.host.snapshot(plugin, surface, instance)?.tree ?? null;
+		if (!tree || !this.o.host.setPanes) return tree;
+		const wanted = lazyRows(tree, ids.slice(0, AGENT_PANES));
+		if (!Object.keys(wanted).length) return tree;
+		const until = Date.now() + (this.o.renderWaitMs ?? 4000);
+		let rendered = Promise.resolve(true);
+		if (lacksPanes(tree, wanted)) rendered = this.nextRender(plugin, surface, instance);
+		this.o.host.setPanes(plugin, surface, instance, "agent", wanted);
+		for (;;) {
+			const now = this.o.host.snapshot(plugin, surface, instance)?.tree ?? null;
+			if (!now || !lacksPanes(now, wanted) || Date.now() >= until || !(await rendered)) return this.o.host.snapshot(plugin, surface, instance)?.tree ?? now;
+			rendered = this.nextRender(plugin, surface, instance, Math.max(1, until - Date.now()));
+		}
+	}
+
+	/** An acting copy with these rows' `lazyPane` drawers in its tree (`withPanes`). */
+	private async actingPanes<A extends { surface: string; instance: string; tree: Node }>(plugin: string, a: A, ids: readonly string[]): Promise<A> {
+		if (!ids.length) return a;
+		const tree = await this.withPanes(plugin, a.surface, a.instance, ids);
+		return tree ? { ...a, tree } : a;
+	}
+
 	private nextRender(plugin: string, surface: string, instance: string, ms = this.o.renderWaitMs ?? 4000) {
 		return new Promise<boolean>((resolve) => {
 			const w = { plugin, surface, instance, done: () => (this.waiters.delete(w), clearTimeout(timer), resolve(true)) };
@@ -1675,6 +1783,8 @@ export class AgentCore {
 			}
 			input.rows = [...new Set(ids)];
 		}
+		// The rows' drawers, when the plugin sends them only when asked (`ui.lazy-panes`): what the action may be in, and what the approval shows.
+		a = await this.actingPanes(p.id, a, input.row !== undefined ? [input.row] : (input.rows ?? []));
 		const declared = this.o.host.declarations?.(p.id) ?? { actions: {}, forms: {} };
 		const pick = pickAction(a.tree, declared, input);
 		// Several rows and an action that takes one: it runs on each row in turn, stopping at the first that fails.
@@ -1895,6 +2005,7 @@ export class AgentCore {
 			({ a } = r);
 			input.row = r.id;
 			rowNotes.push(...r.notes);
+			a = await this.actingPanes(p.id, a, [r.id]);
 		}
 		const declared = this.o.host.declarations?.(p.id) ?? { actions: {}, forms: {} };
 		const picked = await this.picked<PickedForm>(p, screen, a, pickForm(a.tree, declared, input, this.now()), "fill_form");

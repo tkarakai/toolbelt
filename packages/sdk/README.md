@@ -76,6 +76,10 @@ lets people drag rows within and between sections, sending `reorder` (`ui.row-re
 `DetailItem` takes `markdown` and `target`; older hosts ignore those.
 `ui.row-pane` adds `Row.pane`, nodes the details drawer shows to edit the row in place (forms
 with `appearance: "inline"`, `text` fields with `heading`), `Action.focus` and table `enter`.
+`ui.lazy-panes` sends a row's drawer only while someone may look at it: build it with
+`lazyPane(() => nodes)` and ToolBelt asks for the selected rows' (and those beside them, and the
+rows agents read or act on); other rows go as `lazyPane: true`, so long tables stay within the
+tree's limits. Without the capability every drawer is built.
 `ui.composer` adds the `composer` node, `timeline` `edit` and `Action.input`.
 `ui.toast-key` gives a toast button a ⌘ shortcut (`key: "cmd+z"`), shown on the button and
 pressed while the toast shows; older hosts ignore it.

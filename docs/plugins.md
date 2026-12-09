@@ -681,7 +681,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1748,6 +1748,35 @@ A selected item of a section's list shows only while the keyboard is in that lis
 leaves it, the selection clears, so no section shows an item selected that keys no longer reach. Key nodes by `id`: a node
 that keeps its id keeps its state (and focus) across renders even when nodes before it come
 and go.
+
+#### Drawers sent when asked (`ui.lazy-panes`)
+
+A drawer sent with every row makes a long table heavy: a few hundred rows with full drawers pass
+the tree's `LIMITS.nodes` (50,000 values), and the screen then can't be shown at all. With
+`ui.lazy-panes`, build each drawer with `lazyPane(() => nodes)` instead of a plain list:
+
+```ts
+rows: tasks.map((t) => ({ id: String(t.id), cells: cells(t), pane: lazyPane(() => taskPane(t)) }))
+```
+
+The SDK sends such a row with `lazyPane: true` and no `pane`, and calls the builder only for the
+rows ToolBelt asks for, in the render that sends them. ToolBelt asks with a `panes` message
+(`{ surface, instance, rows: { <table id>: [row ids] } }`, each replacing the instance's last) for:
+
+- on every person's screen (the window, the popover, paired devices), each table's selected row
+  and the rows just above and below it, as the selection moves, so stepping with the arrow keys
+  finds the next drawer ready. The instance's ask is the union of its screens' (at most
+  `PANE_ROWS`, 32, per table);
+- for an agent, the rows it reads with `row` or `details: true` (the first 10 listed) and the
+  rows it acts on, before it reads or acts.
+
+Until the drawer comes, the details drawer (or sheet) shows the row's actions and, after a
+moment, placeholder lines; an action with `focus` waits for the drawer and then goes in. Each
+`panes` message renders only that instance again; screens that ask for nothing render as before.
+The builder runs synchronously with the data the rest of the tree saw; one that throws shows its
+error in the drawer, not in place of the screen. On a host without the capability, the SDK builds
+every drawer, as with a plain `pane`, so the same code serves older hosts until the plugin
+requires a host that has it. Test kits ask with `fakeHost().panes(surface, rows, instance?)`.
 
 A form with `appearance: "inline"` is a dense property sheet: labels in a narrow column, controls
 that read as text until hovered or focused, and each field committing on its own (one-line text

@@ -329,6 +329,11 @@ screens share one, `PERSON`; the core opens agent instances of its own through
   such as a command line) that the row line or its parent row's line already shows. Enabled row and bulk action labels appear
   once per table; with details, a row whose `actions` allow fewer lists its own (without, the
   table's list says a row may allow fewer). Empty declared sections are listed when every row was read.
+- A row whose drawer the plugin sends only when asked (`lazyPane`, `ui.lazy-panes`) is read with
+  it: `row` asks the instance for that row's drawer, `details: true` for the first 10 rows listed
+  (`AGENT_PANES`; later rows say `read this row with row "<id>"`), and `run_action` and
+  `fill_form` for the rows they name (at most 10), before reading or acting, waiting up to the
+  render wait. Search doesn't ask, so it matches lazy rows by their row line only.
 - A row's drawer (`pane`) leaves out what says nothing or repeats the row: empty fields, empty
   timelines and lists (no empty message), a card left with nothing in it, and a field, detail or
   text whose value equals the row's first cell's text, a cell's subtitle or one of the row's

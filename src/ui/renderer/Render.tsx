@@ -2,6 +2,7 @@ import { FloatingSurface } from "./floating-context";
 import { useCollectionSelection, LocalSelectionProvider, PaneSelectionProvider } from "@/lib/shared-selection";
 import { SelectionHandoffContext, SelectionRequestContext } from "@/lib/selection-handoff";
 import { PaneActionsContext } from "@/lib/pane-actions";
+import { PaneAskContext } from "@/lib/pane-ask";
 import { ownsCollectionKeyboard, focusPopoverCollection, canHoverNavigate, pointerTracker } from "@/lib/pane-navigation";
 import { firstFocusable, focusIsIdle, focusRegion, itemDomId, overlayOpen, ownsKey, useDefaultAction, useWindowKeys } from "@/lib/keyboard";
 import { EnvironmentEditor } from "./EnvironmentEditor";
@@ -45,6 +46,7 @@ import { ConversationView } from "./Conversation";
 import { ScrollStrip, SCROLL_STRIP } from "./ScrollStrip";
 import { lightMarkdown, parseMarkdown, safeHref, type Block, type Inline } from "./markdown";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
@@ -1976,6 +1978,28 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 		return () => clearTimeout(t);
 	}, [node.selectEvents, node.id, selectedRow, emit, standFor]);
 
+	// `ui.lazy-panes`: the drawers of the selected row and the rows beside it, so moving on with
+	// the arrow keys finds the next one ready. Asked for as the selection moves, not once it rests.
+	const askPane = useContext(PaneAskContext);
+	const [asker] = useState(() => Symbol(node.id));
+	const lazyRows = useMemo(() => anyLazyPane(node.rows), [node.rows]);
+	const paneWanted = useMemo(() => {
+		if (!lazyRows || selectedRow === null) return null;
+		const at = items.findIndex((it) => it.kind === "row" && it.v.row.id === selectedRow);
+		if (at < 0) return null;
+		const ids = [selectedRow];
+		for (const step of [-1, 1])
+			for (let j = at + step; j >= 0 && j < items.length; j += step) {
+				const it = items[j];
+				if (it.kind !== "row") continue;
+				if (it.v.row.lazyPane) ids.push(it.v.row.id);
+				break;
+			}
+		return JSON.stringify(ids);
+	}, [lazyRows, selectedRow, items]);
+	useEffect(() => askPane?.(asker, paneWanted ? { [node.id]: JSON.parse(paneWanted) as string[] } : null), [askPane, asker, node.id, paneWanted]);
+	useEffect(() => () => askPane?.(asker, null), [askPane, asker]);
+
 	const select = useCallback(
 		(id: string | null) => {
 			setSelected(id);
@@ -2237,7 +2261,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 						e.preventDefault();
 						if (!expanded.has(cur.v.row.id)) toggle(cur.v.row.id);
 						else select(cur.v.row.children[0].id);
-					} else if (cur?.v.row.pane ? focusPane.current(null) : focusDrawer.current()) {
+					} else if (cur && hasPane(cur.v.row) ? focusPane.current(null) : focusDrawer.current()) {
 						// Into the drawer: a row's pane, else the first control of its details.
 						e.preventDefault();
 					}
@@ -2334,7 +2358,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 	const [drawerOpen, setDrawerOpen] = usePersisted(`toolbelt.inspector.${surface.split("/")[0]}`, true);
 	const paneActions = useContext(PaneActionsContext);
 	const drawerUseful = useMemo(() => {
-		const any = (rows: Row[]): boolean => rows.some((r) => r.details?.length || r.pane || r.group !== undefined || (r.children && any(r.children)));
+		const any = (rows: Row[]): boolean => rows.some((r) => r.details?.length || hasPane(r) || r.group !== undefined || (r.children && any(r.children)));
 		return any(node.rows);
 	}, [node.rows]);
 	const outer = useRef<HTMLDivElement>(null);
@@ -2368,10 +2392,28 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 		first?.focus();
 		return !!first;
 	};
+	// An action going into a `lazyPane` drawer that's still on its way goes in once it's there.
+	const pendingFocus = useRef<{ target: string; rowId: string; until: number } | null>(null);
 	focusInPane.current = (a, rowId) => {
 		const row = items.find((it) => it.kind === "row" && it.v.row.id === rowId);
-		return !!(row?.kind === "row" && row.v.row.pane && a.focus && focusPane.current(a.focus, rowId));
+		if (row?.kind !== "row" || !a.focus) return false;
+		if (row.v.row.pane) return focusPane.current(a.focus, rowId);
+		if (!row.v.row.lazyPane || !drawerUseful || !drawerFits) return false;
+		if (rowId !== selected) select(rowId);
+		if (!drawerOpen) setDrawerOpen(true);
+		pendingFocus.current = { target: a.focus, rowId, until: Date.now() + 3000 };
+		return true;
 	};
+	useEffect(() => {
+		const p = pendingFocus.current;
+		if (!p) return;
+		if (Date.now() > p.until || selected !== p.rowId) return void (pendingFocus.current = null);
+		const row = items.find((it) => it.kind === "row" && it.v.row.id === p.rowId);
+		if (row?.kind === "row" && row.v.row.pane) {
+			pendingFocus.current = null;
+			focusPane.current(p.target, p.rowId);
+		}
+	}, [items, selected]);
 	// Narrower than the drawer needs on a phone or touch screen, a tapped row's details open in a
 	// sheet from the bottom instead; a tapped row without details opens or closes its children, and a tapped
 	// group header collapses or expands. Double clicks then do nothing more.
@@ -2387,7 +2429,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 		if (kind === "double") return true;
 		const it = items.find((x) => x.kind === "row" && x.v.row.id === id);
 		if (it?.kind !== "row") return false;
-		if (it.v.row.details?.length || it.v.row.pane) setSheetOpen(true);
+		if (it.v.row.details?.length || hasPane(it.v.row)) setSheetOpen(true);
 		else if (it.v.row.children?.length) toggle(id);
 		return true;
 	}, []);
@@ -2415,7 +2457,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 			}
 		};
 		const row = find(node.rows);
-		if (!row || !(row.details?.length || row.pane)) return;
+		if (!row || !(row.details?.length || hasPane(row))) return;
 		const rem = parseFloat(getComputedStyle(document.documentElement).fontSize || "16");
 		const fits = outer.current ? outer.current.clientWidth >= 48 * rem : drawerFits;
 		if (fits) setDrawerOpen(true);
@@ -2654,9 +2696,9 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 				)}
 			{drawerUseful && !drawerFits && tapLive.current.narrow && (
 				<DetailSheet
-					open={sheetOpen && current?.kind === "row" && !!(current.v.row.details || current.v.row.pane)}
+					open={sheetOpen && current?.kind === "row" && !!(current.v.row.details || hasPane(current.v.row))}
 					onOpenChange={setSheetOpen}
-					pane={current?.kind === "row" && !!current.v.row.pane}
+					pane={current?.kind === "row" && hasPane(current.v.row)}
 				>
 					{current?.kind === "row" && (
 						<InspectorBody item={current} selected actions={actionsFor(current.v.row)} enter={node.enter} sheet run={runRow} emit={emitAction} onToggleGroup={toggleGroup} />
@@ -2667,7 +2709,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 				<Inspector
 					open={drawerOpen}
 					selected={!!current}
-					item={current?.kind === "row" && (current.v.row.details || current.v.row.pane) ? current : current?.kind === "header" ? current : null}
+					item={current?.kind === "row" && (current.v.row.details || hasPane(current.v.row)) ? current : current?.kind === "header" ? current : null}
 					actions={current?.kind === "row" ? actionsFor(current.v.row) : []}
 					enter={node.enter}
 					run={runRow}
@@ -2830,7 +2872,7 @@ function InspectorBody({ item, selected, actions, enter, sheet, run, emit, onTog
 			</div>
 		);
 	if (item.kind === "header") return <GroupSummary item={item} onToggle={() => onToggleGroup(item.key)} />;
-	if (item.v.row.pane) return <RowPane key={item.v.row.id} row={item.v.row} pane={item.v.row.pane} actions={actions} enter={enter} sheet={sheet} run={run} emit={emit} />;
+	if (hasPane(item.v.row)) return <RowPane key={item.v.row.id} row={item.v.row} pane={item.v.row.pane} actions={actions} enter={enter} sheet={sheet} run={run} emit={emit} />;
 	return <RowDetails row={item.v.row} actions={actions} enter={enter} sheet={sheet} run={run} />;
 }
 
@@ -3018,11 +3060,36 @@ const paneMenuClosed = (e: Event) => {
 	(document.querySelector(TABLE) as HTMLElement | null)?.focus({ preventScroll: true });
 };
 
+/** Whether a row has a details drawer of its own: its `pane`, or one the plugin sends when asked (`lazyPane`). */
+const hasPane = (r: Row) => !!r.pane || !!r.lazyPane;
+const anyLazyPane = (rows: Row[]): boolean => rows.some((r) => r.lazyPane || (r.children && anyLazyPane(r.children)));
+
+/**
+ * A `lazyPane` drawer on its way from the plugin: nothing for a moment (it usually comes at
+ * once), then quiet placeholder lines, so a slow plugin doesn't leave an empty drawer.
+ */
+function PaneLoading() {
+	const [shown, setShown] = useState(false);
+	useEffect(() => {
+		const t = setTimeout(() => setShown(true), 150);
+		return () => clearTimeout(t);
+	}, []);
+	if (!shown) return null;
+	return (
+		<div role="status" aria-label="Loading details" className="space-y-3 pt-1 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200">
+			<Skeleton className="h-5 w-2/3" />
+			<Skeleton className="h-4 w-full" />
+			<Skeleton className="h-4 w-5/6" />
+			<Skeleton className="mt-5 h-16 w-full" />
+		</div>
+	);
+}
+
 /**
  * A row's own drawer (`Row.pane`): the plugin's nodes, with the row's actions in the dock
  * floating over the bottom (`ActionDock`). Events from the nodes carry the row.
  */
-function RowPane({ row, pane, actions, enter, sheet, run, emit }: { row: Row; pane: Node[]; actions: Action[]; enter?: string; sheet?: boolean; run: Run; emit: Emit }) {
+function RowPane({ row, pane, actions, enter, sheet, run, emit }: { row: Row; pane: Node[] | undefined; actions: Action[]; enter?: string; sheet?: boolean; run: Run; emit: Emit }) {
 	const paneEmit = useCallback<Emit>((name, payload) => emit(name, inPane({ ...(payload as object | undefined) }, row.id)), [emit, row.id]);
 	const runAction = useCallback((a: Action, target?: string) => run(a, { row: row.id, ...(target ? { target } : {}) }), [run, row.id]);
 	const dock = actions.length > 0;
@@ -3034,9 +3101,9 @@ function RowPane({ row, pane, actions, enter, sheet, run, emit }: { row: Row; pa
 					    items must not replace the table's selected row, which would close the drawer.
 					    One item for the whole drawer, whichever section it's in. */}
 					<PaneSelectionProvider key={row.id}>
-						{pane.map((n, i) => (
+						{pane ? pane.map((n, i) => (
 							<Render key={(n as { id?: string }).id ?? `${n.type}${i}`} node={n} emit={paneEmit} />
-						))}
+						)) : <PaneLoading />}
 					</PaneSelectionProvider>
 				</PaneRow.Provider>
 			</div>

@@ -33,6 +33,12 @@ export type ToolbeltRPC = {
 			/** Start watching a surface; the current tree (if any) comes back right away. */
 			open: { params: Surface; response: Node | null };
 			close: { params: Surface; response: true };
+			/**
+			 * Capability `ui.lazy-panes`: the rows (table id → row ids) of an open surface whose
+			 * `lazyPane` drawers this view may show, replacing what it said before. The plugin sends
+			 * those rows with their `pane`.
+			 */
+			panes: { params: Surface & { rows: Record<string, string[]> }; response: true };
 			event: { params: Surface & { name: string; payload?: unknown }; response: true };
 			/**
 			 * The person pressed a line's button (`ui.lines`): the plugin gets the event `action` with

@@ -179,6 +179,15 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 			await host.idle();
 		},
 		/**
+		 * Asks an instance for these rows' `lazyPane` drawers (table id → row ids), as ToolBelt does
+		 * for the rows a screen has selected or an agent reads (capability `ui.lazy-panes`), and lets
+		 * it render. Each call replaces the last; `{}` asks for none.
+		 */
+		async panes(surface: string, rows: Record<string, string[]>, instance: string = PERSON) {
+			send({ type: "panes", surface, instance, rows });
+			await host.idle();
+		},
+		/**
 		 * The plugin's lines (`ctx.lines`) as people see them: the ones that fit, without buttons whose
 		 * action isn't declared or is `destructive`. Lines the host drops are in `invalid`.
 		 */

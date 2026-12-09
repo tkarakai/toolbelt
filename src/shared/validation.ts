@@ -254,6 +254,7 @@ const row: Schema = (v, p) =>
     targets: optional(record(array(target))),
     unread: optional(bool),
     pane: optional(array(node)),
+    lazyPane: optional(bool),
   })(v, p);
 const pixels: Schema = (v, p) => {
   number(v, p);

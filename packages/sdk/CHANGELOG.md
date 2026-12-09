@@ -1,6 +1,9 @@
 # SDK changelog
 
 ## Unreleased
+- `HOST_VERSION` is 0.23.0, the ToolBelt release that ships `ui.lazy-panes`: plugin release tooling probes packages as it by default.
+- Add `ui.lazy-panes` and `lazyPane(build)`: a row's details drawer built only while ToolBelt asks for it. The SDK sends such rows with `Row.lazyPane: true` and no `pane`, and builds the drawers of the rows the host names in a `panes` message (table id → row ids, per instance): each person's screen's selected row and the rows beside it, and the rows an agent reads or acts on. Each `panes` message renders only that instance. The plugin's row objects are never changed, a builder that throws shows its error in the drawer, and on a host without the capability every drawer is built as before.
+- The test kit has `fakeHost().panes(surface, rows, instance?)`, which asks an instance for rows' drawers.
 
 ## 0.17.0 — 2026-12-07
 - `HOST_VERSION` is 0.20.0, the ToolBelt release that ships lines: plugin release tooling probes packages as it by default.
