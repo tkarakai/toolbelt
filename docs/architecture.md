@@ -128,7 +128,8 @@ only when asked (`lazyPane`, `ui.lazy-panes`) are asked for per instance with `p
 selected rows and their neighbours, sent by the `panes` RPC request and dropped when it closes
 the surface or goes away) and agents are another (`agent`, `AgentCore.withPanes`); the plugin
 gets their union, at most `PANE_ROWS` per table, again after an `open` or a restart, and only
-when it changed. Protocol 3 is the only one the host
+when it changed. `snapshot` hands agents trees whose `tags` keys list their catalog's values
+(`ui.catalog-values`, `withCatalogValues`, made once per tree). Protocol 3 is the only one the host
 accepts. The plugin's hello carries its declarations (views, and the action and form ids its
 trees may use, with their effects), replaced by `declarations` messages. Plugin messages include
 complete render trees, badges, toasts, clipboard requests, screen navigation and event results.

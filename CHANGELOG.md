@@ -2,6 +2,7 @@
 
 ## Unreleased
 - **Long lists with details drawers work.** A plugin can now send a row's details only while someone may look at it: the selected row and the rows beside it, on the Mac and on paired devices, and the rows an agent reads or acts on. A plugin that does stays quick and within ToolBelt's limits with thousands of rows, where before a few hundred rows with drawers could make the screen fail with "Protocol complexity limit". While a row's details are on their way, the drawer shows its actions and, after a moment, placeholder lines.
+- Plugins can draw many pickers over the same long list of values (such as a task's relations to any other task) without repeating the list in each, which keeps large screens quick.
 - A table section can offer to show rows the plugin left out, with a button on its header such as "Show 100 older" (also in the section's details when its header is selected).
 
 ## 0.22.1 — 2026-12-08

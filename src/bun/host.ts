@@ -51,6 +51,7 @@ import type { HistoryActorFilter, RowHistoryPage } from "../shared/history";
 import { fillHistory, hasHistory, historyNodes, HISTORY_PAGE, withoutRevert, nodeRecord, type RowRecords } from "./history-node";
 import { checkEvent, isRefused, offerings, screenNames, undeclared, type ScreenNames } from "../shared/actions";
 import { humanize } from "../shared/humanize";
+import { withCatalogValues } from "../shared/catalogs";
 import { fieldText, oneLine } from "./agent/serialize";
 import {
   annotateSecrets,
@@ -105,6 +106,14 @@ export function discover(
  */
 export const instanceKey = (surface: string, instance: string = PERSON) =>
   instance === PERSON ? surface : `${surface}\n${instance}`;
+/** Trees as agents read them, with keys' catalog values listed; made once per tree. */
+const readableTrees = new WeakMap<Node, Node>();
+function readable(tree: Node): Node {
+  let out = readableTrees.get(tree);
+  if (!out) readableTrees.set(tree, (out = withCatalogValues(tree)));
+  return out;
+}
+
 /** The most rows of one table whose drawers an instance is sent at once (`ui.lazy-panes`). */
 export const PANE_ROWS = 32;
 /** A source's pane ask, bounded: at most 8 tables of `PANE_ROWS` row ids of up to 512 characters. */
@@ -1860,13 +1869,17 @@ export class PluginHost {
     return { records: device ? withoutRevert(records) : records, more: page.more, actors: this.opts.history?.rowActors(plugin, row) ?? [] };
   }
 
-  /** The latest tree of an instance with when it arrived, and how many viewers have it open. */
+  /**
+   * The latest tree of an instance with when it arrived, and how many viewers have it open. Its
+   * `tags` keys list their catalogs' values (`ui.catalog-values`), as agents read them.
+   */
   snapshot(plugin: string, surface: string, instance: string = PERSON) {
     const p = this.plugins.get(plugin);
     if (!p) return null;
     const key = instanceKey(surface, instance);
+    const tree = p.renderErrors.has(key) ? null : (p.trees.get(key) ?? null);
     return {
-      tree: p.renderErrors.has(key) ? null : (p.trees.get(key) ?? null),
+      tree: tree && readable(tree),
       at: p.treeAt.get(key) ?? 0,
       viewers: p.viewers.get(key) ?? 0,
       ...(p.renderErrors.has(key) ? { error: p.renderErrors.get(key)! } : {}),

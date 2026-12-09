@@ -80,6 +80,9 @@ with `appearance: "inline"`, `text` fields with `heading`), `Action.focus` and t
 `lazyPane(() => nodes)` and ToolBelt asks for the selected rows' (and those beside them, and the
 rows agents read or act on); other rows go as `lazyPane: true`, so long tables stay within the
 tree's limits. Without the capability every drawer is built.
+`ui.catalog-values` lets a `tags` key with a `catalog` leave out `values` and take its
+catalog's, so keys over the same long list don't each repeat it; the SDK lists them for hosts
+without it. A catalog no key in the rendered tree names isn't sent.
 `ui.composer` adds the `composer` node, `timeline` `edit` and `Action.input`.
 `ui.toast-key` gives a toast button a ⌘ shortcut (`key: "cmd+z"`), shown on the button and
 pressed while the toast shows; older hosts ignore it.

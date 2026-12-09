@@ -681,7 +681,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1549,7 +1549,14 @@ selection color, showing they're the same thing.
   by how well they match. ↵ picks; in an `addOnly` field ⌘↵ picks and keeps the picker open for
   the next, showing the values as the plugin renders them again. The list has no scrollbar of its
   own: a slim one shows only while it scrolls, as everywhere in ToolBelt. Keep `values` complete:
-  agents and older hosts read only it, and older hosts draw a plain picker.
+  agents and older hosts read only it, and older hosts draw a plain picker. With
+  `ui.catalog-values` a key with a `catalog` may leave `values` out: it takes every value its
+  catalog details, in the catalog's order. Many keys over the same values (a task's relations to
+  any other task) then don't each list them: seven keys over a thousand tasks are 7,000 values in
+  every drawer otherwise. The SDK lists them on the key for hosts without the capability, and
+  ToolBelt lists them for agents. The SDK also leaves out a catalog no key in the rendered tree
+  names (the drawers and dialogs that use it are closed), so a large catalog costs nothing while
+  it isn't needed.
 
 - `ui.list-open`: a `list`'s `open` (an `Action`) makes its items links: clicking an item, or ↵
   on it, sends that action with `{ list, item }` instead of only selecting it (its own actions

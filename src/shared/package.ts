@@ -70,6 +70,7 @@ export const CAPABILITIES = [
   "ui.lines",
   "ui.lazy-panes",
   "ui.section-more",
+  "ui.catalog-values",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,

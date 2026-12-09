@@ -878,7 +878,10 @@ export type TagKey = {
 	/**
 	 * Capability `ui.rich-tag-picker`: the id of one of the page's `tagCatalogs`, whose details
 	 * draw this key's values in its pickers as rich rows (see `TagCatalog`). `values` still lists
-	 * what the key takes.
+	 * what the key takes, unless left out: with capability `ui.catalog-values`, a key with a
+	 * catalog and no `values` takes every value its catalog details, in the catalog's order, so
+	 * many keys over the same values (a task's relations) don't each list them. The SDK fills
+	 * `values` in for hosts without the capability.
 	 */
 	catalog?: string;
 	/**

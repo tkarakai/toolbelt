@@ -45,6 +45,7 @@ import {
 } from "../shared/protocol";
 import { applyView, cleanView, resolveView, viewChange, viewProblem, type View } from "../shared/views";
 import { checkRecords, previewProblem, resultDataProblem } from "../shared/validation";
+import { withCatalogValues, withoutUnusedCatalogs } from "../shared/catalogs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolve, sep } from "node:path";
 import {
@@ -632,6 +633,10 @@ export function definePlugin(
     let tree: Node;
     try {
       tree = resolvePanes(applyView(await fn(ctx, view), view, declared), panes.get(`${surface}\n${instance}`), !capabilities.has("ui.lazy-panes"));
+      // Catalogs only draw keys' values: one no key in this tree names (its drawers and dialogs
+      // closed) isn't sent. Hosts without `ui.catalog-values` get keys' values listed.
+      tree = withoutUnusedCatalogs(tree);
+      if (!capabilities.has("ui.catalog-values")) tree = withCatalogValues(tree);
     } catch (e) {
       tree = {
         type: "empty",
