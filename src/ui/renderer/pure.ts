@@ -1057,3 +1057,15 @@ export function followingRow(items: ShownRow[], row: string): string | null {
 	const same = (it: NonNullable<ShownRow>) => it.section === self.section;
 	return (after.find(same) ?? before.find(same) ?? after[0] ?? before[0])?.id ?? null;
 }
+
+/**
+ * Whether a pane node is a lone Add button (an inline form of one label-less `addOnly` tags
+ * field) leading the section after it: one whose own action goes into that field (`focus`), as a
+ * relation section's "Add to…" opens the Add relationship picker. The button then belongs to
+ * those sections, so the rule goes above it rather than between them.
+ */
+export function leadsSection(node: Node, next: Node | undefined): boolean {
+	if (node.type !== "form" || node.appearance !== "inline" || node.fields.length !== 1 || next?.type !== "card") return false;
+	const f = node.fields[0]!;
+	return f.type === "tags" && !!f.addOnly && !f.label && !!next.actions?.some((a) => a.focus === f.id);
+}

@@ -461,6 +461,16 @@ html:not([data-input-modality="keyboard"]) :focus-visible:not(input:not([type="c
   background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
 }
 [data-drawer-section][data-collapsible] + [data-drawer-section][data-collapsible]::before { top: 0.5rem; }
+/* An Add button leading the sections it adds to (`leadsSection`): the rule goes above the button,
+   none between it and its first section. */
+[data-drawer-body] > * + [data-leads-section] { position: relative; padding-top: 1.75rem; margin-block-start: 0 !important; }
+[data-drawer-body] > * + [data-leads-section]::before {
+  content: ""; position: absolute; top: 0.875rem; left: 8%; right: 8%; height: 1px; pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--border) 20%, var(--border) 80%, transparent);
+}
+[data-drawer-body] > :has(+ [data-leads-section]) { margin-block-end: 0 !important; }
+[data-drawer-body] > [data-leads-section] + [data-drawer-section] { padding-top: 0.75rem; }
+[data-drawer-body] > [data-leads-section] + [data-drawer-section]::before { content: none; }
 
 /* Tab strips retain trackpad, touch and wheel scrolling without scrollbar chrome. */
 .tab-viewport { scrollbar-width: none; overscroll-behavior-y: none; touch-action: pan-x pinch-zoom; }

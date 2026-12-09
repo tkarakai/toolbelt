@@ -39,7 +39,7 @@ import { Icon, isFileIcon } from "@/lib/icon";
 import { moveOnListeners, openUrl, useCommand } from "@/lib/store";
 import { SurfaceContext, uiState, usePersisted, useUIState } from "@/lib/uistate";
 import { ariaShortcut, stepIndex } from "@/lib/keys";
-import { cardOpen, type CardOpen, segmentRuns, SEGMENTS_EACH, TAG_ADD_EVENT, allowsSequence, arrangesFilters, atFilterDefault, COMPACT_TOOLBAR, STACK_TOOLBAR, edgeScrollSpeed, FILTER_DIVIDER, filterOptionGroups, filterSequence, keyboardMove, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup } from "./pure";
+import { cardOpen, type CardOpen, leadsSection, segmentRuns, SEGMENTS_EACH, TAG_ADD_EVENT, allowsSequence, arrangesFilters, atFilterDefault, COMPACT_TOOLBAR, STACK_TOOLBAR, edgeScrollSpeed, FILTER_DIVIDER, filterOptionGroups, filterSequence, keyboardMove, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup } from "./pure";
 import { followingRow, fitDock, type DockLayout, type DockPiece, type DockWidths, contextRows, hiddenCount, movedOutOfSight, pruneChecked, reorderPayload, actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_SLOT, ROW_STEP, menuActionForEvent, applyMove, formatKey, isNoopMove, resolveDrop, rowSection, type DropSlot, type RowMove, detailSections, dragBoundary, groupActions, withAlternatives, groupSummaryLayout, growOf, hasBoundary, isReorderable, layoutColumns, moveColumn, orderColumns, readSavedLayout, type SavedLayout } from "./pure";
 import { createPortal } from "react-dom";
 import { ConversationView } from "./Conversation";
@@ -3134,9 +3134,11 @@ function RowPane({ row, pane, actions, enter, sheet, run, emit }: { row: Row; pa
 					    items must not replace the table's selected row, which would close the drawer.
 					    One item for the whole drawer, whichever section it's in. */}
 					<PaneSelectionProvider key={row.id}>
-						{pane ? pane.map((n, i) => (
-							<Render key={(n as { id?: string }).id ?? `${n.type}${i}`} node={n} emit={paneEmit} />
-						)) : <PaneLoading />}
+						{pane ? pane.map((n, i) => {
+							const key = (n as { id?: string }).id ?? `${n.type}${i}`;
+							// An Add button that leads the sections after it takes their rule above it (index.css).
+							return leadsSection(n, pane[i + 1]) ? <div key={key} data-leads-section><Render node={n} emit={paneEmit} /></div> : <Render key={key} node={n} emit={paneEmit} />;
+						}) : <PaneLoading />}
 					</PaneSelectionProvider>
 				</PaneRow.Provider>
 			</div>
