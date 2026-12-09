@@ -314,7 +314,10 @@ export default function Popover() {
 						<span className="inline-flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> Move</span>
 						<span className="inline-flex min-w-0 items-center gap-1"><Kbd>↵</Kbd> <span className="truncate">{enterHint}</span></span>
 					</>}
-					<span className="ml-auto inline-flex shrink-0 items-center gap-1">Quit <KeyHint keys="⌘Q" /></span>
+					<button type="button" onClick={() => askQuit()} aria-label="Quit ToolBelt" aria-keyshortcuts="Meta+Q"
+						className={cn("-mr-1.5 ml-auto inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-transparent px-1.5 transition-colors duration-200 hover:bg-accent hover:text-accent-foreground", FOCUS_RING)}>
+						Quit <KeyHint keys="⌘Q" />
+					</button>
 				</div>
 			</section>
 			{/* A control that goes away under the keyboard gives it back to the sheet. */}

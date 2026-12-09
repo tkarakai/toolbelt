@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- The popover's Quit is a button you can click, or reach with Tab and press with ↵ or Space, not only a ⌘Q hint.
+- In a details drawer, an Add button that adds to the sections under it (a task's Add relationship) sits with them: the divider goes above the button, not between it and the first section. With no such section yet, the divider stays below the button.
 
 ## 0.23.0 — 2026-12-09
 - **Long lists with details drawers work.** A plugin can now send a row's details only while someone may look at it: the selected row and the rows beside it, on the Mac and on paired devices, and the rows an agent reads or acts on. A plugin that does stays quick and within ToolBelt's limits with thousands of rows, where before a few hundred rows with drawers could make the screen fail with "Protocol complexity limit". While a row's details are on their way, the drawer shows its actions and, after a moment, placeholder lines.

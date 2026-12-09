@@ -1751,7 +1751,8 @@ details drawer, so the row can be edited where it's shown instead of in a dialog
 actions are in the drawer's dock (below). Events from nodes in the pane carry the row's id as `rowId`,
 including `field` events, so a form can keep a stable id. A `card` in a pane is drawn as a
 titled section without a box (its title in body-size semibold text, a soft rule faded at both ends
-in the room above it when other content precedes it), its content on a timeline's rail, as History draws its records: a
+in the room above it when other content precedes it; a lone label-less `addOnly` tags form right before a card
+whose action has `focus` on that field takes the rule above itself instead, sitting with that card), its content on a timeline's rail, as History draws its records: a
 dim vertical line from the first entry's dot to the last's, each node an entry with a dot, and a
 `list` putting each of its items there instead (a `current` item's dot is filled; a `planned`
 item, one that isn't there yet, is dashed with a hollow dot, its meta on a second line and its
