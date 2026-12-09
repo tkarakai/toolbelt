@@ -12,6 +12,11 @@ channel) is not in this wave.
   devices. MCP elicitation is not used: its answer comes back over the agent's own connection,
   so the agent's process could approve its own request. Approval dialogs are drawn by the host,
   never by a plugin (a plugin could draw a fake one). This includes the Agent plugin's chat.
+  *Proposed amendment (2026-12-09, [voice-approval.md](voice-approval.md)):* a voice plugin the
+  person grants it to may confirm changes from its own agent sessions by voice: a read-back
+  ToolBelt writes, the person's enrolled voice and a fixed phrase, for changes History can revert.
+  ToolBelt still draws the dialog and decides whether the evidence is enough. The model's output
+  must never reach the approval signal.
 - **The approval shows what the host resolved,** not what the agent says it is doing: the plugin,
   screen, action label, target rows (or their count) and their titles, the plugin's `confirm`
   text, and for a dialog's main action, the dialog's current field values. After the person
