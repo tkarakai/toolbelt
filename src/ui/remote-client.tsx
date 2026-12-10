@@ -87,7 +87,7 @@ export function ConnectionBanner() {
 			? "Remote control is turned off on your Mac."
 			: status === "connecting"
 				? "Connecting to your Mac…"
-				: "Can’t reach your Mac. Retrying…";
+				: "Can’t connect to your Mac. Check that it’s awake, ToolBelt is running and Tailscale is connected. Retrying…";
 	// Lost or turned off, the page can't do anything: both get the alarming red. Only the first
 	// connection attempt stays calm.
 	const off = status === "off";

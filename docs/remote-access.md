@@ -381,7 +381,8 @@ unchanged.
   that can be reordered it lifts the row instead; dragging then moves it, releasing in place
   opens the menu. A long press lifts a sidebar tool or an arranged filter to drag it. A press
   that moves first is a scroll, so swiping a list or toolbar never starts a drag. While lifted,
-  page scrolling is held off. Android vibrates briefly; iOS has no web haptics.
+  page scrolling is held off by a `touchmove` listener registered for the page's lifetime: WebKit
+  only lets a listener cancel a touch's scrolling if it was there when the touch began. Android vibrates briefly; iOS has no web haptics.
 - **Edge swipe**: from the left 24 px, 48 px mostly sideways opens the tools sheet. iOS claims
   the edge for its back gesture when there is a page to go back to; ToolBelt adds no history of
   its own on touch screens (see "Narrow screens"), so this only happens in a browser tab that
@@ -521,7 +522,10 @@ trees.
    visible the client first probes the existing socket (any message within 3 seconds) and
    replaces it only if the probe fails; `online` reconnects at once. Reconnects use jittered,
    capped exponential backoff (1 s doubling to 30 s) that resets only after the connection has
-   stayed up for 10 seconds; after "off" (4002) it retries every 15 seconds or more. Requests in
+   stayed up for 10 seconds; after "off" (4002) it retries every 15 seconds or more. Quitting
+   ToolBelt, including the restart that finishes an update, closes connections with 4004: the
+   client shows "Can’t connect to your Mac" with what to check and retries from the shortest
+   delay, so it reconnects as soon as the new process listens. Requests in
    flight when the socket drops fail; plugin events are refused while offline and never queued,
    so an action taken offline can't run later. Other requests wait up to 15 seconds for the
    connection, and indefinitely before the page's first connection or while the pairing screen

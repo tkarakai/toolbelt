@@ -13,6 +13,8 @@ export const REMOTE_CLOSE = {
 	off: 4002,
 	/** This device's pairing was revoked: forget the device token and pair again. */
 	revoked: 4003,
+	/** ToolBelt quit or is restarting (an update): reconnect as for a lost connection. */
+	quit: 4004,
 } as const;
 
 /** How long a pairing code (and its QR code) stays valid. */

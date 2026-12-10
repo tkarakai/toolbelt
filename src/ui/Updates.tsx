@@ -239,7 +239,7 @@ export function UpdateDialog({ s }: { s: UpdateState }) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
       <DialogContent
-        className="gap-0 p-0 sm:max-w-lg"
+        className="grid-cols-[minmax(0,1fr)] gap-0 p-0 sm:max-w-lg"
         showCloseButton={!busy}
         onEscapeKeyDown={(e) => {
           if (!busy) return;
@@ -263,9 +263,9 @@ export function UpdateDialog({ s }: { s: UpdateState }) {
                     : "Updating ToolBelt"}
             </DialogTitle>
             <DialogDescription asChild>
-              <div className="flex items-center gap-2">
-                <Pill>Version {s.version} ({buildInfo.commit})</Pill>
-                <ArrowRight className="size-3.5" />
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Pill>v{s.version} ({buildInfo.commit})</Pill>
+                <ArrowRight className="size-3.5 shrink-0" role="img" aria-label="updates to" />
                 <Pill current>v{r?.version ?? "?"}{r?.commit ? ` (${r.commit.slice(0, 7)})` : ""}</Pill>
               </div>
             </DialogDescription>
@@ -435,7 +435,7 @@ function Pill({
   return (
     <span
       className={cn(
-        "rounded-full px-2 py-0.5 font-mono text-xs font-medium",
+        "max-w-full truncate whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-xs font-medium",
         current
           ? "bg-primary/15 text-primary"
           : "bg-muted text-muted-foreground",

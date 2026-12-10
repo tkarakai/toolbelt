@@ -122,6 +122,9 @@ export function createSocketTransport(options: SocketTransportOptions) {
 			setStatus("off");
 			return scheduleRetry(true);
 		}
+		// ToolBelt quit or is restarting after an update: retry from the shortest delay so the
+		// page comes back as soon as the new process listens.
+		if (code === REMOTE_CLOSE.quit) attempt = 0;
 		// A first attempt that fails is just as unreachable as a lost connection.
 		setStatus("offline");
 		scheduleRetry();
