@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Agents see what a screen's add dialog asks for before they use it: a read lists a toolbar action that opens a dialog with its fields (`New task (dialog "New task": Name, Workflow, Due, …)`), so an agent fills it right the first time instead of guessing a field's name, being refused and trying again.
 
 ## 0.23.1 — 2026-12-09
 - The popover's Quit is a button you can click, or reach with Tab and press with ↵ or Space, not only a ⌘Q hint.

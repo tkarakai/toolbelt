@@ -12,7 +12,7 @@ import type { NavigationSelection } from "../../shared/navigation";
 import type { EventSettled, EventTag, PreviewAnswer } from "../host";
 import { checkEvent, isRefused } from "../../shared/actions";
 import { LIMITS } from "../../shared/package";
-import { changes, detailsDigest, dialogValues, DIALOG_MARKS, fillMarks, forAgents, keepDetails, openDialog, placeMarks, rowIds as rowIdSet, rowTitles, targetFinder, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
+import { changes, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, keepDetails, openDialog, placeMarks, rowIds as rowIdSet, rowTitles, targetFinder, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	atLeast,
 	DEFAULT_GRANT,
@@ -187,6 +187,10 @@ export const BULK_ROWS = 200;
 export const INSPECT_MS = 5 * 60_000;
 /** How long after the renderer's last `inspecting` signal the person counts as inspecting (ms). */
 const INSPECTING_MS = 15_000;
+/** How long a dialog probe (`probeDialog`) waits for each render before giving up. */
+const PROBE_MS = 1500;
+/** Toolbar dialogs remembered at most (`dialogsFor`), oldest dropped first. */
+const DIALOG_CACHE = 500;
 
 /** The person's answer to an approval. */
 type Answer = { allow: boolean; duration?: GrantDuration; scope?: "once" | "grant" };
@@ -1035,7 +1039,9 @@ export class AgentCore {
 			shown = (await this.withPanes(p.id, surface, instance, ids)) ?? shown;
 		}
 		if (options.format === "json") return { ref, ...viewOf, tree: treeJson(shown, read), rendered: true, text: "", viewState: notes(shown), at: snap.at, watched: personViewing };
-		const { text, viewState, hidden } = treeText(shown, read);
+		// Acting, a toolbar action that opens a dialog is listed with the dialog's fields, so a call's values use their names.
+		const dialogs = read.acting && read.declared && !options.forSearch ? await this.dialogsFor(p, surface, shown, read.declared) : undefined;
+		const { text, viewState, hidden } = treeText(shown, { ...read, ...(dialogs ? { dialogs } : {}) });
 		return { ref, ...viewOf, hidden, tree: null, rendered: true, text, viewState: instance === PERSON ? viewState : [], at: snap.at, watched: personViewing };
 	}
 
@@ -1459,6 +1465,84 @@ export class AgentCore {
 		if (!snap?.tree) throw new AgentUnavailable(`${p.name} › ${screen.title} hasn't rendered yet. Try again in a moment.`);
 		if (wanted) this.checkValues(snap.tree, wanted);
 		return { instance, surface, tree: snap.tree, view: a.view, notes };
+	}
+
+	/** Toolbar dialogs learned by `probeDialog`, by plugin, version, surface and action: their fields, or null (no dialog). */
+	private dialogCache = new Map<string, string | null>();
+	/** Probes in flight, so concurrent reads share one. */
+	private probing = new Map<string, Promise<string | null>>();
+
+	/**
+	 * The fields of the dialogs a screen's toolbar actions open, by action id. Only actions the plugin
+	 * declares `view` (they change nothing: opening a dialog or a draft) are tried, never undeclared
+	 * ones (which might write) or ones that confirm. Each is learned once per plugin version
+	 * (`probeDialog`); one that didn't open a dialog in time isn't listed.
+	 */
+	private async dialogsFor(p: AgentPlugin & { info: PluginInfo }, surface: string, tree: Node, declared: Declared): Promise<Record<string, string> | undefined> {
+		if (tree.type !== "page") return undefined;
+		const candidates = (tree.actions ?? []).filter((a) => !a.disabled && a.confirm === undefined && !a.menu?.length && Object.hasOwn(declared.actions, a.id) && declared.actions[a.id].effect === "view" && forAgents(declared, a.id));
+		if (!candidates.length) return undefined;
+		const found: Record<string, string> = {};
+		await Promise.all(
+			candidates.map(async (a) => {
+				const key = `${p.id}@${p.info.manifest.version}\n${surface}\n${a.id}`;
+				let fields = this.dialogCache.get(key);
+				if (fields === undefined) {
+					let running = this.probing.get(key);
+					if (!running) {
+						running = this.probeDialog(p, surface, a.id, declared).finally(() => this.probing.delete(key));
+						this.probing.set(key, running);
+					}
+					fields = await running;
+					if (this.dialogCache.size >= DIALOG_CACHE) this.dialogCache.delete(this.dialogCache.keys().next().value!);
+					this.dialogCache.set(key, fields);
+				}
+				if (fields) found[a.id] = fields;
+			}),
+		);
+		return Object.keys(found).length ? found : undefined;
+	}
+
+	/**
+	 * Runs one toolbar action declared `view` in a fresh hidden instance of its own (never the
+	 * person's, nor a session's acting copy), reads the dialog it opened, and closes the instance.
+	 * A `view` action changes nothing, so it isn't journaled; what it says (a toast) stays with the
+	 * probe. Null when it opened no dialog, or not within `PROBE_MS`.
+	 */
+	private async probeDialog(p: AgentPlugin & { info: PluginInfo }, surface: string, name: string, declared: Declared): Promise<string | null> {
+		if (!this.o.host.agentEvent) return null;
+		const instance = `agent:probe:${surface.slice("screen:".length)}:${name}`;
+		const key = this.key(p.id, surface, instance);
+		try {
+			const opened = this.nextRender(p.id, surface, instance, PROBE_MS);
+			this.hold(p.id, surface, instance, {}, true, PROBE_MS);
+			await opened;
+			const tree = this.o.host.snapshot(p.id, surface, instance)?.tree;
+			if (!tree) return null;
+			const picked = pickAction(tree, declared, { action: name });
+			if (!("offering" in picked) || picked.rows.length) return null;
+			const rendered = this.nextRender(p.id, surface, instance, PROBE_MS);
+			const r = this.o.host.agentEvent(p.id, surface, instance, name, picked.payload, { kind: "agent", client: "ToolBelt", session: "probe", mode: "autonomous" }, "none");
+			if ("refused" in r) return null;
+			const sent = this.track(r.id, "ToolBelt", "view");
+			await Promise.race([sent.settled, Bun.sleep(PROBE_MS)]);
+			await rendered;
+			const after = this.o.host.snapshot(p.id, surface, instance)?.tree;
+			const fields = after ? dialogFields(after, declared) : null;
+			// Closed as the person would close it, so the plugin lets go of its draft.
+			const dialog = after ? openDialog(after) : null;
+			if (dialog) {
+				const closed = this.o.host.agentEvent(p.id, surface, instance, "dialog-close", { dialog: dialog.id }, { kind: "agent", client: "ToolBelt", session: "probe", mode: "autonomous" }, "none");
+				if (!("refused" in closed)) await Promise.race([this.track(closed.id, "ToolBelt", "view").settled, Bun.sleep(PROBE_MS)]);
+			}
+			return fields;
+		} catch {
+			return null;
+		} finally {
+			const h = this.holds.get(key);
+			if (h) h.pins = 0;
+			this.release(key);
+		}
 	}
 
 	/** Keeps the session's acting instances open for another `actingHoldMs`: each call counts. */
@@ -2540,7 +2624,7 @@ export class AgentCore {
 				name: "run_action",
 				title: "Run an action",
 				description:
-					"Run an action of a screen, as the person would press it: a row's action (pass row, or rows for several), or a toolbar or dialog button. Name the action by its label or id as read_screen lists it. An action whose label ends in … opens a dialog: pass values ({\"<field>\": value}) to fill the dialog and submit it in this call; without values the dialog opens in your acting copy, to fill with fill_form. Pass text to an action that takes text, such as adding a note. Changes ask the person on their ToolBelt screens first and the call waits for the answer; ones marked (asks) ask every time. Run only what the person asked for. A refusal or no answer means nothing changed: say so, and don't retry a refusal. The result says what was done and how the row reads now. Only in plugins you can act in.",
+					"Run an action of a screen, as the person would press it: a row's action (pass row, or rows for several), or a toolbar or dialog button. Name the action by its label or id as read_screen lists it. An action whose label ends in …, or that read_screen lists with its dialog's fields, opens a dialog: pass values ({\"<field>\": value}, named as those fields) to fill the dialog and submit it in this call; without values the dialog opens in your acting copy, to fill with fill_form. Pass text to an action that takes text, such as adding a note. Changes ask the person on their ToolBelt screens first and the call waits for the answer; ones marked (asks) ask every time. Run only what the person asked for. A refusal or no answer means nothing changed: say so, and don't retry a refusal. The result says what was done and how the row reads now. Only in plugins you can act in.",
 				risk: "act",
 				annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
 				audits: true,

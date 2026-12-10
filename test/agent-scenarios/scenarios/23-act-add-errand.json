@@ -11,11 +11,21 @@
 			"args": { "plugin": "errands" },
 			"expect": {
 				"contains": [
-					"Toolbar actions: New errand, Open map (asks), Copy list, Show state",
+					"Toolbar actions: New errand (dialog \"New errand\": Title, Store, Urgent), Open map (asks), Copy list, Show state",
 					"Row actions: Mark done, Make urgent, Pay (asks), Remove (asks)",
 					"Bulk actions: Mark done"
 				],
 				"absent": ["Reset door code", "reset-code"]
+			}
+		},
+		{
+			"call": "read_screen",
+			"args": { "plugin": "errands" },
+			"expect": {
+				"contains": ["Toolbar actions: New errand (dialog \"New errand\": Title, Store, Urgent), Open map (asks), Copy list, Show state"],
+				"absent": ["Dialog open"],
+				"state": { "counts": { "new-errand": 1, "copy-list": 1, "show-debug": 1, "dialog-close": 1 }, "drafts": [] },
+				"personToasts": []
 			}
 		},
 		{
@@ -54,7 +64,7 @@
 			"approve": "once",
 			"expect": {
 				"contains": ["Done: ran \"Add errand\" in dialog \"New errand\"", "The person allowed it in ToolBelt.", "The plugin returned: {\"id\":\"e5\"}", "Dialog \"New errand\" closed.", "+ added: Buy milk · Bakery  {id: e5} (in Open)"],
-				"state": { "counts": { "new-errand": 1, "field": 2, "add": 1 }, "drafts": [] },
+				"state": { "counts": { "new-errand": 2, "copy-list": 1, "show-debug": 1, "dialog-close": 1, "field": 2, "add": 1 }, "drafts": [] },
 				"personToasts": []
 			}
 		}

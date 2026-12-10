@@ -31,6 +31,8 @@ export type ReadOptions = {
 	 */
 	declared?: Declared;
 	acting?: boolean;
+	/** Acting: toolbar actions that open a dialog, by id → its fillable fields (`dialogFields`), listed with the action. */
+	dialogs?: Record<string, string>;
 };
 
 /** A plugin's action and form declarations, as reads use them. */
@@ -281,7 +283,7 @@ function emptyField(f: Field): boolean {
  * Enabled actions' labels, each once (plugins often offer variants under one label), without those
  * declared `agent: false`. Acting, each label gets its id where it differs and its effect.
  */
-function actionLabels(actions: Action[] | undefined, opts?: { declared?: Declared; acting?: boolean; single?: boolean }) {
+function actionLabels(actions: Action[] | undefined, opts?: { declared?: Declared; acting?: boolean; single?: boolean }, dialogs?: Record<string, string>) {
 	const shown = (list: Action[]) => list.filter((a) => !a.disabled && offeredTo(opts?.declared, a.id));
 	// Labels two of the listed actions share: those need their ids to be told apart.
 	const ids = new Map<string, Set<string>>();
@@ -298,7 +300,8 @@ function actionLabels(actions: Action[] | undefined, opts?: { declared?: Declare
 		...new Set(
 			shown(actions ?? []).map((a) => {
 				const menu = shown(a.menu ?? []);
-				return name(a) + (menu.length ? ` (or: ${menu.map(name).join(", ")})` : "");
+				const dialog = opts?.acting ? dialogs?.[a.id] : undefined;
+				return name(a) + (dialog ? ` (${dialog})` : "") + (menu.length ? ` (or: ${menu.map(name).join(", ")})` : "");
 			}),
 		),
 	];
@@ -346,10 +349,11 @@ function sizeOf(out: Out) {
 	return out.size;
 }
 
-type WalkOptions = Required<Omit<ReadOptions, "table" | "parent" | "resource" | "chosen" | "declared" | "acting">> & {
+type WalkOptions = Required<Omit<ReadOptions, "table" | "parent" | "resource" | "chosen" | "declared" | "acting" | "dialogs">> & {
 	chosen?: string[];
 	declared?: Declared;
 	acting?: boolean;
+	dialogs?: Record<string, string>;
 	/** One row is being read (`rowText`): its actions are listed in full, its child rows without details. */
 	single?: boolean;
 	table?: string;
@@ -535,7 +539,7 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 				out.lines.push(`Search: ${node.highlight.join(" ")}`);
 				out.notes.push(`search "${node.highlight.join(" ")}"`);
 			}
-			const toolbar = actionLabels(node.actions, opts);
+			const toolbar = actionLabels(node.actions, opts, opts.dialogs);
 			if (toolbar.length) out.lines.push(`Toolbar actions: ${toolbar.join(", ")}`);
 			for (const child of node.children) walk(child, opts, out);
 			if (node.dialog) {
@@ -763,6 +767,7 @@ export function treeText(tree: Node, options: ReadOptions = {}) {
 		chosen: options.chosen,
 		declared: options.declared,
 		acting: options.acting,
+		dialogs: options.dialogs,
 	}, out);
 	const lines = out.lines.flatMap((l) => l.split("\n"));
 	while (lines[0] === "") lines.shift();
