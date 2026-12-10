@@ -186,7 +186,7 @@ export async function runCaseAcp(c: Case, candidate: Candidate, om: OmlxModel, o
 						TOOLBELT_MODEL_API_MODEL: om.id,
 						TOOLBELT_MODEL_API_KEY: "eval",
 						TOOLBELT_MODEL_API_THINKING: candidate.thinking === "on" ? "medium" : "off",
-						TOOLBELT_MODEL_API_MAX_STEPS: String(o.maxTurns),
+						TOOLBELT_MODEL_API_MAX_STEPS: String(c.maxTurns ?? o.maxTurns),
 					}),
 			// More lines for the agent, such as a proxy or CLAUDE_CONFIG_DIR: EVAL_AGENT_ENV_<NAME>=value.
 			...Object.fromEntries(

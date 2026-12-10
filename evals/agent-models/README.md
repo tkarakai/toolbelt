@@ -71,7 +71,7 @@ bun src/probe.ts                             # what the model sees: instructions
 
 `:think` runs a model with thinking on (oMLX's `enable_thinking` chat template switch); without
 it, thinking is off. Without `--models`, `models.json` lists the defaults. Options: `--max-turns`
-(tool rounds per answer, 12), `--timeout` (seconds per answer, 600), `--max-output` (tokens per
+(tool rounds per answer, 12; a case's own `maxTurns` overrides it, for cases that make an answer run out), `--timeout` (seconds per answer, 600), `--max-output` (tokens per
 request, 8192).
 
 Each run writes `results/<timestamp>/` (gitignored): `runs.jsonl` (one conversation per line with
