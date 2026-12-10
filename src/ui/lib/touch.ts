@@ -122,6 +122,14 @@ type Hold = {
 	delay?: number;
 };
 
+/** Long presses that hold page scrolling off until their finger lifts. */
+let holding = 0;
+// Always registered, never added mid-touch: WebKit decides when a touch starts whether a
+// non-passive touchmove listener can cancel it. Without one, it scrolls on its own and every
+// touchmove arrives uncancelable, so a lifted row stays put while the list moves under it.
+if (typeof window !== "undefined")
+	window.addEventListener("touchmove", (ev) => holding > 0 && ev.cancelable && ev.preventDefault(), { passive: false });
+
 /**
  * Starts watching a touch press for a long press. Mouse and pen presses are ignored (returns
  * false), so callers keep their usual behavior for them. While the long press lasts (until the
@@ -131,10 +139,18 @@ export function watchHold(e: { pointerType: string; pointerId: number; clientX: 
 	if (e.pointerType !== "touch") return false;
 	const x0 = e.clientX, y0 = e.clientY, id = e.pointerId;
 	let held = false;
-	const noScroll = (ev: TouchEvent) => ev.cancelable && ev.preventDefault();
 	const timer = setTimeout(() => {
 		held = true;
-		window.addEventListener("touchmove", noScroll, { passive: false });
+		// Scrolling stays held off until every finger lifts: a drag may still be moving.
+		holding++;
+		const release = (ev: TouchEvent) => {
+			if (ev.type === "touchend" && ev.touches.length) return;
+			holding--;
+			window.removeEventListener("touchend", release);
+			window.removeEventListener("touchcancel", release);
+		};
+		window.addEventListener("touchend", release);
+		window.addEventListener("touchcancel", release);
 		haptic();
 		onHold();
 	}, delay);
@@ -147,8 +163,6 @@ export function watchHold(e: { pointerType: string; pointerId: number; clientX: 
 		window.removeEventListener("pointermove", move);
 		window.removeEventListener("pointerup", up);
 		window.removeEventListener("pointercancel", cancel);
-		// Keep scrolling held off until this finger's touch ends: a drag may still be moving.
-		if (held) window.addEventListener("touchend", () => window.removeEventListener("touchmove", noScroll), { once: true });
 		if (cancelled && !held) onCancel?.();
 	};
 	const up = (ev: PointerEvent) => ev.pointerId === id && end(!held);

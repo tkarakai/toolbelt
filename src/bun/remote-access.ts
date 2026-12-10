@@ -180,13 +180,13 @@ export class RemoteAccess {
 		return this.state();
 	}
 
-	/** App quit. */
+	/** App quit, including the restart that finishes an update: remote access stays on. */
 	async stop() {
 		this.stopTimers();
 		clearTimeout(this.pairingTimer);
 		const server = this.server;
 		this.server = null;
-		await server?.stop(REMOTE_CLOSE.off, "ToolBelt quit");
+		await server?.stop(REMOTE_CLOSE.quit, "ToolBelt quit");
 	}
 
 	private save(patch: Partial<RemoteSettings>) {

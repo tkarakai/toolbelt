@@ -132,6 +132,17 @@ describe("remote access", () => {
 		await expect(fetch(`http://127.0.0.1:${port}/`)).rejects.toThrow();
 	});
 
+	test("quitting closes connections with the quit code, not the turned-off one", async () => {
+		const port = 40000 + Math.floor(Math.random() * 20000);
+		const { access, tailscale } = make({ settings: { port } });
+		tailscale.rules.set(port, `http://127.0.0.1:${port}`);
+		await access.handle({ operation: "setEnabled", enabled: true });
+		const { ws } = await pairedSocket(port, access);
+		const closed = new Promise<number>((ok) => (ws.onclose = (e) => ok(e.code)));
+		await access.stop();
+		expect(await closed).toBe(REMOTE_CLOSE.quit);
+	});
+
 	test("disconnect closes only that paired device's connections, which stays paired", async () => {
 		const port = 40000 + Math.floor(Math.random() * 20000);
 		const { access } = make({ settings: { port } });
