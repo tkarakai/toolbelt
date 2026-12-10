@@ -505,6 +505,15 @@ model seconds:
   task…`, `Watch…`) opens it, fills its form and runs its one changing button, asking the person
   once. `values` on an action that opens no dialog is refused. A dialog with several changing
   buttons is left open, and the result says which to run.
+- **A toolbar dialog's fields.** Where the agent can act, a read lists a toolbar action that
+  opens a dialog with the fields it can fill: `Toolbar actions: New task (dialog "New task": Name,
+  Workflow, Due)`, so `values` use their names without a refused guess. ToolBelt learns them by
+  running the action in a hidden instance of its own (`agent:probe:<screen>:<action>`, never the
+  person's or a session's acting copy), reading the dialog and closing it, once per plugin version
+  and action (`dialogsFor`, `probeDialog`). Only rowless actions declared `view` (they change
+  nothing) without a confirmation are tried; undeclared ones, which might write, never are. A
+  probe isn't audited or journaled, its toasts, clipboard and navigation stay with it, and one
+  that shows no dialog within 1.5 s leaves the action listed by its label.
 - **Several rows.** `rows` with an action that isn't a bulk action runs it on each row in turn
   and reports them together. The person is asked once for all the rows (`rowCount`, every row a
   target) when the action is a `write` without its own confirmation; actions that ask every time

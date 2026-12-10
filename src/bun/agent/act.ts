@@ -60,6 +60,22 @@ export function rowIds(tree: unknown, ids = new Set<string>()): Set<string> {
 /** The open dialog of a page tree, if any. */
 export const openDialog = (tree: Node) => (tree.type === "page" ? (tree.dialog ?? null) : null);
 
+/**
+ * The open dialog's fields an agent can fill, as a toolbar action's line lists them: `dialog
+ * "New task": Name, Workflow, Due` (forms joined by "; "). Null without a dialog or fillable fields.
+ */
+export function dialogFields(tree: Node, declared: Declared): string | null {
+	const dialog = openDialog(tree);
+	if (!dialog) return null;
+	const fields = offerings(tree)
+		.fields.filter((f): f is FieldOffering & { field: Field } => !f.control)
+		.filter((f) => f.dialog === dialog.id && formForAgents(declared, f.form) && fillable(f.field) && !personOnly(declared, f.form, f.field.id));
+	if (!fields.length) return null;
+	const forms = [...new Set(fields.map((f) => f.form))];
+	const lists = forms.map((form) => [...new Set(fields.filter((f) => f.form === form).map((f) => oneLine(f.field.label || f.field.id)))].join(", "));
+	return `dialog ${JSON.stringify(oneLine(dialog.title))}: ${lists.join("; ")}`;
+}
+
 export type ActionInput = { action: string; row?: string; rows?: string[]; table?: string; dialog?: string; target?: string; text?: string };
 export type Picked = {
 	offering: Offering;

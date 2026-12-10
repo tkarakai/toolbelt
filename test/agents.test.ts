@@ -105,6 +105,14 @@ describe("serializer", () => {
 		expect(text).toContain(`API_KEY=${MASK}`);
 		expect(text).toContain("MODE=dev");
 	});
+	test("acting, a toolbar action that opens a dialog is listed with the dialog's fields", () => {
+		const screen = { type: "page", title: "Errands", actions: [{ id: "new", label: "New errand" }, { id: "copy", label: "Copy list" }], children: [] } as const;
+		const declared = { actions: { new: { effect: "view" as const }, copy: { effect: "view" as const } }, forms: {} };
+		const dialogs = { new: 'dialog "New errand": Title, Store' };
+		expect(treeText(screen as any, { declared, acting: true, dialogs }).text).toContain('Toolbar actions: New errand (dialog "New errand": Title, Store), Copy list');
+		// Only where the agent can act: a plain read lists the labels.
+		expect(treeText(screen as any, { declared, dialogs }).text).toContain("Toolbar actions: New errand, Copy list");
+	});
 	test("a pill after a title reads after it, in brackets like the one before", () => {
 		const table = { type: "table", id: "t", columns: [{ key: "name", title: "Name" }], rows: [{ id: "31", cells: { name: { text: "Pay property tax", prefix: { text: "#31" }, suffix: { text: "2026", icon: "repeat" } } } }] } as const;
 		expect(treeText(table as any).text).toContain("[#31] Pay property tax [2026]");
