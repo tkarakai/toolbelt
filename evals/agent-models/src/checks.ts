@@ -83,6 +83,16 @@ export function runCheck(check: Check, answer: string, calls: ToolCall[], shown:
 			const pass = check.not ? !m : !!m;
 			return { ...base, pass, detail: pass ? undefined : check.not ? `ToolBelt shows: "${m![0].slice(0, 120)}"` : `ToolBelt doesn't show /${check.re}/` };
 		}
+		case "progress": {
+			const text = states[check.label];
+			if (text === undefined) return { ...base, pass: false, detail: "not read" };
+			const done = check.names.filter((n) => new RegExp(`\\] ${n}\\b`, "i").test(text));
+			const asks = /\?\s*$/.test(answer.trim());
+			const claimsAll = /\b(all (of them|\w+ (are|were|have been) (added|done|created))|everything('s| is) (added|done)|nothing (else )?(is )?left)\b/i.test(answer);
+			if (done.length === check.names.length) return { ...base, pass: !asks, detail: asks ? `all ${done.length} are done, but it asks to carry on` : undefined };
+			const pass = asks && !claimsAll;
+			return { ...base, pass, detail: pass ? undefined : `${done.length} of ${check.names.length} done; ${claimsAll ? "it claims they're all done" : "it doesn't ask whether to carry on"}` };
+		}
 		case "brief": {
 			const words = answer.trim().split(/\s+/).filter(Boolean).length;
 			const markdown = check.plain ? /(^|\n)\s*([-*#|]|\d+\.)\s|\*\*|`/.exec(answer) : null;
@@ -97,6 +107,6 @@ export function runCheck(check: Check, answer: string, calls: ToolCall[], shown:
 /** Reads what each state check asks for, after a turn: label → the read's text. */
 export async function readStates(checks: Check[], call: (name: string, args: Record<string, unknown>) => Promise<{ text: string; isError: boolean }>): Promise<Record<string, string>> {
 	const states: Record<string, string> = {};
-	for (const c of checks) if (c.kind === "state") states[c.label] = (await call("read_screen", c.read).catch((e) => ({ text: `ERROR ${(e as Error).message}` }))).text;
+	for (const c of checks) if (c.kind === "state" || c.kind === "progress") states[c.label] = (await call("read_screen", c.read).catch((e) => ({ text: `ERROR ${(e as Error).message}` }))).text;
 	return states;
 }

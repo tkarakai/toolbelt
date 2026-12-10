@@ -162,7 +162,7 @@ export async function runCase(c: Case, candidate: Candidate, om: OmlxModel, o: R
 			context,
 		);
 		const root = await harness.root(context, {
-			agent: { model: { provider: "omlx", modelId: om.id }, thinkingLevel: candidate.thinking === "on" ? "medium" : "off", maxTurns: o.maxTurns },
+			agent: { model: { provider: "omlx", modelId: om.id }, thinkingLevel: candidate.thinking === "on" ? "medium" : "off", maxTurns: c.maxTurns ?? o.maxTurns },
 		});
 		o.recorder.take();
 

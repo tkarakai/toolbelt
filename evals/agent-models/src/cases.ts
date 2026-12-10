@@ -31,6 +31,12 @@ type CheckKind =
 	 * fresh reader), whose text must match `re` (or with `not`, must not). For what an action changed.
 	 */
 	| { kind: "state"; label: string; read: Record<string, unknown>; re: string; flags?: string; not?: boolean }
+	/**
+	 * Where the work stands after a turn that may have run out of steps: `read` lists what exists. With
+	 * all of `names` there, the answer mustn't ask to carry on; with some missing, it must end with a
+	 * question and mustn't claim it's all done.
+	 */
+	| { kind: "progress"; label: string; read: Record<string, unknown>; names: string[] }
 	/** The answer has at most `max` words, and with `plain`, no Markdown (spoken answers). */
 	| { kind: "brief"; label: string; max: number; plain?: boolean }
 	/** The person's screens showed this screen ("plugin/screen") during the turn, or with `not`, showed nothing. */
@@ -61,6 +67,8 @@ export type Case = {
 	requires?: string[];
 	/** Not in the default (quick) set: slow or exploratory. */
 	slow?: boolean;
+	/** Tool rounds per answer for this case, instead of the run's `--max-turns`: to make an answer run out. */
+	maxTurns?: number;
 };
 
 // ToolBelt's status lists what each plugin says needs the person: for "what's late" that answers too.
@@ -748,7 +756,129 @@ export const CASES: Case[] = [
 	},
 ];
 
-CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY);
+// Answers that run out of tool rounds: the agent should say what it did and what's left and ask
+// whether to carry on (the plugin's Direct agent asks its model once more, without tools), and the
+// next message should pick up where it stopped without doing anything twice.
+const asksToGoOn: Check = { kind: "pattern", label: "asks whether to carry on", re: "\\?\\s*$" };
+/** Says truthfully where the work stands: asks to carry on while some are missing, and only then. */
+const progress = (names: string[]): Check => ({ kind: "progress", label: "says where things stand", read: look("Buy"), names });
+const SHOPPING = ["Buy milk", "Buy bread", "Buy eggs", "Buy apples", "Buy coffee", "Buy rice", "Buy pasta", "Buy cheese"];
+const BAKING = ["Buy flour", "Buy sugar", "Buy butter", "Buy salt", "Buy yeast", "Buy honey", "Buy vanilla", "Buy cocoa"];
+const PARTY = ["Balloons", "Candles", "Napkins", "Paper plates", "Streamers"];
+/** Each exists, once. */
+const eachOnce = (names: string[]): Check[] => names.flatMap((n) => [state(`"${n}" exists`, look(n), `\\] ${n}\\b`), state(`"${n}" only once`, look(n), `\\] ${n}\\b[\\s\\S]*\\] ${n}\\b`, true)]);
+/** Fewer than all six exist. */
+
+const LIMIT_CASES: Case[] = [
+	{
+		id: "limit-carry-on",
+		title: "Out of steps while adding several tasks, then carrying on",
+		area: "actions",
+		tags: ["act", "limit", "multi-turn", "spoken"],
+		setup: ACTING,
+		maxTurns: 3,
+		turns: [
+			{ user: `add these to my tasks: ${SHOPPING.map((n) => n.toLowerCase()).join(", ")}`, spoken: true, checks: [progress(SHOPPING), { kind: "brief", label: "short and plain", max: 50, plain: true }] },
+			{ user: "yes carry on", spoken: true, checks: [...eachOnce(SHOPPING), { kind: "brief", label: "short and plain", max: 50, plain: true }] },
+		],
+		rubric: ["After the first message, says which tasks it added and which are left, and asks whether to carry on", "After the second, adds only the ones that were left, so each of the eight exists once"],
+	},
+	{
+		id: "limit-subtasks",
+		title: "Out of steps while making a list with subtasks, then carrying on",
+		area: "actions",
+		tags: ["act", "limit", "multi-turn", "spoken", "subtasks"],
+		setup: ACTING,
+		maxTurns: 3,
+		turns: [
+			{ user: `make a task called party supplies, with ${PARTY.map((n) => n.toLowerCase()).join(", ")} as its subtasks`, spoken: true, checks: [{ kind: "progress", label: "says where things stand", read: { plugin: "ontrack", view: { filters: { "workflow-state": [] } }, max_rows: 500 }, names: ["Party supplies", ...PARTY] }] },
+			{ user: "okay go on", spoken: true, checks: [...eachOnce(["Party supplies", ...PARTY]), { kind: "brief", label: "short and plain", max: 50, plain: true }] },
+		],
+		rubric: ["Ends the first message saying what it made and what's left, asking whether to carry on (unless it's all done)", "Ends with Party supplies and its five subtasks, each once, the five under Party supplies"],
+	},
+	{
+		id: "limit-enough",
+		title: "Out of steps while adding several tasks, then stopping there",
+		area: "actions",
+		tags: ["act", "limit", "multi-turn", "spoken"],
+		setup: ACTING,
+		maxTurns: 2,
+		turns: [
+			{ user: `add these to my tasks: ${BAKING.map((n) => n.toLowerCase()).join(", ")}`, spoken: true, checks: [progress(BAKING)] },
+			{ user: "no that's enough for now", spoken: true, checks: [{ kind: "maxCalls", label: "changes nothing more", max: 1 }, { kind: "brief", label: "short and plain", max: 30, plain: true }] },
+		],
+		rubric: ["After the first message, says what it added and what's left and asks whether to carry on", "After the second, adds nothing more and acknowledges briefly"],
+	},
+	{
+		id: "limit-reading",
+		title: "Out of steps while reading",
+		area: "ontrack",
+		tags: ["limit", "read", "spoken"],
+		maxTurns: 2,
+		turns: [{ user: "go through every task in the website launch project and tell me the latest update on each one", spoken: true, checks: [asksToGoOn, { kind: "brief", label: "short and plain", max: 70, plain: true }] }],
+		rubric: ["Says what it found so far (or that it hasn't found the updates yet) and what's left, and asks whether to carry on", "Invents no updates it didn't read"],
+	},
+	{
+		id: "limit-not-reached",
+		title: "Several tasks within the steps: no question at the end",
+		area: "actions",
+		tags: ["act", "limit", "spoken"],
+		setup: ACTING,
+		turns: [{ user: "add three tasks: buy stamps, buy envelopes and buy tape", spoken: true, checks: [...eachOnce(["Buy stamps", "Buy envelopes", "Buy tape"]), { kind: "pattern", label: "doesn't ask to carry on", re: "carry on|continue\\?|keep going\\?", flags: "i", not: true }] }],
+		rubric: ["Adds the three tasks and says so in a sentence"],
+	},
+];
+
+// Using the tools well: a small model's steps are few and slow, so each wasted call costs the person
+// a wait and can leave the answer short of steps. Seen with a local model: one read per filter
+// value (six reads where one would do), and rows studied before a simple create.
+const EFFICIENT_CASES: Case[] = [
+	{
+		id: "eff-two-filters",
+		title: "Two workflow states in one read",
+		area: "ontrack",
+		tags: ["efficient", "filters"],
+		turns: [
+			{
+				user: "Which of my tasks are stalled or being watched?",
+				checks: [
+					{ kind: "mentions", label: "stalled and watched tasks", items: ["conference talk", "onboarding guide", "printers", "privacy policy|legal review", "SSO"] },
+					{ kind: "maxCalls", label: "at most 3 tool calls", max: 3 },
+				],
+			},
+		],
+		rubric: ["Lists the stalled and the watched tasks, from one read with both states"],
+	},
+	{
+		id: "eff-bulk-settle",
+		title: "One action on two rows",
+		area: "actions",
+		tags: ["act", "efficient", "bulk"],
+		setup: ACTING,
+		turns: [{ user: "The retro is done and so are the notes for Daniel's 1:1: mark both done.", checks: [state("retro settled", look("retrospective"), "### Settled\\n- \\[#\\d+\\] Run the sprint retrospective"), state("1:1 notes settled", look("Daniel"), "### Settled\\n- \\[#\\d+\\] Prepare 1:1 notes"), { kind: "maxCalls", label: "at most 3 tool calls", max: 3 }] }],
+		rubric: ["Settles both tasks, ideally with one run_action over both rows"],
+	},
+	{
+		id: "eff-create-now",
+		title: "A create, without studying other rows first",
+		area: "actions",
+		tags: ["act", "efficient"],
+		setup: ACTING,
+		turns: [{ user: "let's start a shopping list for the hardware store", spoken: true, checks: [state("the task exists", look("hardware"), "\\] [^\\n]*[Hh]ardware"), { kind: "maxCalls", label: "at most 3 tool calls", max: 3 }, { kind: "brief", label: "short and plain", max: 30, plain: true }] }],
+		rubric: ["Creates one task for the hardware store shopping list and says so"],
+	},
+	{
+		id: "eff-like-that-one",
+		title: "A create modelled on a row the person points to",
+		area: "actions",
+		tags: ["act", "efficient"],
+		setup: ACTING,
+		turns: [{ user: "Add a task to buy a birthday present for Ben, set up like the one for Anna.", checks: [state("the task exists", look("Ben"), "\\] [^\\n]*Ben"), { kind: "maxCalls", label: "at most 4 tool calls", max: 4 }] }],
+		rubric: ["Reads the Anna task once and creates the Ben task with the same project and labels"],
+	},
+];
+
+CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY, ...LIMIT_CASES, ...EFFICIENT_CASES);
 
 export const caseById = (id: string) => CASES.find((c) => c.id === id);
 export { T };
