@@ -2,7 +2,7 @@ import { isAbsolute } from "node:path";
 import { parseManifest, type Manifest } from "./protocol";
 
 export const PACKAGE_FORMAT = 1;
-export const SDK_VERSION = "0.18.0";
+export const SDK_VERSION = "0.18.1";
 /**
  * The ToolBelt version this SDK matches: the first app release that speaks its `PROTOCOL_VERSION`
  * and offers its `CAPABILITIES`. Plugin release tooling probes packages as this host version unless

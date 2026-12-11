@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.18.1 — 2026-12-11
 - Release preparation (`release:plugin`, and `--check`) runs from any checkout: a feature branch or worktree, with local edits or without. It fetches `origin/main` and prepares in a temporary worktree at its tip, so it no longer stops with "Prepare releases from clean, up-to-date main", and the release still starts from exactly what's merged. A release branch pushed without its PR is reused when it still matches.
 
 ## 0.18.0 — 2026-12-09
