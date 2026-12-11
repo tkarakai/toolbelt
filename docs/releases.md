@@ -1,7 +1,12 @@
 # Releases
 
 Use Bun 1.4.4, Git and authenticated GitHub CLI from the repository root. Preparation needs
-push/PR access; retry also needs Actions dispatch access. Use a clean, up-to-date main checkout.
+push/PR access; retry also needs Actions dispatch access. Run them from any checkout of the
+repository: a feature branch or worktree, with or without local edits. Preparation and `--check`
+fetch `origin/main` and work in a temporary detached worktree at its tip, removed afterwards, so a
+release always starts from exactly what is merged: its notes are main's Unreleased section and its
+PR changes only the version sources, changelog and request. The invoking checkout, its branch and
+its edits are never touched, and no local `main` (or a fresh clone) is needed.
 Commands are non-interactive: both the exact version and channel are required. Stable rejects
 prerelease versions; prerelease requires a suffix such as `-rc.1`. Versions must increase.
 
@@ -17,8 +22,10 @@ The app uses root package.json and v<version>. SDK_VERSION in src/shared/package
 the independent SDK version and sdk-v<version>; its notes live in packages/sdk/CHANGELOG.md.
 
 Preparation updates the product's version sources and dated changelog, commits a machine-readable
-`.toolbelt-release.json` request on a release branch, and opens a PR against main. It reports an
-existing identical request instead of opening duplicates. Behavior changes belong in Unreleased
+`.toolbelt-release.json` request, pushes it as `release/<product>-<version>` and opens a PR against
+main. It reports an existing identical request instead of opening duplicates. A release branch
+already pushed without its PR (the PR step failed) is reused when it holds the same request on top
+of current main; otherwise preparation stops and names the branch to delete. Behavior changes belong in Unreleased
 before preparation. Review the generated version, notes, compatibility and publication channel.
 The command never merges the PR or publishes locally.
 
@@ -27,8 +34,8 @@ feature merges do not publish. The publisher checks the actual squash/merge comm
 merged same-repository PR; carrying an old request through a later feature merge cannot publish it.
 PR CI validates changed release requests against the product version and changelog.
 
-Append `--check` to a preparation command to install, test and build the proposed version in a
-temporary source snapshot. It reads GitHub state but does not modify tracked files or write to
+Append `--check` to a preparation command to install, test and build the proposed version from
+current `origin/main` in the same kind of temporary worktree. It reads GitHub state but does not modify tracked files or write to
 GitHub. Native builds require macOS Apple silicon and Xcode command-line tools. Do not stop another
 session's app to obtain a build lock; the check command builds in its own staging directory.
 

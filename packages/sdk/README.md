@@ -195,8 +195,10 @@ and full test suite before building. The callback is used by both `--check` and 
 candidate builds. The engine supplies archive/descriptor/checksum creation and uses
 the same bounded archive and protocol/lifecycle implementation as the host.
 
-Prepare with `bun run release:plugin --version X.Y.Z --channel stable|prerelease`; append
-`--check` for a temporary build without GitHub writes. Merging the validated release PR
+Prepare with `bun run release:plugin --version X.Y.Z --channel stable|prerelease` from any
+checkout of the repository (a feature branch or worktree is fine): it prepares from freshly
+fetched `origin/main` in a temporary worktree and leaves your checkout alone. Append `--check`
+for a build of that version without GitHub writes. Merging the validated release PR
 authorizes CI publication. Before tagging, retry with
 `bun run release:plugin:retry --tag vX.Y.Z --pr <merged-release-PR>` or `--source <full-merge-SHA>`.
 Once an annotated tag exists, `--tag vX.Y.Z` alone resolves it. Retry reuses frozen files

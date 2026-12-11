@@ -1,6 +1,7 @@
 # SDK changelog
 
 ## Unreleased
+- Release preparation (`release:plugin`, and `--check`) runs from any checkout: a feature branch or worktree, with local edits or without. It fetches `origin/main` and prepares in a temporary worktree at its tip, so it no longer stops with "Prepare releases from clean, up-to-date main", and the release still starts from exactly what's merged. A release branch pushed without its PR is reused when it still matches.
 
 ## 0.18.0 — 2026-12-09
 - `HOST_VERSION` is 0.23.0, the ToolBelt release that ships `ui.lazy-panes`, `ui.section-more` and `ui.catalog-values`: plugin release tooling probes packages as it by default.
