@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
 import {
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -31,7 +30,8 @@ import { authorizedSource, dispatchRetry, planRelease, resolveRetrySource, githu
 const help = `Toolbelt releases (non-interactive)
 Prepare: bun run release:<app|sdk|plugin> --version X.Y.Z --channel stable|prerelease [--check]
 Retry:   bun run release:<app|sdk|plugin>:retry --tag <tag> [--pr <merged-release-PR> | --source <exact-merge-SHA>]
-Preparation writes a release branch/version/changelog PR. --check builds in temporary staging.
+Preparation writes a release branch/version/changelog PR from current origin/main, in a temporary
+worktree: run it from any checkout. --check builds that version there without writing to GitHub.
 Merging the validated release PR authorizes CI publication. Retry resumes that authorization.
 Local build commands do not publish. No bare release command is supported.`;
 function args(input: string[]) {
@@ -64,15 +64,26 @@ async function configAt(root = process.cwd()): Promise<ReleaseConfig> {
     throw Error("Git origin does not match release.config.ts");
   return config;
 }
-async function clean() {
-  const status = await run([
-    "git",
-    "status",
-    "--porcelain",
-    "--untracked-files=normal",
-  ]);
-  if (status)
-    throw Error("Use a clean checkout before release preparation/build");
+/**
+ * A temporary detached worktree of the repository at `root`, at `origin/main` as just fetched:
+ * where preparation and `--check` work, so a release always starts from exactly what's merged,
+ * whatever the invoking checkout holds (a feature branch, local edits, a stale main). The
+ * invoking checkout is never changed. `remove` takes the worktree away again.
+ */
+export async function stageMain(root = process.cwd()) {
+  await run(["git", "fetch", "--quiet", "origin", "main"], root);
+  const base = await run(["git", "rev-parse", "origin/main"], root);
+  const dir = join(mkdtempSync(join(tmpdir(), "toolbelt-release-")), "source");
+  await run(["git", "worktree", "add", "--quiet", "--detach", dir, base], root);
+  return {
+    dir,
+    base,
+    async remove() {
+      await run(["git", "worktree", "remove", "--force", dir], root).catch(() => {});
+      rmSync(resolve(dir, ".."), { recursive: true, force: true });
+      await run(["git", "worktree", "prune"], root).catch(() => {});
+    },
+  };
 }
 async function unique(gh: Awaited<ReturnType<typeof github>>, r: Request) {
   if (
@@ -112,8 +123,7 @@ async function prepare(
     },
     config,
   );
-  const adapter = config.products[product]!;
-  await clean();
+  if (!config.products[product]) throw Error(`No ${product} product in release.config.ts`);
   const gh = await github(config.repo);
   await unique(gh, r);
   const branch = `release/${product}-${r.version}`;
@@ -140,88 +150,70 @@ async function prepare(
     console.log(existing[0].html_url);
     return;
   }
-  const currentBranch = await run(["git", "branch", "--show-current"]);
-  const resume =
-    currentBranch === branch &&
-    adapter.version() === r.version &&
-    JSON.stringify(json(requestFile)) === JSON.stringify(r);
-  if (!resume && Bun.semver.order(r.version, adapter.version()) <= 0)
-    throw Error("Choose a version newer than the current product version");
-  const preparedNotes = resume
-    ? readFileSync(adapter.changelog, "utf8")
-    : prepareNotes(readFileSync(adapter.changelog, "utf8"), r.version);
-  if (flags["--check"]) {
-    const stage = mkdtempSync(join(tmpdir(), "toolbelt-release-check-"));
-    const original = process.cwd();
-    try {
-      const archive = join(stage, "source.tar");
-      await run(["git", "archive", "--output", archive, "HEAD"]);
-      const source = join(stage, "source");
-      mkdirSync(source);
-      await run(["tar", "-xf", archive, "-C", source]);
-      await run(["git", "init"], source);
-      await run(
-        [
-          "git",
-          "remote",
-          "add",
-          "origin",
-          `https://github.com/${config.repo}.git`,
-        ],
-        source,
-      );
-      await run(["git", "add", "."], source);
-      await run(
-        [
-          "git",
-          "-c",
-          "user.name=Release check",
-          "-c",
-          "user.email=release-check@localhost",
-          "commit",
-          "-m",
-          "Release check snapshot",
-        ],
-        source,
-      );
-      process.chdir(source);
-      const staged = await configAt(source),
-        stagedAdapter = staged.products[product]!;
-      await stagedAdapter.setVersion(r.version);
-      writeFileSync(stagedAdapter.changelog, preparedNotes);
+  const root = process.cwd();
+  const stage = await stageMain(root);
+  try {
+    process.chdir(stage.dir);
+    await run(["bun", "install", "--frozen-lockfile"]);
+    const staged = await configAt(stage.dir),
+      adapter = staged.products[product]!;
+    if (Bun.semver.order(r.version, adapter.version()) <= 0)
+      throw Error("Choose a version newer than the current product version");
+    const notes = prepareNotes(readFileSync(adapter.changelog, "utf8"), r.version);
+    if (flags["--check"]) {
+      await adapter.setVersion(r.version);
+      writeFileSync(adapter.changelog, notes);
       const paths = await build(staged, r);
       console.log(
-        `Validated ${tagOf(r)}: ${paths.length} artifacts; nothing written to GitHub`,
+        `Validated ${tagOf(r)} from origin/main ${stage.base.slice(0, 7)}: ${paths.length} artifacts; nothing written to GitHub`,
       );
-    } finally {
-      process.chdir(original);
-      rmSync(stage, { recursive: true, force: true });
+      return;
     }
-    return;
+    // A release branch already pushed, without its PR (the PR step failed): reuse it when it
+    // holds this request on top of current main; anything else needs a person to look.
+    const pushed = await run(["git", "ls-remote", "--heads", "origin", branch]);
+    if (pushed) {
+      await run(["git", "fetch", "--quiet", "origin", `refs/heads/${branch}`]);
+      const request = await run(["git", "show", `FETCH_HEAD:${requestFile}`]).catch(() => "");
+      const parent = await run(["git", "rev-parse", "FETCH_HEAD^"]).catch(() => "");
+      let same = false;
+      try {
+        const prior = validateRequest(JSON.parse(request), staged);
+        same = prior.product === r.product && prior.version === r.version && prior.channel === r.channel;
+      } catch {}
+      if (!same || parent !== stage.base)
+        throw Error(`Branch ${branch} already exists on GitHub without a PR and doesn't match this request on current main; delete it or choose another version`);
+      // Its notes are the branch's, as pushed.
+      await run(["git", "checkout", "--quiet", "--detach", "FETCH_HEAD"]);
+    } else {
+      await adapter.setVersion(r.version);
+      writeFileSync(adapter.changelog, notes);
+      save(requestFile, r);
+      // Version sources the lockfile records stay in step.
+      await run(["bun", "install", "--frozen-lockfile"]);
+      await run(["git", "add", "-u"]);
+      await run(["git", "add", requestFile]);
+      await run([
+        "git",
+        "commit",
+        "-m",
+        `release: ${product} ${r.version} (${r.channel})`,
+      ]);
+      await run(["git", "push", "origin", `HEAD:refs/heads/${branch}`]);
+    }
+    await openPR(branch, r, product, readFileSync(adapter.changelog, "utf8"), config);
+  } finally {
+    process.chdir(root);
+    await stage.remove();
   }
-  if (!resume) {
-    await run(["git", "fetch", "origin", "main"]);
-    if (
-      (await run(["git", "branch", "--show-current"])) !== "main" ||
-      (await run(["git", "rev-parse", "HEAD"])) !==
-        (await run(["git", "rev-parse", "origin/main"]))
-    )
-      throw Error("Prepare releases from clean, up-to-date main");
-    await run(["git", "switch", "-c", branch]);
-    await adapter.setVersion(r.version);
-    writeFileSync(adapter.changelog, preparedNotes);
-    save(requestFile, r);
-    await run(["bun", "install", "--frozen-lockfile"]);
-    await run(["git", "add", "-u"]);
-    await run(["git", "add", requestFile]);
-    await run([
-      "git",
-      "commit",
-      "-m",
-      `release: ${product} ${r.version} (${r.channel})`,
-    ]);
-  }
-  await run(["git", "push", "-u", "origin", branch]);
+}
+async function openPR(
+  branch: string,
+  r: Request,
+  product: Product,
+  changelog: string,
+  config: ReleaseConfig,
+) {
   const body = join(
     mkdtempSync(join(tmpdir(), "toolbelt-release-pr-")),
     "body.md",
@@ -229,7 +221,7 @@ async function prepare(
   try {
     writeFileSync(
       body,
-      `Release ${product} ${r.version} (${r.channel}) from ${config.repo}.\n\nMerging this PR authorizes CI to build its merge commit and publish ${tagOf(r)}. ${product === "sdk" || r.channel === "prerelease" ? "The app Latest feed stays unchanged." : "The repository Latest feed advances."}\n\n${releaseNotes(readFileSync(adapter.changelog, "utf8"), r.version)}`,
+      `Release ${product} ${r.version} (${r.channel}) from ${config.repo}.\n\nMerging this PR authorizes CI to build its merge commit and publish ${tagOf(r)}. ${product === "sdk" || r.channel === "prerelease" ? "The app Latest feed stays unchanged." : "The repository Latest feed advances."}\n\n${releaseNotes(changelog, r.version)}`,
     );
     console.log(
       await run([
