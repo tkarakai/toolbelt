@@ -50,14 +50,17 @@ Usage:
                                         form that has those fields) in your acting copy
       --set FIELD=VALUE      a field (id or label) and its value; repeatable. FIELD= or
                              FIELD=null clears it; a tag goes by its name (--set Priority=High)
+      --old FIELD=VALUE      what a field or tag held when you read it (FIELD= for none);
+                             repeatable like --set. A row's tags need it; if one changed since,
+                             nothing is set
       --row ROW              the row whose fields these are (its id, or words from its title)
       --open-window          as for act; view options and --person as for act
   toolbelt batch <plugin> --steps JSON   Several changes with one approval: the person allows or
                                         denies them together, then they run in order. JSON is a
                                         list of steps, each act's arguments ({"action": "Settle",
                                         "row": "#12"}, with "values", "text", …) or, without
-                                        "action", fill's ({"row": "#12", "values": {…}}); - reads
-                                        the list from stdin
+                                        "action", fill's ({"row": "#12", "values": {…},
+                                        "old_values": {…}}); - reads the list from stdin
       --open-window          as for act
   toolbelt search <words…> [--plugin ID]  Lines mentioning every word, across all screens
   toolbelt plugins                      Installed plugins and available updates
@@ -104,7 +107,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
 	read: ["max-rows", "table", "offset", "parent", "details", "no-details", "row", "person", "acting", ...VIEW_FLAGS],
 	show: ["row", "open-window", ...VIEW_FLAGS],
 	act: ["row", "set", "table", "target", "text", "dialog", "open-window", "person", ...VIEW_FLAGS],
-	fill: ["set", "row", "open-window", "person", ...VIEW_FLAGS],
+	fill: ["set", "old", "row", "open-window", "person", ...VIEW_FLAGS],
 	batch: ["steps", "open-window"],
 	search: ["plugin"],
 	plugins: [],
@@ -115,9 +118,9 @@ const COMMAND_FLAGS: Record<string, string[]> = {
 };
 
 type Args = { positional: string[]; flags: Map<string, string | true>; repeated: Map<string, string[]> };
-const VALUED = ["socket", "client", "max-rows", "table", "offset", "parent", "row", "plugin", "target", "text", "dialog", "set", "since", "by", "limit", "steps", ...VIEW_FLAGS];
+const VALUED = ["socket", "client", "max-rows", "table", "offset", "parent", "row", "plugin", "target", "text", "dialog", "set", "old", "since", "by", "limit", "steps", ...VIEW_FLAGS];
 /** Flags that may be given more than once (`--filter a=x --filter b=y`). */
-const REPEATABLE = new Set(["filter", "sort", "control", "row", "set"]);
+const REPEATABLE = new Set(["filter", "sort", "control", "row", "set", "old"]);
 /** Every option some command takes: a valued option followed by one of these was given no value. */
 const KNOWN = new Set([...GLOBAL_FLAGS, ...Object.values(COMMAND_FLAGS).flat()]);
 function parse(argv: string[]): Args {
@@ -148,13 +151,13 @@ function parse(argv: string[]): Args {
 }
 
 /** read_screen/show_screen's `view` from the view flags, or undefined without any. */
-/** `--set FIELD=VALUE` pairs as a form's values; undefined without any. */
-function setValues(sets: string[]): Record<string, string | string[]> | undefined {
+/** `--set FIELD=VALUE` (or `--old`) pairs as a form's values; undefined without any. */
+function setValues(sets: string[], flag = "set"): Record<string, string | string[]> | undefined {
 	if (!sets.length) return undefined;
 	const values: Record<string, string | string[]> = {};
 	for (const pair of sets) {
 		const at = pair.indexOf("=");
-		if (at <= 0) throw new UsageError(`--set needs FIELD=VALUE (got ${pair}). Run toolbelt help.`);
+		if (at <= 0) throw new UsageError(`--${flag} needs FIELD=VALUE (got ${pair}). Run toolbelt help.`);
 		const [field, value] = [pair.slice(0, at), pair.slice(at + 1)];
 		// The same field given again gathers its values (several values of a tag, or of an options field).
 		const had = values[field];
@@ -559,7 +562,8 @@ async function main() {
 			tool = "fill_form";
 			const values = setValues(repeated.get("set") ?? []);
 			if (!values) throw new UsageError("toolbelt fill needs at least one --set FIELD=VALUE. Run toolbelt help.");
-			args = { plugin: rest[0], screen: rest[1], ...(rest.length > 2 ? { form: rest.slice(2).join(" ") } : {}), values, ...(typeof flags.get("row") === "string" ? { row: flags.get("row") } : {}), ...(flags.has("open-window") ? { open_window: true } : {}) };
+			const old = setValues(repeated.get("old") ?? [], "old");
+			args = { plugin: rest[0], screen: rest[1], ...(rest.length > 2 ? { form: rest.slice(2).join(" ") } : {}), values, ...(old ? { old_values: old } : {}), ...(typeof flags.get("row") === "string" ? { row: flags.get("row") } : {}), ...(flags.has("open-window") ? { open_window: true } : {}) };
 			if ((repeated.get("row") ?? []).length > 1) throw new UsageError("toolbelt fill takes one --row.");
 			actingView(args);
 			break;

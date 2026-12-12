@@ -7,13 +7,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sheetLines } from "../../shared/lines";
 import { summaryLines } from "../../shared/summary";
-import { defaultScreen, PERSON, type Cell, type Manifest, type Node, type PreviewSummary, type Row, type ViewDeclaration, type ViewState } from "../../shared/protocol";
+import { defaultScreen, PERSON, type Cell, type Field, type Manifest, type Node, type PreviewSummary, type Row, type ViewDeclaration, type ViewState } from "../../shared/protocol";
 import type { PluginInfo } from "../../shared/plugin-state";
 import { cleanView, viewProblem } from "../../shared/views";
 import type { NavigationSelection } from "../../shared/navigation";
 import type { EventSettled, EventTag, PreviewAnswer } from "../host";
 import { checkEvent, isRefused } from "../../shared/actions";
 import { LIMITS } from "../../shared/package";
+import type { FieldExpect } from "../../shared/expect";
 import { changes, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, keepDetails, openDialog, placeMarks, rowIds as rowIdSet, rowTitles, targetFinder, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	atLeast,
@@ -49,7 +50,7 @@ import {
 import { AuditLog } from "./audit";
 import type { HistoryEntry, HistoryRecord } from "../../shared/history";
 import { labelled, NameRefusal, resolveNames, type NamedView, type ViewNames } from "./names";
-import { cellText, changeText, effectNote, findRow, maskSecrets, oneLine, recordWho, redact, rowText, searchText, stem, treeJson, treeText, when, type Declared, type Hidden, type SearchHit } from "./serialize";
+import { cellText, changeText, effectNote, fieldText, findRow, maskSecrets, oneLine, recordWho, redact, rowText, searchText, stem, treeJson, treeText, when, type Declared, type Hidden, type SearchHit } from "./serialize";
 import { offerings } from "../../shared/actions";
 import { AGENT_TOOLS, BULK_ROWS, HISTORY_BY, type AgentTool } from "../../shared/agent-tools";
 
@@ -80,8 +81,11 @@ export type AgentHost = {
 	setView?(plugin: string, surface: string, instance: string, view: ViewState): void;
 	/** Asks an open instance for these rows' `lazyPane` drawers (table id → row ids), as `source`; null drops the ask. */
 	setPanes?(plugin: string, surface: string, instance: string, source: string, rows: Record<string, string[]> | null): void;
-	/** An agent's event on one of its own instances: its id, or why the host refused it. */
-	agentEvent?(plugin: string, surface: string, instance: string, name: string, payload: unknown, actor: { kind: "agent"; client: string; session: string; mode: AgentMode }, approval: "none" | "grant" | "once"): { id: string } | { refused: string };
+	/**
+	 * An agent's event on one of its own instances: its id, or why the host refused it. `expect`: what
+	 * a field change was made from (`FieldExpect`), refused as a "conflict: …" when it no longer holds.
+	 */
+	agentEvent?(plugin: string, surface: string, instance: string, name: string, payload: unknown, actor: { kind: "agent"; client: string; session: string; mode: AgentMode }, approval: "none" | "grant" | "once", expect?: FieldExpect): { id: string } | { refused: string };
 	/** Asks the plugin to describe an agent's event before the person is asked to allow it (an approval preview). */
 	preview?(plugin: string, surface: string, instance: string, name: string, payload: unknown, actor: { kind: "agent"; client: string; session: string; mode: AgentMode }): Promise<PreviewAnswer>;
 };
@@ -313,6 +317,13 @@ export class ActRefusal extends AgentRefusal {
 	constructor(message: string, readonly reason: string, readonly approval?: ChangeApprovalOutcome) {
 		super(message);
 	}
+}
+
+/** A field change the plugin refused because the field changed meanwhile (`EventSettled.conflict`), in words. */
+function conflictText(d: { field: Field }, conflict: { value?: unknown }, now: number) {
+	if (!("value" in conflict)) return "it isn't shown anymore, so it wasn't set. Read the row again";
+	const shown = oneLine(fieldText({ ...d.field, value: conflict.value } as Field, now)).trim();
+	return `it changed since you read it (now ${JSON.stringify(shown)}), so it wasn't set. Read the row again and decide whether your change still makes sense`;
 }
 
 /** Close matches for a mistyped id: same letters in another case, a prefix, or one or two edits away. */
@@ -1798,15 +1809,16 @@ export class AgentCore {
 	}
 
 	/** Sends one agent event on its acting instance and waits for its result. */
-	private async sendAgentEvent(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, a: { surface: string; instance: string }, name: string, payload: unknown, effect: ActionEffect, approval: "none" | "grant" | "once") {
+	private async sendAgentEvent(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, a: { surface: string; instance: string }, name: string, payload: unknown, effect: ActionEffect, approval: "none" | "grant" | "once", expect?: FieldExpect) {
 		if (!this.o.host.agentEvent) throw new AgentUnavailable("This ToolBelt can't send agents' events.");
 		let rendered = 0;
 		const off = this.onTree((plugin, surface, instance) => {
 			if (plugin === p.id && surface === a.surface && instance === a.instance) rendered++;
 		});
-		const r = this.o.host.agentEvent(p.id, a.surface, a.instance, name, payload, { kind: "agent", client: session.client, session: session.id, mode: session.mode }, approval);
+		const r = this.o.host.agentEvent(p.id, a.surface, a.instance, name, payload, { kind: "agent", client: session.client, session: session.id, mode: session.mode }, approval, ...(expect ? [expect] : []));
 		if ("refused" in r) {
 			off();
+			if (r.refused.startsWith("conflict: ")) throw new ActRefusal(`It changed since you read it (${r.refused.slice(10)}), so nothing was done. Read the row again and decide whether your change still makes sense.`, "old value differs");
 			throw new ActRefusal(`ToolBelt didn't send it: ${r.refused}. Nothing was done.`, "refused by the host");
 		}
 		const record = this.track(r.id, session.client, effect);
@@ -2200,7 +2212,7 @@ export class AgentCore {
 		if (!Array.isArray(raw) || !raw.length) throw new ActRefusal("steps must be a list of changes: each like run_action's arguments (with action) or fill_form's (with values, without action).", "malformed call");
 		if (raw.length > BATCH_STEPS) throw new ActRefusal(`A batch takes at most ${BATCH_STEPS} steps. Nothing was done: split it into batches of ${BATCH_STEPS} or fewer.`, "too many steps");
 		const RUN = ["screen", "action", "row", "rows", "values", "text", "table", "dialog", "target", "view"];
-		const FILL = ["screen", "form", "row", "values", "view"];
+		const FILL = ["screen", "form", "row", "values", "old_values", "view"];
 		const steps = raw.map((step, i) => {
 			if (!step || typeof step !== "object" || Array.isArray(step)) throw new ActRefusal(`Step ${i + 1} must be an object, like run_action's or fill_form's arguments.`, "malformed call");
 			const s = step as Record<string, unknown>;
@@ -2359,7 +2371,9 @@ export class AgentCore {
 		const values = params.values;
 		if (!values || typeof values !== "object" || Array.isArray(values)) throw new ActRefusal('values must be an object: {"<field id or label>": value, …}.', "malformed call");
 		if (params.row !== undefined && (typeof params.row !== "string" || !params.row)) throw new ActRefusal("row must be a row id, as read_screen shows it in {id: …}.", "malformed call");
-		const input = { form: params.form as string | undefined, row: params.row as string | undefined, values: values as Record<string, unknown> };
+		const old = params.old_values;
+		if (old !== undefined && (!old || typeof old !== "object" || Array.isArray(old))) throw new ActRefusal('old_values must be an object: {"<field or tag>": its value as you read it, …}.', "malformed call");
+		const input = { form: params.form as string | undefined, row: params.row as string | undefined, values: values as Record<string, unknown>, ...(old ? { old: old as Record<string, unknown> } : {}) };
 		let a = await this.actingInstance(session, p, screen, params.view as ViewInput | undefined);
 		const rowNotes: string[] = [];
 		if (input.row !== undefined) {
@@ -2396,20 +2410,22 @@ export class AgentCore {
 				approval = await this.approveChange(session, p, screen, step, true, "fill_form", params.open_window === true, hooks, audit, kept);
 				const now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
 				const again = now ? pickForm(now, declared, input, this.now()) : null;
+				// A field old_values names changed while the person was deciding: say which.
+				if (again && "refused" in again && again.reason === "old value differs") throw new ActRefusal(again.refused, again.reason, "changed");
 				const same = again && "entries" in again && again.form === picked.form && JSON.stringify(again.row) === JSON.stringify(picked.row) && JSON.stringify(again.entries.map((e) => e.payload)) === JSON.stringify(picked.entries.map((e) => e.payload));
 				if (!same) throw new ActRefusal("The screen changed while the person was deciding (the form or its row isn't the same), so nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.", "changed after approval", "changed");
 				before = now!;
 			}
 		}
 		audit.approval = approval;
-		const done: { label: string; id: string; shown: string; settled: EventSettled }[] = [];
+		const done: { label: string; id: string; shown: string; field: Field; settled: EventSettled }[] = [];
 		const records: SentEvent[] = [];
 		let failure: string | null = null;
 		const sents: { off: () => void; rendered: () => number }[] = [];
 		for (const e of picked.entries) {
 			let sent: Awaited<ReturnType<AgentCore["sendAgentEvent"]>>;
 			try {
-				sent = await this.sendAgentEvent(session, p, a, "field", e.payload, effect, approval);
+				sent = await this.sendAgentEvent(session, p, a, "field", e.payload, effect, approval, e.expect);
 			} catch (error) {
 				if (!done.length) throw error;
 				failure = `${e.label} wasn't sent: ${error instanceof Error ? error.message : String(error)}`;
@@ -2417,7 +2433,7 @@ export class AgentCore {
 			}
 			sents.push(sent);
 			records.push(sent.record);
-			done.push({ label: e.label, id: e.field.id, shown: e.shown, settled: sent.settled });
+			done.push({ label: e.label, id: e.field.id, shown: e.shown, field: e.field, settled: sent.settled });
 			(audit.events ??= []).push(sent.id);
 			if (sent.settled.outcome !== "ok") break;
 		}
@@ -2433,7 +2449,7 @@ export class AgentCore {
 			? `Done: set ${set.length} field${set.length === 1 ? "" : "s"} of "${picked.title}"${picked.row ? ` for "${picked.row.title || picked.row.id}" {id: ${picked.row.id}}` : ""} in ${where}: ${set.join("; ")}.`
 			: [
 					set.length ? `Set ${set.join("; ")}.` : "No field was set.",
-					worst ? `${done.find((d) => d.settled === worst)!.label}: ${worst.outcome === "not-handled" ? `${p.name} didn't handle it` : worst.outcome === "error" ? `${p.name} reported an error: ${worst.error ?? "no details"}` : `no answer within ${NO_ANSWER_S} seconds (it may still act)`}.` : failure!,
+					worst ? `${done.find((d) => d.settled === worst)!.label}: ${worst.conflict ? conflictText(done.find((d) => d.settled === worst)!, worst.conflict, this.now()) : worst.outcome === "not-handled" ? `${p.name} didn't handle it` : worst.outcome === "error" ? `${p.name} reported an error: ${worst.error ?? "no details"}` : `no answer within ${NO_ANSWER_S} seconds (it may still act)`}.` : failure!,
 					...(left > 0 ? [`The other ${left} field${left === 1 ? " wasn't" : "s weren't"} sent.`] : []),
 				].join(" ");
 		const read = [...rowNotes, ...picked.notes];
@@ -2449,7 +2465,7 @@ export class AgentCore {
 				screen: screen.id,
 				form: { id: picked.form, title: picked.title, effect },
 				row: picked.row ?? null,
-				fields: done.map((d) => ({ id: d.id, label: d.label, value: d.shown, outcome: d.settled.outcome, ...(d.settled.error ? { error: d.settled.error } : {}) })),
+				fields: done.map((d) => ({ id: d.id, label: d.label, value: d.shown, outcome: d.settled.conflict ? "conflict" : d.settled.outcome, ...(d.settled.error ? { error: d.settled.error } : {}), ...(d.settled.conflict ? { now: d.settled.conflict.value === undefined ? null : oneLine(fieldText({ ...d.field, value: d.settled.conflict.value } as Field, this.now())).trim() } : {}) })),
 				approval,
 				namesRead: names,
 				changes: after.tree ? changes(before, after.tree, this.now()) : { lines: [], more: 0 },

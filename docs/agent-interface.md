@@ -501,13 +501,13 @@ can't be undone.
 
 ```
 run_action({ plugin, screen?, action, row?, rows?, values?, table?, dialog?, target?, text?, view?, open_window?, format? })
-fill_form({ plugin, screen?, form?, values: { [field]: value }, row?, view?, open_window?, format? })
+fill_form({ plugin, screen?, form?, values: { [field]: value }, old_values?: { [field]: value }, row?, view?, open_window?, format? })
 run_batch({ plugin, steps: [run_action's or fill_form's arguments without plugin], open_window?, format? })
 ```
 
 The CLI has the same: `toolbelt read --row`, `toolbelt act --set FIELD=VALUE` for a dialog's
-values, `toolbelt fill <plugin> <screen> [form]`, and `toolbelt batch <plugin> --steps JSON`
-(`--steps -` reads the list from stdin).
+values, `toolbelt fill <plugin> <screen> [form]` (with `--old FIELD=VALUE` for `old_values`), and
+`toolbelt batch <plugin> --steps JSON` (`--steps -` reads the list from stdin).
 
 A change takes one call where it can (`act.ts`, `core.ts`), because each call costs a small
 model seconds:
@@ -547,6 +547,41 @@ model seconds:
   words.
 - **Labels shared by two actions.** When a label names an action that takes text and one that
   opens a dialog for it ("Add update"), passing `text` picks the first.
+
+### Old values
+
+`old_values` (`fill_form`, and a `run_batch` step that fills a form) says what each field or tag
+the call changes held when the agent read it, named as in `values`: `{"Assignee": null}` for a
+tag with no value, `"High"` or a list for one with values, `true` for a flag, a field's value as
+`values` takes it. A change made from a value that no longer holds is refused and nothing is
+sent, so two agents (or an agent and the person) can't overwrite each other's change unseen: an
+agent claiming a task by its Assignee tag learns that another got there first. The refusal says
+what it holds now (`Tag Assignee of Labels is "Codex" now, not null as old_values says`).
+
+- **Required for a row's tags.** In a `write` form, changing a tags field (one that isn't
+  `addOnly`) needs the old value of each tag the call sets, or of the whole field when it's set
+  whole (a list or `Key: value` text). Without them the call is refused with the values now, ready
+  to pass back. Draft dialogs (`view` forms) and `addOnly` fields (only adding) don't need them;
+  other fields take them when given.
+- **Old values only for what changes.** Naming a field or tag `values` doesn't set is refused.
+- **Compared as read.** Tags compare as sets (values by their closest name, any case); other fields
+  as their value or as the text a read shows; missing, `null` and `""` alike.
+- **Checked three times.** The core checks against the acting copy when it picks the form, and
+  again after the person allows it. Each field event then carries `expect` (`FieldExpect`,
+  `src/shared/expect.ts`): the field's value the change was made from and, for tags, the keys it
+  sets. The host refuses the event when the instance's tree no longer shows that, and passes
+  `expect` on to plugins whose SDK has `agent.field-expect`. The SDK renders the instance again
+  just before `onEvent`, in the plugin's event order, and answers a `result` with `conflict`
+  instead of calling the handler when it doesn't hold ([plugins.md](plugins.md#events-and-results)).
+  A tags change is re-based on the field as it is then: its own tags must match, the field's other
+  tags are kept as they are now, so changing Priority meanwhile doesn't block a claim of Assignee
+  and isn't undone by it.
+- **Every tags change carries `expect`.** Tags are merged into the field's other tags by the core,
+  which sends the whole list: without the check, a tag changed between the agent's read and the
+  plugin's handler would be put back.
+- **Results.** A conflict in the plugin ends the call like a failed field: the fields set before it
+  stay set, the rest aren't sent, and the field's `outcome` is `conflict` with `now`, the value it
+  holds as text (null when it isn't shown anymore).
 
 ### Batches
 
@@ -866,7 +901,7 @@ Three layers run in `bun test` (and so in CI), without a model:
 
 | Layer | Where | What it checks |
 | --- | --- | --- |
-| Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/agent-batch.test.ts`, `test/agent-cli-sessions.test.ts`, `test/views.test.ts`, `test/sdk.test.ts`, `test/sdk-preview.test.ts`, `test/approval-choice.test.tsx`, `test/approval-details.test.tsx`, `test/approval-previews.test.tsx` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; the CLI's session groups (stable ancestors, `TOOLBELT_SESSION`, and real Bash scripts with pipes, `$(…)` and `bash -c` sharing a draft while separate scripts keep their own); acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling; the approval dialogs' Allow button (choices, default, labels, the answer per choice, no menu for calls that always ask); View details (what's kept per target: pane, details, cells, a list item, a dialog; the cap and `cut`; the digest; fetching only while pending; the longer wait while inspecting and its limit; the destructive re-check and none for writes) and the renderer's read-only mode (no actions, composers or editable controls, masked sensitive fields, one text size for every value); batches (refusals before asking, one question for every step, a denial running none, lanes for two dialogs and their release, grants covering a whole batch, a failure stopping the rest and its audit detail, autonomous refusal, the per-minute cost; in `test/lazy-panes.test.ts`, fills in several rows' `lazyPane` drawers); approval previews (the SDK's `onPreview`, structured summaries and their prose fallback for older hosts, `summaryLines`, the change dialog's headline and details, effects ignored while it runs, limits, declines, `fakeHost.preview`; the core's describing, ready and unavailable states with `describe` and reasons, the timeout, marks placed in kept details and unmatched ones, no request under a grant or in an autonomous session, the result text and audit flag; host fill marks; person-only fields in reads, `list_screens`, `fill_form` and the host; marks drawn in View details; light Markdown) |
+| Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/agent-batch.test.ts`, `test/agent-cli-sessions.test.ts`, `test/views.test.ts`, `test/sdk.test.ts`, `test/sdk-preview.test.ts`, `test/sdk-expect.test.ts`, `test/approval-choice.test.tsx`, `test/approval-details.test.tsx`, `test/approval-previews.test.tsx` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; the CLI's session groups (stable ancestors, `TOOLBELT_SESSION`, and real Bash scripts with pipes, `$(…)` and `bash -c` sharing a draft while separate scripts keep their own); acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); old values (required for a row's tags, stale ones refused with the value now, the host's `expect` check, the SDK's check against a fresh render, conflicts and tags re-based on the field as it is); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling; the approval dialogs' Allow button (choices, default, labels, the answer per choice, no menu for calls that always ask); View details (what's kept per target: pane, details, cells, a list item, a dialog; the cap and `cut`; the digest; fetching only while pending; the longer wait while inspecting and its limit; the destructive re-check and none for writes) and the renderer's read-only mode (no actions, composers or editable controls, masked sensitive fields, one text size for every value); batches (refusals before asking, one question for every step, a denial running none, lanes for two dialogs and their release, grants covering a whole batch, a failure stopping the rest and its audit detail, autonomous refusal, the per-minute cost; in `test/lazy-panes.test.ts`, fills in several rows' `lazyPane` drawers); approval previews (the SDK's `onPreview`, structured summaries and their prose fallback for older hosts, `summaryLines`, the change dialog's headline and details, effects ignored while it runs, limits, declines, `fakeHost.preview`; the core's describing, ready and unavailable states with `describe` and reasons, the timeout, marks placed in kept details and unmatched ones, no request under a grant or in an autonomous session, the result text and audit flag; host fill marks; person-only fields in reads, `list_screens`, `fill_form` and the host; marks drawn in View details; light Markdown) |
 | Scenarios | `test/agent-scenarios.test.ts`, `test/agent-scenarios/` | Life-like prompts with the tool calls an agent makes to answer them, run through every channel each lists, against real plugin processes |
 | History views | `test/history-views.test.ts` | `history` nodes filled for the window, paired devices (no Revert) and agents, masking, refills when records change, Show more paging, Revert as a host action and its refusals, the History screen's entries, `ui.history`, the preview's actor split, the naming helpers, `read_history`'s `since` and `toolbelt history`'s usage checks |
 | MCP conformance | `test/agent-mcp-conformance.test.ts` | Both eras: acting refusals and denials as `isError` results, progress and cancellation during an approval wait, progress while show_screen waits, progress while the person inspects details (increasing, with the longer total); modern `server/discover`, `_meta` checks (`-32602`, `-32022`), `resultType`, server identity and cache hints, removed methods, `subscriptions/listen` (acknowledgment, tagging, cancel), both eras on one connection, and the shim reopening modern streams; legacy version negotiation (also unsupported versions), tool input schemas compiled as JSON Schema 2020-12 in strict mode, annotations, JSON-RPC error codes (-32601, -32602, -32600, -32700), refusals as `isError` results, in-order answers, hello-less connections, resources (list, read, templates, subscribe and unsubscribe, `list_changed`) |

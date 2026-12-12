@@ -254,13 +254,15 @@ export class CliAdapter implements ChannelAdapter {
 				];
 			}
 			case "fill_form":
-				known(["plugin", "screen", "form", "values", "row", "view", "open_window"]);
+				known(["plugin", "screen", "form", "values", "old_values", "row", "view", "open_window"]);
 				return [
 					"fill",
 					String(args.plugin),
 					String(args.screen),
 					...(args.form !== undefined ? [String(args.form)] : []),
 					...Object.entries(args.values as Record<string, unknown>).flatMap(([k, v]) => ["--set", `${k}=${Array.isArray(v) ? v.join(", ") : String(v)}`]),
+					// null (none) is FIELD= on the command line.
+					...Object.entries((args.old_values ?? {}) as Record<string, unknown>).flatMap(([k, v]) => ["--old", `${k}=${v === null ? "" : Array.isArray(v) ? v.join(", ") : String(v)}`]),
 					...(args.row !== undefined ? ["--row", String(args.row)] : []),
 					...CliAdapter.viewFlags(args.view),
 					...(args.open_window ? ["--open-window"] : []),

@@ -27,6 +27,7 @@
 // Each plugin gets a folder of its own for data: the `TOOLBELT_DATA_DIR` environment variable
 // (`~/Library/Application Support/Toolbelt/data/<id>/`).
 import type { Recurrence } from "./recurrence";
+import type { FieldExpect } from "./expect";
 
 export const PROTOCOL_VERSION = 3;
 
@@ -1381,9 +1382,12 @@ export type HostMessage =
 	/**
 	 * Someone did something on an instance. `id` is unique per event: the plugin answers it with a
 	 * `result`, and tags the toasts, clipboard text and navigation it sends while handling it.
-	 * `agent` is the agent's client name, only when `origin` is `"agent"`.
+	 * `agent` is the agent's client name, only when `origin` is `"agent"`. `expect` (capability
+	 * `agent.field-expect`, agents' `field` events only): what the change was made from
+	 * (`FieldExpect`); the plugin refuses it with a `result` carrying `conflict` when the field no
+	 * longer holds that (the SDK checks it before `onEvent`).
 	 */
-	| { type: "event"; id: string; surface: string; instance: string; name: string; payload?: unknown; origin: Origin; agent?: string }
+	| { type: "event"; id: string; surface: string; instance: string; name: string; payload?: unknown; origin: Origin; agent?: string; expect?: FieldExpect }
 	/**
 	 * Describe what this agent event would do, without doing it (an action declared `preview`):
 	 * the person is about to be asked. Answered by a plugin `preview` message with the same `id`.
@@ -1442,9 +1446,11 @@ export type PluginMessage =
 	 * (`error` may say why, such as a refused view change). `handled` with `error`: handling failed.
 	 * `data` (JSON, at most `LIMITS.resultBytes`): such as created ids. `records` (at most
 	 * `RECORD_LIMITS.records`): what the change did, row by row (per-record history); hosts
-	 * without it ignore them.
+	 * without it ignore them. `conflict` (not handled, capability `agent.field-expect`): the event's
+	 * `expect` no longer held; `value` is the field's value now (JSON, at most `LIMITS.resultBytes`),
+	 * absent when the field isn't shown anymore.
 	 */
-	| { type: "result"; id: string; handled: boolean; error?: string; data?: unknown; records?: RecordChange[] }
+	| { type: "result"; id: string; handled: boolean; error?: string; data?: unknown; records?: RecordChange[]; conflict?: { value?: unknown } }
 	/**
 	 * The answer to a host `preview`: light Markdown prose (`text`, at most `PREVIEW_LIMITS.text`
 	 * characters), a structured `summary` (`SUMMARY_LIMITS`) and `marks` (at most

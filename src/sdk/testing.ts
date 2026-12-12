@@ -19,6 +19,7 @@ import { PERSON, PROTOCOL_VERSION, type Declarations, type HostMessage, type Lin
 import { CAPABILITIES } from "../shared/package";
 import { checkLines, checkRecords, offeredLines, validateMessage } from "../shared/validation";
 import { undeclared } from "../shared/actions";
+import type { FieldExpect } from "../shared/expect";
 
 type Result = Extract<PluginMessage, { type: "result" }>;
 type Preview = Extract<PluginMessage, { type: "preview" }>;
@@ -208,9 +209,11 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 		},
 		/**
 		 * Sends an event and waits for its result (at most `timeout` ms), with what the plugin tagged
-		 * with it. `origin: "agent"` needs an `agent` client name, as the host sends it.
+		 * with it. `origin: "agent"` needs an `agent` client name, as the host sends it. `expect`
+		 * (an agent's `field` event): what the change was made from, as the host sends it with
+		 * `agent.field-expect`; the SDK answers a `conflict` when the field no longer holds it.
 		 */
-		async event(surface: string, name: string, payload?: unknown, options: { instance?: string; origin?: Origin; agent?: string; timeout?: number } = {}): Promise<FakeResult> {
+		async event(surface: string, name: string, payload?: unknown, options: { instance?: string; origin?: Origin; agent?: string; timeout?: number; expect?: FieldExpect } = {}): Promise<FakeResult> {
 			const id = `e${++ids}`;
 			const origin = options.origin ?? "person";
 			return answered(
@@ -225,6 +228,7 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 					...(payload !== undefined ? { payload } : {}),
 					origin,
 					...(origin === "agent" ? { agent: options.agent ?? "test agent" } : {}),
+					...(options.expect ? { expect: options.expect } : {}),
 				},
 				options.timeout,
 			);

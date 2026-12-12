@@ -456,6 +456,14 @@ describe("MCP conformance: acting", () => {
 		const [refused, , twiceCode] = await Promise.all([new Response(twice.stdout).text(), new Response(twice.stderr).text(), twice.exited]);
 		expect(twiceCode).toBe(2);
 		expect(refused).toContain('["low","high"]');
+		// A row's tag needs --old; a stale one is refused with what it holds now.
+		const run = async (...args: string[]) => {
+			const c = cli(...args);
+			const [text, , status] = await Promise.all([new Response(c.stdout).text(), new Response(c.stderr).text(), c.exited]);
+			return { text, status };
+		};
+		expect(await run("fill", "errands", "list", "--row", "e1", "--set", "Assignee=Ann")).toMatchObject({ status: 2, text: expect.stringContaining('Now: {"Assignee":null}') });
+		expect(await run("fill", "errands", "list", "--row", "e1", "--set", "Assignee=Ann", "--old", "Assignee=Bob")).toMatchObject({ status: 2, text: expect.stringContaining('is null now, not "Bob"') });
 	});
 
 	for (const { era, initialize, meta } of eras) {

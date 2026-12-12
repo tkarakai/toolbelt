@@ -307,4 +307,64 @@ describe("the core acting on real plugins", () => {
 			host.close("errands", "screen:list", "agent:test:list");
 		});
 	});
+
+	test("a row's tags need old values: a missing or stale one changes nothing, a right one keeps the other tags", async () => {
+		const core = world.agents.core;
+		const s = core.openSession("labels-agent", "interactive");
+		const read = async () => ((await world.state()).errands as { id: string; labels: unknown }[]).find((e) => e.id === "e2")!.labels;
+		// The debug screen renders after the change: wait for it to show what's wanted, if it comes.
+		const labels = async (want?: unknown) => {
+			for (let i = 0; want !== undefined && i < 50 && JSON.stringify(await read()) !== JSON.stringify(want); i++) await Bun.sleep(20);
+			return read();
+		};
+		const missing = await core.call(s, "fill_form", { plugin: "errands", row: "e2", values: { Assignee: "Ann" } });
+		expect(missing).toMatchObject({ isError: true, kind: "refused" });
+		expect(missing.text).toContain('needs old_values with each tag\'s value as you read it');
+		expect(missing.text).toContain('Now: {"Assignee":null}');
+		// Old values only for what values sets.
+		expect((await core.call(s, "fill_form", { plugin: "errands", row: "e2", values: { Assignee: "Ann" }, old_values: { Assignee: null, Area: null } })).text).toContain("which values doesn't set");
+		const claim = core.call(s, "fill_form", { plugin: "errands", row: "e2", values: { Assignee: "Ann" }, old_values: { Assignee: null } });
+		const asked = await until(() => core.state().approvals.find((a) => a.change), 4000, "the approval");
+		world.agents.handle({ operation: "answer", id: asked.id, allow: true, scope: "grant", duration: "session" });
+		expect((await claim).text).toContain("Done: set 1 field");
+		expect(await labels([{ key: "assignee", value: "Ann" }])).toEqual([{ key: "assignee", value: "Ann" }]);
+		// Another agent that read it before Ann took it: refused, with what it holds now.
+		const other = core.openSession("late-agent", "interactive");
+		const r = await core.call(other, "fill_form", { plugin: "errands", row: "e2", values: { Assignee: "Bob" }, old_values: { Assignee: "none" } });
+		expect(r).toMatchObject({ isError: true });
+		expect(r.text).toContain('Tag Assignee of Labels is "Ann" now, not "none" as old_values says');
+		expect(await labels()).toEqual([{ key: "assignee", value: "Ann" }]);
+		core.closeSession(other);
+		// The grant covers its next change: Area set, Assignee kept.
+		expect((await core.call(s, "fill_form", { plugin: "errands", row: "e2", values: { Area: "Home" }, old_values: { Area: "" } })).text).toContain("Done: set 1 field");
+		const both = [{ key: "assignee", value: "Ann" }, { key: "area", value: "Home" }];
+		expect(await labels(both)).toEqual(both);
+		// Set whole, the old value is the whole field.
+		const whole = await core.call(s, "fill_form", { plugin: "errands", row: "e2", values: { Labels: "Assignee: Bob" } });
+		expect(whole.text).toContain('needs its whole value now: {"Labels":{"Assignee":"Ann","Area":"Home"}}');
+		// What the refusal offers works as given; a tag it leaves out must have none.
+		expect((await core.call(s, "fill_form", { plugin: "errands", row: "e2", values: { Labels: "Assignee: Bob" }, old_values: { Labels: { Assignee: "Ann" } } })).text).toContain('Tag Area of Labels is "Home" now, not null');
+		expect((await core.call(s, "fill_form", { plugin: "errands", row: "e2", values: { Labels: "Assignee: Bob, Area: Home" }, old_values: { Labels: { Assignee: "Ann", Area: "Home" } } })).text).toContain("Done: set 1 field");
+		const bob = [{ key: "assignee", value: "Bob" }, { key: "area", value: "Home" }];
+		expect(await labels(bob)).toEqual(bob);
+		expect((await core.call(s, "fill_form", { plugin: "errands", row: "e2", values: { Labels: [] }, old_values: { Labels: "Assignee: Bob, Area: Home" } })).text).toContain("Done: set 1 field");
+		expect((await core.call(s, "fill_form", { plugin: "errands", row: "e2", values: { Note: "y" }, old_values: { Note: null } })).text).toContain("Done: set 1 field");
+		// Other fields take old values when given.
+		expect((await core.call(s, "fill_form", { plugin: "errands", row: "e2", values: { Note: "x" }, old_values: { Note: "something else" } })).text).toContain('Note is "y" now, not "something else"');
+		core.closeSession(s);
+	});
+
+	test("the host refuses an agent's field event whose expect no longer holds", async () => {
+		const actor = { kind: "agent" as const, client: "x", session: "s", mode: "interactive" as const };
+		const host = world.host;
+		host.open("errands", "screen:list", "agent:test:expect", {});
+		await until(() => host.snapshot("errands", "screen:list", "agent:test:expect")?.tree, 4000, "render");
+		host.setPanes("errands", "screen:list", "agent:test:expect", "test", { errands: ["e4"] });
+		await until(() => JSON.stringify(host.snapshot("errands", "screen:list", "agent:test:expect")?.tree).includes('"id":"labels"'), 4000, "e4 drawer");
+		const payload = { form: "details", field: "note", rowId: "e4", value: "new" };
+		expect(host.agentEvent("errands", "screen:list", "agent:test:expect", "field", payload, actor, "none", { value: "stale" })).toMatchObject({ refused: expect.stringContaining("conflict") });
+		const note = ((await world.state()).errands as { id: string; note: string }[]).find((e) => e.id === "e4")!.note;
+		expect(host.agentEvent("errands", "screen:list", "agent:test:expect", "field", payload, actor, "none", { value: note })).toMatchObject({ id: expect.any(String) });
+		host.close("errands", "screen:list", "agent:test:expect");
+	});
 });

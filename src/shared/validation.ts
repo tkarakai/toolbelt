@@ -1168,8 +1168,9 @@ export function validateMessage(
     declarations: object({ type: literal("declarations"), declarations }),
     result: (v, p) => {
       // `records` are checked on their own (`checkRecords`): records that don't fit are dropped, never the result.
-      object({ type: literal("result"), id: eventId, handled: bool, error: optional(text), data: any, records: any })(v, p);
+      object({ type: literal("result"), id: eventId, handled: bool, error: optional(text), data: any, records: any, conflict: optional(object({ value: any })) })(v, p);
       if (resultDataProblem((v as { data?: unknown }).data)) fail(`${p}.data`);
+      if (resultDataProblem((v as { conflict?: { value?: unknown } }).conflict?.value)) fail(`${p}.conflict.value`);
     },
     preview: (v, p) => {
       object({ type: literal("preview"), id: eventId })(v, p);
