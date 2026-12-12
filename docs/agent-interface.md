@@ -646,22 +646,27 @@ other agents' and the person's screens never show them.
   `src/shared/agents.ts`, one `ChangeStep` per step) and what the plugin's preview says, never text
   the agent supplied:
   - **The header**: "<agent> asks to change <plugin>" and a countdown ring with the seconds left.
-  - **The headline** of each step (`StepSummary`): from the plugin's structured summary when it
+  - **The headline** of each step (`StepSummary`: `StepHead` for the verb and name, `StepPeek` for
+    what's under it): from the plugin's structured summary when it
     gave one (the verb with its icon and tone, the item's title large with its number, or "n
     <noun>" and each item's line, the items' facts as chips, chips that will change ringed, what
     changes as `Field → value` / `+ Field: value` / `− Field: value` rows, and the scope). Without
     a summary it is what the host resolved: the action's label (or "Change <form>"), the target
     rows' titles (the first 5 and a count), the values a fill or dialog sets, the plugin's
-    `confirm` text and the plugin's prose or "<Plugin> is describing this change…". A batch lists
-    its steps numbered, in the order they run.
-  - **Details** (the footer's toggle) opens beside the headline on a wide screen (the dialog widens
-    over 200 ms) and under it on a phone (`StepDetails`, per step): each change's Now and After,
-    the new items' facts or the unchanged ones, the plugin's prose when it gave a summary too, and
+    `confirm` text and the plugin's prose or "<Plugin> is describing this change…". A batch is
+    headed "n changes in <plugin>" and lists its steps numbered, in the order they run.
+  - **Details** (the footer's toggle, or the sheet's grab handle on a phone) opens beside the
+    headline on a wide screen (the dialog widens over 200 ms) and on a phone grows the sheet and
+    takes the place of what's under the headline, which stays (`StepDetails`, per step, headed
+    "n. <verb>" in a batch): each change's Now and After in one table (a long value spans its row,
+    the old text folded under Now), each new item's values on a card, what stays as it is (a card
+    per item when there are several), the plugin's prose when it gave a summary too, and
     "What ToolBelt checked": the action and screen, what the effect means, a grant that already
     covers the step, the target rows with **View details**, the dialog's values and the plugin's
     `confirm` text. While Details is open the agent waits longer, as for View details (below).
   - **The footer** is Details, **Deny** (tinted destructive) and one primary **Allow** button
-    (`AllowButton`; choices, labels and answers in `src/ui/lib/approval-choice.ts`), "Allow all n"
+    (`AllowButton`; choices, labels and answers in `src/ui/lib/approval-choice.ts`), 38 px tall; on
+    a phone Details sits on its own row above Deny and Allow, which are 46 px tall. Allow reads "Allow all n"
     for a batch. It answers for every step at once.
   - For an uncovered write (every step a plain write) Allow is a split button. Its chevron opens a
     menu: **Allow once**, then under "Allow changes in <plugin> for…" the `WRITE_GRANT_DURATIONS`

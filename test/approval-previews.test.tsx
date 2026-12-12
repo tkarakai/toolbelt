@@ -434,5 +434,19 @@ describe("the renderer draws marks and read-only values", () => {
 			const out = text(<Change.StepDetails step={ready()} pluginName="OnTrack" />);
 			for (const part of ["Now", "After", "Ready", "Settled", "Notes", "Two litres", "What ToolBelt checked"]) expect(out).toContain(part);
 		});
+
+		test("details in a batch: headed by the step; a long value spans its row with the old one folded", () => {
+			const out = text(<Change.StepDetails step={ready({ changes: [{ field: "Description", kind: "set", long: true, from: "Old words", to: "New words" }] })} pluginName="OnTrack" index={2} />);
+			for (const part of ["2. Settle", "New description", "New words", "Old words"]) expect(out).toContain(part);
+			// Only long values: no Now/After header row.
+			expect(out).not.toContain(" After ");
+		});
+
+		test("details of new items and of several: a card for each, the same changes said once", () => {
+			const created = text(<Change.StepDetails step={ready({ changes: [], subjects: [{ title: "Oat milk", new: true, details: [{ rows: [{ label: "Store", value: "Bakery" }] }] }] })} pluginName="OnTrack" />);
+			for (const part of ["The new item", "Oat milk", "Store", "Bakery"]) expect(created).toContain(part);
+			const many = text(<Change.StepDetails step={ready({ subjects: [{ title: "Milk", ref: "#79", details: [{ rows: [{ label: "Area", value: "Groceries" }] }] }, { title: "Bread", ref: "#80", details: [{ rows: [{ label: "Area", value: "Bakery" }] }] }] })} pluginName="OnTrack" />);
+			for (const part of ["The same for each of the 2 tasks", "Unchanged", "Milk", "#79", "Bread", "#80", "Bakery"]) expect(many).toContain(part);
+		});
 	});
 });
