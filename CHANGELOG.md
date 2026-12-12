@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.29.1 — 2026-12-12
 - An approval's Look view of an item is now fully read only. The Workflow dropdown (and any other dropdown or menu there) no longer opens, the Add relationship button is gone, and no field offers Add, remove, clear, preset or drag controls or reacts on hover: each shows only its value.
 
 ## 0.29.0 — 2026-12-12
