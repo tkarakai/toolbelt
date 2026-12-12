@@ -216,6 +216,18 @@ const Scope = ({ children }: { children: ReactNode }) => (
 	</p>
 );
 
+/** What a fill sets, by its fields: "Labels", "Labels and Due", "Labels, Due and 2 more"; else the form's name. */
+function fillWhat(step: ChangeStep) {
+	const names = [...new Set((step.fields?.values ?? []).map((v) => v.label).filter(Boolean))];
+	if (!names.length) return step.label;
+	if (names.length === 1) return names[0]!;
+	if (names.length === 2) return `${names[0]} and ${names[1]}`;
+	return `${names[0]}, ${names[1]} and ${names.length - 2} more`;
+}
+
+/** A step's verb without a summary: the action's label, or "Change <fields>" for a fill. */
+const verbOf = (step: ChangeStep) => (step.kind === "fill" ? `Change ${fillWhat(step)}` : step.label);
+
 /** The headline's top: the verb, then the item (its number, then its name) or how many. */
 export function StepHead({ step, pluginName, small }: { step: ChangeStep; pluginName: string; small?: boolean }) {
 	const summary = summaryOf(step);
@@ -238,11 +250,15 @@ export function StepHead({ step, pluginName, small }: { step: ChangeStep; plugin
 			</div>
 		);
 	}
-	const name = step.rowCount === 1 ? step.targets[0]?.title : step.rowCount === 0 ? step.fields?.title : undefined;
+	const row = step.rowCount === 1 ? step.targets[0] : undefined;
+	const name = row ? row.title : step.rowCount === 0 ? step.fields?.title : undefined;
 	return (
 		<div className="min-w-0">
-			<Verb step={step} label={step.kind === "fill" ? `Change ${step.label}` : step.label} />
-			<Title small={small}>{name ?? (step.rowCount > 1 ? count(step.rowCount) : pluginName)}</Title>
+			<Verb step={step} label={verbOf(step)} />
+			<Title small={small}>
+				{row?.ref && <Ref className="mr-2 align-[4px]">{row.ref}</Ref>}
+				{name ?? (step.rowCount > 1 ? count(step.rowCount) : pluginName)}
+			</Title>
 		</div>
 	);
 }
@@ -528,13 +544,13 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 	// What the agent did on the plugin's own screen, as ToolBelt resolved it, and the way to see that screen.
 	const B = ({ children }: { children: ReactNode }) => <span className="font-medium text-foreground">{children}</span>;
 	const shown = step.targets.slice(0, 50);
-	// A row's own number, when the plugin's summary names the same item.
-	const refOf = (title: string) => subjects.find((x) => !x.new && x.title === title)?.ref;
+	// A row's own number: the one its row shows, else the plugin's summary's for the same item.
+	const refOf = (t: { title: string; ref?: string }) => t.ref ?? subjects.find((x) => !x.new && x.title === t.title)?.ref;
 	const on =
 		step.rowCount === 1 && shown[0] ? (
 			<>
 				{" "}
-				on {refOf(shown[0].title) && <Ref small className="mr-1 align-[1px]">{refOf(shown[0].title)}</Ref>}
+				on {refOf(shown[0]) && <Ref small className="mr-1 align-[1px]">{refOf(shown[0])}</Ref>}
 				<B>{shown[0].title}</B>
 			</>
 		) : step.rowCount > 1 ? (
@@ -551,7 +567,7 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 				<p className="min-w-0 flex-1 break-words">
 					{step.kind === "fill" ? (
 						<>
-							<B>{client}</B> wants to fill in <B>{step.label}</B>
+							<B>{client}</B> wants to change <B>{fillWhat(step)}</B>
 							{on} in {pluginName}.
 						</>
 					) : step.fields ? (
@@ -583,7 +599,7 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 				<ul aria-label="What it acts on" className="overflow-hidden rounded-xl border bg-card text-sm text-foreground">
 					{shown.map((t) => (
 						<li key={t.id} className="flex min-h-10 min-w-0 items-center gap-2 border-t py-1 pr-1.5 pl-3 first:border-t-0">
-							{refOf(t.title) && <Ref small>{refOf(t.title)}</Ref>}
+							{refOf(t) && <Ref small>{refOf(t)}</Ref>}
 							<span className="min-w-0 flex-1 truncate" title={t.title}>
 								{t.title}
 							</span>
@@ -657,7 +673,7 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 		);
 	return (
 		<div>
-			{index && <h4 className="mb-2 text-sm leading-tight font-semibold text-foreground">{`${index}. ${summary?.verb ?? step.label}`}</h4>}
+			{index && <h4 className="mb-2 text-sm leading-tight font-semibold text-foreground">{`${index}. ${summary?.verb ?? verbOf(step)}`}</h4>}
 			{ran}
 			{sections.length > 0 && lead}
 			{sections[0]}
@@ -667,19 +683,23 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 	);
 }
 
-/** A ring that empties as the agent's wait runs out, with the seconds left. */
+/** Seconds as the countdown shows them: "47s", or "4:05" from 100 seconds up. */
+const clock = (s: number) => (s >= 100 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s}s`);
+
+/** A ring that empties as the agent's wait runs out, with the time left ("47s"; "4:05" while the details are open). */
 function CountdownRing({ left, total }: { left: number; total: number }) {
 	const r = 8;
 	const c = 2 * Math.PI * r;
 	const part = total > 0 ? Math.max(0, Math.min(1, left / total)) : 0;
 	return (
-		<span className="ml-auto flex shrink-0 items-center gap-[5px] font-mono text-xs leading-none font-medium text-muted-foreground tabular-nums" aria-live="off" title={`It waits ${left}s for your answer`}>
+		<span className="ml-auto flex shrink-0 items-center gap-[5px] font-mono text-xs leading-none font-medium text-muted-foreground tabular-nums" aria-live="off" title={`It waits ${clock(left)} for your answer`}>
 			<svg viewBox="0 0 20 20" className="size-[18px] -rotate-90" aria-hidden>
 				<circle cx="10" cy="10" r={r} fill="none" strokeWidth="3" className="stroke-border" />
 				<circle cx="10" cy="10" r={r} fill="none" strokeWidth="3" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - part)} className={cn("stroke-foreground transition-[stroke-dashoffset] duration-1000 ease-linear motion-reduce:transition-none", left <= 10 && "stroke-destructive")} />
 			</svg>
 			<span>
-				<b className="font-semibold text-foreground">{left}</b>s<span className="sr-only"> left to answer</span>
+				{left >= 100 ? <b className="font-semibold text-foreground">{clock(left)}</b> : <><b className="font-semibold text-foreground">{left}</b>s</>}
+				<span className="sr-only"> left to answer</span>
 			</span>
 		</span>
 	);
@@ -701,8 +721,12 @@ export function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { 
 	const [choice, setChoice] = useState<ApprovalChoice>(defaultChoice({ kind: "change" }));
 	const [open, setOpen] = useState(false);
 	const [looking, setLooking] = useState<Looking | null>(null);
-	const left = useSecondsLeft(approval.expires);
-	const total = Math.max(1, Math.round((approval.expires - approval.at) / 1000));
+	// While the details are open the agent keeps waiting, up to `latest`: count down to that, not
+	// to an end that each look moves on.
+	const inspecting = (open || looking !== null) && approval.latest !== undefined;
+	const until = inspecting ? Math.max(approval.latest!, approval.expires) : approval.expires;
+	const left = useSecondsLeft(until);
+	const total = Math.max(1, Math.round((until - approval.at) / 1000));
 	const deny = () => void run(denyAnswer(approval.id));
 	const allow = () => void run(allowAnswer(approval.id, "change", choice));
 	const choices = approvalChoices({ kind: "change", grantable: c.grantable });
@@ -904,7 +928,7 @@ function DetailsPanel({ approval, looking, onLook, onClose, left }: { approval: 
 							<span aria-hidden className="hidden sm:inline">
 								·
 							</span>
-							<span className="tabular-nums">It waits {left}s for your answer</span>
+							<span className="tabular-nums">It waits {clock(left)} for your answer</span>
 						</DialogDescription>
 					</div>
 					{index >= 0 && browsable.length > 1 && (

@@ -25,6 +25,11 @@ describe("run_batch", () => {
 			await Bun.sleep(20);
 		}
 	};
+	/**
+	 * A new second for the fixture's message budget (`LIMITS.messagesPerSecond`): these tests run
+	 * within one, and every change renders each earlier session's acting copy, still held, again.
+	 */
+	const breathe = () => Bun.sleep(1050);
 	const errand = (s: State, id: string) => s.errands.find((e) => e.id === id);
 
 	test("refused before anything is asked: no steps, too many, a malformed step", async () => {
@@ -112,18 +117,68 @@ describe("run_batch", () => {
 		core().closeSession(s);
 	});
 
-	test("a step that fails after the answer stops the rest; what ran stays done", async () => {
-		const s = core().openSession("failing-agent", "interactive");
-		const pending = core().call(s, "run_batch", { plugin: "errands", steps: [{ action: "remove", row: "e2" }, { action: "done", row: "e2" }, { action: "done", row: "e4" }] });
+	test("two steps on the same row: the second runs on the row as the first left it", async () => {
+		const s = core().openSession("same-row-agent", "interactive");
+		const pending = core().call(s, "run_batch", { plugin: "errands", steps: [{ form: "details", row: "e5", values: { note: "Paid" } }, { action: "urgent", row: "e5" }] });
 		const q = await asked();
-		expect(q.change).toMatchObject({ effect: "destructive", grantable: false });
+		world.agents.handle({ operation: "answer", id: q.id, allow: true, scope: "once" });
+		const r = await pending;
+		expect(r.text).toContain("Done: all 2 steps ran in Errands.");
+		const after = await state((x) => errand(x, "e5")?.note === "Paid (urgent)");
+		expect(errand(after, "e5")).toMatchObject({ note: "Paid (urgent)", priority: "high" });
+		core().closeSession(s);
+	});
+
+	test("steps sure to stop each other are refused before the person is asked", async () => {
+		const s = core().openSession("clashing-agent", "interactive");
+		const before = await state();
+		const batch = (steps: unknown[]) => core().call(s, "run_batch", { plugin: "errands", steps });
+		// A step on a row an earlier step deletes.
+		const gone = await batch([{ action: "remove", row: "e2" }, { action: "done", row: "e2" }, { action: "done", row: "e4" }]);
+		expect(gone.isError).toBe(true);
+		expect(gone.text).toContain("Steps 1 and 2 get in each other's way: step 1 (\"Remove\") deletes \"Pick up dry cleaning\" {id: e2} or changes it for good");
+		expect(gone.text).toContain("Nothing was asked and nothing ran.");
+		// A delete of a row an earlier step changes.
+		const stale = await batch([{ form: "details", row: "e2", values: { note: "Ticket 14" } }, { action: "done", row: "e4" }, { action: "remove", row: "e2" }]);
+		expect(stale.text).toContain("Steps 1 and 3 get in each other's way: step 3 (\"Remove\") deletes \"Pick up dry cleaning\" {id: e2} or changes it for good, and that runs only on a row exactly as the person looked at it");
+		// One field set twice, the second from an old value the first replaces.
+		const twice = await batch([{ form: "details", row: "e2", values: { note: "One" } }, { form: "details", row: "e2", values: { note: "Two" }, old_values: { note: errand(before, "e2")!.note } }]);
+		expect(twice.text).toContain("Steps 1 and 2 get in each other's way: both set Note on \"Pick up dry cleaning\" {id: e2}, and step 2's old_values for it can't hold once step 1 ran.");
+		expect(core().state().approvals.filter((x) => x.change)).toHaveLength(0);
+		expect(await state()).toEqual(before);
+		expect(world.audit().filter((x) => x.session === s.id && x.operation === "run_batch").map((x) => x.detail)).toEqual(["steps collide", "steps collide", "steps collide"]);
+		core().closeSession(s);
+	});
+
+	test("a step whose row an earlier step moved out of the view still runs, and says so", async () => {
+		await breathe();
+		const s = core().openSession("following-agent", "interactive");
+		const pending = core().call(s, "run_batch", { plugin: "errands", steps: [{ action: "done", row: "e2" }, { form: "details", row: "e2", values: { note: "Late" } }] });
+		const q = await asked();
+		world.agents.handle({ operation: "answer", id: q.id, allow: true, scope: "once" });
+		const r = await pending;
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain("Done: all 2 steps ran in Errands.");
+		expect(r.text).toContain('Step 1 of this batch ("Mark done") moved row "e2" out of your acting copy\'s view; this step ran on it all the same, and your acting copy now shows every row.');
+		const after = await state((x) => errand(x, "e2")?.note === "Late");
+		expect(errand(after, "e2")).toMatchObject({ done: true, note: "Late" });
+		core().closeSession(s);
+	});
+
+	test("a step that fails after the answer stops the rest and names the earlier step; what ran stays done", async () => {
+		await breathe();
+		const s = core().openSession("failing-agent", "interactive");
+		const before = await state();
+		const pending = core().call(s, "run_batch", { plugin: "errands", steps: [{ form: "details", row: "e4", values: { priority: "high" } }, { form: "details", row: "e4", values: { note: "Candles" }, old_values: { note: errand(before, "e4")!.note } }, { form: "details", row: "e1", values: { note: "Never" } }] });
+		const q = await asked();
+		// The note changes while the person decides: the second step's old value no longer holds.
+		await world.person({ event: { screen: "errands/list", name: "field", payload: { form: "details", field: "note", value: "Chocolate", rowId: "e4" } } });
 		world.agents.handle({ operation: "answer", id: q.id, allow: true, scope: "once" });
 		const r = await pending;
 		expect(r.isError).toBe(true);
 		expect(r.text).toContain("Step 2 of 3 didn't go through, so the batch stopped there (1 step done before it stay done");
+		expect(r.text).toContain("Step 1 of this batch (a field change) changed this row first");
 		expect(world.audit().find((a) => a.session === s.id && a.operation === "run_batch")).toMatchObject({ outcome: "error", detail: "a step didn't go through" });
-		const after = await state((x) => x.removed.includes("e2"));
-		expect(errand(after, "e4")!.done).toBe(false);
 		core().closeSession(s);
 	});
 

@@ -293,10 +293,10 @@ export type ChangePreview =
 	| { state: "unavailable"; describe?: string; reason?: string };
 
 /**
- * A row an agent's change acts on, as the approval shows it: its id, title, and whether what its
+ * A row an agent's change acts on, as the approval shows it: its id, title, number, and whether what its
  * details drawer showed when the agent asked was kept (View details, `approvalDetails`).
  */
-export type ChangeTarget = { id: string; title: string; details: boolean; /** How many marks point at it or into its details. */ marks?: number };
+export type ChangeTarget = { id: string; title: string; /** Its own number, as its row shows it before the title (a cell's `prefix`: "#12"). */ ref?: string; details: boolean; /** How many marks point at it or into its details. */ marks?: number };
 
 /**
  * Where a mark sits in kept details (`ApprovalDetails`): a form field, a timeline entry, a list
@@ -335,6 +335,8 @@ export type ViewApproval = {
 	at: number;
 	/** When the agent stops waiting (epoch ms). */
 	expires: number;
+	/** A change: the latest it waits while the person keeps inspecting its details (epoch ms). */
+	latest?: number;
 	/** Set when the agent wants to run an action or fill a form. */
 	change?: ChangeRequest;
 };

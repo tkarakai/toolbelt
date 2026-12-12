@@ -243,7 +243,13 @@ type StepContext = { batch: Batch; index: number; lane?: string };
 const stepContext = new AsyncLocalStorage<StepContext>();
 
 /** What a batch step asks the person, held until the batch is answered. */
-type PlannedStep = { screen: { id: string; title: string }; step: ChangeStep; kept: KeptDetails; preview?: Previewing; grantable: boolean; granted: boolean };
+type PlannedStep = { screen: { id: string; title: string }; step: ChangeStep; kept: KeptDetails; preview?: Previewing; grantable: boolean; granted: boolean } & StepOn;
+/**
+ * What a step acts on, for telling steps of one batch that meet: its rows' ids and, for a fill,
+ * the fields it sets (`checked`: held to an old value the agent named).
+ */
+type StepOn = { rows: string[]; sets?: { field: string; label: string; checked: boolean }[] };
+const rowKey = (screen: string, row: string) => `${screen}\n${row}`;
 
 /**
  * A `run_batch` while it runs: each step is prepared up to the point where it would ask the
@@ -262,6 +268,8 @@ class Batch {
 	 * asks for them all, so preparing one step's row doesn't drop an earlier step's drawer.
 	 */
 	panes = new Map<string, Record<string, string[]>>();
+	/** Rows a step of this batch has changed (`rowKey`), with the last step that did (its index). */
+	touched = new Map<string, number>();
 	constructor(readonly size: number) {
 		this.planned = Array.from({ length: size }, () => undefined);
 		for (let i = 0; i < size; i++) {
@@ -1215,7 +1223,7 @@ export class AgentCore {
 				}
 				progress();
 			};
-			const entry = { id, client: session.client, mode: session.mode, what, at: started, expires: started + wait, ...(change ? { change } : {}), session: session.id, resolve: finish, ...(kept ? { kept, inspect } : {}) };
+			const entry = { id, client: session.client, mode: session.mode, what, at: started, expires: started + wait, ...(change ? { change } : {}), ...(kept ? { latest: started + most } : {}), session: session.id, resolve: finish, ...(kept ? { kept, inspect } : {}) };
 			this.approvals.set(id, entry);
 			this.emit();
 			progress();
@@ -1663,9 +1671,9 @@ export class AgentCore {
 	 * runs before the person answered for all of them. Resolves with how it was allowed; throws
 	 * otherwise.
 	 */
-	private async approveChange(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, step: ChangeStep, grantable: boolean, op: string, openWindow: boolean, hooks: CallHooks | undefined, audit: ActAudit, kept: KeptDetails, preview?: Previewing): Promise<"once" | "grant"> {
+	private async approveChange(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, step: ChangeStep, grantable: boolean, op: string, openWindow: boolean, hooks: CallHooks | undefined, audit: ActAudit, kept: KeptDetails, preview?: Previewing, on: StepOn = { rows: [] }): Promise<"once" | "grant"> {
 		const ctx = stepContext.getStore();
-		if (ctx) return ctx.batch.plan(ctx.index, { screen, step, kept, preview, grantable, granted: grantable && !!this.writeGrant(session, p.id) });
+		if (ctx) return ctx.batch.plan(ctx.index, { screen, step, kept, preview, grantable, granted: grantable && !!this.writeGrant(session, p.id), ...on });
 		const request: ChangeRequest = { plugin: p.id, pluginName: p.name, steps: [step], effect: step.effect, grantable };
 		await this.askChange(session, p, screen, request, op, openWindow, hooks, audit, [kept], [preview]);
 		return "once";
@@ -1938,6 +1946,86 @@ export class AgentCore {
 		return pick as T;
 	}
 
+	/**
+	 * In a batch: the earlier step that changed one of these rows, in words ("step 1 of this batch
+	 * ("Settle")"), so a step it stops can say so; null when none did.
+	 */
+	private earlierStep(screen: string, rows: string[]): string | null {
+		const ctx = stepContext.getStore();
+		if (!ctx) return null;
+		let at = -1;
+		for (const r of rows) at = Math.max(at, ctx.batch.touched.get(rowKey(screen, r)) ?? -1);
+		if (at < 0) return null;
+		const s = ctx.batch.planned[at]?.step;
+		return `step ${at + 1} of this batch${s ? ` (${s.kind === "run" ? `"${s.label}"` : "a field change"})` : ""}`;
+	}
+
+	/**
+	 * A batch step's row is gone from the acting copy after an earlier step of the batch changed it:
+	 * says which step, and the search or filter that hides the row now with the view that shows it.
+	 */
+	private async movedAway(p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, a: { surface: string; view: ViewState }, tree: Node, id: string, mine: string, op: string): Promise<ActRefusal> {
+		const why = await this.missingRow(p, screen, a.surface, tree, a.view, id, {
+			where: `${p.name} › ${screen.title} in your acting copy any more, since ${mine} changed it`,
+			nothing: "This step wasn't done; the steps before it stay done.",
+			retry: `To do it now, call ${op} with`,
+		});
+		if (why instanceof ActRefusal && why.reason === "row hidden by the view") return new ActRefusal(why.message, "moved by an earlier step", "changed");
+		return new ActRefusal(`Row "${id}" isn't in ${p.name} › ${screen.title} any more, since ${mine} changed it (it may have removed it). This step wasn't done; the steps before it stay done. search_screens finds the row if it is on another screen.`, "moved by an earlier step", "changed");
+	}
+
+	/**
+	 * A batch step's rows that an earlier step of the batch moved out of the acting copy's view (a
+	 * settled task under a filter for open ones): the person approved the change to that row, so the
+	 * copy is widened to show every row, as naming a hidden row does (`actingRow`), and the step
+	 * runs. A row that is gone altogether is refused (`movedAway`).
+	 */
+	private async followRows<A extends { surface: string; instance: string; tree: Node; view: ViewState; notes: string[] }>(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, a: A, now: Node, ids: string[], mine: string, op: string): Promise<A> {
+		let at: A = { ...a, tree: now };
+		for (const id of ids) {
+			if (rowIdSet(at.tree).has(id)) continue;
+			let found: { a: A; id: string } | null = null;
+			try {
+				found = await this.actingRow(session, p, screen, at, id);
+			} catch (error) {
+				if (!(error instanceof ActRefusal)) throw error;
+			}
+			if (!found || found.id !== id) throw await this.movedAway(p, screen, at, at.tree, id, mine, op);
+			at = { ...found.a, notes: [...found.a.notes, `${mine[0]!.toUpperCase()}${mine.slice(1)} moved row "${id}" out of your acting copy's view; this step ran on it all the same, and your acting copy now shows every row.`] };
+		}
+		return at;
+	}
+
+	/**
+	 * Steps of a batch that are sure to stop each other, found before the person is asked: a step on
+	 * a row an earlier step deletes, a delete of a row an earlier step changes (it runs only on a row
+	 * as the person looked at it), and a field set twice where the later step names its old value.
+	 * Other meetings can't be told ahead and are explained when they happen (`earlierStep`).
+	 */
+	private batchClash(planned: (PlannedStep & { index: number })[]): string | null {
+		const said = (x: PlannedStep) => (x.step.kind === "run" ? `"${x.step.label}"` : "a field change");
+		const nothing = "Nothing was asked and nothing ran.";
+		for (let j = 1; j < planned.length; j++)
+			for (let i = 0; i < j; i++) {
+				const a = planned[i]!;
+				const b = planned[j]!;
+				if (a.screen.id !== b.screen.id) continue;
+				const id = b.rows.find((r) => a.rows.includes(r));
+				if (id === undefined) continue;
+				const t = b.step.targets.find((x) => x.id === id) ?? a.step.targets.find((x) => x.id === id);
+				const row = `"${t ? `${t.ref ? `${t.ref} ` : ""}${t.title}` : id}" {id: ${id}}`;
+				const [n, m] = [a.index + 1, b.index + 1];
+				if (a.step.effect === "destructive")
+					return `Steps ${n} and ${m} get in each other's way: step ${n} (${said(a)}) deletes ${row} or changes it for good, so step ${m} (${said(b)}) would have nothing to act on. ${nothing} Leave step ${m} out, put it before step ${n}, or run it in a call of its own afterwards if the row is still there.`;
+				if (b.step.effect === "destructive")
+					return `Steps ${n} and ${m} get in each other's way: step ${m} (${said(b)}) deletes ${row} or changes it for good, and that runs only on a row exactly as the person looked at it, which it no longer is once step ${n} (${said(a)}) changed it. ${nothing} Leave step ${n} out if the row goes anyway, or send the batch without step ${m} and run that in a call of its own afterwards.`;
+				const twice = a.sets && b.sets?.find((f) => f.checked && a.sets!.some((g) => g.field === f.field));
+				if (twice)
+					return `Steps ${n} and ${m} get in each other's way: both set ${twice.label} on ${row}, and step ${m}'s old_values for it can't hold once step ${n} ran. ${nothing} Set ${twice.label} once, in one step.`;
+			}
+		return null;
+	}
+
 	/** run_action: one action in the session's acting instance, approved where it matters. */
 	private async runAction(session: AgentSession, params: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit, approved?: "once" | "grant"): Promise<CallResult> {
 		const { p, screen } = this.screenOf(params.plugin, params.screen);
@@ -2005,7 +2093,7 @@ export class AgentCore {
 					audit.action = one0.offering.name;
 					audit.rows = rows.length;
 					audit.effect = effect;
-					together = await this.approveChange(session, p, screen, { kind: "run", screen: screen.title, label: one0.offering.action.label, effect, targets: kept.targets, rowCount: rows.length, ...(confirm !== undefined ? { confirm } : {}) }, grantable, "run_action", params.open_window === true, hooks, audit, kept);
+					together = await this.approveChange(session, p, screen, { kind: "run", screen: screen.title, label: one0.offering.action.label, effect, targets: kept.targets, rowCount: rows.length, ...(confirm !== undefined ? { confirm } : {}) }, grantable, "run_action", params.open_window === true, hooks, audit, kept, undefined, { rows: rows.map((r) => r.id) });
 					// What can't be undone runs only on what the person could look at.
 					if (effect === "destructive") {
 						const now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree;
@@ -2013,7 +2101,7 @@ export class AgentCore {
 						for (const t of kept.targets) {
 							const was = kept.rows.get(t.id);
 							if (was && (!find || detailsDigest(find(t.id, table)) !== was.digest))
-								throw new ActRefusal(`"${t.title}" changed since the person looked; nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.`, "details changed after approval", "changed");
+								throw new ActRefusal(`"${t.title}" changed since the person looked${this.earlierStep(screen.id, [t.id]) ? ` (${this.earlierStep(screen.id, [t.id])} changed it)` : ""}; nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.`, "details changed after approval", "changed");
 						}
 					}
 				}
@@ -2076,23 +2164,32 @@ export class AgentCore {
 					...(kept.dialog ? { dialogDetails: true } : {}),
 					...(previewing ? { preview: { state: "describing" as const } } : {}),
 				};
-				approval = await this.approveChange(session, p, screen, step, !asksAlways, "run_action", params.open_window === true, hooks, audit, kept, previewing);
+				approval = await this.approveChange(session, p, screen, step, !asksAlways, "run_action", params.open_window === true, hooks, audit, kept, previewing, { rows: picked.rows.map((r) => r.id) });
 				// Only what the person saw runs: resolved again against the acting copy as it is now.
-				const now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
+				let now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
+				// A row an earlier step of this batch changed: it may read differently, or have left the view.
+				const mine = this.earlierStep(screen.id, picked.rows.map((r) => r.id));
+				if (mine && now) {
+					a = await this.followRows(session, p, screen, a, now, picked.rows.map((r) => r.id), mine, "run_action");
+					now = a.tree;
+				}
 				const again = now ? pickAction(now, declared, input) : null;
+				if (mine && now && again && "missingRow" in again) throw await this.movedAway(p, screen, a, now, again.missingRow, mine, "run_action");
+				const sameRows = (rows: typeof picked.rows) => rows.length === picked.rows.length && rows.every((r, i) => r.id === picked.rows[i]!.id && (r.title === picked.rows[i]!.title || !!this.earlierStep(screen.id, [r.id])));
 				const changed = !now || !again || !("offering" in again)
 					? "the action isn't offered there any more"
 					: again.offering.name !== name
 						? "it now names another action"
 						: JSON.stringify(again.payload) !== JSON.stringify(picked.payload)
 							? "what it acts on changed"
-							: JSON.stringify(again.rows) !== JSON.stringify(picked.rows)
+							: !sameRows(again.rows)
 								? "its rows changed"
 								: again.offering.action.confirm !== confirm
 									? "its confirmation changed"
 									: JSON.stringify(dialogOf(now)) !== JSON.stringify(dialog)
 										? "the dialog's values changed"
 										: null;
+				if (changed && mine) throw new ActRefusal(`After ${mine} changed its row, ${changed}, so this step wasn't done; the steps before it stay done. Read the screen again (read_screen with acting: true) and run it on its own if it still makes sense.`, "changed by an earlier step", "changed");
 				if (changed) throw new ActRefusal(`The screen changed while the person was deciding (${changed}), so nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.`, "changed after approval", "changed");
 				// What can't be undone runs only on what the person could look at: each target's drawer
 				// must show what it showed when they were asked. Other changes don't compare drawers, so
@@ -2102,7 +2199,7 @@ export class AgentCore {
 					for (const t of kept.targets) {
 						const was = kept.rows.get(t.id);
 						if (was && detailsDigest(find(t.id, picked.offering.table ?? picked.offering.list)) !== was.digest)
-							throw new ActRefusal(`"${t.title}" changed since the person looked; nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.`, "details changed after approval", "changed");
+							throw new ActRefusal(`"${t.title}" changed since the person looked${this.earlierStep(screen.id, [t.id]) ? ` (${this.earlierStep(screen.id, [t.id])} changed it)` : ""}; nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.`, "details changed after approval", "changed");
 					}
 				}
 				before = now!;
@@ -2294,6 +2391,15 @@ export class AgentCore {
 				}
 			}
 			const planned = batch.planned.map((x, i) => (x ? { ...x, index: i } : null)).filter((x): x is PlannedStep & { index: number } => !!x);
+			// Steps sure to stop each other are refused before anyone is asked.
+			const clash = this.batchClash(planned);
+			if (clash) {
+				await stopRest(0, new ActRefusal("Not run: steps of the batch get in each other's way.", "steps collide"));
+				for (const x of planned) recordStep(x.index, results[x.index]!, "not run: steps collide");
+				audit.result = "error";
+				audit.detail = "steps collide";
+				return { text: clash, isError: true, kind: "refused" };
+			}
 			// Ask once, unless a grant covers every step.
 			const asking = planned.some((x) => !x.granted);
 			if (planned.length && asking) {
@@ -2321,6 +2427,8 @@ export class AgentCore {
 				batch.go(x.index, asking ? "once" : "grant");
 				const r = (results[x.index] = await runs[x.index]!);
 				recordStep(x.index, r);
+				// Even a step that failed may have changed its rows (a form's first fields).
+				for (const row of x.rows) batch.touched.set(rowKey(x.screen.id, row), x.index);
 				if (r.result.isError) {
 					await stopRest(x.index + 1, new ActRefusal(`Not run: ${label(x.index).toLowerCase()} didn't go through.`, "an earlier step failed"));
 					for (const y of planned) if (y.index > x.index) recordStep(y.index, results[y.index]!, "not run: an earlier step failed");
@@ -2407,12 +2515,24 @@ export class AgentCore {
 					rowCount: picked.row ? 1 : 0,
 					fields: { title: picked.title, values: picked.entries.map((e) => ({ label: e.label, value: e.shown })) },
 				};
-				approval = await this.approveChange(session, p, screen, step, true, "fill_form", params.open_window === true, hooks, audit, kept);
-				const now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
+				approval = await this.approveChange(session, p, screen, step, true, "fill_form", params.open_window === true, hooks, audit, kept, undefined, {
+					rows: picked.row ? [picked.row.id] : [],
+					sets: picked.entries.map((e) => ({ field: e.field.id, label: e.label, checked: !!e.expect && !e.expect.keys })),
+				});
+				let now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
+				// A row an earlier step of this batch changed: it may read differently, or have left the view.
+				const mine = picked.row ? this.earlierStep(screen.id, [picked.row.id]) : null;
+				if (mine && now && picked.row && !rowIdSet(now).has(picked.row.id)) {
+					a = await this.followRows(session, p, screen, a, now, [picked.row.id], mine, "fill_form");
+					a = await this.actingPanes(p.id, a, [picked.row.id]);
+					now = a.tree;
+				}
 				const again = now ? pickForm(now, declared, input, this.now()) : null;
+				if (mine && now && again && "missingRow" in again) throw await this.movedAway(p, screen, a, now, again.missingRow, mine, "fill_form");
 				// A field old_values names changed while the person was deciding: say which.
-				if (again && "refused" in again && again.reason === "old value differs") throw new ActRefusal(again.refused, again.reason, "changed");
-				const same = again && "entries" in again && again.form === picked.form && JSON.stringify(again.row) === JSON.stringify(picked.row) && JSON.stringify(again.entries.map((e) => e.payload)) === JSON.stringify(picked.entries.map((e) => e.payload));
+				if (again && "refused" in again && again.reason === "old value differs") throw new ActRefusal(mine ? `${again.refused} (${mine[0]!.toUpperCase()}${mine.slice(1)} changed this row first; the steps before this one stay done.)` : again.refused, again.reason, "changed");
+				const same = again && "entries" in again && again.form === picked.form && again.row?.id === picked.row?.id && (again.row?.title === picked.row?.title || !!mine) && JSON.stringify(again.entries.map((e) => e.payload)) === JSON.stringify(picked.entries.map((e) => e.payload));
+				if (!same && mine) throw new ActRefusal(`After ${mine} changed its row, the form isn't the same, so this step wasn't done; the steps before it stay done. Read the screen again (read_screen with acting: true) and fill it on its own if it still makes sense.`, "changed by an earlier step", "changed");
 				if (!same) throw new ActRefusal("The screen changed while the person was deciding (the form or its row isn't the same), so nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.", "changed after approval", "changed");
 				before = now!;
 			}

@@ -603,6 +603,24 @@ The person allows or denies them together; there is no per-step choice.
 - **Drawers.** Steps on rows whose drawers a plugin builds only when asked (`lazyPane`) ask for
   every step's rows together (`Batch.panes`, the newest 32 per table), so preparing one step
   doesn't drop the drawer an earlier step's form is in before the steps are checked again.
+- **Several steps on one row.** Steps may change the same row. The batch remembers the rows its
+  steps changed (`Batch.touched`); when a later step is resolved again, such a row is matched by
+  its id and may read differently (a row no step of the batch changed must still read as it did).
+  Fields are still held to `old_values` and `expect`.
+- **Steps sure to stop each other** are refused once every step is prepared, before the person is
+  asked, so nothing runs (`batchClash`; audit detail "steps collide"): a step on a row an earlier
+  step deletes (`destructive`), a `destructive` step on a row an earlier step changes (it runs
+  only on a row as the person looked at it), and a field set twice on one row where the later
+  step names its old value. The refusal names both steps and the row and says how to split them.
+- **A row an earlier step moved out of the view** (a task settled under a filter for open ones)
+  is followed: the person approved the change to that row, so the acting copy is widened to show
+  every row, as naming a hidden row does (`followRows`, over `actingRow`), the step is resolved
+  again there and runs. Its result says so ("Step 1 of this batch ("Settle") moved row … out of
+  your acting copy's view; this step ran on it all the same, and your acting copy now shows every
+  row."), and the copy keeps that view. Only rows a step of this batch changed are followed.
+- **Other meetings that can't be told ahead** are explained when they happen: a row that is gone
+  altogether ("Row … isn't in … any more, since step n of this batch (…) changed it"), or a step
+  no longer offered ("After step n of this batch (…) changed its row, …"). Steps done stay done.
 - **Run in order.** After Allow each step is let go in turn and re-resolved against its screen as
   it is then, as a single call is. The first step that fails or is refused stops the rest; steps
   that ran stay done (the person can revert them in History), and the result says which ran. A
@@ -698,8 +716,9 @@ other agents' and the person's screens never show them.
     takes the place of what's under the headline, which stays (`StepDetails`, per step, headed
     "n. <verb>" in a batch). First, what the agent did on the plugin's own screen, as ToolBelt
     resolved it: "<agent> filled in <plugin>'s <dialog> form and wants to press <button>.",
-    "<agent> wants to press <action> on <row> in <plugin>." or "<agent> wants to fill in <form> on
-    <row> in <plugin>.", then a grant that already covers the step. It sits on a muted strip with
+    "<agent> wants to press <action> on <row> in <plugin>." or "<agent> wants to change <fields>
+    on <row> in <plugin>." (a fill is named by its fields, "Labels, Due and 2 more" past two, in
+    its heading too: "Change Labels"; a row's number goes before its title on a pill), then a grant that already covers the step. It sits on a muted strip with
     a small outlined **Look** button that opens View details on that dialog or row (several rows
     are listed under it, each with Look), and the plugin's `confirm` text follows. When the plugin
     gave a summary, an arrow line in the step's tone leads into it and stands for the first
@@ -743,7 +762,9 @@ other agents' and the person's screens never show them.
     `LIMITS.nodes`, counted the same way; lists keep their first items, text over 100,000
     characters is cut) and marked `cut` when shortened, and each target keeps a digest of what its
     drawer shows (`detailsDigest`). The approval sent to renderers (`ChangeRequest`) lists
-    `targets` as `{ id, title, details }` (every row, at most `BULK_ROWS`) and `dialogDetails`;
+    `targets` as `{ id, title, ref?, details }` (every row, at most `BULK_ROWS`; `title` is the
+    title cell's own text and `ref` its `prefix`, the row's number, drawn on a pill before the
+    title) and `dialogDetails`;
     it carries no subtrees.
   - **Fetched on demand.** `{ operation: "approvalDetails", id, target?, step? }` returns a
     target's kept drawer (`ApprovalDetails`), or without `target` the dialog's, of step `step`
@@ -762,8 +783,10 @@ other agents' and the person's screens never show them.
     leaves in about 150 ms (reduced motion respected).
   - **Time to look.** While the panel is open the renderer sends `{ operation: "inspecting", id }`
     every 10 s. Each signal moves the approval's end to 60 s (`approvalMs`) from then, never past
-    5 minutes after the agent asked (`inspectMs`, `INSPECT_MS`), and the countdown shows it.
-    Closing the panel never shortens what's left. A call waiting with a `progressToken` gets
+    5 minutes after the agent asked (`inspectMs`, `INSPECT_MS`). The approval carries that limit
+    (`latest`), and while Details or the panel is open the countdown runs to it steadily ("4:05",
+    seconds alone under 100 s) instead of following each signal. Closed, it shows the approval's
+    end. Closing the panel never shortens what's left. A call waiting with a `progressToken` gets
     progress "The person is inspecting the details in ToolBelt" (within 15 s of a signal), its
     total the new end.
 - **Previews** ([plugins.md](plugins.md), "Approval previews"): for an action declared

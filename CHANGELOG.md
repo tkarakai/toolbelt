@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Fixed
+
+- A batch whose steps change the same item now runs all of them. A later step that filled in
+  fields failed with "The screen changed while the person was deciding" whenever an earlier step
+  of the same batch had changed how that item's row reads.
+- A batch whose steps are sure to stop each other is refused before you are asked, so it no longer
+  runs halfway: a change to an item an earlier step deletes, a delete of an item an earlier step
+  changes, or one field set twice. The agent is told which steps and how to split them.
+- When an earlier step of a batch moves an item out of the agent's view (settling a task while
+  only open ones are listed), later steps you approved for that item still run. When a later step
+  can't run because of an earlier one, the agent is told which step, instead of "The screen
+  changed while the person was deciding".
+- An approval for filling in fields shows the item's number on its pill before the name, and says
+  which fields change ("Change Labels", "wants to change Labels on #117 Flowers") instead of the
+  form's internal name.
+- With an approval's details open, the countdown runs steadily to the five-minute limit instead of
+  dropping ten seconds and jumping back.
+
 ## 0.28.0 — 2026-12-12
 - Approving an agent's change: Details starts with one line saying what the agent did on the plugin's own screen ("Claude filled in OnTrack's New task form and wants to press Save."), on a quiet strip with a Look button to see that form or task as the agent has it. An arrow line ("which adds this task", "which changes this task", "which deletes this task") leads into the plugin's description of the change (a new item on its own card, with its labels as pills); the form's values and the plugin's "says" text are no longer repeated, and only reaching outside the plugin is called out. An item's number always comes before its name. On a phone the "asks to change" line and the countdown stay in place while Details scrolls, and the toggle reads "Less".
 
