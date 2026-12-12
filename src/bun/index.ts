@@ -297,6 +297,8 @@ const views = new Set<View>();
 // Which surfaces each view has open, so a closed window releases them.
 const opened = new Map<View, Set<string>>();
 const remoteViews = new WeakSet<View>();
+/** Views whose page is hidden (`viewHidden`): they get no trees, and catch up when shown. */
+const hiddenViews = new WeakSet<View>();
 /** Each view's name as a source of pane asks (`ui.lazy-panes`): the rows whose drawers it shows. */
 const paneSources = new WeakMap<View, string>();
 let paneSourceCount = 0;
@@ -413,7 +415,7 @@ function requestHandlers(view: () => View): RequestHandlers {
             await host.restart(plugin);
           } catch (error) {
             views.forEach((view) =>
-              view.send.toast({ plugin, text: String(error), tone: "error" }),
+              view.send.toast({ plugin, text: String(error), tone: "error", at: Date.now() }),
             );
             throw error;
           }
@@ -504,6 +506,7 @@ function makeRPC() {
           showWindow(plugin, screen, selection);
         },
         hidePopover: () => hidePopover(false, true),
+        viewHidden: ({ hidden }) => void (hidden ? hiddenViews.add(rpc) : hiddenViews.delete(rpc)),
         closeWindow: () => win?.close(),
         // Double-clicking the title area: zoom like a native title bar.
         zoomWindow: () => {
@@ -544,13 +547,13 @@ host.subscribe({
   },
   // People's screens show the person's instance; agent instances are the agent interface's.
   tree: (plugin, surface, tree, instance) => {
-    if (instance === PERSON) views.forEach((v) => v.send.tree({ plugin, surface, tree: treeFor(v, tree) }));
+    if (instance === PERSON) views.forEach((v) => !hiddenViews.has(v) && v.send.tree({ plugin, surface, tree: treeFor(v, tree) }));
   },
   // An agent's event: its toasts reach the person only for changes (as from the agent), its
   // clipboard text and navigation never (the agent gets them in its result).
   toast: (plugin, text, tone, action, event) => {
     const route = agents.routing.toast(event);
-    if (route.show) views.forEach((v) => v.send.toast({ plugin, text, tone, action, ...(route.source ? { source: route.source } : {}), ...(event ? { event: event.id } : {}) }));
+    if (route.show) views.forEach((v) => v.send.toast({ plugin, text, tone, action, at: Date.now(), ...(route.source ? { source: route.source } : {}), ...(event ? { event: event.id } : {}) }));
   },
   clipboard: (_plugin, text, event) => {
     if (agents.routing.clipboard(event)) Utils.clipboardWriteText(text);
@@ -998,7 +1001,7 @@ Electrobun.events.on("application-menu-clicked", (e: any) => {
   }
   if (action === "exit-development")
     void developmentRequest({ operation: "exit" }).then((r) => {
-      if (r.error) views.forEach((v) => v.send.toast({ plugin: "toolbelt", text: r.error!, tone: "error" }));
+      if (r.error) views.forEach((v) => v.send.toast({ plugin: "toolbelt", text: r.error!, tone: "error", at: Date.now() }));
     });
   if (action === "toggle-sidebar")
     winRPC?.send.command({ name: "toggleSidebar" });

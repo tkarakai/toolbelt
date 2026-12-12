@@ -96,7 +96,7 @@ const handlers: { [K in keyof Messages]: (p: Messages[K]) => void } = {
     arrived.set(key(plugin, surface), performance.now());
     set({ trees: { ...state.trees, [key(plugin, surface)]: tree } });
   },
-  toast: ({ plugin, text, tone, action, source, event }) => {
+  toast: ({ plugin, text, tone, action, source, event, at }) => {
     // The answer to a line's button pressed here shows on that line, not as a toast.
     if (claimLineToast({ text, tone, action, event })) return;
     const plugged =
@@ -104,8 +104,10 @@ const handlers: { [K in keyof Messages]: (p: Messages[K]) => void } = {
       plugin;
     // A toast answering an agent's change says which agent made it; its button is still yours.
     const name = source ? `${plugged} · by ${source}` : plugged;
+    // The app's main process shares this view's clock; a paired device's may not.
     showPluginToast(name, text, tone, action, (a) =>
       sendEvent(plugin, "toast", a.id, a.payload),
+      inApp && at !== undefined ? at : Date.now(),
     );
   },
   navigate: ({ plugin, screen, selection }) =>
@@ -146,6 +148,16 @@ function connect(): Transport {
       handlers: { requests: {}, messages: handlers as never },
     });
     new Electroview({ rpc: r });
+    // The main window, hidden (covered, minimized, the screen locked or asleep), gets no trees:
+    // WebKit holds a hidden page's work, so they'd pile up and play back when it's shown. Shown,
+    // it opens its surfaces again for current trees. The popover keeps getting them, to show
+    // current lines the moment it opens.
+    if (location.hash !== "#popover")
+      document.addEventListener("visibilitychange", () => {
+        const hidden = document.visibilityState === "hidden";
+        r.send.viewHidden({ hidden });
+        if (!hidden) resync();
+      });
     return r as unknown as Transport;
   }
   socket = createSocketTransport({

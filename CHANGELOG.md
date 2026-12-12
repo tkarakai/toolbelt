@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Coming back to the Mac after a while away (the screen locked or asleep, the window covered or minimized) no longer shows old toasts with Undo buttons that can no longer work: a toast lasts its few seconds by the clock, whether or not the window was showing. Live screens such as CPU graphs no longer play back fast through the time you were away; they show where things are now.
 - On a phone or tablet, holding a table row (a task in a list) and dragging it moves the row again, instead of scrolling the whole list while the row stays put.
 - On a phone, the update dialog's from and to versions fit side by side (or wrap to two lines) instead of running off the screen.
 - On a phone or tablet, while ToolBelt restarts after an update or quits, the banner says it can’t connect to your Mac and what to check, instead of claiming that remote control is turned off. It reconnects as soon as ToolBelt is back.

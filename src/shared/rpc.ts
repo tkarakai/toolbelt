@@ -91,6 +91,11 @@ export type ToolbeltRPC = {
 			/** From the popover: show the main window on this plugin (and screen). */
 			showWindow: { plugin?: string; screen?: string; selection?: import("./navigation").NavigationSelection };
 			hidePopover: {};
+			/**
+			 * Main window: the page was hidden (the window covered or minimized, the screen locked or
+			 * asleep) or shown again. While hidden it gets no trees; shown, it opens its surfaces again.
+			 */
+			viewHidden: { hidden: boolean };
             selectionChanged: { plugin: string; selection: import("./navigation").NavigationSelection | null; at?: number };
 			closeWindow: {};
 			zoomWindow: {};
@@ -117,9 +122,10 @@ export type ToolbeltRPC = {
 			/**
 			 * `source`: the agent whose change the toast answers ("Claude Code"); its button is still the
 			 * person's. `event`: the event it answers, so the view that pressed a line's button can show
-			 * the answer on that line.
+			 * the answer on that line. `at`: when the main process sent it (its clock), so a toast that
+			 * reaches a page only after it was hidden for a while doesn't show past its time.
 			 */
-			toast: { plugin: string; text: string; tone?: "default" | "success" | "error"; action?: import("./protocol").ToastAction; source?: string; event?: string };
+			toast: { plugin: string; text: string; tone?: "default" | "success" | "error"; action?: import("./protocol").ToastAction; source?: string; event?: string; at?: number };
 			/** Ask before quitting (⌘Q, Quit buttons): this view shows the confirmation. */
 			confirmQuit: {};
 			/** Main window: switch to this plugin/screen. */
