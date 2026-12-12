@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.25.0 — 2026-12-12
 - Coming back to the Mac after a while away (the screen locked or asleep, the window covered or minimized) no longer shows old toasts with Undo buttons that can no longer work: a toast lasts its few seconds by the clock, whether or not the window was showing. Live screens such as CPU graphs no longer play back fast through the time you were away; they show where things are now.
 - Coding agents that use ToolBelt through MCP keep its tools when they start before ToolBelt does (or while agents are off): `toolbelt mcp` no longer quits, so the client no longer marks ToolBelt failed for the rest of the session. Its tools say ToolBelt isn't reachable, naming the socket they looked for, until it is, and then work without restarting the agent.
 - `toolbelt` commands take `--client NAME` (or `TOOLBELT_CLIENT`) to name the agent behind them in approvals, grants and the activity log, so "allow for an hour" given to one agent no longer covers every script that uses the command.
