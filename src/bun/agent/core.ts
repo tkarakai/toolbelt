@@ -1215,7 +1215,7 @@ export class AgentCore {
 				}
 				progress();
 			};
-			const entry = { id, client: session.client, mode: session.mode, what, at: started, expires: started + wait, ...(change ? { change } : {}), session: session.id, resolve: finish, ...(kept ? { kept, inspect } : {}) };
+			const entry = { id, client: session.client, mode: session.mode, what, at: started, expires: started + wait, ...(change ? { change } : {}), ...(kept ? { latest: started + most } : {}), session: session.id, resolve: finish, ...(kept ? { kept, inspect } : {}) };
 			this.approvals.set(id, entry);
 			this.emit();
 			progress();
@@ -2412,7 +2412,7 @@ export class AgentCore {
 				const again = now ? pickForm(now, declared, input, this.now()) : null;
 				// A field old_values names changed while the person was deciding: say which.
 				if (again && "refused" in again && again.reason === "old value differs") throw new ActRefusal(again.refused, again.reason, "changed");
-				const same = again && "entries" in again && again.form === picked.form && JSON.stringify(again.row) === JSON.stringify(picked.row) && JSON.stringify(again.entries.map((e) => e.payload)) === JSON.stringify(picked.entries.map((e) => e.payload));
+				const same = again && "entries" in again && again.form === picked.form && again.row?.id === picked.row?.id && JSON.stringify(again.entries.map((e) => e.payload)) === JSON.stringify(picked.entries.map((e) => e.payload));
 				if (!same) throw new ActRefusal("The screen changed while the person was deciding (the form or its row isn't the same), so nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.", "changed after approval", "changed");
 				before = now!;
 			}

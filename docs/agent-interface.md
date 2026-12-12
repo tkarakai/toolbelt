@@ -603,6 +603,9 @@ The person allows or denies them together; there is no per-step choice.
 - **Drawers.** Steps on rows whose drawers a plugin builds only when asked (`lazyPane`) ask for
   every step's rows together (`Batch.panes`, the newest 32 per table), so preparing one step
   doesn't drop the drawer an earlier step's form is in before the steps are checked again.
+- **Several steps on one row.** After Allow a fill must still find its row by id; the row's title
+  and other cells may differ, so an earlier step of the batch that changed the same row doesn't
+  stop it. Its fields are still held to `old_values` and `expect`.
 - **Run in order.** After Allow each step is let go in turn and re-resolved against its screen as
   it is then, as a single call is. The first step that fails or is refused stops the rest; steps
   that ran stay done (the person can revert them in History), and the result says which ran. A
@@ -698,8 +701,9 @@ other agents' and the person's screens never show them.
     takes the place of what's under the headline, which stays (`StepDetails`, per step, headed
     "n. <verb>" in a batch). First, what the agent did on the plugin's own screen, as ToolBelt
     resolved it: "<agent> filled in <plugin>'s <dialog> form and wants to press <button>.",
-    "<agent> wants to press <action> on <row> in <plugin>." or "<agent> wants to fill in <form> on
-    <row> in <plugin>.", then a grant that already covers the step. It sits on a muted strip with
+    "<agent> wants to press <action> on <row> in <plugin>." or "<agent> wants to change <fields>
+    on <row> in <plugin>." (a fill is named by its fields, "Labels, Due and 2 more" past two, in
+    its heading too: "Change Labels"; a row's number goes before its title on a pill), then a grant that already covers the step. It sits on a muted strip with
     a small outlined **Look** button that opens View details on that dialog or row (several rows
     are listed under it, each with Look), and the plugin's `confirm` text follows. When the plugin
     gave a summary, an arrow line in the step's tone leads into it and stands for the first
@@ -743,7 +747,9 @@ other agents' and the person's screens never show them.
     `LIMITS.nodes`, counted the same way; lists keep their first items, text over 100,000
     characters is cut) and marked `cut` when shortened, and each target keeps a digest of what its
     drawer shows (`detailsDigest`). The approval sent to renderers (`ChangeRequest`) lists
-    `targets` as `{ id, title, details }` (every row, at most `BULK_ROWS`) and `dialogDetails`;
+    `targets` as `{ id, title, ref?, details }` (every row, at most `BULK_ROWS`; `title` is the
+    title cell's own text and `ref` its `prefix`, the row's number, drawn on a pill before the
+    title) and `dialogDetails`;
     it carries no subtrees.
   - **Fetched on demand.** `{ operation: "approvalDetails", id, target?, step? }` returns a
     target's kept drawer (`ApprovalDetails`), or without `target` the dialog's, of step `step`
@@ -762,8 +768,10 @@ other agents' and the person's screens never show them.
     leaves in about 150 ms (reduced motion respected).
   - **Time to look.** While the panel is open the renderer sends `{ operation: "inspecting", id }`
     every 10 s. Each signal moves the approval's end to 60 s (`approvalMs`) from then, never past
-    5 minutes after the agent asked (`inspectMs`, `INSPECT_MS`), and the countdown shows it.
-    Closing the panel never shortens what's left. A call waiting with a `progressToken` gets
+    5 minutes after the agent asked (`inspectMs`, `INSPECT_MS`). The approval carries that limit
+    (`latest`), and while Details or the panel is open the countdown runs to it steadily ("4:05",
+    seconds alone under 100 s) instead of following each signal. Closed, it shows the approval's
+    end. Closing the panel never shortens what's left. A call waiting with a `progressToken` gets
     progress "The person is inspecting the details in ToolBelt" (within 15 s of a signal), its
     total the new end.
 - **Previews** ([plugins.md](plugins.md), "Approval previews"): for an action declared

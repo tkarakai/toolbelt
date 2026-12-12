@@ -112,6 +112,18 @@ describe("run_batch", () => {
 		core().closeSession(s);
 	});
 
+	test("two steps on the same row: the second runs on the row as the first left it", async () => {
+		const s = core().openSession("same-row-agent", "interactive");
+		const pending = core().call(s, "run_batch", { plugin: "errands", steps: [{ form: "details", row: "e5", values: { note: "Paid" } }, { action: "urgent", row: "e5" }] });
+		const q = await asked();
+		world.agents.handle({ operation: "answer", id: q.id, allow: true, scope: "once" });
+		const r = await pending;
+		expect(r.text).toContain("Done: all 2 steps ran in Errands.");
+		const after = await state((x) => errand(x, "e5")?.note === "Paid (urgent)");
+		expect(errand(after, "e5")).toMatchObject({ note: "Paid (urgent)", priority: "high" });
+		core().closeSession(s);
+	});
+
 	test("a step that fails after the answer stops the rest; what ran stays done", async () => {
 		const s = core().openSession("failing-agent", "interactive");
 		const pending = core().call(s, "run_batch", { plugin: "errands", steps: [{ action: "remove", row: "e2" }, { action: "done", row: "e2" }, { action: "done", row: "e4" }] });

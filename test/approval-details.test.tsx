@@ -26,12 +26,17 @@ describe("what an approval keeps for View details", () => {
 		{ id: "c", cells: { title: { text: "Only cells", sub: "second line" }, owner: "Bo", due: { text: "", at: NOW + 7_200_000 } }, children: [{ id: "c1", cells: { title: "Nested" } }] },
 	]);
 
+	test("a target goes by its row's words alone, its number apart: never its sub line, which changes by itself", () => {
+		const numbered = table([{ id: "117", cells: { title: { text: "Flowers", prefix: { text: "#117" }, sub: "Settled today, 2:05 PM" } } }]);
+		expect(keepDetails(numbered, [{ id: "117", title: "[#117] Flowers — Settled today, 2:05 PM" }], NOW).targets).toEqual([{ id: "117", title: "Flowers", ref: "#117", details: true }]);
+	});
+
 	test("a row's pane, else its details and stats, else its cells under their column titles", () => {
 		const kept = keepDetails(tree, [{ id: "p", title: "With a pane" }, { id: "d", title: "With details" }, { id: "c", title: "" }, { id: "c1", title: "Nested" }, { id: "gone", title: "Gone" }], NOW);
 		expect(kept.targets).toEqual([
 			{ id: "p", title: "With a pane", details: true },
 			{ id: "d", title: "With details", details: true },
-			{ id: "c", title: "c", details: true },
+			{ id: "c", title: "Only cells", details: true },
 			{ id: "c1", title: "Nested", details: true },
 			{ id: "gone", title: "Gone", details: false },
 		]);

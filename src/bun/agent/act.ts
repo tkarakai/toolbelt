@@ -8,7 +8,7 @@ import { parseRecurrence, recurrenceProblem } from "../../shared/recurrence";
 import { createHash } from "node:crypto";
 import { fieldValueFits, offerings, type FieldOffering, type Offering } from "../../shared/actions";
 import { sameFieldValue, type FieldExpect } from "../../shared/expect";
-import { HUES, PREVIEW_LIMITS, type Column, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
+import { HUES, PREVIEW_LIMITS, type Cell, type Column, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
 import { LIMITS } from "../../shared/package";
 import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark } from "../../shared/agents";
 import { labelled, unbracket } from "./names";
@@ -382,14 +382,17 @@ export const DIALOG_MARKS = "\0dialog";
 export function keepDetails(tree: Node, rows: { id: string; title: string }[], now: number, options: { table?: string; dialog?: string } = {}): KeptDetails {
 	const kept = new Map<string, KeptTarget>();
 	const find = targetFinder(tree);
+	// A table row goes by its first cell's words, its number (the cell's prefix) apart.
+	const names = new Map(rowTitles(tree).map((r) => [r.id, r]));
 	const targets = rows.map((r) => {
 		const found = find(r.id, options.table);
+		const name = names.get(r.id);
 		if (found && !kept.has(r.id)) {
 			const { value, cut } = capped(detailsRow(found, now));
 			const columns = "row" in found ? Object.fromEntries(found.columns.map((c) => [c.key, c.title || c.key])) : { title: "Title", meta: "When" };
 			kept.set(r.id, { details: { kind: "row", row: value, cut }, digest: detailsDigest(found), columns });
 		}
-		return { id: r.id, title: r.title || r.id, details: !!found };
+		return { id: r.id, title: name?.title || r.title || r.id, ...(name?.ref ? { ref: name.ref } : {}), details: !!found };
 	});
 	const open = options.dialog !== undefined ? openDialog(tree) : null;
 	if (open && open.id === options.dialog) {
@@ -888,9 +891,12 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 	};
 }
 
-/** Every table row's id and title (its first cell's text), child rows included. */
-export function rowTitles(tree: Node): { id: string; title: string }[] {
-	const out: { id: string; title: string }[] = [];
+/** A cell's words alone. */
+const plainTitle = (cell: Cell | undefined) => (cell && typeof cell === "object" ? oneLine(cell.text ?? "") : cellText(cell, 0, false));
+
+/** Every table row's id, title (its first cell's text) and number (that cell's prefix), child rows included. */
+export function rowTitles(tree: Node): { id: string; title: string; ref?: string }[] {
+	const out: { id: string; title: string; ref?: string }[] = [];
 	const walk = (n: unknown): void => {
 		if (!n || typeof n !== "object") return;
 		if (Array.isArray(n)) return n.forEach(walk);
@@ -900,7 +906,8 @@ export function rowTitles(tree: Node): { id: string; title: string }[] {
 			const rows = (list: Row[]) => {
 				for (const r of list) {
 					const cell = first ? r.cells[first] : undefined;
-					out.push({ id: r.id, title: cell && typeof cell === "object" ? oneLine(cell.text ?? "") : cellText(cell, 0, false) });
+					const ref = cell && typeof cell === "object" && cell.prefix?.text ? oneLine(cell.prefix.text) : undefined;
+					out.push({ id: r.id, title: plainTitle(cell), ...(ref ? { ref } : {}) });
 					if (r.children) rows(r.children);
 				}
 			};
@@ -914,7 +921,7 @@ export function rowTitles(tree: Node): { id: string; title: string }[] {
 	return out;
 }
 
-/** A row's title (its first cell's text), or a list item's. */
+/** A row's title (its first cell's words, as `rowTitles` has them: never its sub line, tags or status, which change by themselves), or a list item's. */
 function rowTitleIn(tree: Node, id: string): string {
 	let title = "";
 	const walk = (n: unknown): void => {
@@ -923,7 +930,7 @@ function rowTitleIn(tree: Node, id: string): string {
 		const o = n as Record<string, unknown>;
 		if (o.type === "table" && Array.isArray(o.rows)) {
 			const key = (o.columns as { key: string }[] | undefined)?.[0]?.key;
-			const find = (rows: Row[]): void => rows.forEach((r) => (r.id === id && !title ? (title = key ? cellText(r.cells[key], 0, false) : id) : r.children && find(r.children)));
+			const find = (rows: Row[]): void => rows.forEach((r) => (r.id === id && !title ? (title = key ? plainTitle(r.cells[key]) : id) : r.children && find(r.children)));
 			find(o.rows as Row[]);
 		}
 		if (o.type === "list" && Array.isArray(o.items)) for (const i of o.items as { id: string; title: string }[]) if (i.id === id) title = i.title;

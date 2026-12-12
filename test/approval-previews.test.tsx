@@ -424,7 +424,7 @@ describe("the renderer draws marks and read-only values", () => {
 		test("without a summary: what ToolBelt resolved, the plugin's prose and the confirm question", () => {
 			const step: ChangeStep = { ...base, kind: "fill", label: "Task", targets: [{ id: "79", title: "Milk", details: false }], fields: { values: [{ label: "Note", value: "Two litres" }] }, confirm: "Really?", preview: { state: "ready", text: "Sets **the note**.", unmatched: [] } };
 			const out = text(<Change.StepSummary step={step} pluginName="OnTrack" />);
-			for (const part of ["Change Task", "Milk", "Note", "Two litres", "OnTrack asks", "Really?", "OnTrack says", "the note"]) expect(out).toContain(part);
+			for (const part of ["Change Note", "Milk", "Note", "Two litres", "OnTrack asks", "Really?", "OnTrack says", "the note"]) expect(out).toContain(part);
 			expect(text(<Change.StepSummary step={{ ...base, preview: { state: "describing" } }} pluginName="OnTrack" />)).toContain("OnTrack is describing this change");
 			const failed = text(<Change.StepSummary step={{ ...base, preview: { state: "unavailable", describe: "Settles a task", reason: "It changed" } }} pluginName="OnTrack" />);
 			for (const part of ["OnTrack couldn’t describe this change", "Settles a task", "It changed"]) expect(failed).toContain(part);
@@ -476,6 +476,10 @@ describe("the renderer draws marks and read-only values", () => {
 			expect(added).toContain("which adds to this task");
 			const taken = text(<Change.StepDetails step={ready({ item: "task", changes: [{ field: "Label", kind: "remove", to: "Personal" }] })} pluginName="OnTrack" />);
 			expect(taken).toContain("which removes from this task");
+			// A fill is named by its fields, and a row's own number leads its name without a summary too.
+			const fill = <Change.StepDetails step={{ ...base, kind: "fill", label: "task", targets: [{ id: "79", title: "Milk", ref: "#79", details: true }], fields: { values: [{ label: "Labels", value: "Completion: Achieved" }] } }} pluginName="OnTrack" index={2} />;
+			expect(text(fill)).toContain("2. Change Labels The agent wants to change Labels on #79 Milk in OnTrack.");
+			expect(text(<Change.StepHead step={{ ...base, targets: [{ id: "79", title: "Milk", ref: "#79", details: true }] }} pluginName="OnTrack" />)).toContain("#79 Milk");
 			// Nothing described: the sentence alone.
 			const bare = text(<Change.StepDetails step={base} pluginName="OnTrack" />);
 			expect(bare).not.toContain("which");
