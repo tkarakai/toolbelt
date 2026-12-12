@@ -255,3 +255,41 @@ describe("a section's more (ui.section-more)", () => {
 		expect(text).toContain('Section Older (312 older tasks): "Show 100 more" shows more of its rows (run_action "show-older" with table "tasks")');
 	});
 });
+
+test("a batch filling forms in several rows' drawers keeps every drawer until it runs", async () => {
+	const data = mkdtempSync(join(tmpdir(), "toolbelt-lazy-batch-"));
+	const host = new PluginHost({ dirs: [join(import.meta.dir, "fixtures", "lazy-panes", "notes")], bun: process.execPath, host: { name: "test", version: "0" }, data });
+	host.subscribe({ plugins: () => {}, tree: () => {}, toast: () => {} });
+	host.start();
+	try {
+		for (let i = 0; i < 250 && host.list()[0]?.state !== "running"; i++) await Bun.sleep(20);
+		let settings: AgentSettings = { enabled: true, access: {}, grants: [], writeGrants: [] };
+		const core = new AgentCore({
+			host,
+			settings: () => settings,
+			save: (next) => (settings = next),
+			app: () => ({ name: "ToolBelt", version: "9.9.9", channel: "test", developmentProfile: null }),
+			installed: () => host.list().map((p) => ({ id: p.manifest.id, name: p.manifest.name, version: p.manifest.version, enabled: true, declared: declaredAccess(p.manifest) })),
+			auditFile: join(data, "agent-audit.jsonl"),
+			socket: join(data, "agent.sock"),
+			command: null,
+			changed: () => {},
+			holdMs: 200,
+			renderWaitMs: 2000,
+			person: { devices: () => [{ name: "Mac", kind: "mac", showing: true }], openWindow() {}, navigate() {}, view: () => ({}), setView() {} },
+		});
+		const session = core.openSession("test", "interactive");
+		const pending = core.call(session, "run_batch", { plugin: "notes", steps: ["a", "b", "c"].map((row) => ({ row, values: { Note: `note ${row}` } })) });
+		let asked = core.state().approvals.find((a) => a.change);
+		for (let i = 0; i < 200 && !asked; i++) await Bun.sleep(20), (asked = core.state().approvals.find((a) => a.change));
+		expect(asked?.change?.steps).toHaveLength(3);
+		core.handle({ operation: "answer", id: asked!.id, allow: true, scope: "once" }, () => {});
+		const result = await pending;
+		expect(result.isError).toBeFalsy();
+		expect(result.text).toContain("Done: all 3 steps ran in Notes.");
+		const read = await core.call(session, "read_screen", { plugin: "notes", acting: true, details: true });
+		for (const row of ["a", "b", "c"]) expect(read.text).toContain(`note ${row}`);
+	} finally {
+		await host.stopPlugin("notes");
+	}
+});

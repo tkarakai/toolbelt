@@ -44,6 +44,7 @@ describe("run_batch", () => {
 		const r = await core().call(s, "run_batch", { plugin: "errands", steps: [{ action: "done", row: "e1" }, { action: "done", row: "nope" }] });
 		expect(r).toMatchObject({ isError: true });
 		expect(r.text).toContain("Step 2 of 2 couldn't be prepared, so nothing was asked");
+		expect(world.audit().find((a) => a.session === s.id && a.operation === "run_batch")).toMatchObject({ outcome: "error", detail: "a step couldn't be prepared" });
 		await Bun.sleep(100);
 		expect(errand(await state(), "e1")!.done).toBe(false);
 		core().closeSession(s);
@@ -120,6 +121,7 @@ describe("run_batch", () => {
 		const r = await pending;
 		expect(r.isError).toBe(true);
 		expect(r.text).toContain("Step 2 of 3 didn't go through, so the batch stopped there (1 step done before it stay done");
+		expect(world.audit().find((a) => a.session === s.id && a.operation === "run_batch")).toMatchObject({ outcome: "error", detail: "a step didn't go through" });
 		const after = await state((x) => x.removed.includes("e2"));
 		expect(errand(after, "e4")!.done).toBe(false);
 		core().closeSession(s);

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- An agent's batch of changes to several tasks' fields (in OnTrack, say) runs once you allow it, instead of stopping with "the screen changed while the person was deciding" and making the agent ask for each change on its own.
+- The change approval dialog now matches its agreed design: a batch is headed "n changes in <plugin>", the headline's chips, numbers and changes are set as designed, and Details shows each change's now and after in one table (long descriptions with the old text folded), new items and unchanged facts on cards. On a phone the sheet has a grab handle, Details takes the place of what's under the headline, and Deny and Allow are taller (46 px) and easier to tap.
 
 ## 0.26.0 — 2026-12-12
 - A new dialog for approving an agent's changes: it leads with what happens, in large type (the verb, the item's name and number, its facts and what changes, such as Workflow → Settled), with the seconds left shown as a ring. Details opens beside it on the Mac, or under it on a phone, with each change's now and after, what stays as it is and what ToolBelt checked, with View details for each row. Plugins that describe their changes this way get the full layout; others show what ToolBelt resolved, as before.
