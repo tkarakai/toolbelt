@@ -705,7 +705,8 @@ other agents' and the person's screens never show them.
     gave a summary, an arrow line in the step's tone leads into it and stands for the first
     section's heading: "which adds this <item>" for a step that only makes items (their values on
     a card each, no Now and After), "which changes this <item>" over each change's Now and After
-    in one table (a long value spans its row, the old text folded under Now), or "which deletes
+    in one table (a long value spans its row, the old text folded under Now; "which adds to" when
+    every change adds, "which removes from" when every change removes), or "which deletes
     this <item>" over the item as it is, for a destructive, `danger` or `remove` step that lists
     no changes; several items read "these <n> <noun>". Under that section a `destructive` or
     `external` step says what its effect means (a plain `write` says nothing). Later sections keep

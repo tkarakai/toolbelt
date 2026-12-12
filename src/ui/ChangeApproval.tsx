@@ -390,7 +390,7 @@ function NowAfter({ changes }: { changes: SummaryChange[] }) {
 								<td colSpan={3} className="border-t p-0">
 									<div className="grid grid-cols-[88px_minmax(0,1fr)]">
 										<div className="p-2.5 text-[0.8125rem] text-muted-foreground">{c.kind === "remove" ? c.field : `New ${c.field.toLowerCase()}`}</div>
-										<div className={cn("p-2.5", c.kind === "remove" ? cn(TINT.remove, TINT.removeText) : TINT.set)}>{c.to ? <Long text={c.to} /> : <span className="text-sm text-muted-foreground">Empty</span>}</div>
+										<div className={cn("p-2.5", c.kind === "remove" ? cn(TINT.remove, TINT.removeText) : c.kind === "add" ? TINT.add : TINT.set)}>{c.to ? <Long text={c.to} /> : <span className="text-sm text-muted-foreground">Empty</span>}</div>
 										{c.from !== undefined && c.kind !== "remove" && (
 											<>
 												<div />
@@ -510,7 +510,7 @@ const Section = ({ title, sub, children }: { /** None under the arrow line, whic
  * ("Claude filled in OnTrack's New task form and wants to press Save."), with Look beside it to
  * see that form or row as the agent has it (View details), on a quiet strip. Then what the plugin
  * described, led in by an arrow line ("which adds this task", "which changes these 3 tasks",
- * "which deletes this task"): each change before and after, the new items' facts and what stays
+ * "which adds to this task", "which deletes this task"): each change before and after, the new items' facts and what stays
  * as it is. A step that deletes or reaches outside the plugin says so under that. A batch's step
  * is headed "n. <verb>".
  */
@@ -600,7 +600,9 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 	const these = (n: number) => (n > 1 ? `these ${n} ${summary?.noun ?? "items"}` : `this ${summary?.item ?? "item"}`);
 	const tone = toneOf(step);
 	const deleting = !changes.length && !fresh.length && kept.length > 0 && (step.effect === "destructive" || tone === "danger" || tone === "remove");
-	const leads = creating ? `which adds ${these(fresh.length)}` : changes.length ? `which changes ${these(subjects.length)}` : deleting ? `which deletes ${these(kept.length)}` : undefined;
+	// Only additions (an update, a label, a relation) add to the item; only removals take from it.
+	const only = (kind: SummaryChange["kind"]) => changes.every((c) => c.kind === kind);
+	const leads = creating ? `which adds ${these(fresh.length)}` : changes.length ? `which ${only("add") ? "adds to" : only("remove") ? "removes from" : "changes"} ${these(subjects.length)}` : deleting ? `which deletes ${these(kept.length)}` : undefined;
 	const lead = leads && (
 		<p className="mt-2.5 mb-2 ml-3 flex items-center gap-1.5 text-[0.8125rem] leading-tight text-muted-foreground">
 			<ArrowDown aria-hidden className={cn("size-3.5 shrink-0", TONE[tone].text)} strokeWidth={2.5} />

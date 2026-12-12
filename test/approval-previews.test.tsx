@@ -466,6 +466,11 @@ describe("the renderer draws marks and read-only values", () => {
 			const gone = text(<Change.StepDetails step={{ ...ready({ tone: "danger", item: "task", changes: [], subjects: [{ title: "Milk", ref: "#79", details: [{ rows: [{ label: "Area", value: "Groceries" }] }] }] }), effect: "destructive" }} pluginName="OnTrack" />);
 			for (const part of ["which deletes this task", "Milk", "#79", "Groceries", "It deletes something, or can’t be undone."]) expect(gone).toContain(part);
 			expect(gone).not.toContain("Unchanged");
+			// Only additions add to the item; only removals take from it.
+			const added = text(<Change.StepDetails step={ready({ item: "task", changes: [{ field: "Update", kind: "add", to: "Bought it", long: true }] })} pluginName="OnTrack" />);
+			expect(added).toContain("which adds to this task");
+			const taken = text(<Change.StepDetails step={ready({ item: "task", changes: [{ field: "Label", kind: "remove", to: "Personal" }] })} pluginName="OnTrack" />);
+			expect(taken).toContain("which removes from this task");
 			// Nothing described: the sentence alone.
 			const bare = text(<Change.StepDetails step={base} pluginName="OnTrack" />);
 			expect(bare).not.toContain("which");
