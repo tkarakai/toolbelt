@@ -210,7 +210,7 @@ type SentEvent = {
 	settle(event: EventSettled): void;
 };
 /** What a run_action or fill_form entry in the audit log says, filled in as the call goes. */
-type ActAudit = Partial<Pick<AuditEntry, "plugin" | "screen" | "action" | "form" | "rows" | "effect" | "approval" | "result" | "error" | "events" | "steps" | "step">>;
+type ActAudit = Partial<Pick<AuditEntry, "plugin" | "screen" | "action" | "form" | "rows" | "effect" | "approval" | "result" | "error" | "events" | "steps" | "step" | "detail">>;
 /**
  * An approval preview to ask for: the agent's event as the plugin would get it, and the action's
  * declared `describe`. `shown`: what the person was shown before answering (prose, or that the
@@ -253,6 +253,11 @@ class Batch {
 	private decide: { go: (approval: "once" | "grant") => void; stop: (error: Error) => void }[] = [];
 	private decided: Promise<"once" | "grant">[] = [];
 	lanes = new Set<string>();
+	/**
+	 * The `lazyPane` rows the batch's steps asked for, per instance (table id → row ids): each step
+	 * asks for them all, so preparing one step's row doesn't drop an earlier step's drawer.
+	 */
+	panes = new Map<string, Record<string, string[]>>();
 	constructor(readonly size: number) {
 		this.planned = Array.from({ length: size }, () => undefined);
 		for (let i = 0; i < size; i++) {
@@ -429,6 +434,8 @@ function tableNode(tree: unknown, id: string): Extract<Node, { type: "table" }> 
 
 /** The most rows whose `lazyPane` drawers one agent call reads or acts with. */
 export const AGENT_PANES = 10;
+/** The most `lazyPane` rows per table a batch keeps asked for (the host's `PANE_ROWS`): the newest. */
+const BATCH_PANES = 32;
 
 /** The named rows that have a `lazyPane` drawer, by table id. */
 function lazyRows(tree: unknown, ids: readonly string[]): Record<string, string[]> {
@@ -1425,7 +1432,17 @@ export class AgentCore {
 		const until = Date.now() + (this.o.renderWaitMs ?? 4000);
 		let rendered = Promise.resolve(true);
 		if (lacksPanes(tree, wanted)) rendered = this.nextRender(plugin, surface, instance);
-		this.o.host.setPanes(plugin, surface, instance, "agent", wanted);
+		// A batch step keeps its earlier steps' drawers: their forms are checked again once the person answers.
+		const batch = stepContext.getStore()?.batch;
+		let asked = wanted;
+		if (batch) {
+			const key = this.key(plugin, surface, instance);
+			const before = batch.panes.get(key) ?? {};
+			asked = { ...before };
+			for (const [table, rows] of Object.entries(wanted)) asked[table] = [...(before[table] ?? []).filter((id) => !rows.includes(id)), ...rows].slice(-BATCH_PANES);
+			batch.panes.set(key, asked);
+		}
+		this.o.host.setPanes(plugin, surface, instance, "agent", asked);
 		for (;;) {
 			const now = this.o.host.snapshot(plugin, surface, instance)?.tree ?? null;
 			if (!now || !lacksPanes(now, wanted) || Date.now() >= until || !(await rendered)) return this.o.host.snapshot(plugin, surface, instance)?.tree ?? now;
@@ -1887,7 +1904,7 @@ export class AgentCore {
 		await previous;
 		try {
 			const result = await body(audit);
-			record(result.isError ? "error" : "ok", result.isError ? (audit.result === "not-handled" ? "the plugin didn't handle it" : audit.result === "no-answer" ? "no answer from the plugin" : "the plugin failed") : undefined);
+			record(result.isError ? "error" : "ok", result.isError ? (audit.detail ?? (audit.result === "not-handled" ? "the plugin didn't handle it" : audit.result === "no-answer" ? "no answer from the plugin" : "the plugin failed")) : undefined);
 			return result;
 		} catch (error) {
 			const kind = error instanceof ViewRefusal ? "invalid" : error instanceof AgentRefusal ? "refused" : error instanceof AgentUnavailable ? "unavailable" : "error";
@@ -2260,6 +2277,7 @@ export class AgentCore {
 					await stopRest(0, new ActRefusal(`Not run: ${label(i).toLowerCase()} couldn't be prepared.`, "an earlier step failed"));
 					for (let j = 0; j < steps.length; j++) if (j !== i && results[j]?.error) recordStep(j, results[j]!, "not run: another step couldn't be prepared");
 					audit.result = "error";
+					audit.detail = "a step couldn't be prepared";
 					return { text: [`${label(i)} couldn't be prepared, so nothing was asked and no step that changes your data ran: ${first.result.text}`, ...this.batchDone(results, i)].join("\n"), isError: true, kind: first.result.kind ?? "error" };
 				}
 			}
@@ -2295,6 +2313,7 @@ export class AgentCore {
 					await stopRest(x.index + 1, new ActRefusal(`Not run: ${label(x.index).toLowerCase()} didn't go through.`, "an earlier step failed"));
 					for (const y of planned) if (y.index > x.index) recordStep(y.index, results[y.index]!, "not run: an earlier step failed");
 					audit.result = "error";
+					audit.detail = "a step didn't go through";
 					const done = results.filter((d, j) => d && !d.result.isError && j !== x.index).length;
 					return { text: [`${label(x.index)} didn't go through, so the batch stopped there (${done} step${done === 1 ? "" : "s"} done before it stay done; the person can revert them in ToolBelt's History): ${r.result.text}`, ...this.batchDone(results, x.index)].join("\n"), isError: true, kind: r.result.kind ?? "error" };
 				}

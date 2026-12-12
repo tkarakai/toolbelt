@@ -1,0 +1,2 @@
+{ "id": "notes", "name": "Notes", "icon": "list", "version": "1.0.0", "protocol": 3, "agent": { "access": "act" }, "entry": "index.ts",
+  "screens": [{ "id": "main", "title": "Main", "default": true }] }
