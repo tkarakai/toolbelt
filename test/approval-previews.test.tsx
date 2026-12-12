@@ -432,7 +432,7 @@ describe("the renderer draws marks and read-only values", () => {
 
 		test("details: now and after, the item's facts and what ToolBelt checked", () => {
 			const out = text(<Change.StepDetails step={ready()} pluginName="OnTrack" />);
-			for (const part of ["Now", "After", "Ready", "Settled", "Notes", "Two litres", "The agent wants to press Settle on Milk in OnTrack."]) expect(out).toContain(part);
+			for (const part of ["Now", "After", "Ready", "Settled", "Notes", "Two litres", "The agent wants to press Settle on #79 Milk in OnTrack."]) expect(out).toContain(part);
 		});
 
 		test("details in a batch: headed by the step; a long value spans its row with the old one folded", () => {
@@ -462,9 +462,14 @@ describe("the renderer draws marks and read-only values", () => {
 			const many = text(<Change.StepDetails step={ready({ subjects: [{ title: "Milk", ref: "#79", details: [{ rows: [{ label: "Area", value: "Groceries" }] }] }, { title: "Bread", ref: "#80", details: [{ rows: [{ label: "Area", value: "Bakery" }] }] }] })} pluginName="OnTrack" />);
 			for (const part of ["which changes these 2 tasks", "The same for each", "Unchanged", "Milk", "#79", "Bread", "#80", "Bakery"]) expect(many).toContain(part);
 			expect(many).not.toContain("What changes");
-			// A deletion: the item as it is under "which deletes", then that it can't be undone.
+			// A deletion: the item as it is under "which deletes", its number before its name, and no line about the effect.
 			const gone = text(<Change.StepDetails step={{ ...ready({ tone: "danger", item: "task", changes: [], subjects: [{ title: "Milk", ref: "#79", details: [{ rows: [{ label: "Area", value: "Groceries" }] }] }] }), effect: "destructive" }} pluginName="OnTrack" />);
-			for (const part of ["which deletes this task", "Milk", "#79", "Groceries", "It deletes something, or can’t be undone."]) expect(gone).toContain(part);
+			for (const part of ["which deletes this task #79 Milk", "Groceries"]) expect(gone).toContain(part);
+			expect(gone).not.toContain("can’t be undone");
+			// Reaching outside the plugin is still said.
+			expect(text(<Change.StepDetails step={{ ...base, effect: "external" }} pluginName="OnTrack" />)).toContain("It reaches outside OnTrack");
+			// The headline too: the number, then the name.
+			expect(text(<Change.StepHead step={ready()} pluginName="OnTrack" />)).toContain("#79 Milk");
 			expect(gone).not.toContain("Unchanged");
 			// Only additions add to the item; only removals take from it.
 			const added = text(<Change.StepDetails step={ready({ item: "task", changes: [{ field: "Update", kind: "add", to: "Bought it", long: true }] })} pluginName="OnTrack" />);

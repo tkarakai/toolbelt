@@ -686,7 +686,7 @@ other agents' and the person's screens never show them.
   - **The header**: "<agent> asks to change <plugin>" and a countdown ring with the seconds left.
   - **The headline** of each step (`StepSummary`: `StepHead` for the verb and name, `StepPeek` for
     what's under it): from the plugin's structured summary when it
-    gave one (the verb with its icon and tone, the item's title large with its number, or "n
+    gave one (the verb with its icon and tone, the item's number then its title, large, or "n
     <noun>" and each item's line, the items' facts as chips, chips that will change ringed, what
     changes as `Field → value` / `+ Field: value` / `− Field: value` rows, and the scope). Without
     a summary it is what the host resolved: the action's label (or "Change <form>"), the target
@@ -708,8 +708,10 @@ other agents' and the person's screens never show them.
     in one table (a long value spans its row, the old text folded under Now; "which adds to" when
     every change adds, "which removes from" when every change removes), or "which deletes
     this <item>" over the item as it is, for a destructive, `danger` or `remove` step that lists
-    no changes; several items read "these <n> <noun>". Under that section a `destructive` or
-    `external` step says what its effect means (a plain `write` says nothing). Later sections keep
+    no changes; several items read "these <n> <noun>". Under that section an `external`
+    step says that it reaches outside the plugin (a `write` or `destructive` step says nothing:
+    a deletion shows as the item that goes). An item's number (`ref`) always comes before its
+    name: in the headline, the sentence, rows and card headers. Later sections keep
     their headings: "The new <item>" beside changes, and "Unchanged" (a card per item when there
     are several). The dialog's values aren't listed again, and with a
     summary the plugin's prose isn't shown. On a phone the header stays put while the rest

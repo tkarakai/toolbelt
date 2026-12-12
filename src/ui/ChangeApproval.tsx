@@ -1,7 +1,7 @@
 // An agent asking to make changes (docs/agent-interface.md, Approvals): one sheet on a phone, a
 // dialog on wider screens, drawn by ToolBelt from what it resolved and from the plugin's own
 // description (its approval preview's summary, when it has one). The headline is what happens
-// ("Settle") to what ("Milk #79"), then the item's facts on chips, those that change ringed, then
+// ("Settle") to what ("#79 Milk", its number first), then the item's facts on chips, those that change ringed, then
 // each change as "field → new value". Details (beside the summary on a wide screen, below it on
 // a phone) has each value before and after, what doesn't change, and what ToolBelt itself checked,
 // with View details for what each item showed when the agent asked. A batch (`run_batch`) shows
@@ -184,19 +184,19 @@ export function Changes({ changes, label = "What changes", ruled = true }: { cha
 	);
 }
 
-/** Several items: one row each, the name bold and its number at the right. */
+/** Several items: one row each, its number then its name in bold. */
 const SubjectRows = ({ subjects, fresh }: { subjects: { title: string; ref?: string; new?: boolean }[]; fresh?: boolean }) => (
 	<ul aria-label="Items" className="mt-3 grid gap-1.5">
 		{subjects.map((s, i) => (
 			<li key={i} className="flex min-w-0 items-center gap-2 rounded-[10px] bg-muted px-2.5 py-2 text-sm">
-				<span className="min-w-0 flex-1 truncate font-semibold" title={s.title}>
-					{s.title}
-				</span>
 				{s.ref && (
 					<Ref small fresh={fresh || s.new}>
 						{s.ref}
 					</Ref>
 				)}
+				<span className="min-w-0 flex-1 truncate font-semibold" title={s.title}>
+					{s.title}
+				</span>
 			</li>
 		))}
 	</ul>
@@ -216,7 +216,7 @@ const Scope = ({ children }: { children: ReactNode }) => (
 	</p>
 );
 
-/** The headline's top: the verb, then the item (its name with its number) or how many. */
+/** The headline's top: the verb, then the item (its number, then its name) or how many. */
 export function StepHead({ step, pluginName, small }: { step: ChangeStep; pluginName: string; small?: boolean }) {
 	const summary = summaryOf(step);
 	if (summary) {
@@ -227,12 +227,12 @@ export function StepHead({ step, pluginName, small }: { step: ChangeStep; plugin
 				<Verb step={step} label={summary.verb} />
 				{(many || one) && (
 					<Title small={small}>
-						{many ? count(summary.subjects.length, summary.noun) : one!.title}
 						{!many && one?.ref && (
-							<Ref fresh={one.new} className="ml-1.5 align-[4px]">
+							<Ref fresh={one.new} className="mr-2 align-[4px]">
 								{one.ref}
 							</Ref>
 						)}
+						{many ? count(summary.subjects.length, summary.noun) : one!.title}
 					</Title>
 				)}
 			</div>
@@ -420,17 +420,17 @@ function NowAfter({ changes }: { changes: SummaryChange[] }) {
 	);
 }
 
-/** One card per item: its name (bold, left) and number (right) on a muted header, then `children`. */
+/** One card per item: its number, then its name in bold, on a muted header, then `children`. */
 function SubjectCard({ subject, children }: { subject: SummarySubject; children: ReactNode }) {
 	return (
 		<section className="overflow-hidden rounded-xl border bg-card">
 			<header className="flex items-start gap-2.5 border-b bg-muted py-[9px] pr-2.5 pl-3">
-				<h5 className="min-w-0 flex-1 text-[0.90625rem] leading-[1.3] font-semibold tracking-[-0.005em] text-pretty text-foreground">{subject.title}</h5>
 				{subject.ref && (
 					<Ref small className="mt-px">
 						{subject.ref}
 					</Ref>
 				)}
+				<h5 className="min-w-0 flex-1 text-[0.90625rem] leading-[1.3] font-semibold tracking-[-0.005em] text-pretty text-foreground">{subject.title}</h5>
 			</header>
 			{children}
 		</section>
@@ -511,7 +511,8 @@ const Section = ({ title, sub, children }: { /** None under the arrow line, whic
  * see that form or row as the agent has it (View details), on a quiet strip. Then what the plugin
  * described, led in by an arrow line ("which adds this task", "which changes these 3 tasks",
  * "which adds to this task", "which deletes this task"): each change before and after, the new items' facts and what stays
- * as it is. A step that deletes or reaches outside the plugin says so under that. A batch's step
+ * as it is. A step that reaches outside the plugin says so under that. An item's number always
+ * comes before its name. A batch's step
  * is headed "n. <verb>".
  */
 export function StepDetails({ step, pluginName, client = "The agent", onLook, index }: { step: ChangeStep; pluginName: string; /** The agent asking, as the header names it. */ client?: string; onLook?: (target: string | null) => void; /** Its place in a batch (from 1). */ index?: number }) {
@@ -527,11 +528,14 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 	// What the agent did on the plugin's own screen, as ToolBelt resolved it, and the way to see that screen.
 	const B = ({ children }: { children: ReactNode }) => <span className="font-medium text-foreground">{children}</span>;
 	const shown = step.targets.slice(0, 50);
+	// A row's own number, when the plugin's summary names the same item.
+	const refOf = (title: string) => subjects.find((x) => !x.new && x.title === title)?.ref;
 	const on =
 		step.rowCount === 1 && shown[0] ? (
 			<>
 				{" "}
-				on <B>{shown[0].title}</B>
+				on {refOf(shown[0].title) && <Ref small className="mr-1 align-[1px]">{refOf(shown[0].title)}</Ref>}
+				<B>{shown[0].title}</B>
 			</>
 		) : step.rowCount > 1 ? (
 			<>
@@ -579,6 +583,7 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 				<ul aria-label="What it acts on" className="overflow-hidden rounded-xl border bg-card text-sm text-foreground">
 					{shown.map((t) => (
 						<li key={t.id} className="flex min-h-10 min-w-0 items-center gap-2 border-t py-1 pr-1.5 pl-3 first:border-t-0">
+							{refOf(t.title) && <Ref small>{refOf(t.title)}</Ref>}
 							<span className="min-w-0 flex-1 truncate" title={t.title}>
 								{t.title}
 							</span>
@@ -609,8 +614,8 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 			{leads}
 		</p>
 	);
-	// Only what the person should stop at: that it deletes, or reaches outside the plugin.
-	const warning = (step.effect === "destructive" || step.effect === "external") && <p className={cn("mt-2 ml-3 text-[0.8125rem] leading-[1.45]", step.effect === "destructive" ? TINT.removeText : "text-muted-foreground")}>{EFFECT_TEXT[step.effect](pluginName)}</p>;
+	// Only reaching outside the plugin is said in words; a deletion shows as the item that goes.
+	const warning = step.effect === "external" && <p className="mt-2 ml-3 text-[0.8125rem] leading-[1.45] text-muted-foreground">{EFFECT_TEXT.external(pluginName)}</p>;
 	const sections: ReactNode[] = [];
 	if (summary && changes.length > 0)
 		sections.push(
