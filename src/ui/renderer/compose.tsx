@@ -11,7 +11,7 @@ import { overlayOpen } from "@/lib/keyboard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { KeyHint } from "@/components/key-hint";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Pencil } from "lucide-react";
 import { FloatingSurface } from "./floating-context";
 import { BackToTalking, MicButton, VoiceStrip, useComposerVoice } from "./voice";
 import { touchPrimary } from "@/lib/device";
@@ -244,33 +244,47 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
 }
 
 /**
- * A Markdown `textarea` in an inline form: the formatted text, which becomes an editor on click,
- * ↵ or Space. Leaving it or ⌘↵ commits; Esc puts the text back.
- */
-/**
  * The inline Markdown field's box, read or being edited: the Markdown editor's own (a composer's
  * box, editor.tsx `MarkdownBox`: border, fill, 0.5 rem × 0.625 rem padding, 14 px at 1.55, one line
- * tall at least), so opening it to edit changes nothing but the caret.
+ * tall at least), so opening it to edit changes nothing but the caret. Filled, it keeps room on the
+ * right for the edit button, in the editor too.
  */
 const MARKDOWN_BOX = "min-h-[2.55rem] w-full rounded-lg border border-input bg-background px-2.5 py-2 text-left text-sm leading-[1.55] dark:bg-input/30";
 
+/**
+ * A Markdown `textarea` in an inline form: the formatted text, which becomes an editor on click.
+ * Its links open in the browser, so a filled field also has an edit button (top right, level with
+ * the first line) that is always a way in, even when a link fills the box: shown on hover or focus,
+ * always on touch screens, with a finger-sized hit area. Tab reaches the edit button, then each
+ * link. Empty, the whole box is the button (↵ or Space). Leaving the editor or ⌘↵ commits; Esc
+ * puts the text back.
+ */
 export function InlineMarkdown({ id, field, onChange }: { id: string; field: Extract<Field, { type: "textarea" }>; onChange: (v: string) => void }) {
 	const readOnly = useContext(ReadOnly);
 	const [editing, setEditing] = useState(false);
-	const preview = useRef<HTMLDivElement>(null);
+	const opener = useRef<HTMLElement | null>(null);
+	const setOpener = (el: HTMLElement | null) => {
+		opener.current = el;
+	};
 	const done = useRef(false);
+	const filled = !!field.value.trim();
+	const name = field.label || "text";
+	const edit = () => {
+		done.current = false;
+		setEditing(true);
+	};
 	const finish = (text: string | null, refocus: boolean) => {
 		if (done.current) return;
 		done.current = true;
 		if (text !== null && text !== field.value) onChange(text);
 		setEditing(false);
-		if (refocus) setTimeout(() => preview.current?.focus({ preventScroll: true }));
+		if (refocus) setTimeout(() => opener.current?.focus({ preventScroll: true }));
 	};
 	// Read-only (an approval's View details): only the formatted text, never an editor.
 	if (readOnly)
 		return (
 			<div id={id} className={MARKDOWN_BOX}>
-				{field.value.trim() ? <Markdown text={field.value} className="space-y-2" /> : <span className="text-muted-foreground">{field.placeholder || "Empty"}</span>}
+				{filled ? <Markdown text={field.value} className="space-y-2" /> : <span className="text-muted-foreground">{field.placeholder || "Empty"}</span>}
 			</div>
 		);
 	if (editing)
@@ -284,31 +298,53 @@ export function InlineMarkdown({ id, field, onChange }: { id: string; field: Ext
 				onSubmit={(t) => finish(t, true)}
 				onCancel={() => finish(null, true)}
 				onBlur={(t) => finish(t, false)}
-				className="w-full"
+				className={cn("w-full", filled && "[&_.cm-line]:pr-9!")}
 			/>
+		);
+	if (!filled)
+		return (
+			<div
+				ref={setOpener}
+				id={id}
+				role="button"
+				tabIndex={0}
+				aria-label={`Edit ${name}`}
+				onClick={edit}
+				onKeyDown={(e) => {
+					if ((e.key === "Enter" || e.key === " ") && !e.metaKey && !e.altKey && !e.ctrlKey) {
+						e.preventDefault();
+						edit();
+					}
+				}}
+				className={cn(MARKDOWN_BOX, "cursor-text outline-none transition-[border-color,box-shadow] duration-200 hover:border-ring/60 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50")}
+			>
+				<span className="text-muted-foreground">{field.placeholder || "Add text…"}</span>
+			</div>
 		);
 	return (
 		<div
-			ref={preview}
-			id={id}
-			role="button"
-			tabIndex={0}
-			aria-label={`Edit ${field.label || "text"}`}
 			onClick={(e) => {
-				if ((e.target as HTMLElement).closest("a")) return;
-				done.current = false;
-				setEditing(true);
+				if ((e.target as HTMLElement).closest("a, button")) return;
+				edit();
 			}}
-			onKeyDown={(e) => {
-				if ((e.key === "Enter" || e.key === " ") && !e.metaKey && !e.altKey && !e.ctrlKey) {
-					e.preventDefault();
-					done.current = false;
-					setEditing(true);
-				}
-			}}
-			className={cn(MARKDOWN_BOX, "cursor-text outline-none transition-[border-color,box-shadow] duration-200 hover:border-ring/60 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50")}
+			className={cn(
+				MARKDOWN_BOX,
+				"group/md relative cursor-text pr-9 transition-[border-color,box-shadow] duration-200 hover:border-ring/60 has-[[data-edit]:focus-visible]:border-ring has-[[data-edit]:focus-visible]:ring-3 has-[[data-edit]:focus-visible]:ring-ring/50",
+			)}
 		>
-			{field.value.trim() ? <Markdown text={field.value} className="space-y-2" /> : <span className="text-muted-foreground">{field.placeholder || "Add text…"}</span>}
+			<button
+				ref={setOpener}
+				id={id}
+				type="button"
+				data-edit
+				aria-label={`Edit ${name}`}
+				title={`Edit ${name}`}
+				onClick={edit}
+				className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-md text-muted-foreground opacity-0 outline-none transition-[opacity,background-color,color] duration-200 ease-out group-hover/md:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 motion-reduce:transition-none pointer-coarse:opacity-60 pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
+			>
+				<Pencil className="size-3.5" aria-hidden />
+			</button>
+			<Markdown text={field.value} className="space-y-2" />
 		</div>
 	);
 }

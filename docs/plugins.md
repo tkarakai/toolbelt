@@ -1847,7 +1847,10 @@ on ↵ or leaving, pickers on a pick). A field with an empty `label` spans the w
 too, it's set in beside a thin rule, as a description sits under the heading. A `text`
 field with `heading: true` is drawn as the title, large and wrapping; Esc puts it back. A
 Markdown `textarea` shows the formatted text (or its placeholder) and turns into an editor on
-click, ↵ or Space; leaving it or ⌘↵ commits, Esc puts the text back. The sheet has no room for
+a click that isn't on a link; its links open in the default browser. A filled one also has an
+edit button at its top right, shown on hover or focus and always on touch screens, so a value
+that is all link can still be edited; Tab reaches it before the links. An empty one opens on a
+click, ↵ or Space. Leaving the editor or ⌘↵ commits, Esc puts the text back. The sheet has no room for
 descriptions: a field's `description` shows when the pointer rests on its label.
 
 Keyboard: → on a row with a pane moves the keyboard into the drawer (its first control),
