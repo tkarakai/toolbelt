@@ -354,7 +354,8 @@ definePlugin({
   characters (`PREVIEW_LIMITS.text`). Links show as their text; images, headings, tables and HTML
   show as plain text. It may quote values the agent supplied, so the dialog labels it
   "<Plugin> says" under what ToolBelt resolved (the action, plugin, screen, targets, `confirm`
-  and the dialog's values); it never replaces them.
+  and the dialog's values); it never replaces them. With a summary the dialog draws the summary
+  and not the text (agents and older hosts still get it).
 - **Summary** (`PreviewSummary`, capability `agent.preview-summary`, ToolBelt 0.26.0 or newer)
   is the change as data, drawn by ToolBelt as the approval's headline and details:
 
@@ -375,7 +376,11 @@ definePlugin({
   creates, `context` chips for facts the person recognises them by, with `will` on a chip the
   change touches, and `details` groups of label/value rows shown under Details); `changes` are
   what it sets (`set`, with `from` and `to`), adds or removes, the same for every subject; `noun`
-  names several subjects ("2 tasks"); `scope` is one closing line. Chip and change `color` is a
+  names several subjects ("2 tasks") and `item` one ("The new task"); `scope` is one closing
+  line. A chip or a details row that says there is none ("No due date") is `muted`; a details
+  row may carry `chips` drawn in place of its `value` (a task's labels), with `value` still its
+  words. `item`, `muted` and row `chips` are drawn by ToolBelt 0.28.0 or newer; older hosts
+  ignore them. Leave `ref` off an item that has no number yet (one being created). Chip and change `color` is a
   tone or hue as table cells use. Limits (`SUMMARY_LIMITS`): 50 subjects, 40 changes, 16 chips
   per subject, 8 groups of 24 rows, texts of 200 characters (`long` values 4,000). Write it from
   the plugin's own data, not the agent's words where you can. The agent's result gets it in

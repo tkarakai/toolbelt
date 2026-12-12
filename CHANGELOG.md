@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Approving an agent's change: Details starts with one line saying what the agent did on the plugin's own screen ("Claude filled in OnTrack's New task form and wants to press Save."), with a Look button to see that form or task as the agent has it. Under "Summary" is the plugin's description of the change (a new item on its own card, with its labels as pills); the form's values and the plugin's "says" text are no longer repeated. On a phone the "asks to change" line and the countdown stay in place while Details scrolls, and the toggle reads "Less".
 
 ## 0.27.0 — 2026-12-12
 - Agents can no longer overwrite a change made since they read a task. Changing a row's tags (a task's Assignee, Priority or any label) needs the values the agent read (`old_values`, `toolbelt fill --old Tag=VALUE`); if the person or another agent changed one meanwhile, nothing is changed and the agent is told what it holds now. Any other field takes old values too. ToolBelt checks again just before the plugin applies the change, so two agents claiming the same task can't both get it, and changing one label no longer puts back another that changed in between.

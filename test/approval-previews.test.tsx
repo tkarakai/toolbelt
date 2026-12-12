@@ -432,7 +432,7 @@ describe("the renderer draws marks and read-only values", () => {
 
 		test("details: now and after, the item's facts and what ToolBelt checked", () => {
 			const out = text(<Change.StepDetails step={ready()} pluginName="OnTrack" />);
-			for (const part of ["Now", "After", "Ready", "Settled", "Notes", "Two litres", "What ToolBelt checked"]) expect(out).toContain(part);
+			for (const part of ["Now", "After", "Ready", "Settled", "Notes", "Two litres", "The agent wants to press Settle on Milk in OnTrack."]) expect(out).toContain(part);
 		});
 
 		test("details in a batch: headed by the step; a long value spans its row with the old one folded", () => {
@@ -445,6 +445,18 @@ describe("the renderer draws marks and read-only values", () => {
 		test("details of new items and of several: a card for each, the same changes said once", () => {
 			const created = text(<Change.StepDetails step={ready({ changes: [], subjects: [{ title: "Oat milk", new: true, details: [{ rows: [{ label: "Store", value: "Bakery" }] }] }] })} pluginName="OnTrack" />);
 			for (const part of ["The new item", "Oat milk", "Store", "Bakery"]) expect(created).toContain(part);
+			// A step that only makes items: headed by what one is called, its description on the card and not as a change; labels as chips.
+			const made: PreviewSummary = { ...summary, item: "task", changes: [{ field: "Description", kind: "set", long: true, to: "The words" }], subjects: [{ title: "Oat milk", new: true, details: [{ rows: [{ label: "Due", value: "None", muted: true }, { label: "Labels", value: "Project: ToolBelt", chips: [{ label: "Project", text: "ToolBelt" }] }, { label: "Description", value: "The words", long: true }] }] }] };
+			const task = text(<Change.StepDetails step={{ ...base, preview: { state: "ready", text: "Adds **#7 Oat milk**.", summary: made, unmatched: [] } }} pluginName="OnTrack" />);
+			for (const part of ["The new task", "None", "Project ToolBelt", "The words"]) expect(task).toContain(part);
+			// A dialog's Save, in the words of what the agent did on the plugin's screen; its values aren't listed again.
+			const saved = text(<Change.StepDetails step={{ ...base, label: "Save", targets: [], rowCount: 0, fields: { title: "New task", values: [{ label: "Name", value: "Oat milk" }] }, dialogDetails: true, preview: { state: "ready", summary: made, unmatched: [] } }} pluginName="OnTrack" client="Claude" onLook={() => {}} />);
+			expect(saved).toContain("Claude filled in OnTrack’s New task form and wants to press Save");
+			expect(saved).toContain("Look");
+			expect(saved).toContain("Summary");
+			expect(saved.indexOf("wants to press")).toBeLessThan(saved.indexOf("Summary"));
+			expect(saved).not.toContain("Name");
+			for (const part of ["What changes", "New description", "OnTrack says", "#7", "Project: ToolBelt"]) expect(task).not.toContain(part);
 			const many = text(<Change.StepDetails step={ready({ subjects: [{ title: "Milk", ref: "#79", details: [{ rows: [{ label: "Area", value: "Groceries" }] }] }, { title: "Bread", ref: "#80", details: [{ rows: [{ label: "Area", value: "Bakery" }] }] }] })} pluginName="OnTrack" />);
 			for (const part of ["The same for each of the 2 tasks", "Unchanged", "Milk", "#79", "Bread", "#80", "Bakery"]) expect(many).toContain(part);
 		});

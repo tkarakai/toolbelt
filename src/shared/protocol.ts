@@ -156,7 +156,7 @@ export const SUMMARY_LIMITS = { subjects: 50, chips: 16, changes: 40, groups: 8,
  * optional muted `label` before it ("Child of", "Due"), a lucide `icon` and a `color`. `will`
  * marks a fact the change alters: it `change`s, is `add`ed or is `remove`d.
  */
-export type SummaryChip = { text: string; label?: string; icon?: string; color?: Tone | Hue; will?: "change" | "add" | "remove" };
+export type SummaryChip = { text: string; label?: string; icon?: string; color?: Tone | Hue; will?: "change" | "add" | "remove"; /** The fact says there is none ("No due date"): its text is quiet (ToolBelt 0.28.0 or newer). */ muted?: boolean };
 
 /**
  * One change, as the person reads it: `field` ("Workflow", "Label", "Child of"), whether a value
@@ -166,8 +166,16 @@ export type SummaryChip = { text: string; label?: string; icon?: string; color?:
  */
 export type SummaryChange = { field: string; kind: "set" | "add" | "remove"; to?: string; from?: string; icon?: string; color?: Tone | Hue; long?: boolean };
 
-/** A titled group of an item's facts in the details: `rows` of a `label` (optional) and a `value`. */
-export type SummaryGroup = { title?: string; rows: { label?: string; value: string; long?: boolean }[] };
+/**
+ * A fact of an item in the details: a `label` (optional) and its `value` in words (`long`: light
+ * Markdown, a description). `chips` draws the value as chips instead (a task's labels); `value` stays
+ * its words, for agents and for ToolBelt before 0.28.0, which shows only it. `muted`: the
+ * value says there is none ("None", "No due date"), shown quietly.
+ */
+export type SummaryRow = { label?: string; value: string; long?: boolean; chips?: SummaryChip[]; muted?: boolean };
+
+/** A titled group of an item's facts in the details: its `rows`. */
+export type SummaryGroup = { title?: string; rows: SummaryRow[] };
 
 /**
  * An item the change acts on (a task) or makes (`new`): its `title`, its own number as the
@@ -180,11 +188,12 @@ export type SummarySubject = { title: string; ref?: string; new?: boolean; conte
 /**
  * An approval preview's structured summary (`PreviewAnswer.summary`): what the change does, as
  * the approval's headline: a `verb` ("Settle", "Add a label"), its `icon` and `tone`, the items
- * it acts on or makes, and its `changes`, which apply to every subject. `scope`: a sentence on how
+ * it acts on or makes, and its `changes`, which apply to every subject. `item` is what
+ * one subject is called ("task"): the details read "The new task" (ToolBelt 0.28.0 or newer). `scope`: a sentence on how
  * far the change reaches ("Changes the rule of every occurrence"). ToolBelt draws it on its own
  * screens; hosts without it show the preview's `text`.
  */
-export type PreviewSummary = { verb: string; icon?: string; tone?: "add" | "change" | "remove" | "danger"; /** What several subjects are called ("tasks"): the headline reads "2 tasks". */ noun?: string; subjects: SummarySubject[]; changes: SummaryChange[]; scope?: string };
+export type PreviewSummary = { verb: string; icon?: string; tone?: "add" | "change" | "remove" | "danger"; /** What several subjects are called ("tasks"): the headline reads "2 tasks". */ noun?: string; /** What one subject is called ("task"). */ item?: string; subjects: SummarySubject[]; changes: SummaryChange[]; scope?: string };
 
 /**
  * Per-record history's limits: records per result, characters in `row` and `field`, characters

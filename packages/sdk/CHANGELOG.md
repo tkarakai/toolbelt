@@ -1,6 +1,7 @@
 # SDK changelog
 
 ## Unreleased
+- Approval summaries: `PreviewSummary.item` names one subject ("task", for "The new task"), `SummaryChip.muted` and `SummaryRow.muted` mark a fact that says there is none, and a details row may carry `chips` drawn in place of its `value`. `SummaryRow` is exported. ToolBelt 0.28.0 or newer draws them; older hosts ignore them and show `value`.
 
 ## 0.19.0 — 2026-12-12
 - `HOST_VERSION` is 0.27.0, the ToolBelt release that ships `agent.field-expect` (`agent.preview-summary` shipped in 0.26.0): plugin release tooling probes packages as it by default.
