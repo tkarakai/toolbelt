@@ -1975,6 +1975,28 @@ export class AgentCore {
 	}
 
 	/**
+	 * A batch step's rows that an earlier step of the batch moved out of the acting copy's view (a
+	 * settled task under a filter for open ones): the person approved the change to that row, so the
+	 * copy is widened to show every row, as naming a hidden row does (`actingRow`), and the step
+	 * runs. A row that is gone altogether is refused (`movedAway`).
+	 */
+	private async followRows<A extends { surface: string; instance: string; tree: Node; view: ViewState; notes: string[] }>(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, a: A, now: Node, ids: string[], mine: string, op: string): Promise<A> {
+		let at: A = { ...a, tree: now };
+		for (const id of ids) {
+			if (rowIdSet(at.tree).has(id)) continue;
+			let found: { a: A; id: string } | null = null;
+			try {
+				found = await this.actingRow(session, p, screen, at, id);
+			} catch (error) {
+				if (!(error instanceof ActRefusal)) throw error;
+			}
+			if (!found || found.id !== id) throw await this.movedAway(p, screen, at, at.tree, id, mine, op);
+			at = { ...found.a, notes: [...found.a.notes, `${mine[0]!.toUpperCase()}${mine.slice(1)} moved row "${id}" out of your acting copy's view; this step ran on it all the same, and your acting copy now shows every row.`] };
+		}
+		return at;
+	}
+
+	/**
 	 * Steps of a batch that are sure to stop each other, found before the person is asked: a step on
 	 * a row an earlier step deletes, a delete of a row an earlier step changes (it runs only on a row
 	 * as the person looked at it), and a field set twice where the later step names its old value.
@@ -2144,10 +2166,14 @@ export class AgentCore {
 				};
 				approval = await this.approveChange(session, p, screen, step, !asksAlways, "run_action", params.open_window === true, hooks, audit, kept, previewing, { rows: picked.rows.map((r) => r.id) });
 				// Only what the person saw runs: resolved again against the acting copy as it is now.
-				const now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
-				const again = now ? pickAction(now, declared, input) : null;
+				let now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
 				// A row an earlier step of this batch changed: it may read differently, or have left the view.
 				const mine = this.earlierStep(screen.id, picked.rows.map((r) => r.id));
+				if (mine && now) {
+					a = await this.followRows(session, p, screen, a, now, picked.rows.map((r) => r.id), mine, "run_action");
+					now = a.tree;
+				}
+				const again = now ? pickAction(now, declared, input) : null;
 				if (mine && now && again && "missingRow" in again) throw await this.movedAway(p, screen, a, now, again.missingRow, mine, "run_action");
 				const sameRows = (rows: typeof picked.rows) => rows.length === picked.rows.length && rows.every((r, i) => r.id === picked.rows[i]!.id && (r.title === picked.rows[i]!.title || !!this.earlierStep(screen.id, [r.id])));
 				const changed = !now || !again || !("offering" in again)
@@ -2493,10 +2519,15 @@ export class AgentCore {
 					rows: picked.row ? [picked.row.id] : [],
 					sets: picked.entries.map((e) => ({ field: e.field.id, label: e.label, checked: !!e.expect && !e.expect.keys })),
 				});
-				const now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
-				const again = now ? pickForm(now, declared, input, this.now()) : null;
+				let now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
 				// A row an earlier step of this batch changed: it may read differently, or have left the view.
 				const mine = picked.row ? this.earlierStep(screen.id, [picked.row.id]) : null;
+				if (mine && now && picked.row && !rowIdSet(now).has(picked.row.id)) {
+					a = await this.followRows(session, p, screen, a, now, [picked.row.id], mine, "fill_form");
+					a = await this.actingPanes(p.id, a, [picked.row.id]);
+					now = a.tree;
+				}
+				const again = now ? pickForm(now, declared, input, this.now()) : null;
 				if (mine && now && again && "missingRow" in again) throw await this.movedAway(p, screen, a, now, again.missingRow, mine, "fill_form");
 				// A field old_values names changed while the person was deciding: say which.
 				if (again && "refused" in again && again.reason === "old value differs") throw new ActRefusal(mine ? `${again.refused} (${mine[0]!.toUpperCase()}${mine.slice(1)} changed this row first; the steps before this one stay done.)` : again.refused, again.reason, "changed");

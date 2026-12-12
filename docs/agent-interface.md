@@ -612,10 +612,15 @@ The person allows or denies them together; there is no per-step choice.
   step deletes (`destructive`), a `destructive` step on a row an earlier step changes (it runs
   only on a row as the person looked at it), and a field set twice on one row where the later
   step names its old value. The refusal names both steps and the row and says how to split them.
-- **Steps that meet in ways that can't be told ahead** are explained when they happen. When an
-  earlier step moved a later step's row out of the acting view, the refusal names that step and
-  the search or filter that now hides the row, with the view to act on it in; other refusals of a
-  step on such a row start "After step n of this batch (…) changed its row". Steps done stay done.
+- **A row an earlier step moved out of the view** (a task settled under a filter for open ones)
+  is followed: the person approved the change to that row, so the acting copy is widened to show
+  every row, as naming a hidden row does (`followRows`, over `actingRow`), the step is resolved
+  again there and runs. Its result says so ("Step 1 of this batch ("Settle") moved row … out of
+  your acting copy's view; this step ran on it all the same, and your acting copy now shows every
+  row."), and the copy keeps that view. Only rows a step of this batch changed are followed.
+- **Other meetings that can't be told ahead** are explained when they happen: a row that is gone
+  altogether ("Row … isn't in … any more, since step n of this batch (…) changed it"), or a step
+  no longer offered ("After step n of this batch (…) changed its row, …"). Steps done stay done.
 - **Run in order.** After Allow each step is let go in turn and re-resolved against its screen as
   it is then, as a single call is. The first step that fails or is refused stops the rest; steps
   that ran stay done (the person can revert them in History), and the result says which ran. A
