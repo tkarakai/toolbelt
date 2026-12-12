@@ -122,7 +122,12 @@ set an instance's `view`. The SDK owns each instance's
 view (search, filters, sort, page controls) and reports the person's, which the host saves in
 `views.json` ([plugins.md](plugins.md#views)), or reports a refused change (`view` with
 `refused`), which the host logs and passes to listeners (`viewRefused`). Only the person's
-instance's trees reach the web views and remote clients. Rows whose drawers the plugin sends
+instance's trees reach the web views and remote clients, except the Mac window while its page is
+hidden (covered, minimized, the screen locked or asleep): it reports `viewHidden`, gets no trees
+until shown (WebKit holds a hidden page's work, so they would pile up and play back), then opens
+its surfaces again for current trees. The popover keeps receiving them. Toasts carry the main
+process's send time (`at`): the window skips one whose time has passed and, shown again, ends
+those that outlived it, since sonner holds a toast's time while its page is hidden. Rows whose drawers the plugin sends
 only when asked (`lazyPane`, `ui.lazy-panes`) are asked for per instance with `panes`
 (`PluginProcess.setPanes`): each web view and remote client is a source (`view:<n>`, its tables'
 selected rows and their neighbours, sent by the `panes` RPC request and dropped when it closes
