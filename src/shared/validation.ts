@@ -927,7 +927,7 @@ const most =
 const summaryText = capped(SUMMARY_LIMITS.text);
 const summaryIcon = optional(capped(64));
 /** A chip of an approval preview's summary (`SummaryChip`). */
-const summaryChip: Schema = object({ text: summaryText, label: optional(summaryText), icon: summaryIcon, color: optional(color), will: optional(enumeration("change", "add", "remove")) });
+const summaryChip: Schema = object({ text: summaryText, label: optional(summaryText), icon: summaryIcon, color: optional(color), will: optional(enumeration("change", "add", "remove")), muted: optional(bool) });
 /** A change of a summary (`SummaryChange`): `long` values may be longer. */
 const summaryChange: Schema = (v, p) => {
   object({ field: summaryText, kind: enumeration("set", "add", "remove"), icon: summaryIcon, color: optional(color), long: optional(bool) })(v, p);
@@ -935,7 +935,7 @@ const summaryChange: Schema = (v, p) => {
   object({ to: value, from: value })(v, p);
 };
 const summaryRow: Schema = (v, p) => {
-  object({ label: optional(summaryText), long: optional(bool) })(v, p);
+  object({ label: optional(summaryText), long: optional(bool), chips: optional(most(SUMMARY_LIMITS.chips, summaryChip)), muted: optional(bool) })(v, p);
   object({ value: capped((v as { long?: boolean }).long ? SUMMARY_LIMITS.long : SUMMARY_LIMITS.text) })(v, p);
 };
 const summaryGroup: Schema = object({ title: optional(summaryText), rows: most(SUMMARY_LIMITS.rows, summaryRow) });
@@ -946,6 +946,7 @@ const previewSummary: Schema = object({
   icon: summaryIcon,
   tone: optional(enumeration("add", "change", "remove", "danger")),
   noun: optional(capped(64)),
+  item: optional(capped(64)),
   subjects: most(SUMMARY_LIMITS.subjects, summarySubject),
   changes: most(SUMMARY_LIMITS.changes, summaryChange),
   scope: optional(capped(SUMMARY_LIMITS.long)),

@@ -686,7 +686,7 @@ other agents' and the person's screens never show them.
   - **The header**: "<agent> asks to change <plugin>" and a countdown ring with the seconds left.
   - **The headline** of each step (`StepSummary`: `StepHead` for the verb and name, `StepPeek` for
     what's under it): from the plugin's structured summary when it
-    gave one (the verb with its icon and tone, the item's title large with its number, or "n
+    gave one (the verb with its icon and tone, the item's number then its title, large, or "n
     <noun>" and each item's line, the items' facts as chips, chips that will change ringed, what
     changes as `Field → value` / `+ Field: value` / `− Field: value` rows, and the scope). Without
     a summary it is what the host resolved: the action's label (or "Change <form>"), the target
@@ -696,12 +696,26 @@ other agents' and the person's screens never show them.
   - **Details** (the footer's toggle, or the sheet's grab handle on a phone) opens beside the
     headline on a wide screen (the dialog widens over 200 ms) and on a phone grows the sheet and
     takes the place of what's under the headline, which stays (`StepDetails`, per step, headed
-    "n. <verb>" in a batch): each change's Now and After in one table (a long value spans its row,
-    the old text folded under Now), each new item's values on a card, what stays as it is (a card
-    per item when there are several), the plugin's prose when it gave a summary too, and
-    "What ToolBelt checked": the action and screen, what the effect means, a grant that already
-    covers the step, the target rows with **View details**, the dialog's values and the plugin's
-    `confirm` text. While Details is open the agent waits longer, as for View details (below).
+    "n. <verb>" in a batch). First, what the agent did on the plugin's own screen, as ToolBelt
+    resolved it: "<agent> filled in <plugin>'s <dialog> form and wants to press <button>.",
+    "<agent> wants to press <action> on <row> in <plugin>." or "<agent> wants to fill in <form> on
+    <row> in <plugin>.", then a grant that already covers the step. It sits on a muted strip with
+    a small outlined **Look** button that opens View details on that dialog or row (several rows
+    are listed under it, each with Look), and the plugin's `confirm` text follows. When the plugin
+    gave a summary, an arrow line in the step's tone leads into it and stands for the first
+    section's heading: "which adds this <item>" for a step that only makes items (their values on
+    a card each, no Now and After), "which changes this <item>" over each change's Now and After
+    in one table (a long value spans its row, the old text folded under Now; "which adds to" when
+    every change adds, "which removes from" when every change removes), or "which deletes
+    this <item>" over the item as it is, for a destructive, `danger` or `remove` step that lists
+    no changes; several items read "these <n> <noun>". Under that section an `external`
+    step says that it reaches outside the plugin (a `write` or `destructive` step says nothing:
+    a deletion shows as the item that goes). An item's number (`ref`) always comes before its
+    name: in the headline, the sentence, rows and card headers. Later sections keep
+    their headings: "The new <item>" beside changes, and "Unchanged" (a card per item when there
+    are several). The dialog's values aren't listed again, and with a
+    summary the plugin's prose isn't shown. On a phone the header stays put while the rest
+    scrolls, and the toggle reads "Less". While Details is open the agent waits longer, as for View details (below).
   - **The footer** is Details, **Deny** (tinted destructive) and one primary **Allow** button
     (`AllowButton`; choices, labels and answers in `src/ui/lib/approval-choice.ts`), 38 px tall; on
     a phone Details sits on its own row above Deny and Allow, which are 46 px tall. Allow reads "Allow all n"

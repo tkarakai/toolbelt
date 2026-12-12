@@ -114,6 +114,7 @@ export type {
   SummaryChip,
   SummaryChange,
   SummaryGroup,
+  SummaryRow,
   SummarySubject,
   Declarations,
   HistoryDeclaration,
