@@ -2,8 +2,9 @@
 // add from the last row (one item per line when pasting), remove, move by dragging the grip or
 // with ⌥↑ ⌥↓, and, with `colors`, give each item a color from a swatch popover. New items get a
 // color the list uses least. Rows keep their identity across renders (by key, or by text until
-// the plugin gives them a key), so focus stays put and moves animate.
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+// the plugin gives them a key), so focus stays put and moves animate. Read-only, it's the items
+// alone: no grips, remove buttons, Add row or swatch popovers.
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { GripVertical, Plus, X } from "lucide-react";
 import type { Field, Hue, OptionItem } from "../../shared/protocol";
 import { cn } from "@/lib/utils";
@@ -11,6 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ColorField } from "./fields";
 import { dotClass } from "./colors";
 import { leastUsedHue, moveItem, newOptionTexts } from "./pure";
+import { ReadOnly } from "./read-only";
 
 type Of = Extract<Field, { type: "options" }>;
 type Item = OptionItem & { id: string };
@@ -33,6 +35,7 @@ function sync(incoming: OptionItem[], current: Item[]): Item[] {
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function OptionsField({ id, field, onChange }: { id: string; field: Of; onChange: (v: OptionItem[]) => void }) {
+	const readOnly = useContext(ReadOnly);
 	const [items, setItems] = useState<Item[]>(() => sync(field.value, []));
 	const latest = useRef(items);
 	latest.current = items;
@@ -173,7 +176,8 @@ export function OptionsField({ id, field, onChange }: { id: string; field: Of; o
 						key={item.id}
 						item={item}
 						colors={!!field.colors}
-						reorder={!!field.reorder}
+						reorder={!!field.reorder && !readOnly}
+						readOnly={readOnly}
 						dragging={dragging === item.id}
 						nudged={nudged === item.id}
 						onRename={(t) => rename(item.id, t)}
@@ -192,7 +196,7 @@ export function OptionsField({ id, field, onChange }: { id: string; field: Of; o
 					/>
 				))}
 			</ul>
-			<div className={cn("flex h-9 items-center gap-1.5 px-2", items.length > 0 && "border-t border-border/60")}>
+			{!readOnly && <div className={cn("flex h-9 items-center gap-1.5 px-2", items.length > 0 && "border-t border-border/60")}>
 				{field.reorder && <span aria-hidden className="w-3.5 shrink-0" />}
 				<Plus aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground", field.colors && "mx-[0.3125rem]")} />
 				<input
@@ -216,7 +220,8 @@ export function OptionsField({ id, field, onChange }: { id: string; field: Of; o
 					className="h-7 min-w-0 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-muted-foreground"
 				/>
 				<kbd aria-hidden className={cn("pointer-events-none shrink-0 rounded border px-1 font-sans text-[0.6875rem] text-muted-foreground transition-opacity duration-150", draft.trim() ? "opacity-100" : "opacity-0")}>↵</kbd>
-			</div>
+			</div>}
+			{readOnly && !items.length && <p className="px-3 py-2 text-sm text-muted-foreground">None</p>}
 		</div>
 	);
 }
@@ -227,6 +232,7 @@ function OptionRow({
 	item,
 	colors,
 	reorder,
+	readOnly,
 	dragging,
 	nudged,
 	onRename,
@@ -238,6 +244,7 @@ function OptionRow({
 	item: Item;
 	colors: boolean;
 	reorder: boolean;
+	readOnly: boolean;
 	dragging: boolean;
 	nudged: boolean;
 	onRename: (text: string) => boolean;
@@ -254,7 +261,8 @@ function OptionRow({
 		<li
 			data-option-row={item.id}
 			className={cn(
-				"group/row relative flex h-8 items-center gap-1.5 rounded-md px-1 transition-colors duration-150 focus-within:bg-accent/60 hover:bg-accent/50",
+				"group/row relative flex h-8 items-center gap-1.5 rounded-md px-1 transition-colors duration-150",
+				!readOnly && "focus-within:bg-accent/60 hover:bg-accent/50",
 				dragging && "z-10 bg-accent shadow-sm",
 				nudged && "bg-accent ring-1 ring-ring/60",
 			)}
@@ -269,7 +277,12 @@ function OptionRow({
 					<GripVertical className="size-3.5" />
 				</span>
 			)}
-			{colors && (
+			{colors && readOnly && (
+				<span {...(item.color ? { role: "img", "aria-label": `Color of ${item.text}: ${item.color}` } : { "aria-hidden": true })} className="flex size-6 shrink-0 items-center justify-center">
+					<span className={cn("size-3 rounded-full", item.color ? dotClass(item.color) : "border border-dashed border-muted-foreground/60")} />
+				</span>
+			)}
+			{colors && !readOnly && (
 				<Popover open={picking} onOpenChange={setPicking}>
 					<PopoverTrigger asChild>
 						<button
@@ -301,14 +314,14 @@ function OptionRow({
 					{item.count}
 				</span>
 			)}
-			<button
+			{!readOnly && <button
 				type="button"
 				aria-label={`Remove ${item.text}`}
 				onClick={(e) => onRemove(e.detail === 0)}
 				className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity duration-150 group-focus-within/row:opacity-100 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
 			>
 				<X className="size-3.5" />
-			</button>
+			</button>}
 		</li>
 	);
 }

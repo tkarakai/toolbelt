@@ -2,7 +2,7 @@
 // ("Fri, Nov 20 · 2:30 PM", "in 5 days") or the placeholder when there is none, and a popover
 // to change it. In the popover people can type ("fri 5pm", "+3d", "nov 20"), pick a preset,
 // walk a month with the keyboard, and type or pick a time. Every pick is sent at once.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, CornerDownLeft, X } from "lucide-react";
 import type { Field } from "../../shared/protocol";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { KeyHint } from "@/components/key-hint";
 import { useCommit } from "./fields";
+import { ReadOnly } from "./read-only";
 import { defaultPresets, formatTime, formatValue, isoDate, join, monthGrid, moveFocus, parseInput, parseTime, relativeDay, sameMonth, split, toDate, weekStart, type Parts } from "./datetime";
 
 type DateTime = Extract<Field, { type: "datetime" }>;
@@ -22,6 +23,7 @@ const QUICK_TIMES = ["09:00", "12:00", "17:00"];
  *  picking a moment that happened rather than a due date. */
 export function DateTimeField({ id, field, onChange, past = false }: { id: string; field: DateTime; onChange: (v: string) => void; past?: boolean }) {
 	const withTime = field.time !== false;
+	const readOnly = useContext(ReadOnly);
 	const [open, setOpen] = useState(false);
 	// A key typed on the closed button starts the typed date with it.
 	const [seed, setSeed] = useState("");
@@ -81,18 +83,20 @@ export function DateTimeField({ id, field, onChange, past = false }: { id: strin
 					/>
 				</PopoverContent>
 			</Popover>
-			<Button
-				type="button"
-				variant="ghost"
-				size="icon-sm"
-				aria-label={`Clear ${field.label}`}
-				title="Clear (⌫)"
-				tabIndex={-1}
-				onClick={() => send(null)}
-				className={cn("text-muted-foreground transition-opacity duration-200", !field.value && "pointer-events-none opacity-0")}
-			>
-				<X />
-			</Button>
+			{!readOnly && (
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-sm"
+					aria-label={`Clear ${field.label}`}
+					title="Clear (⌫)"
+					tabIndex={-1}
+					onClick={() => send(null)}
+					className={cn("text-muted-foreground transition-opacity duration-200", !field.value && "pointer-events-none opacity-0")}
+				>
+					<X />
+				</Button>
+			)}
 		</div>
 	);
 }

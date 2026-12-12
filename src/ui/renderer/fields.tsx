@@ -14,6 +14,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/compon
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { dotClass, pillClass, pillTint, shadeStyle, textClass } from "./colors";
 import { freshCommit, pickerSections, TAG_ADD_EVENT, type PickerRow, type Sent } from "./pure";
+import { ReadOnly } from "./read-only";
 import { keyValues } from "../../shared/catalogs";
 
 /** The page's value catalogs (`ui.rich-tag-picker`), for the `tags` fields on it (its rows' panes and its dialog). */
@@ -333,6 +334,20 @@ export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: strin
 	useEffect(() => setTags(field.value), [JSON.stringify(field.value)]);
 	const commit = (next: TagValue[]) => (setTags(next), onChange(next));
 	const keyOf = (key: string) => field.keys.find((k) => k.key === key);
+	const readOnly = useContext(ReadOnly);
+	// Read-only: its pills alone, with nothing to change, remove or add (an `addOnly` field is only an Add button: nothing).
+	if (readOnly) {
+		if (field.addOnly) return null;
+		return (
+			<div id={id} role="group" aria-label={field.label} className="flex flex-wrap items-center gap-1.5">
+				{tags.map((tag) => {
+					const k = keyOf(tag.key);
+					return k ? <TagPill key={`${tag.key}\u0000${tag.value ?? ""}`} k={k} tag={tag} /> : null;
+				})}
+				{!tags.some((t) => keyOf(t.key)) && <span className="text-sm text-muted-foreground">None</span>}
+			</div>
+		);
+	}
 	// `addOnly`: only the Add button. Every key stays on offer, and a pick is sent on its own.
 	if (field.addOnly) {
 		const add = (key: string, value?: string) => onChange([keyOf(key)!.flag ? { key } : { key, value: value ?? "" }]);
@@ -362,6 +377,17 @@ export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: strin
 			{unused.length > 0 && <AddTag keys={unused} onAdd={set} create={onCreate && field.create && { label: field.create.label, onCreate }} />}
 			{!tags.length && !unused.length && <span className="text-sm text-muted-foreground">No keys to add</span>}
 		</div>
+	);
+}
+
+/** A pill as the read-only mode draws it: its text in its colors, nothing to press. */
+function TagPill({ k, tag }: { k: TagKey; tag: TagValue }) {
+	const color = valueColor(k, tag.value);
+	const shaded = tag.value === undefined ? undefined : shadeStyle(color, k.shades?.[tag.value]);
+	return (
+		<span style={shaded} className={cn("inline-flex h-5 items-center rounded-md px-2 text-xs font-medium", !shaded && pillClass(color ?? "default"))}>
+			{k.flag ? k.label : `${k.label}: ${tag.value ?? ""}`}
+		</span>
 	);
 }
 

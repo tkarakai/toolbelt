@@ -314,6 +314,7 @@ function Segmented({ node, emit }: { node: Extract<Node, { type: "segmented" }>;
  * description. Changes arrive as `field` events, like a segmented control.
  */
 function Choice({ node, emit }: { node: Extract<Node, { type: "choice" }>; emit: Emit }) {
+	const readOnly = useContext(ReadOnly);
 	const [value, setValue] = useState(node.value);
 	useEffect(() => setValue(node.value), [node]); // every new tree, so a refused change shows the value the plugin kept
 	const chosen = node.options.find((o) => o.value === value);
@@ -326,12 +327,13 @@ function Choice({ node, emit }: { node: Extract<Node, { type: "choice" }>; emit:
 	}
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
+			{/* Read-only, Radix's own `disabled` too: it opens on pointerdown, which a disabled fieldset doesn't stop. */}
+			<DropdownMenuTrigger asChild disabled={readOnly}>
 				<Button variant="outline" size="sm" data-view-control className="h-8 shrink-0 gap-1.5">
 					{node.icon && <Icon name={node.icon} />}
 					{node.label}
 					{chosen && <span className="max-w-48 truncate font-normal text-muted-foreground">· {chosen.label}</span>}
-					<ChevronDown className="size-3.5 opacity-60" />
+					{!readOnly && <ChevronDown className="size-3.5 opacity-60" />}
 				</Button>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent data-view-control align="start" className="w-72" onCloseAutoFocus={toTable}>
@@ -4022,7 +4024,8 @@ function FieldControlOf({ id, field, onChange, onOpen, onCreate, fill }: { id: s
             return <EnvironmentEditor value={field.value} onChange={onChange} keychain={field.secretPrefix !== undefined} />;
         case "select":
 			return (
-				<Select value={field.value} onValueChange={onChange}>
+				// Read-only, Radix's own `disabled` too: it opens on pointerdown, which a disabled fieldset doesn't stop.
+				<Select value={field.value} onValueChange={onChange} disabled={readOnly}>
 					<SelectTrigger id={id} className={fill ? "w-full max-w-sm" : "w-48"}>
 						<SelectValue />
 					</SelectTrigger>
