@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- An approval's Look view of an item is now fully read only. The Workflow dropdown (and any other dropdown or menu there) no longer opens, the Add relationship button is gone, and no field offers Add, remove, clear, preset or drag controls or reacts on hover: each shows only its value.
 - A Markdown text field in a row's drawer (such as a task's notes) has an edit button (a pencil at its top right), so a field that is only a link can still be edited: clicking a link opens it in your browser, clicking elsewhere or the pencil edits. On a phone or tablet the pencil is always shown.
 
 ## 0.28.1 — 2026-12-12

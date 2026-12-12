@@ -244,11 +244,19 @@ approval's View details (`ReadOnlyDetails` in `Render.tsx`, docs/agent-interface
 renders a kept row drawer (`pane`, else `RowDetails`) or dialog with the same components. Its
 `emit` does nothing, and `withoutActions` first takes every action out of the content: tables'
 row and bulk actions, drag and ↵ action, cards', list items' and detail items' actions, a list's
-and a tags field's `open`, a timeline's edit and entry actions, and composer nodes. Components
-consult the `ReadOnly` context for what remains interactive. Forms and page controls render inside
-a disabled fieldset (`Frozen`), so their values show but nothing takes input or editing focus;
-`[data-read-only]` in `index.css` undoes the disabled fading. Markdown fields render as formatted
-text instead of their editors, and composers draw nothing. Sensitive and secret fields stay masked
+and a tags field's `open`, a timeline's edit and entry actions, composer nodes, and `addOnly` tags
+fields (only an Add button), with a form they leave empty. Components consult the `ReadOnly` context
+for what remains interactive. Forms and page controls render inside a disabled fieldset (`Frozen`),
+so their values show but nothing takes input or editing focus. A disabled fieldset doesn't stop
+component handlers (the web view can still deliver `pointerdown` to a disabled button, on which Radix opens
+selects and menus), so `Frozen` also stops pointer, mouse, click and key events aimed at a disabled
+control in the capture phase, and selects and choice menus get Radix's own `disabled`.
+`[data-read-only]` in `index.css` undoes the disabled fading, takes pointer events (and hover
+highlights) off disabled buttons and hides select and combobox chevrons. Fields draw only their
+values: tags as plain pills, options without grips, remove buttons or Add row, and no clear
+buttons, duration presets or focusable duration parts, secret Replace/Remove or environment
+Add/Remove. Markdown fields render as formatted text instead of their editors, and composers draw
+nothing. Sensitive and secret fields stay masked
 as everywhere. Presentation stays live: collapsing cards, "Show all", list and timeline focus,
 copying a value and scrolling. Every read-only value (a text, select or textarea control, a
 Markdown field) is drawn at one size and line height at every width (14/20 px,

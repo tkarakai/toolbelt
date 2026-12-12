@@ -4,17 +4,19 @@
 // parts, ⌫ clears it, ↵ sends and Esc puts the value back. Parts that are zero stay quiet, so
 // "3d 0h 0m" reads as 3d and "0d 4h 30m" as 4h 30m. A menu offers the plugin's presets and,
 // with `none`, a value of none ("Never"). The plugin hears the minutes (or null) on leaving
-// the field, ↵ or a pick.
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+// the field, ↵ or a pick. Read-only, it's the value alone: parts take no focus, and no menu.
+import { useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import type { Field } from "../../shared/protocol";
 import { cn } from "@/lib/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { clampMinutes, DURATION_PARTS, durationWords, joinMinutes, splitMinutes, stepMinutes, type DurationUnit } from "./pure";
+import { ReadOnly } from "./read-only";
 
 type Duration = Extract<Field, { type: "duration" }>;
 
 export function DurationField({ id, field, onChange, fill }: { id: string; field: Duration; onChange: (v: number | null) => void; fill?: boolean }) {
+	const readOnly = useContext(ReadOnly);
 	const min = field.min ?? 0;
 	const max = field.max ?? Infinity;
 	// The value being edited; typed digits for the focused part wait in `typed`.
@@ -111,11 +113,13 @@ export function DurationField({ id, field, onChange, fill }: { id: string; field
 				{parts === null ? (
 					// No value: its name, and ↑ or a digit starts one.
 					<span
-						tabIndex={0}
+						tabIndex={readOnly ? undefined : 0}
 						role="spinbutton"
+						aria-readonly={readOnly || undefined}
 						aria-label={field.label}
 						aria-valuetext={label(null)}
 						onKeyDown={(e) => {
+							if (readOnly) return;
 							if (e.key === "ArrowUp" || /^\d$/.test(e.key)) {
 								e.preventDefault();
 								setValue(field.presets?.find((p) => p.value !== null)?.value ?? Math.max(min, 60));
@@ -134,16 +138,17 @@ export function DurationField({ id, field, onChange, fill }: { id: string; field
 							<span
 								key={p.unit}
 								data-part={p.unit}
-								tabIndex={0}
+								tabIndex={readOnly ? undefined : 0}
 								role="spinbutton"
+								aria-readonly={readOnly || undefined}
 								aria-label={p.name}
 								aria-valuenow={parts[p.unit]}
 								aria-valuetext={durationWords(joinMinutes(parts))}
 								onFocus={() => (setFocus(p.unit), setTyped(""))}
-								onKeyDown={(e) => onKey(p.unit, e)}
+								onKeyDown={(e) => !readOnly && onKey(p.unit, e)}
 								className={cn(
 									"flex cursor-default items-baseline rounded px-1 py-0.5 outline-none transition-colors duration-150 select-none",
-									on ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
+									on ? "bg-accent text-accent-foreground" : !readOnly && "hover:bg-accent/50",
 									quiet && "text-muted-foreground/60",
 								)}
 							>
@@ -154,7 +159,7 @@ export function DurationField({ id, field, onChange, fill }: { id: string; field
 					})
 				)}
 			</div>
-			{presets.length > 0 && (
+			{presets.length > 0 && !readOnly && (
 				<DropdownMenu>
 					<DropdownMenuTrigger
 						aria-label={`${field.label}: choose`}

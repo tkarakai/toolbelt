@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, KeyRound, LockKeyhole, LockKeyholeOpen, Plus, Trash2 } from "lucide-react";
 import type { EnvironmentEntry } from "../../shared/protocol";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
+import { ReadOnly } from "./read-only";
 
 /** Names that look like they hold a secret: such variables start out secret. */
 const SECRET_KEY = /KEY|TOKEN|SECRET|PASSWORD|PASS|AUTH/i;
@@ -16,6 +17,8 @@ const SECRET_KEY = /KEY|TOKEN|SECRET|PASSWORD|PASS|AUTH/i;
  * variable's name is fixed (remove it and add it again to rename it).
  */
 export function EnvironmentEditor({ value, onChange, keychain = false }: { value: EnvironmentEntry[]; onChange: (v: EnvironmentEntry[]) => void; keychain?: boolean }) {
+    // Read-only: the variables alone, without Add variable or a row's Remove.
+    const readOnly = useContext(ReadOnly);
     const [rows, setRows] = useState(value);
     const [visible, setVisible] = useState<Set<number>>(new Set());
     const sent = useRef(JSON.stringify(value));
@@ -55,12 +58,12 @@ export function EnvironmentEditor({ value, onChange, keychain = false }: { value
                                 : <Button variant="ghost" size="icon-sm" aria-label={row.secret ? "Keep in plain settings instead of the Keychain" : "Keep the value in the Keychain"} title={row.secret ? "Will be kept in the Keychain" : "Kept in plain settings"} aria-pressed={row.secret} className={row.secret ? undefined : "text-muted-foreground"}
                                     onClick={() => patch(i, { secret: !row.secret })}>{row.secret ? <LockKeyhole /> : <LockKeyholeOpen />}</Button>
                             : <Button variant="ghost" size="icon-sm" aria-label={visible.has(i) ? "Hide value" : "Show value"} disabled={!row.secret} onClick={() => setVisible(v => { const next = new Set(v); next.has(i) ? next.delete(i) : next.add(i); return next; })}>{visible.has(i) ? <EyeOff /> : <Eye />}</Button>}
-                        <Button variant="ghost" size="icon-sm" aria-label={`Remove variable ${i + 1}`} onClick={() => { setVisible(new Set()); commit(rows.filter((_, n) => n !== i)); }}><Trash2 /></Button>
+                        {!readOnly && <Button variant="ghost" size="icon-sm" aria-label={`Remove variable ${i + 1}`} onClick={() => { setVisible(new Set()); commit(rows.filter((_, n) => n !== i)); }}><Trash2 /></Button>}
                     </div>
                 </div>;
             })}
         </div>
-        <Button variant="outline" size="sm" onClick={() => commit([...rows, { key: "", value: "", selected: true, secret: false }])}><Plus />Add variable</Button>
+        {!readOnly && <Button variant="outline" size="sm" onClick={() => commit([...rows, { key: "", value: "", selected: true, secret: false }])}><Plus />Add variable</Button>}
     </div>;
 }
 

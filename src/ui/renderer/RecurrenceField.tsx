@@ -5,7 +5,7 @@
 // dates it falls on, counted from the field's anchor. The popover edits a draft: the plugin
 // hears the rule (or null) once, when it closes with a change; Esc closes it without one. ⌫ on
 // the button clears it.
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { CornerDownLeft, Repeat, X } from "lucide-react";
 import type { Field } from "../../shared/protocol";
 import { describeRecurrence, occurrences, parseRecurrence, RECURRENCE_FREQS, RECURRENCE_LIMITS, WEEKDAYS, type Recurrence, type RecurrenceFreq, type Weekday } from "../../shared/recurrence";
@@ -16,6 +16,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { KeyHint } from "@/components/key-hint";
 import { DateTimeField } from "./DateTimeField";
+import { ReadOnly } from "./read-only";
 import { isoDate } from "./datetime";
 import { dayBefore, dayMode, occurrenceLabel, readMonthDays, readWhole, ruleFor, unitWord, weekdayIndex, withDayMode, writeMonthDays, type DayMode } from "./recurrence";
 
@@ -34,6 +35,7 @@ const NTHS: { value: number; label: string }[] = [
 const same = (a: Recurrence | null, b: Recurrence | null) => JSON.stringify(a) === JSON.stringify(b);
 
 export function RecurrenceField({ id, field, onChange, fill }: { id: string; field: RecurrenceInput; onChange: (v: Recurrence | null) => void; fill?: boolean }) {
+	const readOnly = useContext(ReadOnly);
 	const [open, setOpen] = useState(false);
 	const [draft, setDraft] = useState<Recurrence | null>(field.value);
 	// A key typed on the closed button starts the typed rule with it.
@@ -95,7 +97,7 @@ export function RecurrenceField({ id, field, onChange, fill }: { id: string; fie
 					<RecurrencePanel field={field} draft={draft} seed={seed} onDraft={setDraft} onDone={close} />
 				</PopoverContent>
 			</Popover>
-			{canClear && (
+			{canClear && !readOnly && (
 				<Button
 					type="button"
 					variant="ghost"

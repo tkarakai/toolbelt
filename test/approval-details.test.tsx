@@ -275,6 +275,52 @@ describe("the renderer's read-only mode", () => {
 		expect(out).toContain("aria-expanded");
 	});
 
+	test("an addOnly tags field is an action: it goes, with a form it leaves empty", () => {
+		const related: Node = { type: "form", id: "task-related", appearance: "inline", fields: [{ type: "tags", id: "related", label: "", value: [], keys: [{ key: "blocks", label: "Blocks" }], addOnly: true, add: { label: "Add relationship", primary: true } }] };
+		const labels: Node = { type: "form", id: "task", appearance: "inline", fields: [{ type: "tags", id: "add", label: "", value: [], keys: [{ key: "k", label: "K" }], addOnly: true }, { type: "text", id: "name", label: "Name", value: "Milk" }] };
+		const kept = withoutActions([related, labels]) as Node[];
+		expect(kept).toEqual([{ type: "form", id: "task", appearance: "inline", fields: [{ type: "text", id: "name", label: "Name", value: "Milk" }] }]);
+		expect(html({ kind: "row", cut: false, row: { id: "r", cells: { title: "Milk" }, pane: [related] } })).not.toContain("Add relationship");
+	});
+
+	test("every field draws its value alone: nothing opens, adds, removes, clears or drags", () => {
+		const fields: Node = {
+			type: "form",
+			id: "task",
+			appearance: "inline",
+			fields: [
+				{ type: "select", id: "state", label: "Workflow", value: "todo", options: [{ value: "todo", label: "To do" }, { value: "done", label: "Done" }] },
+				{ type: "tags", id: "labels", label: "Labels", value: [{ key: "area", value: "Home" }, { key: "urgent" }], keys: [{ key: "area", label: "Area", values: ["Home", "Work"] }, { key: "urgent", label: "Urgent", flag: true }, { key: "other", label: "Other" }] },
+				{ type: "tags", id: "none", label: "None set", value: [], keys: [{ key: "area", label: "Area" }] },
+				{ type: "options", id: "steps", label: "Steps", value: [{ text: "One", color: "red" }, { text: "Two" }], reorder: true, colors: true },
+				{ type: "datetime", id: "due", label: "Due", value: "2026-12-24" },
+				{ type: "duration", id: "estimate", label: "Estimate", value: 90, presets: [{ value: 30 }], none: "None" },
+				{ type: "recurrence", id: "repeat", label: "Repeats", value: { freq: "weekly", interval: 1, byDay: [{ day: "mo" }] }, none: "Doesn't repeat" },
+			],
+		};
+		const out = html({ kind: "row", cut: false, row: { id: "r", cells: { title: "Milk" }, pane: [fields] } });
+		// Values show (a select's text is Radix's, drawn on the client).
+		for (const value of ["Area: Home", "Urgent", 'value="One"', 'value="Two"', "Dec 24", "Every Monday"]) expect(out).toContain(value);
+		// The select is Radix-disabled too (it opens on pointerdown, which a disabled fieldset doesn't stop).
+		expect(out).toMatch(/<button[^>]*role="combobox"[^>]*data-disabled=""[^>]*data-slot="select-trigger"|<button[^>]*data-slot="select-trigger"[^>]*data-disabled=""/);
+		// No affordance to change anything.
+		for (const label of ["Change Area", "Remove Area", "Remove Urgent", "Remove One", "Add to Steps", "Clear Due", "Clear Repeats", "Estimate: choose"]) expect(out).not.toContain(`aria-label="${label}"`);
+		expect(out).not.toContain(">Add<");
+		expect(out).not.toContain("Drag to move");
+		expect(out).not.toContain('placeholder="Add…"');
+		// A tags field with nothing set says so; duration parts take no focus.
+		expect(out).toContain(">None<");
+		expect(out).not.toMatch(/role="spinbutton"[^>]*tabindex|tabindex="0"[^>]*role="spinbutton"/);
+	});
+
+	test("a page's choice control is Radix-disabled and draws no chevron", () => {
+		const choice: Node = { type: "choice", id: "group", label: "Group", value: "a", options: [{ value: "a", label: "Area" }] };
+		const out = html({ kind: "dialog", cut: false, dialog: { id: "d", title: "D", children: [choice] } });
+		expect(out).toContain("Group");
+		expect(out).toContain('data-disabled=""');
+		expect(out).not.toContain("lucide-chevron-down");
+	});
+
 	test("details and a dialog render read-only, with no action buttons", () => {
 		const details = html({ kind: "row", cut: false, row: { id: "d", cells: { title: "Row title" }, details: [{ label: "Where", value: "Desk", actions: [{ id: "peek", label: "Peek", icon: "eye" }] }] } });
 		expect(details).toContain("Row title");

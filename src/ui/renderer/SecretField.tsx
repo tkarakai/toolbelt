@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { KeyRound } from "lucide-react";
 import type { Field } from "../../shared/protocol";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { KeyHint } from "@/components/key-hint";
 import { cn } from "@/lib/utils";
+import { ReadOnly } from "./read-only";
 
 /** How long "Saving…" waits for ToolBelt to say the secret is stored before typing is possible again. */
 const SAVING_MS = 5000;
@@ -13,10 +14,11 @@ const SAVING_MS = 5000;
 /**
  * A `text` field with `secret` (capability `secrets`): what's typed goes to ToolBelt, which keeps
  * it in the Keychain; the tree only says whether it's `stored`. Saved, it reads "Saved in
- * Keychain" with Replace and Remove. The value is never shown, and never comes back.
+ * Keychain" with Replace and Remove (read-only, without them). The value is never shown, and never comes back.
  */
 export function SecretField({ id, field, onChange, className }: { id: string; field: Extract<Field, { type: "text" }>; onChange: (v: string | null) => void; className?: string }) {
 	const stored = field.stored === true;
+	const readOnly = useContext(ReadOnly);
 	const [replacing, setReplacing] = useState(false);
 	const [draft, setDraft] = useState("");
 	const [saving, setSaving] = useState(false);
@@ -57,7 +59,7 @@ export function SecretField({ id, field, onChange, className }: { id: string; fi
 					<KeyRound aria-hidden className="size-3.5 shrink-0" />
 					<span className="truncate">Saved in Keychain</span>
 				</span>
-				<span className="flex shrink-0 items-center gap-1">
+				{!readOnly && <span className="flex shrink-0 items-center gap-1">
 					<Button
 						variant="outline"
 						size="sm"
@@ -72,7 +74,7 @@ export function SecretField({ id, field, onChange, className }: { id: string; fi
 					<Button variant="ghost" size="sm" aria-label={`Remove ${field.label || "secret"}`} onClick={() => setConfirming(true)}>
 						Remove
 					</Button>
-				</span>
+				</span>}
 				<Dialog open={confirming} onOpenChange={setConfirming}>
 					<DialogContent
 						className="sm:max-w-sm"

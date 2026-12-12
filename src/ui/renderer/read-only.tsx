@@ -1,14 +1,15 @@
 // The renderer's read-only mode (docs/architecture.md, "Transport and rendering"): plugin content
 // shown as it was, to look at and not to use, such as an approval's View details. `ReadOnly` is
 // what components consult: forms and page controls show their values but take no input, a
-// Markdown text stays formatted text, and composers aren't drawn. `withoutActions` takes every
+// Markdown text stays formatted text, and composers aren't drawn. Fields draw only their values:
+// no Add, remove, clear or preset buttons, drag grips or dropdown chevrons. `withoutActions` takes every
 // action out of the content first, so no plugin button, menu, drag handle or entry action is
 // drawn. Presentation stays live: collapsing cards, "Show all", scrolling, copying a value.
 // `Marks` are what an approval preview (or ToolBelt, for a form fill) says the change does there:
 // components that draw a marked field, details item, list item, timeline entry, row or cell set
 // `data-mark` (index.css draws the outline, or the strike-through of a removal) and add a
 // `MarkNote` with the values.
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, type ReactNode, type SyntheticEvent } from "react";
 import { ArrowRight } from "lucide-react";
 import type { MarkPlace, PlacedMark } from "../../shared/agents";
 import { cn } from "@/lib/utils";
@@ -67,13 +68,26 @@ export function Marked({ mark, children }: { mark: PlacedMark | undefined; child
 }
 
 /**
+ * Stops an event aimed at a disabled control before its handlers: a disabled fieldset stops
+ * native input, not the handlers of the components inside it (Radix opens a select or a menu
+ * on pointerdown, a popover on click), and an engine may still deliver those.
+ */
+const stopAtDisabled = (e: SyntheticEvent) => {
+	if (e.target instanceof Element && e.target.closest(":disabled")) {
+		e.preventDefault();
+		e.stopPropagation();
+	}
+};
+
+/**
  * Its controls show their values but take no input and no focus in read-only mode: a disabled
- * fieldset, drawn as if it weren't there (`[data-read-only]` in index.css undoes disabled styling).
+ * fieldset, drawn as if it weren't there (`[data-read-only]` in index.css undoes disabled styling
+ * and takes pointer events off its buttons), whose disabled controls hear no presses at all.
  */
 export function Frozen({ children }: { children: ReactNode }) {
 	if (!useContext(ReadOnly)) return children;
 	return (
-		<fieldset disabled data-read-only className="contents">
+		<fieldset disabled data-read-only className="contents" onPointerDownCapture={stopAtDisabled} onMouseDownCapture={stopAtDisabled} onClickCapture={stopAtDisabled} onKeyDownCapture={stopAtDisabled}>
 			{children}
 		</fieldset>
 	);
@@ -87,14 +101,24 @@ const ACTING: Partial<Record<string, string[]>> = {
 	tags: ["open"],
 };
 
+/** Nodes and fields that only act, with no value to show: composers, and `addOnly` tags fields (an Add button). */
+const acting = (x: unknown) => {
+	if (!x || typeof x !== "object") return false;
+	const n = x as { type?: unknown; addOnly?: unknown };
+	return n.type === "composer" || (n.type === "tags" && n.addOnly === true);
+};
+/** A form whose every field only acted: nothing is left to show. */
+const emptied = (x: unknown) => !!x && typeof x === "object" && (x as { type?: unknown }).type === "form" && Array.isArray((x as { fields?: unknown }).fields) && (x as { fields: unknown[] }).fields.length === 0;
+
 /**
  * A copy of plugin content without anything that acts: `actions`, `bulkActions` and `menu`
  * everywhere (tables, rows, cards, list items, timelines, detail items), a table's drag and ↵
- * action, a list's and a tags field's `open`, a timeline's edit, and composer nodes.
+ * action, a list's and a tags field's `open`, a timeline's edit, composer nodes, and `addOnly`
+ * tags fields (such as OnTrack's Add relationship), with a form they leave empty.
  */
 export function withoutActions<T>(value: T): T {
 	const walk = (v: unknown): unknown => {
-		if (Array.isArray(v)) return v.filter((x) => !(x && typeof x === "object" && (x as { type?: unknown }).type === "composer")).map(walk);
+		if (Array.isArray(v)) return v.filter((x) => !acting(x)).map(walk).filter((x) => !emptied(x));
 		if (!v || typeof v !== "object") return v;
 		const type = (v as { type?: unknown }).type;
 		const drop = new Set(["actions", "bulkActions", "menu", ...(typeof type === "string" ? (ACTING[type] ?? []) : [])]);

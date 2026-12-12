@@ -253,12 +253,17 @@ mark.hit {
 }
 
 /* The renderer's read-only mode (renderer/read-only.tsx): a form there is a disabled fieldset; its
-   controls show their values as they are, not faded and without the not-allowed cursor. */
+   controls show their values as they are, not faded and without the not-allowed cursor. A disabled
+   button there takes no pointer at all: no hover highlight that looks usable, and no pointerdown,
+   which the web view can still deliver to a disabled button, and on which Radix opens a select or a menu.
+   A select's or a combobox's chevron isn't drawn: there's nothing to choose. */
 [data-read-only] :disabled,
 [data-read-only] [data-slot="label"] {
   opacity: 1 !important;
   cursor: default !important;
 }
+[data-read-only] button:disabled { pointer-events: none; }
+[data-read-only] :is([data-slot="select-trigger"], button[role="combobox"]) > svg:last-child { display: none; }
 
 /* Read-only values (View details) read as text: one size and line height for every field type, a
    Markdown text and a details value alike, at every width. They never take focus, so the touch
