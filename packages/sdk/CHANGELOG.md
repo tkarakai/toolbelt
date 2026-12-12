@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.20.0 — 2026-12-12
 - Approval summaries: `PreviewSummary.item` names one subject ("task", for "The new task"), `SummaryChip.muted` and `SummaryRow.muted` mark a fact that says there is none, and a details row may carry `chips` drawn in place of its `value`. `SummaryRow` is exported. ToolBelt 0.28.0 or newer draws them; older hosts ignore them and show `value`.
 
 ## 0.19.0 — 2026-12-12
