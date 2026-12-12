@@ -249,6 +249,41 @@ describe("MCP conformance", () => {
 		expect((await request("resources/unsubscribe", { uri })).result).toEqual({});
 	});
 
+	test("a shim started while ToolBelt is away answers the handshake and tools/list, then connects", { timeout: 20_000 }, async () => {
+		// The server's own answers, to compare with the shim's.
+		const live = await rpc();
+		const tools = (await live.request("tools/list")).result.tools;
+		const templates = (await live.request("resources/templates/list")).result;
+		await world.person({ agents: false });
+		const client = new McpAdapter({ socket: world.socket, autonomous: false, client: "started-early" });
+		clients.push(client);
+		const { request, send } = (await client.connection(false))!;
+		// The client completes its handshake and sees ToolBelt's tools, so it doesn't mark the server failed.
+		const init = await request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "started-early", version: "1" } });
+		expect(init.result).toMatchObject({ protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "toolbelt" }, instructions: expect.stringContaining("ToolBelt") });
+		send({ jsonrpc: "2.0", method: "notifications/initialized" });
+		expect((await request("tools/list")).result.tools).toEqual(tools);
+		expect((await request("resources/templates/list")).result).toEqual(templates);
+		expect((await request("resources/list")).result).toEqual({ resources: [] });
+		// A modern request gets a modern result.
+		const discover = await request("server/discover", { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } });
+		expect(discover.result).toMatchObject({ supportedVersions: expect.arrayContaining(MODERN_VERSIONS), resultType: "complete" });
+		// Calls say ToolBelt can't be reached, and where it was looked for.
+		const down = await request("tools/call", { name: "toolbelt_status", arguments: {} });
+		expect(down.error).toMatchObject({ code: -32000, data: { reason: "unreachable" } });
+		expect(down.error.message).toContain(world.socket);
+		// Once ToolBelt serves agents, the same client works without initializing again, under its own name.
+		await world.person({ agents: true });
+		let up = await request("tools/call", { name: "toolbelt_status", arguments: {} });
+		for (let i = 0; !up.result && i < 40; i++) {
+			await Bun.sleep(150);
+			up = await request("tools/call", { name: "toolbelt_status", arguments: {} });
+		}
+		expect(up.result.content[0].text).toContain("Desk (desk)");
+		expect(world.agents.core.state().sessions.some((s) => s.client === "started-early")).toBe(true);
+		expect(client.lines.some((l) => l.includes("toolbelt-shim-"))).toBe(false);
+	});
+
 	// MCP 2026-07-28: requests name their version in _meta, with no handshake.
 	const META = (version = "2026-07-28", extra: Record<string, unknown> = {}) => ({
 		"io.modelcontextprotocol/protocolVersion": version,
@@ -405,6 +440,23 @@ describe("MCP conformance: acting", () => {
 		{ era: "legacy", initialize: true, meta: (extra: Record<string, unknown> = {}) => (Object.keys(extra).length ? { _meta: extra } : {}) },
 		{ era: "modern", initialize: false, meta: (extra: Record<string, unknown> = {}) => ({ _meta: { ...MODERN, ...extra } }) },
 	] as const;
+
+	test("the CLI says on stderr that it waits for the person, and gathers a field given twice", { timeout: 20_000 }, async () => {
+		const cli = (...args: string[]) => Bun.spawn([process.execPath, CLI, "--socket", acting.socket, ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, TOOLBELT_SESSION: "cli-wait" } });
+		const p = cli("act", "errands", "list", "remove", "--row", "e4");
+		const asked = await until(() => acting.agents.core.state().approvals.find((a) => a.change), 4000, "the approval");
+		await Bun.sleep(300);
+		acting.agents.handle({ operation: "answer", id: asked.id, allow: false });
+		const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+		expect(code).toBe(2);
+		expect(out).toContain("The person didn't allow this");
+		expect(err).toBe("Waiting for the person to answer in ToolBelt (up to 3 s)…\n");
+		// --set Priority=low --set Priority=high sends both values: a field taking one refuses them.
+		const twice = cli("fill", "errands", "list", "--row", "e1", "--set", "Priority=low", "--set", "Priority=high");
+		const [refused, , twiceCode] = await Promise.all([new Response(twice.stdout).text(), new Response(twice.stderr).text(), twice.exited]);
+		expect(twiceCode).toBe(2);
+		expect(refused).toContain('["low","high"]');
+	});
 
 	for (const { era, initialize, meta } of eras) {
 		test(`${era}: refusals and denials are isError results, not JSON-RPC errors`, async () => {

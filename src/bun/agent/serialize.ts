@@ -77,7 +77,7 @@ export function fieldKind(f: Field): string {
 		case "switch":
 			return "on or off";
 		case "datetime":
-			return f.time === false ? "date YYYY-MM-DD" : "date YYYY-MM-DD or YYYY-MM-DDTHH:MM";
+			return `${f.time === false ? "date YYYY-MM-DD" : "date YYYY-MM-DD or YYYY-MM-DDTHH:MM"}, or null to clear`;
 		case "duration":
 			return `minutes${f.none ? ` or null (${f.none})` : ""}`;
 		case "recurrence":

@@ -38,6 +38,7 @@ toolbelt act <plugin> <screen> <action> --row a --row b  # on several rows, aske
 toolbelt act <plugin> <screen> "New task…" --set Name="Buy milk" --set Due=2026-12-10
                                      # an action that opens a dialog: fill it and submit it
 toolbelt fill <plugin> <screen> --row "passport" --set Priority=High   # change a row's fields
+toolbelt fill <plugin> <screen> --row "passport" --set Due= --set Priority=null   # clear a date, remove a tag
 toolbelt fill <plugin> <screen> <form> --set Title="Buy milk" --set Store=Bakery
 toolbelt read <plugin> <screen> --acting   # your acting copy: dialogs you opened, drafts
 ```
@@ -77,10 +78,13 @@ request was refused or failed (unknown plugin, screen, table or option, plugin n
   fill it with `fill`, then `act` its main action. When you run many commands, start with
   `export TOOLBELT_SESSION=<something unique>` (for example `claude-$RANDOM`) in the shell that
   runs them, or prefix each command with it: every command with the same label is one session,
-  from any shell. View flags (or `--person`) on `act`/`fill` change that copy's view first;
+  from any shell. Commands that run at the same time are separate sessions: run `act` and `fill`
+  one at a time, not in parallel. Also export `TOOLBELT_CLIENT=<your name>` (for example
+  `"Claude Code"`): the person's approvals, grants and activity log then name you, and a grant
+  they give you for a while is yours, not every script's. View flags (or `--person`) on `act`/`fill` change that copy's view first;
   use `--person` to act on a row you found with `read --person`.
 - Changes ask the person on their ToolBelt screens and the command waits up to a minute (up to 5
-  while they look at the details). Run a change only when the person asked for it or agreed, and
+  while they look at the details), saying so on stderr. Run a change only when the person asked for it or agreed, and
   say what you're about to do. Exit code 2 with "didn't allow": don't ask again unless they ask;
   "didn't answer": ask whether to try again; "the screen changed" or "changed since the person
   looked": read it again first. "Nobody can approve this": ask the person to open ToolBelt, or

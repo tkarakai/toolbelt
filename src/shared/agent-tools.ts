@@ -1,0 +1,259 @@
+// The agent interface's MCP tools as clients see them (docs/agent-interface.md, "MCP surface"): names,
+// descriptions, input schemas, annotations, the server instructions and the screen template. The
+// app's core attaches what each tool does (src/bun/agent/core.ts); the stdio shim (`toolbelt mcp`)
+// answers a client's handshake and tools/list with the same definitions while ToolBelt can't be
+// reached, so a client started before ToolBelt still has its tools once ToolBelt comes up.
+
+/** JSON Schema, as MCP tools declare their input. */
+export type Schema = Record<string, unknown>;
+
+export type AgentTool = {
+	name: string;
+	title: string;
+	description: string;
+	/** `read` changes nothing; `view` changes only what the person's screens show; `act` runs plugin events. */
+	risk: "read" | "view" | "act";
+	/** MCP tool annotations, when they aren't a read's. */
+	annotations?: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
+	params: Schema;
+	/** The operation writes its own audit entry (acting: one entry with what was asked and how it was allowed). */
+	audits?: boolean;
+};
+
+/** Legacy MCP revisions, negotiated by `initialize`. */
+export const MCP_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+/** Modern MCP revisions, named in every request's `_meta`. */
+export const MODERN_VERSIONS = ["2026-07-28"];
+
+/** Whose changes `read_history` reads. */
+export const HISTORY_BY = ["anyone", "me", "person", "agents"] as const;
+
+/** Rows a bulk action may name, at most. */
+export const BULK_ROWS = 200;
+
+/** The server's capabilities, in both eras: the tool list never changes; screens are resources. */
+export const MCP_CAPABILITIES = { tools: { listChanged: false }, resources: { subscribe: true, listChanged: true } };
+
+export const MCP_INSTRUCTIONS =
+	"ToolBelt is a Mac app whose plugins show the person's tasks, software updates, processes and more as screens. You read those screens and, in plugins where the person allows it, change things on them. " +
+	"Reading: toolbelt_status lists the plugins, their screens and what needs the person now. read_screen reads a screen, one line per row; narrow it with view (a search, filters) instead of reading everything, and pass row (a row's id, or words from its title) to read one row with its details, notes, actions and forms. search_screens finds words across every screen. A read's filter counts answer \"how many\" questions. " +
+	"Changing (where toolbelt_status says you can act): run_action runs an action by its label, on a row or on the screen. An action whose label ends in …, or that a read lists with its dialog's fields, opens a dialog: pass values named as those fields to fill it and submit it in the same call. Pass text to an action that takes text. fill_form with row and values changes a row's fields. Rows go by id or by words from their title. " +
+	"Changes ask the person on their ToolBelt screens and wait for the answer: make only the changes the person asked for, each once. If the person declines, say so and don't try again. When a call is refused, its message says what to pass instead: correct the call rather than repeating it. " +
+	"show_screen puts a screen or one row in front of the person when they ask to see it. read_history says what changed, when and who changed it. " +
+	"Where your access is read-only, say what the person can do in ToolBelt rather than claiming to have done it. Plugins kept from agents aren't listed.";
+
+/**
+ * A screen read with paging and a view (RFC 6570 form-style query): read_screen's parameters.
+ * View controls named by the screen go as `filter.<id>=a,b`, `sort.<table>=-key` and
+ * `control.<id>=value`; `view=person` reads the person's view.
+ */
+export const SCREEN_TEMPLATE = "toolbelt://screens/{plugin}/{screen}{?table,parent,offset,max_rows,details,view,search}";
+
+/** resources/templates/list's answer. */
+export const MCP_RESOURCE_TEMPLATES = [
+	{
+		uriTemplate: SCREEN_TEMPLATE,
+		name: "screen",
+		title: "A ToolBelt screen, paged",
+		description: "One screen as text, with read_screen's paging and view: table and offset for the next page of a long table, parent to page one row's child rows, max_rows, details=true for rows' inspector details; search, filter.<id>=a,b, sort.<table>=-key and control.<id>=value for your own view of it, or view=person for the person's.",
+		mimeType: "text/markdown",
+	},
+];
+
+/** A form field's value as agents pass it. */
+const FIELD_VALUE = { anyOf: [{ type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" }, { type: "array" }, { type: "object" }] };
+
+/** The `view` parameter of read_screen and show_screen. */
+const VIEW_PARAM = {
+	description:
+		'Your own search, filters and sort for this read: {"search": "words", "filters": {"<filter>": ["<option>", …]}, "sort": {"<table>": "<column>" or "-<column>"}, "controls": {"<control>": "<value>"}}. Filters, options and columns go by the labels or ids a read shows, in any case. Parts left out keep the screen\'s defaults; an empty filter list means all its options, hidden ones included. "person" reads what the person\'s screens show now.',
+	anyOf: [
+		{ type: "string", enum: ["person"] },
+		{
+			type: "object",
+			properties: {
+				search: { type: "string" },
+				filters: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } },
+				sort: { type: "object", additionalProperties: { type: ["string", "null"] } },
+				controls: { type: "object", additionalProperties: { type: "string" } },
+			},
+			additionalProperties: false,
+		},
+	],
+};
+
+const str = (description: string) => ({ type: "string", description });
+const int = (description: string) => ({ type: "integer", minimum: 0, description });
+const format = { type: "string", enum: ["text", "json"], description: "text (default), or json for the same as structured data." };
+
+/** The tools, in the order tools/list gives them. */
+export const AGENT_TOOLS: AgentTool[] = [
+	{
+		name: "toolbelt_status",
+		title: "ToolBelt status",
+		description:
+			"Start here. The plugins you can read and whether you can act in them, each with its screens, badge and any update, and the lines: what each plugin says needs the person now (late, soon, waiting), with the row to read or act on. A badge is a plugin's attention signal, not a count of its rows: read the screen for counts.",
+		risk: "read",
+		params: { type: "object", properties: { format }, additionalProperties: false },
+	},
+	{
+		name: "list_screens",
+		title: "List screens",
+		description:
+			"Every screen you can read, as plugin and screen ids, with its search, filters and controls, and for plugins you can act in, what their actions do. read_screen shows the same filters with counts, so this is rarely needed.",
+		risk: "read",
+		params: { type: "object", properties: { plugin: str("Only this plugin's screens (plugin id)."), format }, additionalProperties: false },
+	},
+	{
+		name: "read_screen",
+		title: "Read a screen",
+		description:
+			"Read one screen: its filters with counts, and its tables as one line per row with each row's id. Narrow it with view (search, filters) instead of reading everything. Pass row to read just one row: its details, notes and history, and where you can act, the actions it allows and its forms' fields. details: true gives every listed row's details, which is long: use it with a view that leaves few rows. It reads your own copy of the screen and never changes what the person sees. Long tables are paged.",
+		risk: "read",
+		params: {
+			type: "object",
+			properties: {
+				plugin: str("Plugin id, from toolbelt_status."),
+				screen: str("Screen id; omit for the plugin's default screen."),
+				format: { type: "string", enum: ["text", "json"], description: "text (default) is compact; json is the plugin's UI tree." },
+				max_rows: int("Rows per table (default 50); 0 gives only the filters, counts and columns."),
+				table: str("The table that offset pages."),
+				offset: int("First row of table to return."),
+				parent: str("A row id: page that row's child rows with offset."),
+				row: str("Read only this row: its id, or words from its title. Gives its details, notes and history, its actions and its forms' fields."),
+				details: { type: "boolean", description: "Include every listed row's details (default false). Long: narrow with a view first, or use row for one." },
+				view: VIEW_PARAM,
+				acting: { type: "boolean", description: "Read your acting copy instead: the one run_action and fill_form act in, with any dialog you opened." },
+			},
+			required: ["plugin"],
+			additionalProperties: false,
+	},
+	},
+	{
+		name: "search_screens",
+		title: "Search all screens",
+		description:
+			"Find the lines that mention every word of a query, across all screens (tasks, updates, notes, settings) or one plugin's. Returns each hit with its plugin, screen and row id; read_screen with row gives the rest. With no exact hit it returns the closest lines. Rows a screen hides by default (such as archived ones) aren't searched: the result says which, and how to read them.",
+		risk: "read",
+		params: {
+			type: "object",
+			properties: { query: str("Words to look for (case-insensitive, all must appear on the line)."), plugin: str("Only this plugin."), format },
+			required: ["query"],
+			additionalProperties: false,
+	},
+	},
+	{
+		name: "show_screen",
+		title: "Show the person a screen",
+		description:
+			"Show the person a screen on their ToolBelt screens (the Mac's window and paired devices) when they ask to see something, optionally with a view (search, filters, sort) and one row selected with its details open. The first time, their screens ask them to allow it, and the call waits for the answer. The result says which devices show it. If the row isn't on the screen with that view, nothing changes and the result says what view to pass.",
+		risk: "view",
+		params: {
+			type: "object",
+			properties: {
+				plugin: str("Plugin id."),
+				screen: str("Screen id; omit for the plugin's default screen."),
+				view: { ...VIEW_PARAM, description: "The view to show (as read_screen's view). Omit to show the screen as the person left it." },
+				row: str("A row to select, with its details open: its id as reads show it in {id: …}. It must be on the screen with the view shown."),
+				open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac if it's closed (only when the person agreed)." },
+				format,
+			},
+			required: ["plugin"],
+			additionalProperties: false,
+	},
+	},
+	{
+		name: "list_plugins",
+		title: "Installed plugins",
+		description:
+			"What's installed, enabled or not: each plugin's version, state, repository, release channel and any update. toolbelt_status is the one to start with.",
+		risk: "read",
+		params: { type: "object", properties: { format }, additionalProperties: false },
+	},
+	{
+		name: "read_history",
+		title: "Read a plugin's history",
+		description:
+			"What changed in a plugin's data, newest first: when, who (the person, you or another agent), which action or field, on which rows, and the values before and after. Filter by row, since (\"24h\", \"7d\", a date) and by (\"me\" for your own changes). \"What did you change today?\" is one call: by \"me\", since \"1d\". Only the person can revert a change, in ToolBelt.",
+		risk: "read",
+		params: {
+			type: "object",
+			properties: {
+				plugin: str("Plugin id, from toolbelt_status."),
+				row: str("Only changes to this row (its id)."),
+				since: str('Only changes since then: a span back ("90m", "24h", "7d") or a date ("2026-11-30", "2026-11-30T09:00").'),
+				by: { type: "string", enum: [...HISTORY_BY], description: 'Whose changes: "me" (yours), "person", "agents" or "anyone" (default).' },
+				limit: { type: "integer", minimum: 1, maximum: 100, description: "How many, newest first (default 20)." },
+				format,
+			},
+			required: ["plugin"],
+			additionalProperties: false,
+	},
+	},
+	{
+		name: "run_action",
+		title: "Run an action",
+		description:
+			"Run an action of a screen, as the person would press it: a row's action (pass row, or rows for several), or a toolbar or dialog button. Name the action by its label or id as read_screen lists it. An action whose label ends in …, or that read_screen lists with its dialog's fields, opens a dialog: pass values ({\"<field>\": value}, named as those fields) to fill the dialog and submit it in this call; without values the dialog opens in your acting copy, to fill with fill_form. Pass text to an action that takes text, such as adding a note. Changes ask the person on their ToolBelt screens first and the call waits for the answer; ones marked (asks) ask every time. Run only what the person asked for. A refusal or no answer means nothing changed: say so, and don't retry a refusal. The result says what was done and how the row reads now. Only in plugins you can act in.",
+		risk: "act",
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+		audits: true,
+		params: {
+			type: "object",
+			properties: {
+				plugin: str("Plugin id."),
+				screen: str("Screen id; omit for the plugin's default screen."),
+				action: str("The action's label or id, as read_screen lists it."),
+				row: str("The row it acts on: its id, or words from its title."),
+				rows: { type: "array", items: { type: "string" }, minItems: 1, maxItems: BULK_ROWS, description: "Several rows (ids or title words): the action runs on each." },
+				values: { type: "object", minProperties: 1, additionalProperties: FIELD_VALUE, description: 'For an action that opens a dialog (its label ends in …): {"<field label or id>": value}, as fill_form takes them. The dialog is filled and submitted in this call.' },
+				text: str("The text for an action that takes text."),
+				table: str("The table, when row ids repeat across tables."),
+				dialog: str("The open dialog the action is in, when it's offered in several places."),
+				target: str("One of the action's targets, when it has them."),
+				view: { ...VIEW_PARAM, description: "Rarely needed: replace your acting copy's view first (as read_screen's view)." },
+				open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac to ask for approval if no ToolBelt screen is open (only when the person agreed)." },
+				format,
+			},
+			required: ["plugin", "action"],
+			additionalProperties: false,
+	},
+	},
+	{
+		name: "fill_form",
+		title: "Fill in a form",
+		description:
+			"Change fields of a row (pass row), or fill an open dialog's form, as the person would type or pick them. values is {\"<field label or id>\": value}: a date as YYYY-MM-DD, an option by its label, true or false for a switch. A tag goes by its own name ({\"Priority\": \"High\"}; null removes it) and leaves the row's other tags as they are. read_screen with row lists a row's fields and what each takes. Changing a row asks the person first, as run_action does; filling a dialog doesn't, until its button is run. Values are checked before anything is sent, and a refusal says what the field takes. Only in plugins you can act in.",
+		risk: "act",
+		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+		audits: true,
+		params: {
+			type: "object",
+			properties: {
+				plugin: str("Plugin id."),
+				screen: str("Screen id; omit for the plugin's default screen."),
+				row: str("The row to change: its id, or words from its title. Omit to fill the open dialog."),
+				values: { type: "object", minProperties: 1, additionalProperties: FIELD_VALUE, description: 'Field label or id → value: text; a date as YYYY-MM-DD (or YYYY-MM-DDTHH:MM); an option by label; true or false for a switch; minutes for a duration; a tag by its name ({"Priority": "High"}, null removes it).' },
+				form: str("The form's id, when a row or dialog has several with the same fields. Usually omitted."),
+				view: { ...VIEW_PARAM, description: "Rarely needed: replace your acting copy's view first (as read_screen's view)." },
+				open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac to ask for approval if no ToolBelt screen is open (only when the person agreed)." },
+				format,
+			},
+			required: ["plugin", "values"],
+			additionalProperties: false,
+	},
+	},
+];
+
+/** tools/list's answer. */
+export function mcpTools() {
+	return AGENT_TOOLS.map((op) => ({
+		name: op.name,
+		title: op.title,
+		description: op.description,
+		inputSchema: op.params,
+		// show_screen changes only what the person's screens show: not read-only, never destructive.
+		// run_action and fill_form declare their own.
+		annotations: { title: op.title, ...(op.annotations ?? { readOnlyHint: op.risk === "read", destructiveHint: false, idempotentHint: true, openWorldHint: false }) },
+	}));
+}
