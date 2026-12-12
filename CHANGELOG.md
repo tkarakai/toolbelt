@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+## 0.28.1 — 2026-12-12
 ### Fixed
 
 - A batch whose steps change the same item now runs all of them. A later step that filled in
