@@ -444,21 +444,31 @@ describe("the renderer draws marks and read-only values", () => {
 
 		test("details of new items and of several: a card for each, the same changes said once", () => {
 			const created = text(<Change.StepDetails step={ready({ changes: [], subjects: [{ title: "Oat milk", new: true, details: [{ rows: [{ label: "Store", value: "Bakery" }] }] }] })} pluginName="OnTrack" />);
-			for (const part of ["The new item", "Oat milk", "Store", "Bakery"]) expect(created).toContain(part);
+			for (const part of ["which adds this item", "Oat milk", "Store", "Bakery"]) expect(created).toContain(part);
+			expect(created).not.toContain("The new item");
 			// A step that only makes items: headed by what one is called, its description on the card and not as a change; labels as chips.
 			const made: PreviewSummary = { ...summary, item: "task", changes: [{ field: "Description", kind: "set", long: true, to: "The words" }], subjects: [{ title: "Oat milk", new: true, details: [{ rows: [{ label: "Due", value: "None", muted: true }, { label: "Labels", value: "Project: ToolBelt", chips: [{ label: "Project", text: "ToolBelt" }] }, { label: "Description", value: "The words", long: true }] }] }] };
 			const task = text(<Change.StepDetails step={{ ...base, preview: { state: "ready", text: "Adds **#7 Oat milk**.", summary: made, unmatched: [] } }} pluginName="OnTrack" />);
-			for (const part of ["The new task", "None", "Project ToolBelt", "The words"]) expect(task).toContain(part);
+			for (const part of ["which adds this task", "None", "Project ToolBelt", "The words"]) expect(task).toContain(part);
 			// A dialog's Save, in the words of what the agent did on the plugin's screen; its values aren't listed again.
 			const saved = text(<Change.StepDetails step={{ ...base, label: "Save", targets: [], rowCount: 0, fields: { title: "New task", values: [{ label: "Name", value: "Oat milk" }] }, dialogDetails: true, preview: { state: "ready", summary: made, unmatched: [] } }} pluginName="OnTrack" client="Claude" onLook={() => {}} />);
 			expect(saved).toContain("Claude filled in OnTrack’s New task form and wants to press Save");
 			expect(saved).toContain("Look");
-			expect(saved).toContain("Summary");
-			expect(saved.indexOf("wants to press")).toBeLessThan(saved.indexOf("Summary"));
+			expect(saved.indexOf("wants to press")).toBeLessThan(saved.indexOf("which adds this task"));
+			// Nothing about a plain change to the plugin's data; a deletion says so.
+			for (const part of ["Summary", "changes your data"]) expect(saved).not.toContain(part);
 			expect(saved).not.toContain("Name");
-			for (const part of ["What changes", "New description", "OnTrack says", "#7", "Project: ToolBelt"]) expect(task).not.toContain(part);
+			for (const part of ["What changes", "The new task", "New description", "OnTrack says", "#7", "Project: ToolBelt"]) expect(task).not.toContain(part);
 			const many = text(<Change.StepDetails step={ready({ subjects: [{ title: "Milk", ref: "#79", details: [{ rows: [{ label: "Area", value: "Groceries" }] }] }, { title: "Bread", ref: "#80", details: [{ rows: [{ label: "Area", value: "Bakery" }] }] }] })} pluginName="OnTrack" />);
-			for (const part of ["The same for each of the 2 tasks", "Unchanged", "Milk", "#79", "Bread", "#80", "Bakery"]) expect(many).toContain(part);
+			for (const part of ["which changes these 2 tasks", "The same for each", "Unchanged", "Milk", "#79", "Bread", "#80", "Bakery"]) expect(many).toContain(part);
+			expect(many).not.toContain("What changes");
+			// A deletion: the item as it is under "which deletes", then that it can't be undone.
+			const gone = text(<Change.StepDetails step={{ ...ready({ tone: "danger", item: "task", changes: [], subjects: [{ title: "Milk", ref: "#79", details: [{ rows: [{ label: "Area", value: "Groceries" }] }] }] }), effect: "destructive" }} pluginName="OnTrack" />);
+			for (const part of ["which deletes this task", "Milk", "#79", "Groceries", "It deletes something, or can’t be undone."]) expect(gone).toContain(part);
+			expect(gone).not.toContain("Unchanged");
+			// Nothing described: the sentence alone.
+			const bare = text(<Change.StepDetails step={base} pluginName="OnTrack" />);
+			expect(bare).not.toContain("which");
 		});
 	});
 });

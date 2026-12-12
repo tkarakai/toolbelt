@@ -699,13 +699,18 @@ other agents' and the person's screens never show them.
     "n. <verb>" in a batch). First, what the agent did on the plugin's own screen, as ToolBelt
     resolved it: "<agent> filled in <plugin>'s <dialog> form and wants to press <button>.",
     "<agent> wants to press <action> on <row> in <plugin>." or "<agent> wants to fill in <form> on
-    <row> in <plugin>.", then what the effect means and a grant that already covers the step.
-    Beside it a small **Look** button opens View details on that dialog or row (several rows are
-    listed under it, each with Look), and the plugin's `confirm` text follows. Then, under
-    "Summary" when the plugin gave one: each change's Now and After in one table (a long value
-    spans its row, the old text folded under Now), each new item's values on a card headed "The
-    new <item>" (a step that only makes items has no Now and After) and what stays as it is (a
-    card per item when there are several). The dialog's values aren't listed again, and with a
+    <row> in <plugin>.", then a grant that already covers the step. It sits on a muted strip with
+    a small outlined **Look** button that opens View details on that dialog or row (several rows
+    are listed under it, each with Look), and the plugin's `confirm` text follows. When the plugin
+    gave a summary, an arrow line in the step's tone leads into it and stands for the first
+    section's heading: "which adds this <item>" for a step that only makes items (their values on
+    a card each, no Now and After), "which changes this <item>" over each change's Now and After
+    in one table (a long value spans its row, the old text folded under Now), or "which deletes
+    this <item>" over the item as it is, for a destructive, `danger` or `remove` step that lists
+    no changes; several items read "these <n> <noun>". Under that section a `destructive` or
+    `external` step says what its effect means (a plain `write` says nothing). Later sections keep
+    their headings: "The new <item>" beside changes, and "Unchanged" (a card per item when there
+    are several). The dialog's values aren't listed again, and with a
     summary the plugin's prose isn't shown. On a phone the header stays put while the rest
     scrolls, and the toggle reads "Less". While Details is open the agent waits longer, as for View details (below).
   - **The footer** is Details, **Deny** (tinted destructive) and one primary **Allow** button

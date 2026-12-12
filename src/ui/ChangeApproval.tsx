@@ -7,7 +7,7 @@
 // with View details for what each item showed when the agent asked. A batch (`run_batch`) shows
 // its steps in order and is allowed or denied as a whole.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, Bot, ChevronLeft, ChevronRight, ChevronUp, Info, LoaderCircle, Minus, Plus } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, Bot, ChevronLeft, ChevronRight, ChevronUp, Info, LoaderCircle, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -497,9 +497,9 @@ function Facts({ subject }: { subject: SummarySubject }) {
 }
 
 /** A section of the details: its heading, an optional quiet line under it, then `children`. */
-const Section = ({ title, sub, children }: { title: ReactNode; sub?: ReactNode; children: ReactNode }) => (
+const Section = ({ title, sub, children }: { /** None under the arrow line, which says what the section is. */ title?: ReactNode; sub?: ReactNode; children: ReactNode }) => (
 	<section className="mt-[18px] first:mt-0 [p+&]:mt-0">
-		<h4 className="mb-2 flex items-center gap-2 text-sm leading-tight font-semibold text-foreground">{title}</h4>
+		{title && <h4 className="mb-2 flex items-center gap-2 text-sm leading-tight font-semibold text-foreground">{title}</h4>}
 		{sub && <p className="-mt-0.5 mb-2 text-[0.8125rem] text-muted-foreground">{sub}</p>}
 		{children}
 	</section>
@@ -508,9 +508,11 @@ const Section = ({ title, sub, children }: { title: ReactNode; sub?: ReactNode; 
 /**
  * A step's details. First what the agent did on the plugin's own screen, as ToolBelt resolved it
  * ("Claude filled in OnTrack's New task form and wants to press Save."), with Look beside it to
- * see that form or row as the agent has it (View details). Then, under "Summary", what the plugin
- * described: each change before and after, the new items' facts and what stays as it is. A
- * batch's step is headed "n. <verb>".
+ * see that form or row as the agent has it (View details), on a quiet strip. Then what the plugin
+ * described, led in by an arrow line ("which adds this task", "which changes these 3 tasks",
+ * "which deletes this task"): each change before and after, the new items' facts and what stays
+ * as it is. A step that deletes or reaches outside the plugin says so under that. A batch's step
+ * is headed "n. <verb>".
  */
 export function StepDetails({ step, pluginName, client = "The agent", onLook, index }: { step: ChangeStep; pluginName: string; /** The agent asking, as the header names it. */ client?: string; onLook?: (target: string | null) => void; /** Its place in a batch (from 1). */ index?: number }) {
 	const summary = summaryOf(step);
@@ -541,32 +543,31 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 	const target = step.dialogDetails ? null : step.rowCount === 1 && shown[0]?.details ? shown[0].id : undefined;
 	const ran = (
 		<div className="space-y-2.5 text-[0.8125rem] leading-[1.45] text-muted-foreground">
-			<div className="flex min-w-0 items-start gap-3">
-			<p className="min-w-0 flex-1 break-words">
-				{step.kind === "fill" ? (
-					<>
-						<B>{client}</B> wants to fill in <B>{step.label}</B>
-						{on} in {pluginName}.
-					</>
-				) : step.fields ? (
-					<>
-						<B>{client}</B> filled in {pluginName}’s <B>{step.fields.title ?? "dialog"}</B> form{on} and wants to press <B>{step.label}</B>.
-					</>
-				) : (
-					<>
-						<B>{client}</B> wants to press <B>{step.label}</B>
-						{on} in {pluginName}.
-					</>
-				)}{" "}
-				{EFFECT_TEXT[step.effect](pluginName)}
-				{step.granted && <> Your grant for changes in {pluginName} already covers it.</>}
-			</p>
-			{target !== undefined && onLook && (
-				<Button size="xs" variant="ghost" className="-mt-0.5 h-7 shrink-0 gap-0.5 rounded-lg bg-muted pr-1.5 pl-2.5 text-[0.8125rem] font-medium text-foreground hover:bg-muted/70" aria-label={target === null ? `Look at what ${client} filled in` : `Look at what ${client} sees`} onClick={() => onLook(target)}>
-					Look
-					<ChevronRight aria-hidden className="size-3.5 text-muted-foreground" />
-				</Button>
-			)}
+			<div className="flex min-w-0 items-center gap-2.5 rounded-[10px] bg-muted py-2 pr-2 pl-3">
+				<p className="min-w-0 flex-1 break-words">
+					{step.kind === "fill" ? (
+						<>
+							<B>{client}</B> wants to fill in <B>{step.label}</B>
+							{on} in {pluginName}.
+						</>
+					) : step.fields ? (
+						<>
+							<B>{client}</B> filled in {pluginName}’s <B>{step.fields.title ?? "dialog"}</B> form{on} and wants to press <B>{step.label}</B>.
+						</>
+					) : (
+						<>
+							<B>{client}</B> wants to press <B>{step.label}</B>
+							{on} in {pluginName}.
+						</>
+					)}
+					{step.granted && <> Your grant for changes in {pluginName} already covers it.</>}
+				</p>
+				{target !== undefined && onLook && (
+					<Button size="xs" variant="outline" className="h-7 shrink-0 gap-0.5 rounded-lg bg-card pr-1.5 pl-2.5 text-[0.8125rem] font-medium text-foreground shadow-xs dark:border-foreground/20 dark:bg-foreground/10 dark:hover:bg-foreground/15" aria-label={target === null ? `Look at what ${client} filled in` : `Look at what ${client} sees`} onClick={() => onLook(target)}>
+						Look
+						<ChevronRight aria-hidden className="size-3.5 text-muted-foreground" />
+					</Button>
+				)}
 			</div>
 			{summary && step.confirm && (
 				<p className="rounded-[10px] border px-3 py-2 text-sm text-foreground">
@@ -595,52 +596,66 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 			)}
 		</div>
 	);
-	const summarized = changes.length > 0 || fresh.length > 0 || kept.length > 0;
+	// What the press leads to, as the plugin described it: the arrow line stands for the first section's heading.
+	const these = (n: number) => (n > 1 ? `these ${n} ${summary?.noun ?? "items"}` : `this ${summary?.item ?? "item"}`);
+	const tone = toneOf(step);
+	const deleting = !changes.length && !fresh.length && kept.length > 0 && (step.effect === "destructive" || tone === "danger" || tone === "remove");
+	const leads = creating ? `which adds ${these(fresh.length)}` : changes.length ? `which changes ${these(subjects.length)}` : deleting ? `which deletes ${these(kept.length)}` : undefined;
+	const lead = leads && (
+		<p className="mt-2.5 mb-2 ml-3 flex items-center gap-1.5 text-[0.8125rem] leading-tight text-muted-foreground">
+			<ArrowDown aria-hidden className={cn("size-3.5 shrink-0", TONE[tone].text)} strokeWidth={2.5} />
+			{leads}
+		</p>
+	);
+	// Only what the person should stop at: that it deletes, or reaches outside the plugin.
+	const warning = (step.effect === "destructive" || step.effect === "external") && <p className={cn("mt-2 ml-3 text-[0.8125rem] leading-[1.45]", step.effect === "destructive" ? TINT.removeText : "text-muted-foreground")}>{EFFECT_TEXT[step.effect](pluginName)}</p>;
+	const sections: ReactNode[] = [];
+	if (summary && changes.length > 0)
+		sections.push(
+			<Section key="changes" title={lead ? undefined : "What changes"} sub={many ? "The same for each" : undefined}>
+				<NowAfter changes={changes} />
+				{summary.scope && <Scope>{summary.scope}</Scope>}
+			</Section>,
+		);
+	if (fresh.length > 0)
+		sections.push(
+			<Section key="new" title={creating ? undefined : made}>
+				<div className="grid gap-2.5">
+					{fresh.map((s, i) => (
+						<SubjectCard key={i} subject={s}>
+							<NewFacts subject={s} />
+						</SubjectCard>
+					))}
+				</div>
+				{!changes.length && summary!.scope && <Scope>{summary!.scope}</Scope>}
+			</Section>,
+		);
+	if (kept.length > 0)
+		sections.push(
+			<Section key="kept" title={deleting ? undefined : "Unchanged"}>
+				{kept.length === 1 && subjects.length === 1 && !deleting ? (
+					<Facts subject={kept[0]!} />
+				) : (
+					<div className="grid gap-2.5">
+						{kept.map((s, i) => (
+							<SubjectCard key={i} subject={s}>
+								<div className="px-3 pb-2.5">
+									<Facts subject={s} />
+								</div>
+							</SubjectCard>
+						))}
+					</div>
+				)}
+			</Section>,
+		);
 	return (
 		<div>
 			{index && <h4 className="mb-2 text-sm leading-tight font-semibold text-foreground">{`${index}. ${summary?.verb ?? step.label}`}</h4>}
 			{ran}
-			{summarized && (
-				<p className="mt-[18px] mb-2.5 flex items-center gap-2.5 text-[0.8125rem] leading-tight font-medium text-muted-foreground">
-					Summary
-					<span aria-hidden className="h-px min-w-0 flex-1 bg-border" />
-				</p>
-			)}
-			{summary && changes.length > 0 && (
-				<Section title="What changes" sub={many ? `The same for each of the ${subjects.length} ${summary.noun ?? "items"}` : undefined}>
-					<NowAfter changes={changes} />
-					{summary.scope && <Scope>{summary.scope}</Scope>}
-				</Section>
-			)}
-			{fresh.length > 0 && (
-				<Section title={made}>
-					<div className="grid gap-2.5">
-						{fresh.map((s, i) => (
-							<SubjectCard key={i} subject={s}>
-								<NewFacts subject={s} />
-							</SubjectCard>
-						))}
-					</div>
-					{!changes.length && summary!.scope && <Scope>{summary!.scope}</Scope>}
-				</Section>
-			)}
-			{kept.length > 0 && (
-				<Section title="Unchanged">
-					{kept.length === 1 && subjects.length === 1 ? (
-						<Facts subject={kept[0]!} />
-					) : (
-						<div className="grid gap-2.5">
-							{kept.map((s, i) => (
-								<SubjectCard key={i} subject={s}>
-									<div className="px-3 pb-2.5">
-										<Facts subject={s} />
-									</div>
-								</SubjectCard>
-							))}
-						</div>
-					)}
-				</Section>
-			)}
+			{sections.length > 0 && lead}
+			{sections[0]}
+			{warning}
+			{sections.slice(1)}
 		</div>
 	);
 }
