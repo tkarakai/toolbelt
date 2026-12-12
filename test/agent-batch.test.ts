@@ -124,17 +124,41 @@ describe("run_batch", () => {
 		core().closeSession(s);
 	});
 
-	test("a step that fails after the answer stops the rest; what ran stays done", async () => {
+	test("steps sure to stop each other are refused before the person is asked", async () => {
+		const s = core().openSession("clashing-agent", "interactive");
+		const before = await state();
+		const batch = (steps: unknown[]) => core().call(s, "run_batch", { plugin: "errands", steps });
+		// A step on a row an earlier step deletes.
+		const gone = await batch([{ action: "remove", row: "e2" }, { action: "done", row: "e2" }, { action: "done", row: "e4" }]);
+		expect(gone.isError).toBe(true);
+		expect(gone.text).toContain("Steps 1 and 2 get in each other's way: step 1 (\"Remove\") deletes \"Pick up dry cleaning\" {id: e2} or changes it for good");
+		expect(gone.text).toContain("Nothing was asked and nothing ran.");
+		// A delete of a row an earlier step changes.
+		const stale = await batch([{ form: "details", row: "e2", values: { note: "Ticket 14" } }, { action: "done", row: "e4" }, { action: "remove", row: "e2" }]);
+		expect(stale.text).toContain("Steps 1 and 3 get in each other's way: step 3 (\"Remove\") deletes \"Pick up dry cleaning\" {id: e2} or changes it for good, and that runs only on a row exactly as the person looked at it");
+		// One field set twice, the second from an old value the first replaces.
+		const twice = await batch([{ form: "details", row: "e2", values: { note: "One" } }, { form: "details", row: "e2", values: { note: "Two" }, old_values: { note: errand(before, "e2")!.note } }]);
+		expect(twice.text).toContain("Steps 1 and 2 get in each other's way: both set Note on \"Pick up dry cleaning\" {id: e2}, and step 2's old_values for it can't hold once step 1 ran.");
+		expect(core().state().approvals.filter((x) => x.change)).toHaveLength(0);
+		expect(await state()).toEqual(before);
+		expect(world.audit().filter((x) => x.session === s.id && x.operation === "run_batch").map((x) => x.detail)).toEqual(["steps collide", "steps collide", "steps collide"]);
+		core().closeSession(s);
+	});
+
+	test("a step that fails after the answer stops the rest and names the earlier step that moved its row; what ran stays done", async () => {
 		const s = core().openSession("failing-agent", "interactive");
-		const pending = core().call(s, "run_batch", { plugin: "errands", steps: [{ action: "remove", row: "e2" }, { action: "done", row: "e2" }, { action: "done", row: "e4" }] });
+		const pending = core().call(s, "run_batch", { plugin: "errands", steps: [{ action: "done", row: "e2" }, { form: "details", row: "e2", values: { note: "Late" } }, { action: "done", row: "e4" }] });
 		const q = await asked();
-		expect(q.change).toMatchObject({ effect: "destructive", grantable: false });
 		world.agents.handle({ operation: "answer", id: q.id, allow: true, scope: "once" });
 		const r = await pending;
 		expect(r.isError).toBe(true);
 		expect(r.text).toContain("Step 2 of 3 didn't go through, so the batch stopped there (1 step done before it stay done");
+		expect(r.text).toContain('since step 1 of this batch ("Mark done") changed it');
+		expect(r.text).not.toContain("while the person was deciding");
 		expect(world.audit().find((a) => a.session === s.id && a.operation === "run_batch")).toMatchObject({ outcome: "error", detail: "a step didn't go through" });
-		const after = await state((x) => x.removed.includes("e2"));
+		const after = await state((x) => errand(x, "e2")?.done === true);
+		expect(errand(after, "e2")).toMatchObject({ done: true });
+		expect(errand(after, "e2")!.note).not.toBe("Late");
 		expect(errand(after, "e4")!.done).toBe(false);
 		core().closeSession(s);
 	});

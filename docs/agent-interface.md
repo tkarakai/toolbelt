@@ -603,9 +603,19 @@ The person allows or denies them together; there is no per-step choice.
 - **Drawers.** Steps on rows whose drawers a plugin builds only when asked (`lazyPane`) ask for
   every step's rows together (`Batch.panes`, the newest 32 per table), so preparing one step
   doesn't drop the drawer an earlier step's form is in before the steps are checked again.
-- **Several steps on one row.** After Allow a fill must still find its row by id; the row's title
-  and other cells may differ, so an earlier step of the batch that changed the same row doesn't
-  stop it. Its fields are still held to `old_values` and `expect`.
+- **Several steps on one row.** Steps may change the same row. The batch remembers the rows its
+  steps changed (`Batch.touched`); when a later step is resolved again, such a row is matched by
+  its id and may read differently (a row no step of the batch changed must still read as it did).
+  Fields are still held to `old_values` and `expect`.
+- **Steps sure to stop each other** are refused once every step is prepared, before the person is
+  asked, so nothing runs (`batchClash`; audit detail "steps collide"): a step on a row an earlier
+  step deletes (`destructive`), a `destructive` step on a row an earlier step changes (it runs
+  only on a row as the person looked at it), and a field set twice on one row where the later
+  step names its old value. The refusal names both steps and the row and says how to split them.
+- **Steps that meet in ways that can't be told ahead** are explained when they happen. When an
+  earlier step moved a later step's row out of the acting view, the refusal names that step and
+  the search or filter that now hides the row, with the view to act on it in; other refusals of a
+  step on such a row start "After step n of this batch (…) changed its row". Steps done stay done.
 - **Run in order.** After Allow each step is let go in turn and re-resolved against its screen as
   it is then, as a single call is. The first step that fails or is refused stops the rest; steps
   that ran stay done (the person can revert them in History), and the result says which ran. A

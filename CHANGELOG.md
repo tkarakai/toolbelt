@@ -7,6 +7,12 @@
 - A batch whose steps change the same item now runs all of them. A later step that filled in
   fields failed with "The screen changed while the person was deciding" whenever an earlier step
   of the same batch had changed how that item's row reads.
+- A batch whose steps are sure to stop each other is refused before you are asked, so it no longer
+  runs halfway: a change to an item an earlier step deletes, a delete of an item an earlier step
+  changes, or one field set twice. The agent is told which steps and how to split them.
+- When an earlier step of a batch moved an item out of the agent's view and a later step couldn't
+  find it, the agent is told which step did it and how to reach the item, instead of "The screen
+  changed while the person was deciding".
 - An approval for filling in fields shows the item's number on its pill before the name, and says
   which fields change ("Change Labels", "wants to change Labels on #117 Flowers") instead of the
   form's internal name.
