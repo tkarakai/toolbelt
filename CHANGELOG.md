@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Agents can no longer overwrite a change made since they read a task. Changing a row's tags (a task's Assignee, Priority or any label) needs the values the agent read (`old_values`, `toolbelt fill --old Tag=VALUE`); if the person or another agent changed one meanwhile, nothing is changed and the agent is told what it holds now. Any other field takes old values too. ToolBelt checks again just before the plugin applies the change, so two agents claiming the same task can't both get it, and changing one label no longer puts back another that changed in between.
 
 ## 0.26.1 — 2026-12-12
 - An agent's batch of changes to several tasks' fields (in OnTrack, say) runs once you allow it, instead of stopping with "the screen changed while the person was deciding" and making the agent ask for each change on its own.

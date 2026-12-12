@@ -52,6 +52,7 @@ import type { HistoryActorFilter, RowHistoryPage } from "../shared/history";
 import { fillHistory, hasHistory, historyNodes, HISTORY_PAGE, withoutRevert, nodeRecord, type RowRecords } from "./history-node";
 import { checkEvent, isRefused, offerings, screenNames, undeclared, type ScreenNames } from "../shared/actions";
 import { humanize } from "../shared/humanize";
+import { FIELD_EXPECT, sameFieldValue, type FieldExpect } from "../shared/expect";
 import { withCatalogValues } from "../shared/catalogs";
 import { fieldText, oneLine } from "./agent/serialize";
 import {
@@ -160,6 +161,11 @@ export type EventSettled = {
   outcome: "ok" | "not-handled" | "error" | "no-answer";
   error?: string;
   data?: unknown;
+  /**
+   * Not handled because the field no longer held what an agent's change was made from (`expect`):
+   * `value` is the field's value now, absent when it isn't shown anymore.
+   */
+  conflict?: { value?: unknown };
   /** What it may have changed (the change journal): absent for events that change no data. */
   change?: EventChange;
   /**
@@ -374,6 +380,8 @@ export class PluginProcess {
   private greeted = false;
   /** SDK version from the latest handshake. */
   private sdk?: string;
+  /** Capabilities the plugin's SDK said it has in the latest handshake. */
+  private pluginCapabilities = new Set<string>();
   private startupMessages: PluginMessage[] = [];
   private prepared = new Map<
     string,
@@ -918,6 +926,7 @@ export class PluginProcess {
       }
       this.greeted = true;
       this.sdk = typeof msg.sdk === "string" ? msg.sdk.slice(0, 64) : undefined;
+      this.pluginCapabilities = new Set(msg.capabilities);
       this.declare(msg.declarations);
       return;
     }
@@ -1074,6 +1083,7 @@ export class PluginProcess {
           outcome: !msg.handled ? "not-handled" : msg.error !== undefined ? "error" : "ok",
           ...(msg.error !== undefined ? { error: msg.error.slice(0, 1000) } : {}),
           ...(msg.data !== undefined ? { data: msg.data } : {}),
+          ...(!msg.handled && msg.conflict && typeof msg.conflict === "object" ? { conflict: Object.hasOwn(msg.conflict, "value") ? { value: msg.conflict.value } : {} } : {}),
           ...(msg.handled && msg.records !== undefined ? { records: this.keptRecords(msg.id, msg.records) } : {}),
         });
         break;
@@ -1198,7 +1208,7 @@ export class PluginProcess {
    * (`changeOf`). `tree`: the tree it was checked against; a field event of a `write` form (or
    * one `record` asks for: a revert's) gets its `FieldChange` from it. `done`: called once it settles.
    */
-  private sendEvent(id: string, surface: string, instance: string, name: string, payload: unknown, actor: Actor, change?: Omit<EventChange, "at">, opts: { tree?: Node; record?: boolean; done?: (e: EventSettled) => void } = {}) {
+  private sendEvent(id: string, surface: string, instance: string, name: string, payload: unknown, actor: Actor, change?: Omit<EventChange, "at">, opts: { tree?: Node; record?: boolean; done?: (e: EventSettled) => void; expect?: FieldExpect } = {}) {
     const sentAt = Date.now();
     const field = name === "field" && (change || opts.record) && opts.tree ? fieldChangeOf(opts.tree, payload) : undefined;
     const p = name === "field" && !!payload && typeof payload === "object" ? (payload as { form?: unknown; field?: unknown; rowId?: unknown; secret?: unknown }) : null;
@@ -1227,6 +1237,7 @@ export class PluginProcess {
       payload,
       origin: actor.kind,
       ...(actor.kind === "agent" ? { agent: actor.client } : {}),
+      ...(opts.expect ? { expect: opts.expect } : {}),
     };
     // A held event goes once the hold ends, unless it settled meanwhile (the process restarted).
     if (this.holds > 0) this.heldSends.push(() => record.settled || this.send(message));
@@ -1238,7 +1249,7 @@ export class PluginProcess {
   }
 
   /** Records an event's outcome once, and tells the listeners. */
-  private settle(id: string, outcome: Pick<EventSettled, "outcome" | "error" | "data" | "records">) {
+  private settle(id: string, outcome: Pick<EventSettled, "outcome" | "error" | "data" | "records" | "conflict">) {
     const event = this.events.get(id);
     if (!event || event.settled) return;
     event.settled = true;
@@ -1477,9 +1488,11 @@ export class PluginProcess {
    * An agent's event on one of its own instances of a screen (never the person's), delivered only
    * when that instance's current tree offers it. Agents never send `select` or `reorder`, actions
    * or forms declared `agent: false`, or secret fields. `approval` says how the change was allowed
-   * (the change journal records it). Returns the event's id, or why it was refused.
+   * (the change journal records it). `expect` (a `field` event): what the change was made from;
+   * refused when the instance's tree no longer shows it, and sent on for the plugin to check again
+   * when its SDK has `agent.field-expect`. Returns the event's id, or why it was refused.
    */
-  agentEvent(surface: string, instance: string, name: string, payload: unknown, actor: AgentActor, approval: "none" | "grant" | "once"): { id: string } | { refused: string } {
+  agentEvent(surface: string, instance: string, name: string, payload: unknown, actor: AgentActor, approval: "none" | "grant" | "once", expect?: FieldExpect): { id: string } | { refused: string } {
     if (instance === PERSON) return { refused: "agents act only in their own instances" };
     if (!surface.startsWith("screen:") || !this.declared(surface)) return { refused: "agents act on screens only" };
     if (this.state !== "running") return { refused: `the plugin is ${this.state}` };
@@ -1495,10 +1508,14 @@ export class PluginProcess {
       if (this.declaredForms[p.form]?.agent === false) return { refused: `form ${JSON.stringify(p.form)} isn't offered to agents` };
       if (this.declaredForms[p.form]?.fields?.[p.field]?.agent === false) return { refused: `field ${JSON.stringify(p.field)} of form ${JSON.stringify(p.form)} is the person's` };
       if (p.secret !== undefined || findSecretField(tree, p.form, p.field, p.rowId)) return { refused: "secret fields aren't offered to agents" };
+      if (expect) {
+        const spot = offerings(tree).fields.find((f) => !f.control && f.form === p.form && f.field.id === p.field && f.row === p.rowId);
+        if (!spot || !sameFieldValue(spot.field as Field, expect.value, (spot.field as Field).value, expect.keys)) return { refused: `conflict: field ${JSON.stringify(p.field)} changed since it was read` };
+      }
     }
     const id = crypto.randomUUID();
     const change = this.changeOf(name, payload, resolved.rows.map((r) => r.id));
-    this.sendEvent(id, surface, instance, name, payload, actor, change ? { ...change, approval } : undefined, { tree });
+    this.sendEvent(id, surface, instance, name, payload, actor, change ? { ...change, approval } : undefined, { tree, ...(expect && name === "field" && this.pluginCapabilities.has(FIELD_EXPECT) ? { expect } : {}) });
     return { id };
   }
 
@@ -1917,13 +1934,14 @@ export class PluginHost {
   }
 
   /** An agent's event on one of its own instances (`PluginProcess.agentEvent`). */
-  agentEvent(plugin: string, surface: string, instance: string, name: string, payload: unknown, actor: AgentActor, approval: "none" | "grant" | "once"): { id: string } | { refused: string } {
+  agentEvent(plugin: string, surface: string, instance: string, name: string, payload: unknown, actor: AgentActor, approval: "none" | "grant" | "once", expect?: FieldExpect): { id: string } | { refused: string } {
     if (typeof name !== "string" || name.length > 256 || typeof surface !== "string" || surface.length > 256 || typeof instance !== "string" || instance.length > 256)
       throw new Error("Invalid event metadata");
     validateEventPayload(payload);
+    if (expect !== undefined) validateEventPayload(expect);
     const p = this.plugins.get(plugin);
     if (!p) return { refused: "the plugin isn't installed" };
-    return p.agentEvent(surface, instance, name, payload, actor, approval);
+    return p.agentEvent(surface, instance, name, payload, actor, approval, expect);
   }
 
   /** An approval preview of an agent's event (`PluginProcess.preview`). */

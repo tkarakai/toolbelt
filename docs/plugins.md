@@ -289,6 +289,22 @@ itself. `onEvent` returns:
 Records made with `ctx.recorded` while it runs ride with a handled result (`records`; "History"
 below).
 
+**An agent's change made from a value it read** (capability `agent.field-expect`, ToolBelt 0.27.0
+or newer). An agent's `field` event may carry `expect` (`FieldExpect`): the field's whole value the
+change was made from and, for a tags field, `keys`, the tags it sets
+([agent-interface.md](agent-interface.md#old-values)). Before calling `onEvent`, the SDK renders the
+instance again (without its view applied, building only that row's `lazyPane` drawer) and finds the
+field by its form, id and row. When the field no longer holds what `expect` says (`sameFieldValue`:
+tags as sets, only `keys`' tags when given; other values as JSON with missing, `null` and `""` alike
+and text trimmed), the SDK answers not handled with `error` starting `conflict:` and `conflict: {
+value }` (the field's value now; no `value` when the field isn't shown anymore) and doesn't call
+`onEvent`. Otherwise `onEvent` gets the payload with, for a tags change whose other tags changed
+meanwhile, those other tags as they are now. Events are handled one at a time per plugin, so
+nothing the person or another agent sends lands between the check and the handler; writes from the
+plugin's own timers can. `render` must not change anything (it already runs for every instance
+whenever asked). Plugins need no code for it: a plugin on an older SDK gets the host's check
+against the tree it last sent instead.
+
 A thrown error becomes the result's `error` (handled, failed); data that isn't JSON or is too
 large becomes an error too, and the host refuses an oversized result the same way. A plugin
 without `onEvent` answers every event as not handled. View events the SDK applies are answered
@@ -1071,7 +1087,7 @@ dynamic imports. Typecheck, run behavior/fake-host/lifecycle tests, and launch t
 from an extracted temporary directory with no source checkout or ambient `node_modules`.
 The SDK's `fakeHost` (`@toolbelt/sdk/testing`) runs a plugin over an in-memory transport with
 the host's checks: `hello()`, `open(surface, instance?, view?)`, `closeInstance`, `setView`,
-`event(surface, name, payload?, { instance, origin, agent })` (resolving to the result with the
+`event(surface, name, payload?, { instance, origin, agent, expect })` (resolving to the result with the
 toasts, clipboard text and navigation tagged with it), `tree(surface, instance?)`,
 `declarations`, `rejected` (renders the host would reject, with why), `refusals` (refused view
 changes), `invalid` (messages that fail validation), `voiceStart`, `voiceAudio`, `voicePlayed`,

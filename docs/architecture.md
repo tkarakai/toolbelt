@@ -17,7 +17,7 @@ JSON-lines and do not inject browser JavaScript, HTML or React components.
 | Manager operations, update schedule and observable state | `src/bun/plugin-manager-service.ts` |
 | Seed installation and declared image assets | `src/bun/seed.ts`, `plugin-assets.ts` |
 | Plugin secrets in the login Keychain (capability `secrets`) | `src/bun/secrets.ts`, `keychain-worker.ts`, `src/ui/renderer/SecretField.tsx`, `EnvironmentEditor.tsx` |
-| Protocol, manifest/capabilities and runtime validation | `src/shared/protocol.ts`, `package.ts`, `validation.ts`, `rpc.ts` |
+| Protocol, manifest/capabilities and runtime validation | `src/shared/protocol.ts`, `package.ts`, `validation.ts`, `rpc.ts`; agents' expected field values (`agent.field-expect`) in `expect.ts` |
 | Action resolver: event payloads and the check of every person's event | `src/shared/actions.ts`, `PluginProcess.personEvent` in `src/bun/host.ts` |
 | Change journal: every change made through a plugin's screens | `src/bun/journal.ts`, `PluginProcess.changeOf` in `src/bun/host.ts` |
 | History: snapshots of plugin data in a store of pieces, restore, the History screen | `src/bun/history.ts` (when), `src/bun/history-store.ts` (the store), `src/bun/history-service.ts` (screen, restore, preview), `PackageManager.restoreData` in `src/bun/packages.ts`, `src/ui/History.tsx`, `src/shared/history.ts`, `PluginProcess.holdEvents` in `src/bun/host.ts` |

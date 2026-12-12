@@ -45,6 +45,7 @@ describe("scenario format", () => {
 		// Acting: act and fill with their flags and the view flags.
 		expect(CliAdapter.argv("run_action", { plugin: "errands", screen: "list", action: "Mark done", rows: ["e1", "e2"], view: "person", open_window: true }, true)).toEqual(["act", "errands", "list", "Mark done", "--row", "e1", "--row", "e2", "--person", "--open-window", "--json"]);
 		expect(CliAdapter.argv("fill_form", { plugin: "errands", screen: "list", form: "details", row: "e1", values: { Note: "a=b", labels: ["x", "y"] } }, false)).toEqual(["fill", "errands", "list", "details", "--set", "Note=a=b", "--set", "labels=x, y", "--row", "e1"]);
+		expect(CliAdapter.argv("fill_form", { plugin: "errands", screen: "list", row: "e1", values: { Assignee: "Ann" }, old_values: { Assignee: null } }, false)).toEqual(["fill", "errands", "list", "--set", "Assignee=Ann", "--old", "Assignee=", "--row", "e1"]);
 		expect(CliAdapter.argv("read_screen", { plugin: "errands", acting: true }, false)).toEqual(["read", "errands", "--acting"]);
 		expect(() => validateScenario({ ...base, steps: [{ call: "read_screen", approve: "once" }] })).toThrow("approve is for");
 		expect(() => validateScenario({ ...base, channels: ["mcp", "cli"], steps: [{ call: "run_action", as: "second" }] })).toThrow("as (another agent)");
@@ -58,6 +59,8 @@ describe("scenario format", () => {
 		expect(await run("act", "errands", "list")).toMatchObject({ code: 2, err: expect.stringContaining("Usage: toolbelt act") });
 		expect(await run("fill", "errands", "list", "details")).toMatchObject({ code: 2, err: expect.stringContaining("--set") });
 		expect(await run("fill", "errands", "list", "details", "--set", "novalue")).toMatchObject({ code: 2, err: expect.stringContaining("FIELD=VALUE") });
+		expect(await run("fill", "errands", "list", "details", "--set", "a=b", "--old", "novalue")).toMatchObject({ code: 2, err: expect.stringContaining("--old needs FIELD=VALUE") });
+		expect(await run("act", "errands", "list", "done", "--old", "a=b")).toMatchObject({ code: 2, err: expect.stringContaining("Unknown option") });
 		// act takes --set (a dialog's values), checked like fill's; read takes none.
 		expect(await run("act", "errands", "list", "done", "--set", "novalue")).toMatchObject({ code: 2, err: expect.stringContaining("FIELD=VALUE") });
 		expect(await run("read", "errands", "list", "--set", "a=b")).toMatchObject({ code: 2, err: expect.stringContaining("Unknown option") });

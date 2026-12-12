@@ -7,6 +7,7 @@
 import { parseRecurrence, recurrenceProblem } from "../../shared/recurrence";
 import { createHash } from "node:crypto";
 import { fieldValueFits, offerings, type FieldOffering, type Offering } from "../../shared/actions";
+import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { HUES, PREVIEW_LIMITS, type Column, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
 import { LIMITS } from "../../shared/package";
 import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark } from "../../shared/agents";
@@ -495,6 +496,38 @@ export function fillMarks(picked: PickedForm, now: number): PreviewMark[] {
 		}));
 }
 
+type TagsField = Extract<Field, { type: "tags" }>;
+/** The tag of a tags field a name means: its key, else its key or label in any case ("Priority [priority]" as a read prints it). */
+export function tagKeyOf(field: TagsField, given: string) {
+	const keyName = field.keys.some((k) => k.key === given) ? given : unbracket(given, field.keys.map((k) => k.key));
+	return field.keys.find((k) => k.key === keyName) ?? field.keys.find((k) => norm(k.key) === norm(keyName) || norm(k.label) === norm(keyName));
+}
+
+/** One tag's values in a tags value, as old_values gives them: null for none, true for a flag, one value, or a list. */
+function tagNow(key: TagsField["keys"][number], value: unknown): unknown {
+	const mine = (Array.isArray(value) ? (value as { key: string; value?: string }[]) : []).filter((t) => t.key === key.key);
+	if (!mine.length) return null;
+	if (key.flag) return true;
+	const values = mine.map((t) => t.value ?? "");
+	return values.length === 1 && !key.multiple ? values[0] : values;
+}
+
+/** Whether a tag's old value as an agent gives it (`tagNow`'s shapes, or words such as "none") is what the field holds now. */
+function sameTag(key: TagsField["keys"][number], old: unknown, value: unknown): boolean {
+	const now = (Array.isArray(value) ? (value as { key: string; value?: string }[]) : []).filter((t) => t.key === key.key);
+	const empty = old === null || old === false || (Array.isArray(old) && !old.length) || (typeof old === "string" && ["", "none", "null", "off", "false", "no"].includes(norm(old)) && !key.values?.some((v) => norm(v) === norm(old)));
+	if (empty) return !now.length;
+	if (key.flag) return now.length > 0;
+	const given = (Array.isArray(old) ? old : [old]).map((v) => (typeof v === "number" ? String(v) : v));
+	if (!given.every((v): v is string => typeof v === "string")) return false;
+	const wanted = new Set(given.map((v) => {
+		const known = pickNamed(key.values ?? [], v.trim());
+		return norm(known.length === 1 ? known[0] : v);
+	}));
+	const held = new Set(now.map((t) => norm(t.value ?? "")));
+	return wanted.size === held.size && [...wanted].every((v) => held.has(v));
+}
+
 /** A value from an agent in the shape `field` takes: options by value or label, switches from words, tags from "Key: value". */
 export function coerce(field: Field, raw: unknown): { value: unknown } | { refused: string } {
 	const name = labelled(field.label || field.id, field.id);
@@ -542,10 +575,7 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 			return hue ? { value: hue } : { refused: `${name} takes one of: ${HUES.join(", ")}.` };
 		}
 		case "tags": {
-			const keyOf = (given: string) => {
-				const keyName = field.keys.some((k) => k.key === given) ? given : unbracket(given, field.keys.map((k) => k.key));
-				return field.keys.find((k) => k.key === keyName) ?? field.keys.find((k) => norm(k.key) === norm(keyName) || norm(k.label) === norm(keyName));
-			};
+			const keyOf = (given: string) => tagKeyOf(field, given);
 			const noKey = (keyName: string) => ({ refused: `${name} has no tag ${JSON.stringify(keyName)}. Its tags: ${field.keys.map((k) => labelled(k.label, k.key)).join(", ")}.` });
 			/** A tag's value as the key knows it: exactly, in any case, or the one value starting with or containing it ("#6" for "#6 Renew passport"). */
 			const valueOf = (key: (typeof field.keys)[number], value: string): { value: string } | { refused: string } => {
@@ -637,17 +667,84 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 	}
 }
 
-export type FormInput = { form?: string; row?: string; values: Record<string, unknown> };
+/**
+ * `old`: each field's (or tag's) value as the agent read it, named as in `values`; a change is
+ * refused when its field no longer holds it. A write form's tags need it (`addOnly` ones don't).
+ */
+export type FormInput = { form?: string; row?: string; values: Record<string, unknown>; old?: Record<string, unknown> };
 export type PickedForm = {
 	form: string;
 	/** The form's title, else its id. */
 	title: string;
 	row?: { id: string; title: string };
 	dialog?: string;
-	/** One field event per value, in the order given. */
-	entries: { field: Field; label: string; value: unknown; shown: string; payload: Record<string, unknown> }[];
+	/**
+	 * One field event per value, in the order given. `expect`: what the change is made from, for the
+	 * plugin to check again (a write form's tags, and fields `old` names).
+	 */
+	entries: { field: Field; label: string; value: unknown; shown: string; payload: Record<string, unknown>; expect?: FieldExpect }[];
 	notes: string[];
 };
+
+/** A value as old_values takes it, for a refusal: as `tagNow` gives a tag's, else the value itself. */
+const oldText = (v: unknown) => JSON.stringify(v === undefined || v === "" ? null : v);
+
+/**
+ * Checks what old_values says a field held (`old`) against the acting copy, and what the change is
+ * made from (`expect`) for the plugin to check again. A write form's tags field (not `addOnly`)
+ * needs the old value of each tag it changes, or of the whole field when it's set whole: tags are
+ * merged into the field's other tags here, so the plugin must refuse them if any changed meanwhile.
+ */
+function oldValues(field: Field, raw: unknown, old: { whole?: unknown; tags?: Map<string, unknown> } | undefined, write: boolean, now: number): { expect?: FieldExpect } | Refusal {
+	const name = labelled(field.label || field.id, field.id);
+	const changed = (what: string, held: string, given: string) => ({
+		refused: `${what} is ${held} now, not ${given} as old_values says: someone changed it since you read it. Nothing was done. Read the row again and decide whether your change still makes sense.`,
+		reason: "old value differs",
+	});
+	if (old && "whole" in old) {
+		const given = old.whole;
+		let same: boolean;
+		// None: null or "" (and for tags, words such as "none").
+		if (given === null || given === "" || (field.type === "tags" && typeof given === "string" && ["none", "null"].includes(norm(given)))) same = sameFieldValue(field, null, field.value);
+		else if (field.type === "tags") {
+			const c = coerce({ ...field, value: [] }, given);
+			same = "value" in c && sameFieldValue(field, c.value, field.value);
+		} else {
+			const c = coerce(field, given);
+			const text = (v: unknown) => oneLine(fieldText({ ...field, value: v } as Field, now)).trim();
+			same = "value" in c ? sameFieldValue(field, c.value, field.value) || text(c.value) === text(field.value) : typeof given === "string" && norm(given) === norm(text(field.value));
+		}
+		if (!same) return changed(name, JSON.stringify(oneLine(fieldText(field, now)).trim()), oldText(given));
+		return { expect: { value: field.value } };
+	}
+	if (field.type !== "tags" || (!write && !old) || field.addOnly) return old?.tags ? { expect: { value: field.value } } : {};
+	// The tags this change sets: those an object names, else all of them (the field is set whole).
+	const touched = raw && typeof raw === "object" && !Array.isArray(raw) ? Object.keys(raw as Record<string, unknown>).map((k) => tagKeyOf(field, k)!).filter(Boolean) : null;
+	if (!touched) {
+		// Set whole with old values by tag ({"Labels": {"Assignee": "Ann"}}): every tag must hold what they say, a tag they leave out none.
+		if (old?.tags) {
+			for (const k of field.keys) {
+				const given = old.tags.has(k.key) ? old.tags.get(k.key) : null;
+				if (!sameTag(k, given, field.value)) return changed(`Tag ${labelled(k.label, k.key)} of ${name}`, oldText(tagNow(k, field.value)), oldText(given));
+			}
+			return { expect: { value: field.value } };
+		}
+		if (!write) return {};
+		return { refused: `${name} is set whole, so old_values needs its whole value now: ${JSON.stringify({ [field.label || field.id]: Object.fromEntries(field.keys.filter((k) => tagNow(k, field.value) !== null).map((k) => [k.label, tagNow(k, field.value)])) })}. Or set only the tags you change ({"Tag": value}), each with its old value. Nothing was done.`, reason: "old value missing" };
+	}
+	const missing = touched.filter((k) => !old?.tags?.has(k.key));
+	if (missing.length && write)
+		return {
+			refused: `Changing a tag of ${name} needs old_values with each tag's value as you read it, so a change someone made meanwhile isn't overwritten. Now: ${JSON.stringify(Object.fromEntries(missing.map((k) => [k.label, tagNow(k, field.value)])))}. Pass those as old_values if that's what you meant to change. Nothing was done.`,
+			reason: "old value missing",
+		};
+	for (const [key, given] of old?.tags ?? []) {
+		const k = field.keys.find((x) => x.key === key)!;
+		if (!touched.some((t) => t.key === key)) return { refused: `old_values names tag ${quote(k.label)} of ${name}, which values doesn't set: give old_values only for the tags you change. Nothing was done.`, reason: "old value not set" };
+		if (!sameTag(k, given, field.value)) return changed(`Tag ${labelled(k.label, k.key)} of ${name}`, oldText(tagNow(k, field.value)), oldText(given));
+	}
+	return { expect: { value: field.value, keys: touched.map((k) => k.key) } };
+}
 
 /**
  * The form and fields an agent names, by id or label ignoring case, with each value checked and
@@ -741,6 +838,26 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 		values.push([key, input.values[key], spot]);
 	}
 	for (const [id, set] of tagSets) values.push([id, set, own.find((f) => f.field.id === id)!]);
+	// What old_values says each field (or tag) held: per field id, the whole value or its tags' by tag key.
+	const olds = new Map<string, { whole?: unknown; tags?: Map<string, unknown> }>();
+	for (const [key, raw] of Object.entries(input.old ?? {})) {
+		const found = spotsFor(own, key);
+		const spot = found.fields.length === 1 ? found.fields[0] : undefined;
+		if (!spot || !values.some(([, , f]) => f === spot)) return { refused: `old_values names ${quote(key)}, which values doesn't set: give old_values only for the fields (or tags) you change. Nothing was done.`, reason: "old value not set" };
+		const old = olds.get(spot.field.id) ?? {};
+		olds.set(spot.field.id, old);
+		const field = spot.field;
+		// A tags field's old value as an object names its tags: {"Labels": {"Priority": "High"}}.
+		const byTag = found.tag ? { [key]: raw } : field.type === "tags" && raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+		if (field.type === "tags" && byTag) {
+			for (const [name, v] of Object.entries(byTag)) {
+				const k = tagKeyOf(field, name);
+				if (!k) return { refused: `old_values: ${labelled(field.label || field.id, field.id)} has no tag ${quote(name)}. Nothing was done.`, reason: "old value not set" };
+				(old.tags ??= new Map()).set(k.key, v);
+			}
+		} else old.whole = raw;
+	}
+	const write = declared.forms[chosen.form]?.effect === "write";
 	for (const [key, raw, spot] of values) {
 		const kept = personOnly(declared, chosen.form, spot.field.id);
 		if (kept) {
@@ -756,7 +873,9 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 		if ((field.type === "select" || field.type === "combobox") && typeof raw === "string" && norm(String(coerced.value)) !== norm(raw))
 			notes.push(`${quote(field.id)}: ${JSON.stringify(coerced.value)} for ${JSON.stringify(raw)}`);
 		void key;
-		entries.push({ field, label: field.label || field.id, value: coerced.value, shown, payload: { form: chosen.form, field: field.id, value: coerced.value, ...(chosen.row !== undefined ? { rowId: chosen.row } : {}) } });
+		const checked = oldValues(field, raw, olds.get(field.id), write, now);
+		if ("refused" in checked) return checked;
+		entries.push({ field, label: field.label || field.id, value: coerced.value, shown, payload: { form: chosen.form, field: field.id, value: coerced.value, ...(chosen.row !== undefined ? { rowId: chosen.row } : {}) }, ...(checked.expect ? { expect: checked.expect } : {}) });
 	}
 	const rowTitle = chosen.row !== undefined ? rowTitleIn(tree, chosen.row) : "";
 	return {

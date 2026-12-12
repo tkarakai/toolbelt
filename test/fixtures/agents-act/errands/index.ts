@@ -7,20 +7,20 @@
 // a note (an addition), Remove the errand (a removal), the bulk Mark done adds a mark nothing on
 // screen shows (unmatched), Pay declines with a reason, Add errand has no preview for its payload
 // (null), and Open map answers too late (a timeout). The drawer's Store field is the person's
-// (`fields.store.agent: false`). The fixture-only `debug` screen
+// (`fields.store.agent: false`); its Labels tags field takes agents' changes with old values. The fixture-only `debug` screen
 // shows its state as JSON for the harness's `expect.state`: how many times each event ran, the
 // errands, what was removed and paid, and the open drafts.
-import type { Node } from "../../../../src/shared/protocol";
+import type { Node, TagValue } from "../../../../src/shared/protocol";
 import { definePlugin, type View } from "../../../../src/sdk";
 
-type Errand = { id: string; title: string; store: string; done: boolean; note: string; priority: string; code: string };
+type Errand = { id: string; title: string; store: string; done: boolean; note: string; priority: string; code: string; labels: TagValue[] };
 const STORES = [
 	{ value: "hardware", label: "Hardware store" },
 	{ value: "cleaners", label: "Dry cleaners" },
 	{ value: "library", label: "Library" },
 	{ value: "bakery", label: "Bakery" },
 ];
-const errand = (id: string, title: string, store: string, done = false): Errand => ({ id, title, store, done, note: "", priority: "normal", code: "" });
+const errand = (id: string, title: string, store: string, done = false): Errand => ({ id, title, store, done, note: "", priority: "normal", code: "", labels: [] });
 let errands: Errand[] = [
 	errand("e1", "Buy light bulbs", "hardware"),
 	errand("e2", "Pick up dry cleaning", "cleaners"),
@@ -92,6 +92,7 @@ function list(view: View): Node {
 								{ type: "select", id: "priority", label: "Priority", value: e.priority, options: ["low", "normal", "high"].map((p) => ({ value: p, label: p[0].toUpperCase() + p.slice(1) })) },
 								{ type: "text", id: "code", label: "Door code", value: e.code, sensitive: true },
 								{ type: "select", id: "store", label: "Store", value: e.store, options: STORES },
+								{ type: "tags", id: "labels", label: "Labels", value: e.labels, keys: [{ key: "assignee", label: "Assignee", values: ["Ann", "Bob"], freeform: true }, { key: "area", label: "Area", values: ["Home", "Work"] }] },
 							],
 						},
 					],
@@ -122,7 +123,7 @@ function list(view: View): Node {
 /** What the harness checks: no instance ids, so two sessions' drafts read the same everywhere. */
 const state = () => ({
 	counts,
-	errands: errands.map(({ id, title, done, note, priority }) => ({ id, title, done, note, priority })),
+	errands: errands.map(({ id, title, done, note, priority, labels }) => ({ id, title, done, note, priority, ...(labels.length ? { labels } : {}) })),
 	removed,
 	paid,
 	drafts: [...drafts.values()].map((d) => d.title).sort(),

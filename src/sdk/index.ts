@@ -30,6 +30,7 @@ import {
   splitLines,
   type ActionDeclaration,
   type Declarations,
+  type Field,
   type FormDeclaration,
   type HistoryDeclaration,
   type HostMessage,
@@ -50,6 +51,8 @@ import {
 import { applyView, cleanView, resolveView, viewChange, viewProblem, type View } from "../shared/views";
 import { checkRecords, previewProblem, resultDataProblem } from "../shared/validation";
 import { summaryMarkdown } from "../shared/summary";
+import { offerings } from "../shared/actions";
+import { checkExpect, isFieldExpect, type FieldExpect } from "../shared/expect";
 import { withCatalogValues, withoutUnusedCatalogs } from "../shared/catalogs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolve, sep } from "node:path";
@@ -141,6 +144,7 @@ export class InvalidInput extends Error {
 }
 export { applyView, cleanView, resolveView, viewProblem, type View } from "../shared/views";
 export { leastUsedHue } from "../shared/hues";
+export { FIELD_EXPECT, sameFieldValue, type FieldExpect } from "../shared/expect";
 export { duration, relative } from "../shared/time";
 export {
   describeRecurrence,
@@ -502,7 +506,7 @@ export function lazyPane(build: () => Node[]): Node[] {
  * The plugin's own objects are never changed (a plugin may reuse rows across renders): what
  * changes is copied, the rest is shared.
  */
-function resolvePanes<T>(tree: T, requested: Record<string, string[]> | undefined, all: boolean): T {
+function resolvePanes<T>(tree: T, requested: Record<string, string[]> | undefined, all: boolean, only?: string): T {
   const build = (fn: () => Node[]): Node[] => {
     try {
       return fn();
@@ -517,7 +521,9 @@ function resolvePanes<T>(tree: T, requested: Record<string, string[]> | undefine
     let out: Record<string, unknown> = o;
     if (fn) {
       const { pane: _, ...rest } = o;
-      out = all ? { ...rest, pane: build(fn) } : { ...rest, lazyPane: true, ...(typeof o.id === "string" && wanted?.has(o.id) ? { pane: build(fn) } : {}) };
+      // `only`: the one row (or a row standing in for it) whose drawer is wanted, in any table.
+      const wantedHere = only !== undefined ? o.id === only || (o as { context?: unknown }).context === only : typeof o.id === "string" && !!wanted?.has(o.id);
+      out = all ? { ...rest, pane: build(fn) } : { ...rest, lazyPane: true, ...(wantedHere ? { pane: build(fn) } : {}) };
     }
     const pane = Array.isArray(out.pane) ? walk(out.pane) : out.pane;
     const children = Array.isArray(o.children) ? rows(o.children, wanted) : o.children;
@@ -548,6 +554,19 @@ function resolvePanes<T>(tree: T, requested: Record<string, string[]> | undefine
     return out ?? o;
   };
   return walk(tree) as T;
+}
+
+/**
+ * The field a `field` event names in a tree (its form, field id and drawer row), with only that
+ * row's drawer built; null when the tree doesn't show it.
+ */
+function shownField(tree: Node, payload: unknown): Field | null {
+  const p = payload as { form?: unknown; field?: unknown; rowId?: unknown } | null;
+  if (!p || typeof p !== "object" || typeof p.form !== "string" || typeof p.field !== "string") return null;
+  const row = typeof p.rowId === "string" ? p.rowId : undefined;
+  const resolved = resolvePanes(tree, undefined, false, row ?? "\0none");
+  const spot = offerings(resolved).fields.find((f) => !f.control && f.form === p.form && f.field.id === p.field && f.row === row);
+  return spot ? (spot.field as Field) : null;
 }
 
 /** Whether an instance belongs to the person or an agent. */
@@ -782,7 +801,7 @@ export function definePlugin(
     return null;
   };
 
-  const result = (id: string, outcome: { handled: boolean; error?: string; data?: unknown; records?: RecordChange[] }) =>
+  const result = (id: string, outcome: { handled: boolean; error?: string; data?: unknown; records?: RecordChange[]; conflict?: { value?: unknown } }) =>
     send({ type: "result", id, ...outcome });
   /**
    * The records collected while an event ran, checked as the host checks them (those that don't
@@ -798,6 +817,31 @@ export function definePlugin(
   };
   const message = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 1000);
 
+  /**
+   * Whether the field an agent's event changes still holds what the change was made from: a fresh
+   * render of the instance (without its view applied, so a filter doesn't hide the row) with only
+   * the event's row's drawer built. The payload to handle, its value re-based for a tags field's
+   * other tags (`checkExpect`), or the conflict to answer with.
+   */
+  const expected = async (surface: string, instance: string, state: ViewState, payload: unknown, expect: FieldExpect): Promise<{ payload: unknown } | { error: string; conflict: { value?: unknown } }> => {
+    const fn = def.render[surface];
+    if (!fn) return { payload };
+    let field: Field | null;
+    try {
+      field = shownField(await fn(ctx, resolveView(views()[surface], state, instance)), payload);
+    } catch (e) {
+      return { error: `conflict: the screen failed to render, so the change wasn't checked or made (${message(e)})`, conflict: {} };
+    }
+    if (!field) return { error: "conflict: the field isn't shown anymore", conflict: {} };
+    const value = (payload as { value?: unknown }).value;
+    const checked = checkExpect(field, expect, value, field.value);
+    if ("conflict" in checked) {
+      const now = (field as { value?: unknown }).value;
+      return { error: `conflict: ${JSON.stringify(field.label || field.id)} changed since it was read`, conflict: resultDataProblem(now) ? {} : { value: now } };
+    }
+    return { payload: checked.value === value ? payload : { ...(payload as object), value: checked.value } };
+  };
+
   /** Runs an event and answers it with its result. */
   const runEvent = async (msg: Extract<HostMessage, { type: "event" }>) => {
     const instance = typeof msg.instance === "string" ? msg.instance : PERSON;
@@ -811,6 +855,14 @@ export function definePlugin(
       return result(id, refused === null ? { handled: true } : { handled: false, error: `refused: ${refused}` });
     }
     if (!def.onEvent) return result(id, { handled: false });
+    // An agent's field change made from a value it read (`expect`): checked against the screen as
+    // it renders now, in the plugin's event order, so nothing changed by someone else is overwritten.
+    let payload = msg.payload;
+    if (msg.name === "field" && isFieldExpect(msg.expect)) {
+      const checked = await expected(msg.surface, instance, state ?? {}, msg.payload, msg.expect);
+      if ("conflict" in checked) return result(id, { handled: false, error: checked.error, conflict: checked.conflict });
+      payload = checked.payload;
+    }
     const info: EventInfo = {
       id,
       instance,
@@ -821,7 +873,7 @@ export function definePlugin(
     running = id;
     collected = [];
     try {
-      const outcome = await handling.run(id, () => def.onEvent!(msg.surface, msg.name, msg.payload, ctx, info));
+      const outcome = await handling.run(id, () => def.onEvent!(msg.surface, msg.name, payload, ctx, info));
       if (outcome === false) return result(id, { handled: false, ...takeRecords(false, msg.name) });
       const data = outcome && typeof outcome === "object" ? outcome.data : undefined;
       const problem = resultDataProblem(data);

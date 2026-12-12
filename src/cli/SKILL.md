@@ -37,7 +37,8 @@ toolbelt act <plugin> <screen> <action> --row <row>      # run an action (id or 
 toolbelt act <plugin> <screen> <action> --row a --row b  # on several rows, asked once
 toolbelt act <plugin> <screen> "New task…" --set Name="Buy milk" --set Due=2026-12-10
                                      # an action that opens a dialog: fill it and submit it
-toolbelt fill <plugin> <screen> --row "passport" --set Priority=High   # change a row's fields
+toolbelt fill <plugin> <screen> --row "passport" --set Priority=High --old Priority=Low
+                                     # change a row's fields; a tag needs its value as you read it
 toolbelt fill <plugin> <screen> --row "passport" --set Due= --set Priority=null   # clear a date, remove a tag
 toolbelt fill <plugin> <screen> <form> --set Title="Buy milk" --set Store=Bakery
 toolbelt read <plugin> <screen> --acting   # your acting copy: dialogs you opened, drafts
@@ -97,6 +98,10 @@ request was refused or failed (unknown plugin, screen, table or option, plugin n
   The person sees them together and allows or declines them all; nothing runs before they answer.
   They then run in order; one that fails stops the rest, and the steps before it stay done (say
   which ran). A step that opens a dialog with `values` fills and submits it in a copy of its own.
+- Changing a row's tags needs `--old Tag=VALUE` for each tag you set: its value when you read it
+  (`--old Tag=` for none). If someone changed it since, nothing is set and the result says what
+  it holds now: read the row again and decide; don't just retry with the new value. `--old` works
+  for any field you change; in a `batch` step it's `"old_values": {…}`.
 - A field read as "person only" is the person's to change: don't fill it; use what its note names,
   or ask the person.
 - A row the view hides is refused with the view that shows it: pass that view. Bulk actions take

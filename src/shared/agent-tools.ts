@@ -64,6 +64,13 @@ export const MCP_RESOURCE_TEMPLATES = [
 
 /** A form field's value as agents pass it. */
 const FIELD_VALUE = { anyOf: [{ type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" }, { type: "array" }, { type: "object" }] };
+/** fill_form's `old_values`: what the fields it changes held when the agent read them. */
+const OLD_VALUES = {
+	type: "object",
+	minProperties: 1,
+	additionalProperties: FIELD_VALUE,
+	description: 'Each field or tag you change, named as in values → its value as you read it (null for none): {"Assignee": null}. Needed for a row\'s tags. If one no longer holds it, nothing is changed: someone changed it since you read it.',
+};
 
 /** The `view` parameter of read_screen and show_screen. */
 const VIEW_PARAM = {
@@ -225,7 +232,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 		name: "fill_form",
 		title: "Fill in a form",
 		description:
-			"Change fields of a row (pass row), or fill an open dialog's form, as the person would type or pick them. values is {\"<field label or id>\": value}: a date as YYYY-MM-DD, an option by its label, true or false for a switch. A tag goes by its own name ({\"Priority\": \"High\"}; null removes it) and leaves the row's other tags as they are. read_screen with row lists a row's fields and what each takes. Changing a row asks the person first, as run_action does; filling a dialog doesn't, until its button is run. Values are checked before anything is sent, and a refusal says what the field takes. Only in plugins you can act in.",
+			"Change fields of a row (pass row), or fill an open dialog's form, as the person would type or pick them. values is {\"<field label or id>\": value}: a date as YYYY-MM-DD, an option by its label, true or false for a switch. A tag goes by its own name ({\"Priority\": \"High\"}; null removes it) and leaves the row's other tags as they are. Changing a row's tags needs old_values: each tag's value as you read it ({\"Priority\": \"Low\"}, null for none); give it for other fields too when someone else may change them. If a field no longer holds its old value, nothing is changed and the result says what it holds now. read_screen with row lists a row's fields and what each takes. Changing a row asks the person first, as run_action does; filling a dialog doesn't, until its button is run. Values are checked before anything is sent, and a refusal says what the field takes. Only in plugins you can act in.",
 		risk: "act",
 		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 		audits: true,
@@ -236,6 +243,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 				screen: str("Screen id; omit for the plugin's default screen."),
 				row: str("The row to change: its id, or words from its title. Omit to fill the open dialog."),
 				values: { type: "object", minProperties: 1, additionalProperties: FIELD_VALUE, description: 'Field label or id → value: text; a date as YYYY-MM-DD (or YYYY-MM-DDTHH:MM); an option by label; true or false for a switch; minutes for a duration; a tag by its name ({"Priority": "High"}, null removes it).' },
+				old_values: OLD_VALUES,
 				form: str("The form's id, when a row or dialog has several with the same fields. Usually omitted."),
 				view: { ...VIEW_PARAM, description: "Rarely needed: replace your acting copy's view first (as read_screen's view)." },
 				open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac to ask for approval if no ToolBelt screen is open (only when the person agreed)." },
@@ -274,6 +282,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 							table: str("With action: the table, when row ids repeat across tables."),
 							dialog: str("With action: the open dialog the action is in."),
 							target: str("With action: one of the action's targets."),
+							old_values: { ...OLD_VALUES, description: `Without action: ${OLD_VALUES.description}` },
 							form: str("Without action: the form's id, when a row has several with the same fields."),
 							view: { ...VIEW_PARAM, description: "Rarely needed: replace your acting copy's view first." },
 						},

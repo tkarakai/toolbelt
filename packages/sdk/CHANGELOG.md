@@ -1,7 +1,8 @@
 # SDK changelog
 
 ## Unreleased
-- `HOST_VERSION` is 0.26.0, the ToolBelt release that ships `agent.preview-summary`: plugin release tooling probes packages as it by default.
+- `HOST_VERSION` is 0.27.0, the ToolBelt release that ships `agent.field-expect` (`agent.preview-summary` shipped in 0.26.0): plugin release tooling probes packages as it by default.
+- Add `agent.field-expect`: an agent's `field` event may carry `expect` (`FieldExpect`: the value the change was made from and, for a tags field, the keys it sets). Before `onEvent`, the SDK renders the instance again (only that row's `lazyPane` drawer built) and, when the field no longer holds it, answers not handled with a `conflict: …` error and `conflict: { value }` (the value now) without calling `onEvent`. A tags change whose other tags changed meanwhile reaches `onEvent` with them as they are now. Plugins need no code. `sameFieldValue` and `FIELD_EXPECT` are exported, and the test kit's `fakeHost().event` takes `expect`.
 - Add `agent.preview-summary`: `onPreview` may return `summary` (`PreviewSummary`: a verb with icon and tone, the subjects with their number, fact chips and detail rows, the changes as set/add/remove with before and after, and a scope line; limits in `SUMMARY_LIMITS`), with or without `text`. ToolBelt draws it as the approval's headline and details. On a host without the capability the SDK sends it as light Markdown text instead, unless the plugin gave its own `text`.
 
 ## 0.18.1 — 2026-12-11
