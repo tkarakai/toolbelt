@@ -8,8 +8,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DIALOG_MARKS, fillMarks, keepDetails, placeMarks, type PickedForm } from "../src/bun/agent/act";
-import type { ApprovalDetails, ChangeRequest, PlacedMark } from "../src/shared/agents";
-import type { Field, Node, PreviewMark } from "../src/shared/protocol";
+import type { ApprovalDetails, ChangeStep, PlacedMark } from "../src/shared/agents";
+import type { Field, Node, PreviewMark, PreviewSummary } from "../src/shared/protocol";
 import { lightMarkdown, parseMarkdown } from "../src/ui/renderer/markdown";
 import { createWorld, until, type World } from "./agent-scenarios/harness";
 
@@ -135,7 +135,11 @@ describe("the core asks for a preview while it asks the person", () => {
 		await world.stop();
 	});
 	const core = () => world.agents.core;
-	const change = (p: (c: ChangeRequest) => boolean = () => true) => until(() => core().state().approvals.find((a) => a.change && p(a.change)), 5000, "the approval");
+	// The approval's one step, as `change`.
+	const change = async (p: (c: ChangeStep) => boolean = () => true) => {
+		const a = await until(() => core().state().approvals.find((a) => a.change && p(a.change.steps[0]!)), 5000, "the approval");
+		return { ...a, change: a.change!.steps[0]! };
+	};
 	const answer = (id: string, allow: boolean) => world.agents.handle({ operation: "answer", id, allow, scope: "once" });
 	const details = (id: string, target?: string) => world.agents.handle({ operation: "approvalDetails", id, ...(target ? { target } : {}) }) as ApprovalDetails | null;
 
@@ -195,7 +199,7 @@ describe("the core asks for a preview while it asks the person", () => {
 		await removing;
 		const bulk = core().call(s, "run_action", { plugin: "errands", action: "done-all", rows: ["e2", "e4"] });
 		const b = await change((c) => c.preview?.state === "ready");
-		const preview = b.change!.preview as Extract<ChangeRequest["preview"], { state: "ready" }>;
+		const preview = b.change!.preview as Extract<ChangeStep["preview"], { state: "ready" }>;
 		expect(preview.text).toBe("Marks 2 errands done:\n\n- Pick up dry cleaning\n- Order birthday cake");
 		expect(preview.unmatched).toEqual([{ kind: "change", list: "summary", item: "open", note: "Open errands", from: expect.any(String), to: expect.any(String) }]);
 		expect(b.change!.targets.map((t) => t.marks)).toEqual([1, 1]);
@@ -312,6 +316,7 @@ describe("the renderer draws marks and read-only values", () => {
 		if (g[name] === undefined) (g[name] = value), added.push(name);
 	};
 	let Render: typeof import("../src/ui/renderer/Render");
+	let Change: typeof import("../src/ui/ChangeApproval");
 	beforeAll(async () => {
 		const el = () => ({ appendChild() {}, setAttribute() {}, style: {}, dataset: {}, styleSheet: null, childNodes: [] });
 		stub("location", new URL("http://localhost/"));
@@ -323,6 +328,7 @@ describe("the renderer draws marks and read-only values", () => {
 		stub("addEventListener", () => {});
 		mock.module("electrobun/view", () => ({ Electroview: class { static defineRPC = () => ({}) } }));
 		Render = await import("../src/ui/renderer/Render");
+		Change = await import("../src/ui/ChangeApproval");
 	});
 	afterAll(() => {
 		for (const name of added) delete g[name];
@@ -390,5 +396,43 @@ describe("the renderer draws marks and read-only values", () => {
 		expect(out).not.toContain('role="heading"');
 		expect(out).toContain("the map");
 		expect(out).toMatch(/<strong[^>]*>now<\/strong>/);
+	});
+	describe("the change approval's headline and details", () => {
+		const base: ChangeStep = { kind: "run", screen: "Tasks", label: "Settle", effect: "write", targets: [{ id: "79", title: "Milk", details: true }], rowCount: 1 };
+		const summary: PreviewSummary = {
+			verb: "Settle",
+			tone: "change",
+			noun: "tasks",
+			subjects: [{ title: "Milk", ref: "#79", context: [{ label: "Workflow", text: "Ready", will: "change" }, { label: "Area", text: "Groceries" }], details: [{ title: "Notes", rows: [{ label: "Note", value: "Two litres" }] }] }],
+			changes: [{ field: "Workflow", kind: "set", from: "Ready", to: "Settled" }, { field: "Label", kind: "add", to: "Couldn't" }],
+			scope: "Stays in Groceries.",
+		};
+		const ready = (extra: Partial<PreviewSummary> = {}): ChangeStep => ({ ...base, preview: { state: "ready", summary: { ...summary, ...extra }, unmatched: [] } });
+		const text = (el: React.ReactElement) => renderToStaticMarkup(el).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+		test("a summary: the verb, the item with its number, its facts and what changes", () => {
+			const out = text(<Change.StepSummary step={ready()} pluginName="OnTrack" />);
+			for (const part of ["Settle", "Milk", "#79", "Ready", "Groceries", "Workflow", "Settled", "Couldn&#x27;t", "Stays in Groceries."]) expect(out).toContain(part);
+		});
+
+		test("several items: how many, each named", () => {
+			const out = text(<Change.StepSummary step={ready({ subjects: [{ title: "Milk", ref: "#79" }, { title: "Bread", ref: "#80" }] })} pluginName="OnTrack" />);
+			expect(out).toContain("2 tasks");
+			for (const part of ["#79", "Milk", "#80", "Bread"]) expect(out).toContain(part);
+		});
+
+		test("without a summary: what ToolBelt resolved, the plugin's prose and the confirm question", () => {
+			const step: ChangeStep = { ...base, kind: "fill", label: "Task", targets: [{ id: "79", title: "Milk", details: false }], fields: { values: [{ label: "Note", value: "Two litres" }] }, confirm: "Really?", preview: { state: "ready", text: "Sets **the note**.", unmatched: [] } };
+			const out = text(<Change.StepSummary step={step} pluginName="OnTrack" />);
+			for (const part of ["Change Task", "Milk", "Note", "Two litres", "OnTrack asks", "Really?", "OnTrack says", "the note"]) expect(out).toContain(part);
+			expect(text(<Change.StepSummary step={{ ...base, preview: { state: "describing" } }} pluginName="OnTrack" />)).toContain("OnTrack is describing this change");
+			const failed = text(<Change.StepSummary step={{ ...base, preview: { state: "unavailable", describe: "Settles a task", reason: "It changed" } }} pluginName="OnTrack" />);
+			for (const part of ["OnTrack couldn’t describe this change", "Settles a task", "It changed"]) expect(failed).toContain(part);
+		});
+
+		test("details: now and after, the item's facts and what ToolBelt checked", () => {
+			const out = text(<Change.StepDetails step={ready()} pluginName="OnTrack" />);
+			for (const part of ["Now", "After", "Ready", "Settled", "Notes", "Two litres", "What ToolBelt checked"]) expect(out).toContain(part);
+		});
 	});
 });

@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- A new dialog for approving an agent's changes: it leads with what happens, in large type (the verb, the item's name and number, its facts and what changes, such as Workflow → Settled), with the seconds left shown as a ring. Details opens beside it on the Mac, or under it on a phone, with each change's now and after, what stays as it is and what ToolBelt checked, with View details for each row. Plugins that describe their changes this way get the full layout; others show what ToolBelt resolved, as before.
+- Agents can ask for several changes at once (`run_batch`, `toolbelt batch`). You see them together, numbered in the order they run, and allow or deny all of them with one answer. Nothing runs until you allow; if one fails, the rest stop and the ones before it stay done, so you can revert them in History.
+- Allowing an agent's changes for a while now offers this session, 1 hour or today. Grants you already gave for longer keep their end.
 
 ## 0.25.0 — 2026-12-12
 - Coming back to the Mac after a while away (the screen locked or asleep, the window covered or minimized) no longer shows old toasts with Undo buttons that can no longer work: a toast lasts its few seconds by the clock, whether or not the window was showing. Live screens such as CPU graphs no longer play back fast through the time you were away; they show where things are now.

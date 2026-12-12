@@ -4,6 +4,8 @@
 // answers a client's handshake and tools/list with the same definitions while ToolBelt can't be
 // reached, so a client started before ToolBelt still has its tools once ToolBelt comes up.
 
+import { BATCH_STEPS } from "./agents";
+
 /** JSON Schema, as MCP tools declare their input. */
 export type Schema = Record<string, unknown>;
 
@@ -37,7 +39,7 @@ export const MCP_CAPABILITIES = { tools: { listChanged: false }, resources: { su
 export const MCP_INSTRUCTIONS =
 	"ToolBelt is a Mac app whose plugins show the person's tasks, software updates, processes and more as screens. You read those screens and, in plugins where the person allows it, change things on them. " +
 	"Reading: toolbelt_status lists the plugins, their screens and what needs the person now. read_screen reads a screen, one line per row; narrow it with view (a search, filters) instead of reading everything, and pass row (a row's id, or words from its title) to read one row with its details, notes, actions and forms. search_screens finds words across every screen. A read's filter counts answer \"how many\" questions. " +
-	"Changing (where toolbelt_status says you can act): run_action runs an action by its label, on a row or on the screen. An action whose label ends in …, or that a read lists with its dialog's fields, opens a dialog: pass values named as those fields to fill it and submit it in the same call. Pass text to an action that takes text. fill_form with row and values changes a row's fields. Rows go by id or by words from their title. " +
+	"Changing (where toolbelt_status says you can act): run_action runs an action by its label, on a row or on the screen. An action whose label ends in …, or that a read lists with its dialog's fields, opens a dialog: pass values named as those fields to fill it and submit it in the same call. Pass text to an action that takes text. fill_form with row and values changes a row's fields. Rows go by id or by words from their title. When the person asks for several changes in one plugin, send them together with run_batch: the person allows or declines them all at once, and they run in order. " +
 	"Changes ask the person on their ToolBelt screens and wait for the answer: make only the changes the person asked for, each once. If the person declines, say so and don't try again. When a call is refused, its message says what to pass instead: correct the call rather than repeating it. " +
 	"show_screen puts a screen or one row in front of the person when they ask to see it. read_history says what changed, when and who changed it. " +
 	"Where your access is read-only, say what the person can do in ToolBelt rather than claiming to have done it. Plugins kept from agents aren't listed.";
@@ -242,6 +244,48 @@ export const AGENT_TOOLS: AgentTool[] = [
 			required: ["plugin", "values"],
 			additionalProperties: false,
 	},
+	},
+	{
+		name: "run_batch",
+		title: "Make several changes",
+		description:
+			"Make several changes in one plugin with one approval: the person sees every change together and allows or denies them all. Use it whenever one request needs more than one change (\"add yogurt and oatmeal to the list\", \"note it, label it and settle it\"), instead of calling run_action or fill_form several times. Each step is run_action's arguments (action, with row, rows, values, text, …) or, without action, fill_form's (values, with row or form); plugin and open_window are given once. Nothing changes until the person answers; then the steps run in order, and a step that fails stops the rest (what ran stays done, and the result says which). A step can't use what an earlier one makes, such as a new row's id: give a dialog all its values instead. Only in plugins you can act in.",
+		risk: "act",
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+		audits: true,
+		params: {
+			type: "object",
+			properties: {
+				plugin: str("Plugin id."),
+				steps: {
+					type: "array",
+					minItems: 1,
+					maxItems: BATCH_STEPS,
+					description: "The changes, in the order they run.",
+					items: {
+						type: "object",
+						properties: {
+							screen: str("Screen id; omit for the plugin's default screen."),
+							action: str("Run an action: its label or id, as read_screen lists it. Omit to fill a form."),
+							row: str("The row: its id, or words from its title."),
+							rows: { type: "array", items: { type: "string" }, minItems: 1, maxItems: BULK_ROWS, description: "Several rows (with action): the action runs on each." },
+							values: { type: "object", minProperties: 1, additionalProperties: FIELD_VALUE, description: "With action: the values for the dialog it opens. Without: the fields to set, as fill_form takes them." },
+							text: str("With action: the text for an action that takes text."),
+							table: str("With action: the table, when row ids repeat across tables."),
+							dialog: str("With action: the open dialog the action is in."),
+							target: str("With action: one of the action's targets."),
+							form: str("Without action: the form's id, when a row has several with the same fields."),
+							view: { ...VIEW_PARAM, description: "Rarely needed: replace your acting copy's view first." },
+						},
+						additionalProperties: false,
+					},
+				},
+				open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac to ask for approval if no ToolBelt screen is open (only when the person agreed)." },
+				format,
+			},
+			required: ["plugin", "steps"],
+			additionalProperties: false,
+		},
 	},
 ];
 

@@ -563,8 +563,8 @@ export async function agentsRequest(request: Exclude<AgentsRequest, { operation:
  * What a pending change's target row (or, without `target`, its dialog) showed when the agent
  * asked: null once the approval isn't pending. Fetched only when the person opens View details.
  */
-export async function approvalDetails(id: string, target?: string) {
-  return (await rpc.request.agents({ operation: "approvalDetails", id, ...(target !== undefined ? { target } : {}) })) as ApprovalDetails | null;
+export async function approvalDetails(id: string, target?: string, step?: number) {
+  return (await rpc.request.agents({ operation: "approvalDetails", id, ...(target !== undefined ? { target } : {}), ...(step ? { step } : {}) })) as ApprovalDetails | null;
 }
 /** A page of agent activity, newest first: older than `before`, or newer than `after`. */
 export async function agentAudit(query: { before?: number; after?: number; limit?: number; filter?: AuditFilter }) {

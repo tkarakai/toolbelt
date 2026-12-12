@@ -41,6 +41,8 @@ toolbelt fill <plugin> <screen> --row "passport" --set Priority=High   # change 
 toolbelt fill <plugin> <screen> --row "passport" --set Due= --set Priority=null   # clear a date, remove a tag
 toolbelt fill <plugin> <screen> <form> --set Title="Buy milk" --set Store=Bakery
 toolbelt read <plugin> <screen> --acting   # your acting copy: dialogs you opened, drafts
+toolbelt batch <plugin> --steps '[{"screen":"tasks","action":"Done","row":"79"},{"row":"80","values":{"Priority":"High"}}]'
+                                     # several changes, one approval for all of them (--steps - reads stdin)
 ```
 
 Add `--json` for structured output (times also as ISO 8601). `--max-rows 0` shows only each
@@ -90,6 +92,11 @@ request was refused or failed (unknown plugin, screen, table or option, plugin n
   looked": read it again first. "Nobody can approve this": ask the person to open ToolBelt, or
   whether to pass `--open-window`. When the plugin described the change to the person, the result
   says what they were shown: use it when you tell them what happened.
+- When the person asks for several changes in one plugin, send them as one `batch`: each step
+  is `act`'s arguments (with `action`) or `fill`'s (with `values`, without `action`), at most 20.
+  The person sees them together and allows or declines them all; nothing runs before they answer.
+  They then run in order; one that fails stops the rest, and the steps before it stay done (say
+  which ran). A step that opens a dialog with `values` fills and submits it in a copy of its own.
 - A field read as "person only" is the person's to change: don't fill it; use what its note names,
   or ask the person.
 - A row the view hides is refused with the view that shows it: pass that view. Bulk actions take

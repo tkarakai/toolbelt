@@ -6,10 +6,10 @@
 export type Channel = "mcp" | "cli";
 export const CHANNELS: Channel[] = ["mcp", "cli"];
 
-export type Tool = "toolbelt_status" | "list_screens" | "read_screen" | "search_screens" | "list_plugins" | "read_history" | "show_screen" | "run_action" | "fill_form";
-export const TOOLS: Tool[] = ["toolbelt_status", "list_screens", "read_screen", "search_screens", "list_plugins", "read_history", "show_screen", "run_action", "fill_form"];
+export type Tool = "toolbelt_status" | "list_screens" | "read_screen" | "search_screens" | "list_plugins" | "read_history" | "show_screen" | "run_action" | "fill_form" | "run_batch";
+export const TOOLS: Tool[] = ["toolbelt_status", "list_screens", "read_screen", "search_screens", "list_plugins", "read_history", "show_screen", "run_action", "fill_form", "run_batch"];
 /** Tools whose changes the person approves (`approve` on their steps). */
-export const ACTING: Tool[] = ["run_action", "fill_form"];
+export const ACTING: Tool[] = ["run_action", "fill_form", "run_batch"];
 
 export type Access = "none" | "read" | "act";
 

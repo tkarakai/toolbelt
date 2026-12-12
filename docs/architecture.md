@@ -188,7 +188,7 @@ core the plugin's action and form declarations.
 **Approval previews.** `PluginHost.preview(plugin, surface, instance, name, payload, actor)` asks
 the plugin to describe an agent's event before the person is asked (an action declared
 `preview: true` that the instance's tree offers): it sends a host `preview` message and resolves
-with the plugin's `preview` answer (`text`, `marks`, `unavailable`), or `{ failed }` after
+with the plugin's `preview` answer (`text`, `summary`, `marks`, `unavailable`), or `{ failed }` after
 `PREVIEW_MS` (2 s), when the plugin stops, or when its answer fails validation (that costs only
 the preview, like an oversized result). Nothing is journaled. The SDK runs `onPreview` with
 effects ignored (`invalidate`, `badge`, `toast`, `copy`, `navigate`, `declare`, secret writes).

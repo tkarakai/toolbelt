@@ -266,6 +266,9 @@ export class CliAdapter implements ChannelAdapter {
 					...(args.open_window ? ["--open-window"] : []),
 					...json,
 				];
+			case "run_batch":
+				known(["plugin", "steps", "open_window"]);
+				return ["batch", String(args.plugin), "--steps", JSON.stringify(args.steps), ...(args.open_window ? ["--open-window"] : []), ...json];
 			case "read_screen":
 				known(["plugin", "screen", "format", "max_rows", "table", "offset", "parent", "details", "row", "view", "acting"]);
 				return [

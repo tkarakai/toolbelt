@@ -5,7 +5,7 @@ this Mac through an MCP server and the `toolbelt` command. Each agent reads its 
 screen and can search, filter and sort it in the same call without changing what the person
 sees. An agent can change the person's view (`show_screen`) when the person allows it on their
 own screens, and in plugins the person lets agents act on, it can run the actions and fill the
-forms a screen offers (`run_action`, `fill_form`), in a private copy of the screen, with the
+forms a screen offers (`run_action`, `fill_form`, several at once with `run_batch`), in a private copy of the screen, with the
 person approving changes on their own ToolBelt screens. Agents read what changed in a plugin's
 data, who changed it and what it was before (`read_history`), but can't revert or restore it.
 Agents can't change settings or manage plugins. The person turns the interface on in **Settings → Agent Access** and chooses per plugin what
@@ -26,7 +26,7 @@ in [plans/agent-interface.md](../plans/agent-interface.md) and
 | Wiring for the app and the browser preview | `src/bun/agent/index.ts`, `src/bun/index.ts`, `scripts/preview.ts` |
 | `toolbelt` CLI, stdio MCP shim, skill file | `src/cli/toolbelt.ts`, `src/cli/SKILL.md` |
 | Settings → Agent Access | `src/ui/Agents.tsx` |
-| The approval dialogs (view and change) and "Shown by" notice on the person's screens; their Allow split button and its choices; View details and the renderer's read-only mode | `src/ui/AgentPrompts.tsx`; `src/ui/components/allow-button.tsx`, `src/ui/lib/approval-choice.ts`; `ReadOnlyDetails` in `src/ui/renderer/Render.tsx`, `src/ui/renderer/read-only.tsx` |
+| The approval dialogs (view and change) and "Shown by" notice on the person's screens; their Allow split button and its choices; View details and the renderer's read-only mode | `src/ui/AgentPrompts.tsx`, `src/ui/ChangeApproval.tsx` (the change dialog, its headline, details and View details), `src/shared/summary.ts` (summaries in words); `src/ui/components/allow-button.tsx`, `src/ui/lib/approval-choice.ts`; `ReadOnlyDetails` in `src/ui/renderer/Render.tsx`, `src/ui/renderer/read-only.tsx` |
 | Views and instances (SDK, host, the person's saved view) | `src/shared/views.ts`, `src/sdk/index.ts`, `src/bun/host.ts`, `src/bun/views.ts`; see [plugins.md](plugins.md#views) |
 
 ## Access
@@ -175,19 +175,20 @@ Capabilities, in both eras: `tools` with `listChanged: false` (the tool list nev
 | `read_history` | A plugin's changes made through its screens, newest first, each with who made it, what it was, the rows it touched, how it went and its records (each row's and field's value before and after, masked); by `row`, `since` and `by` (`me`, `person`, `agents`, `anyone`), at most `limit` (see Reading history) |
 | `run_action` | Runs one action a screen offers in the session's acting copy, approved where it matters (see Acting): the outcome, how it was approved, names read, the plugin's data, toasts, navigation and clipboard text it caused, and the acting copy's changes |
 | `fill_form` | Sets fields of a form (a dialog's draft, or a form that saves as it changes) in the acting copy, one field event per value, approved as a write for forms declared `write` |
+| `run_batch` | Several `run_action` and `fill_form` steps in one plugin, with one question to the person for all of them, run in order (see Batches): each step's result, or where the batch stopped |
 
 The list is fixed and in this order (`listChanged: false`): `toolbelt_status`, `list_screens`,
 `read_screen`, `search_screens`, `show_screen`, `list_plugins`, `read_history`, `run_action`,
-`fill_form`. No tool reverts or restores. The read tools are declared
+`fill_form`, `run_batch`. No tool reverts or restores. The read tools are declared
 `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`, and `readOnlyHint: true`
 except `show_screen` (risk `view`: it changes what the person's screens show, never data).
-`run_action` is `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`,
+`run_action` and `run_batch` are `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`,
 `openWorldHint: true`; `fill_form` is `readOnlyHint: false`, `destructiveHint: false`,
 `idempotentHint: true`, `openWorldHint: false`. Clients may treat annotations as hints;
 approvals don't rely on them. The server instructions explain reading, showing, acting and
 approvals, and when to ask the person first.
 
-**Waiting for approval, both eras.** While `run_action`, `fill_form` or `show_screen` waits for the person, a
+**Waiting for approval, both eras.** While `run_action`, `fill_form`, `run_batch` or `show_screen` waits for the person, a
 request whose `_meta` has a `progressToken` gets `notifications/progress` (`progress`: seconds
 waited, `total`: the wait, `message`: "Waiting for your approval in ToolBelt") when it starts and
 every 5 s. `notifications/cancelled` naming the waiting request withdraws its approval dialog from
@@ -501,10 +502,12 @@ can't be undone.
 ```
 run_action({ plugin, screen?, action, row?, rows?, values?, table?, dialog?, target?, text?, view?, open_window?, format? })
 fill_form({ plugin, screen?, form?, values: { [field]: value }, row?, view?, open_window?, format? })
+run_batch({ plugin, steps: [run_action's or fill_form's arguments without plugin], open_window?, format? })
 ```
 
 The CLI has the same: `toolbelt read --row`, `toolbelt act --set FIELD=VALUE` for a dialog's
-values, and `toolbelt fill <plugin> <screen> [form]`.
+values, `toolbelt fill <plugin> <screen> [form]`, and `toolbelt batch <plugin> --steps JSON`
+(`--steps -` reads the list from stdin).
 
 A change takes one call where it can (`act.ts`, `core.ts`), because each call costs a small
 model seconds:
@@ -544,6 +547,33 @@ model seconds:
   words.
 - **Labels shared by two actions.** When a label names an action that takes text and one that
   opens a dialog for it ("Add update"), passing `text` picks the first.
+
+### Batches
+
+`run_batch` takes up to 20 steps (`BATCH_STEPS`) in one plugin, each `run_action`'s arguments
+(with `action`) or `fill_form`'s (with `values`, without `action`), each with its own `screen`.
+The person allows or denies them together; there is no per-step choice.
+
+- **Prepared, then asked once.** The core runs each step in turn (`runBatch` in `core.ts`) up to
+  the point where it would ask (`approveChange`), and holds it there (`Batch.plan`, tracked with an
+  `AsyncLocalStorage` step context): rows and names are resolved, kept details and previews are
+  taken, and a step that needs no approval (it changes only the acting copy) runs as it comes. A
+  step that can't be prepared refuses the whole batch before anything is asked. Then one
+  `ChangeRequest` with every step's `ChangeStep` asks the person (`effect` the worst of the steps',
+  `grantable` only when every step is a plain write). When a write grant covers every step nothing
+  is asked; a step a grant covers is marked `granted` in a batch that asks anyway.
+- **Lanes.** A step that opens a dialog and fills it (`values` on an action) runs in a lane: an
+  acting instance of its own (`agent:<session>:<screen>~<batch>-<n>`), started from the session's
+  acting view and pinned until the batch ends, so two steps' dialogs and drafts never meet.
+- **Run in order.** After Allow each step is let go in turn and re-resolved against its screen as
+  it is then, as a single call is. The first step that fails or is refused stops the rest; steps
+  that ran stay done (the person can revert them in History), and the result says which ran. A
+  denial, a timeout or a withdrawn call runs none.
+- **Rows and limits.** A step's `rows` are asked for with the rest, whatever their effect (outside
+  a batch, actions that ask every time ask per row); a step that would still ask more than once is
+  refused, to be run on its own. Each step counts toward the session's 30 acting calls a minute.
+- **Results.** "Done: all n steps ran in <Plugin>." with how they were allowed, then each step's
+  result under "Step n:"; JSON `{ outcome: "done", steps: [each step's own JSON], at, atIso }`.
 
 ### Acting instances
 
@@ -609,30 +639,41 @@ other agents' and the person's screens never show them.
 | `write` | yes | Every time |
 | `external`, `destructive` | any | Every time |
 
-- **The dialog** (`ChangeApprovalDialog` in `AgentPrompts.tsx`, under `ViewApprovalDialog`) is
-  drawn by ToolBelt on every person's screen that is open, the Mac's window and paired devices,
-  as view approvals are; plugins never draw it. It shows only what the host resolved in the
-  acting instance (`ChangeRequest` in `src/shared/agents.ts`), never text the agent supplied:
-  "<agent> wants to run “<label>”" (or "change “<form>”"), the plugin and screen, what the effect
-  means, the target rows' titles (the first 5 and a count) each with **View details**, the
-  plugin's `confirm` text, and for an action in a dialog, the dialog's title with its field labels
-  and current values (for a fill, the values it sets) and View details for the dialog. After all of
-  that comes the plugin's own description of the change, when the action declares a preview
-  (below). The footer
-  is **Deny** and one primary **Allow** button (`AllowButton`; choices, labels and answers in
-  `src/ui/lib/approval-choice.ts`):
-  - For an uncovered write it is a split button. Its chevron opens a menu: **Allow once**, then
-    under "Allow changes in <plugin> for…" the `GRANT_DURATIONS` (this session, 1 hour, today,
-    7 days, 30 days), the current choice marked with the `selected` token. Choosing only changes
-    the choice: the button's label ("Allow once", "Allow for this session", "Allow for 1 hour",
-    "Allow until midnight", "Allow for 7 days", "Allow for 30 days") and the line above the footer
-    ("<agent> will make this change. Until midnight it can also make other changes in <plugin>
-    without asking.") follow it, and pressing the button answers: `scope: "once"`, or
-    `scope: "grant"` with the duration. Every dialog starts on Allow once; no wider choice carries
-    over to the next dialog.
-  - For a call a grant never covers (`external`, `destructive`, or `confirm`) it is a plain
-    **Allow once** (destructive tone for destructive actions), with no menu and no grant line.
-  - The Allow button has the focus, so Enter allows, except for a destructive action, where
+- **The dialog** (`ChangeApprovalDialog` in `src/ui/ChangeApproval.tsx`, under
+  `ViewApprovalDialog`) is drawn by ToolBelt on every person's screen that is open, the Mac's
+  window and paired devices (a bottom sheet on a phone), as view approvals are; plugins never draw
+  it. It shows what the host resolved in the acting instance (`ChangeRequest` in
+  `src/shared/agents.ts`, one `ChangeStep` per step) and what the plugin's preview says, never text
+  the agent supplied:
+  - **The header**: "<agent> asks to change <plugin>" and a countdown ring with the seconds left.
+  - **The headline** of each step (`StepSummary`): from the plugin's structured summary when it
+    gave one (the verb with its icon and tone, the item's title large with its number, or "n
+    <noun>" and each item's line, the items' facts as chips, chips that will change ringed, what
+    changes as `Field → value` / `+ Field: value` / `− Field: value` rows, and the scope). Without
+    a summary it is what the host resolved: the action's label (or "Change <form>"), the target
+    rows' titles (the first 5 and a count), the values a fill or dialog sets, the plugin's
+    `confirm` text and the plugin's prose or "<Plugin> is describing this change…". A batch lists
+    its steps numbered, in the order they run.
+  - **Details** (the footer's toggle) opens beside the headline on a wide screen (the dialog widens
+    over 200 ms) and under it on a phone (`StepDetails`, per step): each change's Now and After,
+    the new items' facts or the unchanged ones, the plugin's prose when it gave a summary too, and
+    "What ToolBelt checked": the action and screen, what the effect means, a grant that already
+    covers the step, the target rows with **View details**, the dialog's values and the plugin's
+    `confirm` text. While Details is open the agent waits longer, as for View details (below).
+  - **The footer** is Details, **Deny** (tinted destructive) and one primary **Allow** button
+    (`AllowButton`; choices, labels and answers in `src/ui/lib/approval-choice.ts`), "Allow all n"
+    for a batch. It answers for every step at once.
+  - For an uncovered write (every step a plain write) Allow is a split button. Its chevron opens a
+    menu: **Allow once**, then under "Allow changes in <plugin> for…" the `WRITE_GRANT_DURATIONS`
+    (this session, 1 hour, today), the current choice marked with the `selected` token. Choosing
+    only changes the choice: the button's label ("Allow once", "Allow for this session", "Allow
+    for 1 hour", "Allow until midnight") and the line above the footer ("<agent> will make this
+    change. Until midnight it can also make other changes in <plugin> without asking.") follow it,
+    and pressing the button answers: `scope: "once"`, or `scope: "grant"` with the duration. Every
+    dialog starts on Allow once; no wider choice carries over to the next dialog.
+  - For a call a grant never covers (`external`, `destructive`, or `confirm` in any step) it is a
+    plain **Allow once** (solid destructive for destructive changes), with no menu and no grant line.
+  - The Allow button has the focus, so Enter allows, except for a destructive change, where
     **Deny** keeps the focus. Esc (once the menu is closed) or closing the dialog denies.
 - **View details** shows what a target's details drawer, or the dialog, showed when the agent
   asked, without asking the plugin and with no protocol change:
@@ -647,8 +688,9 @@ other agents' and the person's screens never show them.
     drawer shows (`detailsDigest`). The approval sent to renderers (`ChangeRequest`) lists
     `targets` as `{ id, title, details }` (every row, at most `BULK_ROWS`) and `dialogDetails`;
     it carries no subtrees.
-  - **Fetched on demand.** `{ operation: "approvalDetails", id, target? }` returns a target's kept
-    drawer (`ApprovalDetails`), or without `target` the dialog's, only while that approval is
+  - **Fetched on demand.** `{ operation: "approvalDetails", id, target?, step? }` returns a
+    target's kept drawer (`ApprovalDetails`), or without `target` the dialog's, of step `step`
+    (the first by default), only while that approval is
     pending; otherwise null. It goes over the same RPC the Mac window and paired devices use, so a
     phone fetches only what the person opens.
   - **Read only.** The panel draws it with the renderer's read-only mode (`ReadOnlyDetails`,
@@ -673,8 +715,9 @@ other agents' and the person's screens never show them.
   (`PluginHost.preview`, a host `preview` message) while the dialog opens. The request carries
   `preview: { state: "describing" }`, and the dialog shows "<Plugin> is describing this change…".
   The host waits at most 2 s (`PREVIEW_MS`).
-  - **An answer with text** becomes `{ state: "ready", text, unmatched }`: the dialog shows the
-    light Markdown under "<Plugin> says", and the core matches its marks against what it kept for
+  - **An answer with text or a summary** becomes `{ state: "ready", text?, summary?, unmatched }`:
+    the dialog draws the summary (`PreviewSummary`, [plugins.md](plugins.md)) as the step's
+    headline and details, or else shows the light Markdown under "<Plugin> says"; the core matches its marks against what it kept for
     View details (`placeMarks` in `act.ts`). Each target gets `marks` (its count, shown as
     "n changes" on its line), a dialog's content `dialogMarks`, and `approvalDetails` returns the
     matched marks with the snapshot (`ApprovalDetails.marks`, each with its place: a field, entry,
@@ -688,9 +731,10 @@ other agents' and the person's screens never show them.
     after the person answered is dropped. Nothing is journaled; the `change_approval` audit entry
     records `preview: "shown"` or `"unavailable"`, never the text.
   - The agent's result (and a denial or timeout) says what the person was shown: "The person was
-    shown what <Plugin> says this change does:" with the text indented, or "The person was told
-    <Plugin> couldn't describe this change (<reason>)."; JSON has `preview: { shown, text? |
-    reason? }` (null without one).
+    shown what <Plugin> says this change does:" with the summary in words (`summaryLines` in
+    `src/shared/summary.ts`: "Settle: #79 Milk", "Workflow → Settled") and the text indented, or "The person was told
+    <Plugin> couldn't describe this change (<reason>)."; JSON has `preview: { shown, text?,
+    summary? (its lines) | reason? }` (null without one).
 - **Host marks for fills:** for `fill_form` on a `write` form, the core marks each field it sets
   itself (`fillMarks`): a change from the current value's display text in the acting tree to the
   new one (option labels, not values; sensitive values masked, secret fields never). They're
@@ -766,7 +810,10 @@ too ([architecture.md](architecture.md), "Change journal": an agent's journal en
 actor with its session and mode, and the approval). Its `detail` is a fixed phrase ("row hidden by
 the view", "the person said no"), never the refusal's text: entries never contain `text`, field
 values, row titles or the plugin's `data`. Each question to the person is a `change_approval`
-entry ("Asked to make a change") with the same fields and how it was answered.
+entry ("Asked to make a change") with the same fields and how it was answered. A `run_batch` writes
+one entry for the batch ("Made several changes", with `steps`, the effect, total rows and the
+approval), one `change_approval` for its question (`steps` and the total rows, no action or form),
+and one `run_action` or `fill_form` entry per step with `step` (its place) and `steps`.
 
 `AuditLog.query` reads it back newest first, in pages. An entry's id is the byte offset of its
 line, so paging stays stable while entries are appended: `before` continues with older entries
@@ -811,7 +858,7 @@ Three layers run in `bun test` (and so in CI), without a model:
 
 | Layer | Where | What it checks |
 | --- | --- | --- |
-| Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/agent-cli-sessions.test.ts`, `test/views.test.ts`, `test/sdk.test.ts`, `test/sdk-preview.test.ts`, `test/approval-choice.test.tsx`, `test/approval-details.test.tsx`, `test/approval-previews.test.tsx` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; the CLI's session groups (stable ancestors, `TOOLBELT_SESSION`, and real Bash scripts with pipes, `$(…)` and `bash -c` sharing a draft while separate scripts keep their own); acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling; the approval dialogs' Allow button (choices, default, labels, the answer per choice, no menu for calls that always ask); View details (what's kept per target: pane, details, cells, a list item, a dialog; the cap and `cut`; the digest; fetching only while pending; the longer wait while inspecting and its limit; the destructive re-check and none for writes) and the renderer's read-only mode (no actions, composers or editable controls, masked sensitive fields, one text size for every value); approval previews (the SDK's `onPreview`, effects ignored while it runs, limits, declines, `fakeHost.preview`; the core's describing, ready and unavailable states with `describe` and reasons, the timeout, marks placed in kept details and unmatched ones, no request under a grant or in an autonomous session, the result text and audit flag; host fill marks; person-only fields in reads, `list_screens`, `fill_form` and the host; marks drawn in View details; light Markdown) |
+| Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/agent-batch.test.ts`, `test/agent-cli-sessions.test.ts`, `test/views.test.ts`, `test/sdk.test.ts`, `test/sdk-preview.test.ts`, `test/approval-choice.test.tsx`, `test/approval-details.test.tsx`, `test/approval-previews.test.tsx` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; the CLI's session groups (stable ancestors, `TOOLBELT_SESSION`, and real Bash scripts with pipes, `$(…)` and `bash -c` sharing a draft while separate scripts keep their own); acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling; the approval dialogs' Allow button (choices, default, labels, the answer per choice, no menu for calls that always ask); View details (what's kept per target: pane, details, cells, a list item, a dialog; the cap and `cut`; the digest; fetching only while pending; the longer wait while inspecting and its limit; the destructive re-check and none for writes) and the renderer's read-only mode (no actions, composers or editable controls, masked sensitive fields, one text size for every value); batches (refusals before asking, one question for every step, a denial running none, lanes for two dialogs and their release, grants covering a whole batch, a failure stopping the rest, autonomous refusal, the per-minute cost); approval previews (the SDK's `onPreview`, structured summaries and their prose fallback for older hosts, `summaryLines`, the change dialog's headline and details, effects ignored while it runs, limits, declines, `fakeHost.preview`; the core's describing, ready and unavailable states with `describe` and reasons, the timeout, marks placed in kept details and unmatched ones, no request under a grant or in an autonomous session, the result text and audit flag; host fill marks; person-only fields in reads, `list_screens`, `fill_form` and the host; marks drawn in View details; light Markdown) |
 | Scenarios | `test/agent-scenarios.test.ts`, `test/agent-scenarios/` | Life-like prompts with the tool calls an agent makes to answer them, run through every channel each lists, against real plugin processes |
 | History views | `test/history-views.test.ts` | `history` nodes filled for the window, paired devices (no Revert) and agents, masking, refills when records change, Show more paging, Revert as a host action and its refusals, the History screen's entries, `ui.history`, the preview's actor split, the naming helpers, `read_history`'s `since` and `toolbelt history`'s usage checks |
 | MCP conformance | `test/agent-mcp-conformance.test.ts` | Both eras: acting refusals and denials as `isError` results, progress and cancellation during an approval wait, progress while show_screen waits, progress while the person inspects details (increasing, with the longer total); modern `server/discover`, `_meta` checks (`-32602`, `-32022`), `resultType`, server identity and cache hints, removed methods, `subscriptions/listen` (acknowledgment, tagging, cancel), both eras on one connection, and the shim reopening modern streams; legacy version negotiation (also unsupported versions), tool input schemas compiled as JSON Schema 2020-12 in strict mode, annotations, JSON-RPC error codes (-32601, -32602, -32600, -32700), refusals as `isError` results, in-order answers, hello-less connections, resources (list, read, templates, subscribe and unsubscribe, `list_changed`) |

@@ -52,6 +52,13 @@ Usage:
                              FIELD=null clears it; a tag goes by its name (--set Priority=High)
       --row ROW              the row whose fields these are (its id, or words from its title)
       --open-window          as for act; view options and --person as for act
+  toolbelt batch <plugin> --steps JSON   Several changes with one approval: the person allows or
+                                        denies them together, then they run in order. JSON is a
+                                        list of steps, each act's arguments ({"action": "Settle",
+                                        "row": "#12"}, with "values", "text", …) or, without
+                                        "action", fill's ({"row": "#12", "values": {…}}); - reads
+                                        the list from stdin
+      --open-window          as for act
   toolbelt search <words…> [--plugin ID]  Lines mentioning every word, across all screens
   toolbelt plugins                      Installed plugins and available updates
   toolbelt history <plugin>             What changed in a plugin's data, newest first: who, what,
@@ -98,6 +105,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
 	show: ["row", "open-window", ...VIEW_FLAGS],
 	act: ["row", "set", "table", "target", "text", "dialog", "open-window", "person", ...VIEW_FLAGS],
 	fill: ["set", "row", "open-window", "person", ...VIEW_FLAGS],
+	batch: ["steps", "open-window"],
 	search: ["plugin"],
 	plugins: [],
 	history: ["row", "since", "by", "limit"],
@@ -107,7 +115,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
 };
 
 type Args = { positional: string[]; flags: Map<string, string | true>; repeated: Map<string, string[]> };
-const VALUED = ["socket", "client", "max-rows", "table", "offset", "parent", "row", "plugin", "client", "target", "text", "dialog", "set", "since", "by", "limit", ...VIEW_FLAGS];
+const VALUED = ["socket", "client", "max-rows", "table", "offset", "parent", "row", "plugin", "target", "text", "dialog", "set", "since", "by", "limit", "steps", ...VIEW_FLAGS];
 /** Flags that may be given more than once (`--filter a=x --filter b=y`). */
 const REPEATABLE = new Set(["filter", "sort", "control", "row", "set"]);
 /** Every option some command takes: a valued option followed by one of these was given no value. */
@@ -554,6 +562,22 @@ async function main() {
 			args = { plugin: rest[0], screen: rest[1], ...(rest.length > 2 ? { form: rest.slice(2).join(" ") } : {}), values, ...(typeof flags.get("row") === "string" ? { row: flags.get("row") } : {}), ...(flags.has("open-window") ? { open_window: true } : {}) };
 			if ((repeated.get("row") ?? []).length > 1) throw new UsageError("toolbelt fill takes one --row.");
 			actingView(args);
+			break;
+		}
+		case "batch": {
+			const usage = "Usage: toolbelt batch <plugin> --steps JSON (or --steps - to read it from stdin)";
+			if (rest.length !== 1) throw new UsageError(usage);
+			const given = flags.get("steps");
+			if (typeof given !== "string") throw new UsageError(usage);
+			let steps: unknown;
+			try {
+				steps = JSON.parse(given === "-" ? await Bun.stdin.text() : given);
+			} catch {
+				throw new UsageError("--steps needs a JSON list of steps. Run toolbelt help.");
+			}
+			if (!Array.isArray(steps)) throw new UsageError("--steps needs a JSON list of steps. Run toolbelt help.");
+			tool = "run_batch";
+			args = { plugin: rest[0], steps, ...(flags.has("open-window") ? { open_window: true } : {}) };
 			break;
 		}
 		case "search":

@@ -51,7 +51,7 @@ describe("MCP conformance", () => {
 			const validate = ajv.compile(tool.inputSchema);
 			expect(validate({ unexpected: true })).toBe(tool.inputSchema.additionalProperties !== false);
 			// show_screen changes only what the person's screens show; run_action and fill_form act.
-			if (tool.name === "run_action") expect(tool.annotations).toEqual({ title: tool.title, readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
+			if (tool.name === "run_action" || tool.name === "run_batch") expect(tool.annotations).toEqual({ title: tool.title, readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
 			else if (tool.name === "fill_form") expect(tool.annotations).toEqual({ title: tool.title, readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
 			else expect(tool.annotations).toEqual({ title: tool.title, readOnlyHint: tool.name !== "show_screen", destructiveHint: false, idempotentHint: true, openWorldHint: false });
 		}

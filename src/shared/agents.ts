@@ -1,6 +1,6 @@
 // The agent interface (docs/agent-interface.md): what AI agents may reach in ToolBelt, and what
 // Settings → Agent Access shows about them. Shared by the main process, the renderer and the CLI.
-import type { Dialog, PreviewMark, Row } from "./protocol";
+import type { Dialog, PreviewMark, PreviewSummary, Row } from "./protocol";
 
 /** How far agents may go with a plugin: hidden, read its screens, or also run its actions and fill its forms. */
 export const AGENT_ACCESS = ["none", "read", "act"] as const;
@@ -37,6 +37,8 @@ export const GRANT_DURATIONS = [
 ] as const;
 export type GrantDuration = (typeof GRANT_DURATIONS)[number]["id"];
 export const DEFAULT_GRANT: GrantDuration = "today";
+/** How long a change approval's Allow menu lets an agent make changes without asking: the shorter durations only. */
+export const WRITE_GRANT_DURATIONS: readonly GrantDuration[] = ["session", "hour", "today"];
 
 /** When a grant given at `at` for `duration` ends (epoch ms); null for "this session". */
 export function grantEnd(duration: GrantDuration, at: number): number | null {
@@ -153,6 +155,9 @@ export type AuditEntry = {
 	 * (`shown`), or the person was told it couldn't describe it (`unavailable`). Never its text.
 	 */
 	preview?: "shown" | "unavailable";
+	/** run_batch and its change_approval: how many steps; a step's run_action or fill_form: which one (1-based). */
+	steps?: number;
+	step?: number;
 };
 
 /**
@@ -196,6 +201,7 @@ export const OPERATION_LABELS: Record<string, string> = {
 	view_grant: "Asked to change your view",
 	run_action: "Ran an action",
 	fill_form: "Filled in a form",
+	run_batch: "Made several changes",
 	change_approval: "Asked to make a change",
 };
 
@@ -226,46 +232,64 @@ export type AgentPlugin = {
 
 /**
  * What an agent wants to change, as the host resolved it (never the agent's own words): shown in
- * the approval dialog on every person's screen.
+ * the approval dialog on every person's screen. One request is one answer: a single run_action or
+ * fill_form is one step; `run_batch` asks once for all its steps, which then run in order.
  */
 export type ChangeRequest = {
-	/** `run`: an action; `fill`: fields of a form that saves as it changes. */
-	kind: "run" | "fill";
 	plugin: string;
 	/** The plugin's name. */
 	pluginName: string;
+	/** What runs, in order (at most `BATCH_STEPS`). */
+	steps: ChangeStep[];
+	/** The most serious effect among the steps: destructive, then external, then write. */
+	effect: ActionEffect;
+	/** Whether "Allow changes in <plugin>" is offered: every step is a write that doesn't ask every time. */
+	grantable: boolean;
+};
+
+/** The most steps one `run_batch` takes. */
+export const BATCH_STEPS = 20;
+
+/** One action or form fill of a change request, as ToolBelt resolved it. */
+export type ChangeStep = {
+	/** `run`: an action; `fill`: fields of a form that saves as it changes. */
+	kind: "run" | "fill";
 	/** The screen's title. */
 	screen: string;
 	/** The action's label, or the form's title. */
 	label: string;
 	effect: ActionEffect;
-	/** The rows it acts on (every one, at most `BULK_ROWS`): the dialog lists the first 5 and a count. */
+	/** The rows it acts on (every one, at most `BULK_ROWS`). */
 	targets: ChangeTarget[];
 	rowCount: number;
 	/** The plugin's own question (`confirm`). */
 	confirm?: string;
 	/** For an action in a dialog: the dialog's title and its fields' current values. For a fill: the values it sets. */
 	fields?: { title?: string; values: { label: string; value: string }[] };
-	/** Whether "Allow changes in <plugin>" is offered: a write that no grant covers and that doesn't ask every time. */
-	grantable: boolean;
 	/** For an action in a dialog: whether the dialog's content was kept for View details. */
 	dialogDetails?: boolean;
 	/** How many marks point into the dialog's kept content. */
 	dialogMarks?: number;
 	/** The plugin's description of the change, for an action declared `preview: true`. */
 	preview?: ChangePreview;
+	/** A write the agent's grant for changes in the plugin already covers: it runs with the others. */
+	granted?: boolean;
 };
+
+/** The order of effects by how much they ask of the person: the request's `effect` is the highest. */
+const EFFECT_RANK: Record<ActionEffect, number> = { view: 0, write: 1, external: 2, destructive: 3 };
+export const worstEffect = (effects: ActionEffect[]): ActionEffect => effects.reduce<ActionEffect>((a, b) => (EFFECT_RANK[b] > EFFECT_RANK[a] ? b : a), "view");
 
 /**
  * An approval preview, as the dialog shows it: the plugin is `describing` (at most 2 s), its
- * light Markdown prose with the marks that matched nothing on screen but say something
- * (`unmatched`), or `unavailable`: it couldn't describe this change (no answer in time, an error,
- * no handler, or it declined), with the action's declared `describe` and the plugin's `reason`
- * where there are.
+ * light Markdown prose and structured summary (the dialog's headline when there is one) with the
+ * marks that matched nothing on screen but say something (`unmatched`), or `unavailable`: it
+ * couldn't describe this change (no answer in time, an error, no handler, or it declined), with
+ * the action's declared `describe` and the plugin's `reason` where there are.
  */
 export type ChangePreview =
 	| { state: "describing" }
-	| { state: "ready"; text: string; unmatched: PreviewMark[] }
+	| { state: "ready"; text?: string; summary?: PreviewSummary; unmatched: PreviewMark[] }
 	| { state: "unavailable"; describe?: string; reason?: string };
 
 /**
@@ -359,10 +383,11 @@ export type AgentsRequest =
 	 */
 	| { operation: "answer"; id: string; allow: boolean; duration?: GrantDuration; scope?: "once" | "grant" }
 	/**
-	 * View details: what a change's target row (`target`, its id), or without one its dialog, showed
-	 * when the agent asked. Answers null once the approval isn't pending, or for what wasn't kept.
+	 * View details: what a change step's (`step`, default the first) target row (`target`, its id),
+	 * or without one its dialog, showed when the agent asked. Answers null once the approval isn't
+	 * pending, or for what wasn't kept.
 	 */
-	| { operation: "approvalDetails"; id: string; target?: string }
+	| { operation: "approvalDetails"; id: string; step?: number; target?: string }
 	/** The person has a change's details open: the agent waits longer for the answer (`INSPECT_MS` at most). */
 	| { operation: "inspecting"; id: string }
 	| { operation: "revokeGrant"; client: string }

@@ -144,6 +144,48 @@ export type PreviewMark = {
 };
 
 /**
+ * An approval preview's summary's limits: items it names (`subjects`), chips per item, changes,
+ * detail groups per item and rows per group, characters of a short text (a verb, a title, a
+ * chip, a field, a value), and of a long value (`long: true`, light Markdown).
+ */
+export const SUMMARY_LIMITS = { subjects: 50, chips: 16, changes: 40, groups: 8, rows: 24, text: 200, long: 4000 } as const;
+
+/**
+ * A short fact on a chip (capability-free, part of an approval preview's summary): `text`, an
+ * optional muted `label` before it ("Child of", "Due"), a lucide `icon` and a `color`. `will`
+ * marks a fact the change alters: it `change`s, is `add`ed or is `remove`d.
+ */
+export type SummaryChip = { text: string; label?: string; icon?: string; color?: Tone | Hue; will?: "change" | "add" | "remove" };
+
+/**
+ * One change, as the person reads it: `field` ("Workflow", "Label", "Child of"), whether a value
+ * is set, added or removed (`kind`), the value after (`to`) or the one removed, and the value
+ * before (`from`, shown in the details only). `long`: `to` and `from` are light Markdown (a
+ * description), shown in a block.
+ */
+export type SummaryChange = { field: string; kind: "set" | "add" | "remove"; to?: string; from?: string; icon?: string; color?: Tone | Hue; long?: boolean };
+
+/** A titled group of an item's facts in the details: `rows` of a `label` (optional) and a `value`. */
+export type SummaryGroup = { title?: string; rows: { label?: string; value: string; long?: boolean }[] };
+
+/**
+ * An item the change acts on (a task) or makes (`new`): its `title`, its own number as the
+ * person knows it (`ref`, "#12"), its facts on chips (`context`: status, due date, labels,
+ * relations, whether they change or not) and, for the details, its other facts in `details`
+ * (for a `new` item, everything it will have).
+ */
+export type SummarySubject = { title: string; ref?: string; new?: boolean; context?: SummaryChip[]; details?: SummaryGroup[] };
+
+/**
+ * An approval preview's structured summary (`PreviewAnswer.summary`): what the change does, as
+ * the approval's headline: a `verb` ("Settle", "Add a label"), its `icon` and `tone`, the items
+ * it acts on or makes, and its `changes`, which apply to every subject. `scope`: a sentence on how
+ * far the change reaches ("Changes the rule of every occurrence"). ToolBelt draws it on its own
+ * screens; hosts without it show the preview's `text`.
+ */
+export type PreviewSummary = { verb: string; icon?: string; tone?: "add" | "change" | "remove" | "danger"; /** What several subjects are called ("tasks"): the headline reads "2 tasks". */ noun?: string; subjects: SummarySubject[]; changes: SummaryChange[]; scope?: string };
+
+/**
  * Per-record history's limits: records per result, characters in `row` and `field`, characters
  * of `from` and `to` (longer text is cut with …), and bytes of a `revert` payload's JSON.
  */
@@ -1405,10 +1447,11 @@ export type PluginMessage =
 	| { type: "result"; id: string; handled: boolean; error?: string; data?: unknown; records?: RecordChange[] }
 	/**
 	 * The answer to a host `preview`: light Markdown prose (`text`, at most `PREVIEW_LIMITS.text`
-	 * characters) and `marks` (at most `PREVIEW_LIMITS.marks`), or `unavailable` with a reason, or
-	 * neither: no preview for this payload.
+	 * characters), a structured `summary` (`SUMMARY_LIMITS`) and `marks` (at most
+	 * `PREVIEW_LIMITS.marks`), or `unavailable` with a reason, or none of them: no preview for this
+	 * payload. Hosts without summaries ignore `summary` and show `text`.
 	 */
-	| { type: "preview"; id: string; text?: string; marks?: PreviewMark[]; unavailable?: string }
+	| { type: "preview"; id: string; text?: string; summary?: PreviewSummary; marks?: PreviewMark[]; unavailable?: string }
 	| { type: "badge"; value: number | string | null }
 	/**
 	 * Everything the plugin has for the person right now (`Line`, capability `ui.lines`); each
