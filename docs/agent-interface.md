@@ -22,6 +22,7 @@ in [plans/agent-interface.md](../plans/agent-interface.md) and
 | Acting: which action, form and values an agent names, a dialog's values, changes between renders, what an approval keeps for View details | `src/bun/agent/act.ts` (over `offerings` in `src/shared/actions.ts`) |
 | Trees as text and JSON, redaction, paging | `src/bun/agent/serialize.ts` |
 | MCP over the agent socket | `src/bun/agent/mcp.ts`, `server.ts` |
+| The tools as clients see them (names, descriptions, input schemas, annotations), server instructions and screen template, shared by the server and the stdio shim | `src/shared/agent-tools.ts` |
 | Wiring for the app and the browser preview | `src/bun/agent/index.ts`, `src/bun/index.ts`, `scripts/preview.ts` |
 | `toolbelt` CLI, stdio MCP shim, skill file | `src/cli/toolbelt.ts`, `src/cli/SKILL.md` |
 | Settings → Agent Access | `src/ui/Agents.tsx` |
@@ -81,17 +82,22 @@ session, and separate terminals and scripts don't merge. When the process table 
 (`ps`) or the walk reaches launchd, it falls back to `ppid:<parent process id>`.
 
 `toolbelt mcp` is the stdio shim MCP clients start. It writes the hello and then pipes stdin and
-stdout to the socket, with `--autonomous` setting the session's mode and `--client NAME` naming the
-session (the hello's `name`): MCP `clientInfo` then doesn't rename it, so a plugin that starts an
-agent itself, like an in-app chat, shows up as "Agent · Claude Code" in grants and the audit log.
+stdout to the socket, with `--autonomous` setting the session's mode and `--client NAME` (or
+`TOOLBELT_CLIENT`) naming the session (the hello's `name`): MCP `clientInfo` then doesn't rename it,
+so a plugin that starts an agent itself, like an in-app chat, shows up as "Agent · Claude Code" in
+grants and the audit log.
 Plugins get the command for this ToolBelt in `TOOLBELT_AGENT_COMMAND` (a JSON array,
 `[bun, cli, "--socket", path]`; the SDK's `agentCommand()`), so they don't depend on the person's
-PATH or reach another build or profile. It exits with code 1 if
-the socket can't be reached at start. When the socket goes away later (a ToolBelt update or
-restart, agents turned off), the shim stays up so the client doesn't mark the server failed: it
-answers requests with JSON-RPC error `-32000` (`data.reason: "unreachable"`, saying ToolBelt
-is restarting or off), reconnects with backoff from 250 ms to 5 s and right away when a request
-arrives, replays the client's `initialize` (its reply swallowed), `notifications/initialized`
+PATH or reach another build or profile. The shim stays up whenever the socket can't be reached,
+so a client never marks the server failed for the rest of its session: at start (ToolBelt quit,
+agents off; it says so on stderr) and when the socket goes away later (a ToolBelt update or
+restart, agents turned off). Meanwhile it answers what doesn't depend on ToolBelt's state itself,
+from `src/shared/agent-tools.ts`: `initialize`, `server/discover` (modern results carry
+`resultType` and `serverInfo`), `tools/list`, `prompts/list`, `resources/templates/list` and an
+empty `resources/list`. Every other request gets JSON-RPC error `-32000` (`data.reason:
+"unreachable"`, saying ToolBelt is restarting or off and naming the socket). It reconnects with
+backoff from 250 ms to 5 s and right away when a request arrives (the retry and a request share
+one attempt), replays the client's `initialize` (its reply swallowed), `notifications/initialized`
 and resource subscriptions on the new session, and sends the client
 `notifications/resources/list_changed`. A modern client (MCP 2026-07-28) has no handshake to
 replay: the shim sends its open `subscriptions/listen` streams again with their own ids, swallows
@@ -105,9 +111,15 @@ its text, or with `--json` ask for `format: "json"` and print the structured con
 `--text`, `--dialog` and `--open-window`; `fill <plugin> <screen> <form>` takes `--set
 FIELD=VALUE` (repeatable), `--row` and `--open-window`; both take the view flags (`--search`,
 `--filter`, `--sort`, `--control`) or `--person`, which replace the acting copy's view first.
-`read --acting` reads the acting copy. Each command
-accepts only its own options; an unknown option, a missing value or a wrong number is a usage
-error. Exit codes: 1 when the socket can't be reached, 2 when the call was refused or failed or
+`read --acting` reads the acting copy. `--set` takes text; the same field given again sends
+its values as a list (several values of a tag or options field). Each command
+accepts only its own options; an unknown option, a missing value (a valued option followed by
+another option, as in `--row --json`), a switch given a value other than true or false
+(`--details=false` turns it off) or a wrong number is a usage error. `--client NAME` (or
+`TOOLBELT_CLIENT`) names a command's session (the hello's `name`) instead of `toolbelt-cli`, so an
+agent's grants for a while are its own rather than every CLI user's. While a call waits for the
+person, the CLI prints `Waiting for the person to answer in ToolBelt (up to N s)…` once on stderr
+(from the call's progress notifications). Exit codes: 1 when the socket can't be reached, 2 when the call was refused or failed or
 the command line is wrong. `toolbelt skill` prints `SKILL.md`.
 
 The app bundles the CLI as `Contents/Resources/app/cli/toolbelt.js` (`bun run cli`, copied by
@@ -525,8 +537,11 @@ model seconds:
   given field (an open dialog's first; with `row`, that row's). A tag's name works as a field
   name: `{"Priority": "High"}` sets that tag in the row's tags field.
 - **Tags merge.** A tags field given an object sets those tags and keeps the others
-  (`{"Priority": "High"}`; `null` or `false` removes one). A list or `Key: value` text still
-  replaces the field's tags. Values match by their closest name.
+  (`{"Priority": "High"}`; `null`, `false`, `""` or the text `null` removes one). A list or `Key:
+  value` text still replaces the field's tags. Values match by their closest name.
+- **Clearing.** A date given `null`, `""`, `none` or `null` as text is cleared as the person's clear
+  button does it (an empty value); a duration or repeat rule that names its "none" takes the same
+  words.
 - **Labels shared by two actions.** When a label names an action that takes text and one that
   opens a dialog for it ("Add update"), passing `text` picks the first.
 

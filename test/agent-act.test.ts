@@ -128,10 +128,19 @@ describe("which form and values", () => {
 		expect(coerce(set, { Area: "work" })).toEqual({ value: [{ key: "flag" }, { key: "area", value: "Work" }] });
 		expect(coerce(set, { Flagged: false })).toEqual({ value: [{ key: "area", value: "Home" }] });
 		expect(coerce(set, { area: null })).toEqual({ value: [{ key: "flag" }] });
+		// From the command line every value is text: "null" removes a tag as null does.
+		expect(coerce(set, { area: "null" })).toEqual({ value: [{ key: "flag" }] });
 		expect(coerce(set, ["Area: Work"])).toEqual({ value: [{ key: "area", value: "Work" }] });
 		expect(coerce({ type: "duration", id: "d", label: "D", value: null, none: "Never" }, "90")).toEqual({ value: 90 });
 		expect(coerce({ type: "duration", id: "d", label: "D", value: null, none: "Never" }, "none")).toEqual({ value: null });
 		expect(coerce({ type: "switch", id: "s", label: "S", value: false }, "maybe")).toMatchObject({ refused: expect.any(String) });
+		// A date clears as the person's clear button does it, with an empty value.
+		const due: Field = { type: "datetime", id: "due", label: "Due", value: "2026-12-20" };
+		expect(coerce(due, null)).toEqual({ value: "" });
+		expect(coerce(due, "none")).toEqual({ value: "" });
+		expect(coerce(due, "")).toEqual({ value: "" });
+		expect(coerce(due, "2026-12-24")).toEqual({ value: "2026-12-24" });
+		expect(coerce(due, 20261224)).toMatchObject({ refused: expect.stringContaining("Due") });
 		// A repeat rule: typed, as an object, or none when the field names it.
 		const repeat: Field = { type: "recurrence", id: "r", label: "Repeats", value: null, none: "Doesn't repeat" };
 		expect(coerce(repeat, "every 2nd tue")).toEqual({ value: { freq: "monthly", interval: 1, byDay: [{ day: "tu", nth: 2 }] } });

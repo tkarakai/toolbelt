@@ -45,6 +45,9 @@ import type { HistoryEntry, HistoryRecord } from "../../shared/history";
 import { labelled, NameRefusal, resolveNames, type NamedView, type ViewNames } from "./names";
 import { cellText, changeText, effectNote, findRow, maskSecrets, oneLine, recordWho, redact, rowText, searchText, stem, treeJson, treeText, when, type Declared, type Hidden, type SearchHit } from "./serialize";
 import { offerings } from "../../shared/actions";
+import { AGENT_TOOLS, BULK_ROWS, HISTORY_BY, type AgentTool } from "../../shared/agent-tools";
+
+export { BULK_ROWS };
 
 /** The parts of PluginHost the agent interface uses. Instances default to the person's. */
 export type AgentHost = {
@@ -157,8 +160,6 @@ export type HistoryReads = {
 	agentEntries(plugin: string, q: { row?: string; since?: number; by?: (actor: HistoryEntry["actor"]) => boolean; limit?: number }): { entries: (HistoryEntry & { changes: HistoryRecord[] })[]; more: boolean };
 };
 
-/** Whose changes `read_history` reads. */
-const HISTORY_BY = ["anyone", "me", "person", "agents"] as const;
 const SINCE_UNITS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 7 * 86_400_000 };
 /** `read_history`'s `since`: an ISO 8601 date or time, a span back from now ("90m", "24h", "7d", "2w"), or epoch ms (a number, or 10 digits or more). */
 export function parseSince(v: unknown, now: number): number | undefined {
@@ -181,8 +182,6 @@ export type CallHooks = { progress?(message: string, progress: number, total: nu
 export const ACTIONS_PER_MINUTE = 30;
 /** A search result's size limit in characters: enough for a dozen hits, small enough to read in a second or two. */
 export const SEARCH_BUDGET = 6000;
-/** Rows a bulk action may name, at most. */
-export const BULK_ROWS = 200;
 /** How long a change's approval may wait in all while the person inspects its details (ms). */
 export const INSPECT_MS = 5 * 60_000;
 /** How long after the renderer's last `inspecting` signal the person counts as inspecting (ms). */
@@ -221,8 +220,6 @@ function previewText(plugin: string, shown: { text?: string; reason?: string }):
 /** How long the host waits for a plugin's result, in seconds. */
 const NO_ANSWER_S = LIMITS.resultMs / 1000;
 
-/** JSON Schema, as MCP tools declare their input. */
-type Schema = Record<string, unknown>;
 /**
  * An operation's result. `data` is the same information as structured data: it is returned (as MCP
  * `structuredContent`, and as the text) only when the caller asks for `format: "json"`. `kind`
@@ -230,17 +227,8 @@ type Schema = Record<string, unknown>;
  * now) or another error.
  */
 export type CallResult = { text: string; data?: unknown; isError?: boolean; kind?: "refused" | "invalid" | "unavailable" | "error" };
-export type Operation = {
-	name: string;
-	title: string;
-	description: string;
-	/** `read` changes nothing; `view` changes only what the person's screens show; `act` runs plugin events. */
-	risk: "read" | "view" | "act";
-	/** MCP tool annotations, when they aren't a read's. */
-	annotations?: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
-	params: Schema;
-	/** The operation writes its own audit entry (acting: one entry with what was asked and how it was allowed). */
-	audits?: boolean;
+/** An agent tool (its definition is shared with the stdio shim) and what it does. */
+export type Operation = AgentTool & {
 	run(session: AgentSession, params: Record<string, unknown>, hooks?: CallHooks): Promise<CallResult>;
 };
 
@@ -499,28 +487,6 @@ function viewInput(state: ViewState): Exclude<ViewInput, "person"> {
 		...(state.controls && Object.keys(state.controls).length ? { controls: state.controls } : {}),
 	};
 }
-
-/** A form field's value as agents pass it. */
-const FIELD_VALUE = { anyOf: [{ type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" }, { type: "array" }, { type: "object" }] };
-
-/** The `view` parameter of read_screen and show_screen. */
-const VIEW_PARAM = {
-	description:
-		'Your own search, filters and sort for this read: {"search": "words", "filters": {"<filter>": ["<option>", …]}, "sort": {"<table>": "<column>" or "-<column>"}, "controls": {"<control>": "<value>"}}. Filters, options and columns go by the labels or ids a read shows, in any case. Parts left out keep the screen\'s defaults; an empty filter list means all its options, hidden ones included. "person" reads what the person\'s screens show now.',
-	anyOf: [
-		{ type: "string", enum: ["person"] },
-		{
-			type: "object",
-			properties: {
-				search: { type: "string" },
-				filters: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } },
-				sort: { type: "object", additionalProperties: { type: ["string", "null"] } },
-				controls: { type: "object", additionalProperties: { type: "string" } },
-			},
-			additionalProperties: false,
-		},
-	],
-};
 
 /** Action ids, their labels and form ids a tree uses (offered now or not). */
 function usedIds(tree: unknown, out = { actions: new Set<string>(), forms: new Set<string>(), labels: new Map<string, string>() }) {
@@ -2322,7 +2288,7 @@ export class AgentCore {
 		const outcomeText = (e: (typeof entries)[number]) => (e.outcome === "ok" ? "done" : e.outcome === "error" ? `failed${e.error ? `: ${oneLine(e.error)}` : ""}` : e.outcome === "no-answer" ? "no answer from the plugin" : "not handled");
 		const lines = [
 			`# ${p.name} history (plugin "${p.id}")${filters.length ? `: ${filters.join(", ")}` : ""}`,
-			entries.length ? `${entries.length} change${entries.length === 1 ? "" : "s"}, newest first${read.more ? `; older ones follow: pass a later since or a higher limit (at most 100)` : ""}. Changes the plugin made on its own aren't recorded.` : `No changes${filters.length ? " match" : " recorded yet"}. Changes the plugin made on its own aren't recorded.`,
+			entries.length ? `${entries.length} change${entries.length === 1 ? "" : "s"}, newest first${read.more ? `; older ones aren't listed: pass a higher limit (at most 100), or narrow it with row or by` : ""}. Changes the plugin made on its own aren't recorded.` : `No changes${filters.length ? " match" : " recorded yet"}. Changes the plugin made on its own aren't recorded.`,
 			...entries.flatMap((e) => [
 				"",
 				`- ${when(e.at, now)} · ${recordWho(e.by)}${e.you ? " (you)" : ""} · ${whatText(e)}${e.effect !== "write" ? ` (${e.effect})` : ""}${e.rows.length ? ` · ${e.rows.length > 5 ? `${e.rows.slice(0, 5).map((id) => rowName(e, id)).join(", ")} and ${e.rows.length - 5} more` : e.rows.map((id) => rowName(e, id)).join(", ")}` : ""} · ${outcomeText(e)}  {change: ${e.seq}}`,
@@ -2338,18 +2304,15 @@ export class AgentCore {
 
 	// ── the registry of agent operations ──────────────────────────────────
 	private defineOperations(): Operation[] {
-		const str = (description: string) => ({ type: "string", description });
-		const int = (description: string) => ({ type: "integer", minimum: 0, description });
-		const format = { type: "string", enum: ["text", "json"], description: "text (default), or json for the same as structured data." };
 		const access = this;
+		const tool = (name: string) => {
+			const t = AGENT_TOOLS.find((d) => d.name === name);
+			if (!t) throw new Error(`No agent tool ${name}`);
+			return t;
+		};
 		return [
 			{
-				name: "toolbelt_status",
-				title: "ToolBelt status",
-				description:
-					"Start here. The plugins you can read and whether you can act in them, each with its screens, badge and any update, and the lines: what each plugin says needs the person now (late, soon, waiting), with the row to read or act on. A badge is a plugin's attention signal, not a count of its rows: read the screen for counts.",
-				risk: "read",
-				params: { type: "object", properties: { format }, additionalProperties: false },
+				...tool("toolbelt_status"),
 				run: async () => {
 					const app = this.o.app();
 					const update = this.o.appUpdate?.();
@@ -2378,12 +2341,7 @@ export class AgentCore {
 				},
 			},
 			{
-				name: "list_screens",
-				title: "List screens",
-				description:
-					"Every screen you can read, as plugin and screen ids, with its search, filters and controls, and for plugins you can act in, what their actions do. read_screen shows the same filters with counts, so this is rarely needed.",
-				risk: "read",
-				params: { type: "object", properties: { plugin: str("Only this plugin's screens (plugin id)."), format }, additionalProperties: false },
+				...tool("list_screens"),
 				run: async (_s, params) => {
 					const only = params.plugin !== undefined ? access.plugin(params.plugin).id : undefined;
 					const acting = new Set(this.visible("act").map((p) => p.id));
@@ -2404,29 +2362,7 @@ export class AgentCore {
 				},
 			},
 			{
-				name: "read_screen",
-				title: "Read a screen",
-				description:
-					"Read one screen: its filters with counts, and its tables as one line per row with each row's id. Narrow it with view (search, filters) instead of reading everything. Pass row to read just one row: its details, notes and history, and where you can act, the actions it allows and its forms' fields. details: true gives every listed row's details, which is long: use it with a view that leaves few rows. It reads your own copy of the screen and never changes what the person sees. Long tables are paged.",
-				risk: "read",
-				params: {
-					type: "object",
-					properties: {
-						plugin: str("Plugin id, from toolbelt_status."),
-						screen: str("Screen id; omit for the plugin's default screen."),
-						format: { type: "string", enum: ["text", "json"], description: "text (default) is compact; json is the plugin's UI tree." },
-						max_rows: int("Rows per table (default 50); 0 gives only the filters, counts and columns."),
-						table: str("The table that offset pages."),
-						offset: int("First row of table to return."),
-						parent: str("A row id: page that row's child rows with offset."),
-						row: str("Read only this row: its id, or words from its title. Gives its details, notes and history, its actions and its forms' fields."),
-						details: { type: "boolean", description: "Include every listed row's details (default false). Long: narrow with a view first, or use row for one." },
-						view: VIEW_PARAM,
-						acting: { type: "boolean", description: "Read your acting copy instead: the one run_action and fill_form act in, with any dialog you opened." },
-					},
-					required: ["plugin"],
-					additionalProperties: false,
-				},
+				...tool("read_screen"),
 				run: async (session, params) => {
 					const r = await this.readScreen(params.plugin, params.screen, {
 						acting: params.acting === true ? session : undefined,
@@ -2457,17 +2393,7 @@ export class AgentCore {
 				},
 			},
 			{
-				name: "search_screens",
-				title: "Search all screens",
-				description:
-					"Find the lines that mention every word of a query, across all screens (tasks, updates, notes, settings) or one plugin's. Returns each hit with its plugin, screen and row id; read_screen with row gives the rest. With no exact hit it returns the closest lines. Rows a screen hides by default (such as archived ones) aren't searched: the result says which, and how to read them.",
-				risk: "read",
-				params: {
-					type: "object",
-					properties: { query: str("Words to look for (case-insensitive, all must appear on the line)."), plugin: str("Only this plugin."), format },
-					required: ["query"],
-					additionalProperties: false,
-				},
+				...tool("search_screens"),
 				run: async (_s, params) => {
 					const words = String(params.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
 					if (!words.length) throw new AgentRefusal("Give a query.");
@@ -2546,33 +2472,11 @@ export class AgentCore {
 				},
 			},
 			{
-				name: "show_screen",
-				title: "Show the person a screen",
-				description:
-					"Show the person a screen on their ToolBelt screens (the Mac's window and paired devices) when they ask to see something, optionally with a view (search, filters, sort) and one row selected with its details open. The first time, their screens ask them to allow it, and the call waits for the answer. The result says which devices show it. If the row isn't on the screen with that view, nothing changes and the result says what view to pass.",
-				risk: "view",
-				params: {
-					type: "object",
-					properties: {
-						plugin: str("Plugin id."),
-						screen: str("Screen id; omit for the plugin's default screen."),
-						view: { ...VIEW_PARAM, description: "The view to show (as read_screen's view). Omit to show the screen as the person left it." },
-						row: str("A row to select, with its details open: its id as reads show it in {id: …}. It must be on the screen with the view shown."),
-						open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac if it's closed (only when the person agreed)." },
-						format,
-					},
-					required: ["plugin"],
-					additionalProperties: false,
-				},
+				...tool("show_screen"),
 				run: async (session, params, hooks) => this.show(session, params, hooks),
 			},
 			{
-				name: "list_plugins",
-				title: "Installed plugins",
-				description:
-					"What's installed, enabled or not: each plugin's version, state, repository, release channel and any update. toolbelt_status is the one to start with.",
-				risk: "read",
-				params: { type: "object", properties: { format }, additionalProperties: false },
+				...tool("list_plugins"),
 				run: async () => {
 					const choices = this.o.settings().access;
 					// The same words as toolbelt_status: `state` is the runtime state while enabled.
@@ -2600,79 +2504,15 @@ export class AgentCore {
 				},
 			},
 			{
-				name: "read_history",
-				title: "Read a plugin's history",
-				description:
-					"What changed in a plugin's data, newest first: when, who (the person, you or another agent), which action or field, on which rows, and the values before and after. Filter by row, since (\"24h\", \"7d\", a date) and by (\"me\" for your own changes). \"What did you change today?\" is one call: by \"me\", since \"1d\". Only the person can revert a change, in ToolBelt.",
-				risk: "read",
-				params: {
-					type: "object",
-					properties: {
-						plugin: str("Plugin id, from toolbelt_status."),
-						row: str("Only changes to this row (its id)."),
-						since: str('Only changes since then: a span back ("90m", "24h", "7d") or a date ("2026-11-30", "2026-11-30T09:00").'),
-						by: { type: "string", enum: [...HISTORY_BY], description: 'Whose changes: "me" (yours), "person", "agents" or "anyone" (default).' },
-						limit: { type: "integer", minimum: 1, maximum: 100, description: "How many, newest first (default 20)." },
-						format,
-					},
-					required: ["plugin"],
-					additionalProperties: false,
-				},
+				...tool("read_history"),
 				run: async (session, params) => this.readHistory(session, params),
 			},
 			{
-				name: "run_action",
-				title: "Run an action",
-				description:
-					"Run an action of a screen, as the person would press it: a row's action (pass row, or rows for several), or a toolbar or dialog button. Name the action by its label or id as read_screen lists it. An action whose label ends in …, or that read_screen lists with its dialog's fields, opens a dialog: pass values ({\"<field>\": value}, named as those fields) to fill the dialog and submit it in this call; without values the dialog opens in your acting copy, to fill with fill_form. Pass text to an action that takes text, such as adding a note. Changes ask the person on their ToolBelt screens first and the call waits for the answer; ones marked (asks) ask every time. Run only what the person asked for. A refusal or no answer means nothing changed: say so, and don't retry a refusal. The result says what was done and how the row reads now. Only in plugins you can act in.",
-				risk: "act",
-				annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
-				audits: true,
-				params: {
-					type: "object",
-					properties: {
-						plugin: str("Plugin id."),
-						screen: str("Screen id; omit for the plugin's default screen."),
-						action: str("The action's label or id, as read_screen lists it."),
-						row: str("The row it acts on: its id, or words from its title."),
-						rows: { type: "array", items: { type: "string" }, minItems: 1, maxItems: BULK_ROWS, description: "Several rows (ids or title words): the action runs on each." },
-						values: { type: "object", minProperties: 1, additionalProperties: FIELD_VALUE, description: 'For an action that opens a dialog (its label ends in …): {"<field label or id>": value}, as fill_form takes them. The dialog is filled and submitted in this call.' },
-						text: str("The text for an action that takes text."),
-						table: str("The table, when row ids repeat across tables."),
-						dialog: str("The open dialog the action is in, when it's offered in several places."),
-						target: str("One of the action's targets, when it has them."),
-						view: { ...VIEW_PARAM, description: "Rarely needed: replace your acting copy's view first (as read_screen's view)." },
-						open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac to ask for approval if no ToolBelt screen is open (only when the person agreed)." },
-						format,
-					},
-					required: ["plugin", "action"],
-					additionalProperties: false,
-				},
+				...tool("run_action"),
 				run: async (session, params, hooks) => this.act(session, "run_action", params, (audit) => this.runAction(session, params, hooks, audit)),
 			},
 			{
-				name: "fill_form",
-				title: "Fill in a form",
-				description:
-					"Change fields of a row (pass row), or fill an open dialog's form, as the person would type or pick them. values is {\"<field label or id>\": value}: a date as YYYY-MM-DD, an option by its label, true or false for a switch. A tag goes by its own name ({\"Priority\": \"High\"}; null removes it) and leaves the row's other tags as they are. read_screen with row lists a row's fields and what each takes. Changing a row asks the person first, as run_action does; filling a dialog doesn't, until its button is run. Values are checked before anything is sent, and a refusal says what the field takes. Only in plugins you can act in.",
-				risk: "act",
-				annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-				audits: true,
-				params: {
-					type: "object",
-					properties: {
-						plugin: str("Plugin id."),
-						screen: str("Screen id; omit for the plugin's default screen."),
-						row: str("The row to change: its id, or words from its title. Omit to fill the open dialog."),
-						values: { type: "object", minProperties: 1, additionalProperties: FIELD_VALUE, description: 'Field label or id → value: text; a date as YYYY-MM-DD (or YYYY-MM-DDTHH:MM); an option by label; true or false for a switch; minutes for a duration; a tag by its name ({"Priority": "High"}, null removes it).' },
-						form: str("The form's id, when a row or dialog has several with the same fields. Usually omitted."),
-						view: { ...VIEW_PARAM, description: "Rarely needed: replace your acting copy's view first (as read_screen's view)." },
-						open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac to ask for approval if no ToolBelt screen is open (only when the person agreed)." },
-						format,
-					},
-					required: ["plugin", "values"],
-					additionalProperties: false,
-				},
+				...tool("fill_form"),
 				run: async (session, params, hooks) => this.act(session, "fill_form", params, (audit) => this.fillForm(session, params, hooks, audit)),
 			},
 		];

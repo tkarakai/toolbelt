@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { MCP_CAPABILITIES, MCP_INSTRUCTIONS, MCP_RESOURCE_TEMPLATES, MCP_VERSIONS, MODERN_VERSIONS, mcpTools } from "../shared/agent-tools";
 import { bundledSettingsFolder } from "../shared/variant";
 import { sessionGroup } from "./session-group";
 import skill from "./SKILL.md" with { type: "text" };
@@ -38,6 +39,7 @@ Usage:
       --row ROW              the row it acts on (its id, or words from its title); repeat for
                              several rows
       --set FIELD=VALUE      for an action that opens a dialog: fill it and submit it; repeatable
+                             (the same field again adds a value: --set Tag=a --set Tag=b)
       --table ID             the table, when row ids repeat across tables
       --target ID            one of the action's targets
       --text TEXT            text for an action that takes it
@@ -46,7 +48,8 @@ Usage:
       View options (and --person) replace your acting copy's view first.
   toolbelt fill <plugin> <screen> [form]   Set fields of a form (its id or title; without it, the
                                         form that has those fields) in your acting copy
-      --set FIELD=VALUE      a field (id or label) and its value; repeatable
+      --set FIELD=VALUE      a field (id or label) and its value; repeatable. FIELD= or
+                             FIELD=null clears it; a tag goes by its name (--set Priority=High)
       --row ROW              the row whose fields these are (its id, or words from its title)
       --open-window          as for act; view options and --person as for act
   toolbelt search <words…> [--plugin ID]  Lines mentioning every word, across all screens
@@ -57,20 +60,25 @@ Usage:
       --since WHEN           from a time on: 2026-11-30, 2026-11-30T09:00, or back from now: 90m, 24h, 7d, 2w
       --by WHO               me (this command's agent), person, agents or anyone (default)
       --limit N              changes to show (default 20, at most 100)
-  toolbelt mcp                          Run as an MCP server on stdio (for Claude Code, Codex, …)
-      --client NAME  name the session in grants and the audit log (else the MCP client's own name)
+  toolbelt mcp                          Run as an MCP server on stdio (for Claude Code, Codex, …).
+                                        It stays up while ToolBelt is quit or restarting and
+                                        connects when ToolBelt is reachable
   toolbelt skill                        Print the agent skill file (SKILL.md)
 
 Options:
   --socket PATH    ToolBelt's agent socket (default: agent.sock in the folder of the app this
                    command ships in, so ToolBelt Dev's command talks to ToolBelt Dev)
   --autonomous     Mark this session as autonomous: nobody is watching it
+  --client NAME    Name the session in approvals, grants and the audit log (default toolbelt-cli,
+                   or for mcp the MCP client's own name). Grants for a while bind to this name
   --json           Print the structured result as JSON (every command but mcp and skill)
 
 Environment:
   TOOLBELT_SESSION   A label (up to 64 characters) that makes every command run with it one
                      session, from any shell. Agents running many commands: export it once,
-                     set to something unique (TOOLBELT_SESSION=claude-$RANDOM).
+                     set to something unique (TOOLBELT_SESSION=claude-$RANDOM). Commands that
+                     run at the same time are separate sessions: run acting commands one by one.
+  TOOLBELT_CLIENT    The default for --client.
 
 ToolBelt must be running with Settings → Agent Access → "Let agents use ToolBelt" on.
 One shell's or script's commands are one session, pipes and $(…) included: act and fill share
@@ -81,7 +89,7 @@ the command line is wrong.`;
 /** A mistake in the command line: printed with a pointer to help, exit code 2. */
 class UsageError extends Error {}
 /** Flags each command takes, besides the global ones. */
-const GLOBAL_FLAGS = ["socket", "autonomous", "json", "help", "h"];
+const GLOBAL_FLAGS = ["socket", "autonomous", "json", "client", "help", "h"];
 const VIEW_FLAGS = ["search", "filter", "sort", "control"];
 const COMMAND_FLAGS: Record<string, string[]> = {
 	status: [],
@@ -93,15 +101,17 @@ const COMMAND_FLAGS: Record<string, string[]> = {
 	search: ["plugin"],
 	plugins: [],
 	history: ["row", "since", "by", "limit"],
-	mcp: ["client"],
+	mcp: [],
 	skill: [],
 	help: [],
 };
 
 type Args = { positional: string[]; flags: Map<string, string | true>; repeated: Map<string, string[]> };
-const VALUED = ["socket", "max-rows", "table", "offset", "parent", "row", "plugin", "client", "target", "text", "dialog", "set", "since", "by", "limit", ...VIEW_FLAGS];
+const VALUED = ["socket", "client", "max-rows", "table", "offset", "parent", "row", "plugin", "client", "target", "text", "dialog", "set", "since", "by", "limit", ...VIEW_FLAGS];
 /** Flags that may be given more than once (`--filter a=x --filter b=y`). */
 const REPEATABLE = new Set(["filter", "sort", "control", "row", "set"]);
+/** Every option some command takes: a valued option followed by one of these was given no value. */
+const KNOWN = new Set([...GLOBAL_FLAGS, ...Object.values(COMMAND_FLAGS).flat()]);
 function parse(argv: string[]): Args {
 	const positional: string[] = [];
 	const flags = new Map<string, string | true>();
@@ -111,7 +121,17 @@ function parse(argv: string[]): Args {
 		if (a.startsWith("--")) {
 			const at = a.indexOf("=");
 			const name = at < 0 ? a.slice(2) : a.slice(2, at);
-			const value = at < 0 ? (VALUED.includes(name) && i + 1 < argv.length ? argv[++i] : true) : a.slice(at + 1);
+			// `--row --json` gives --row no value; a value that starts with -- goes as --text=--value.
+			const next = argv[i + 1];
+			const nextIsOption = next?.startsWith("--") && KNOWN.has(next.slice(2).split("=")[0]);
+			let value: string | true = at < 0 ? (VALUED.includes(name) && next !== undefined && !nextIsOption ? argv[++i] : true) : a.slice(at + 1);
+			// A switch given a value: --details=false turns it off, --details=true on.
+			if (at >= 0 && !VALUED.includes(name)) {
+				const word = a.slice(at + 1).toLowerCase();
+				if (["false", "no", "0", "off"].includes(word)) continue;
+				if (!["true", "yes", "1", "on"].includes(word)) throw new UsageError(`--${name} is a switch: give it alone, or as --${name}=true or --${name}=false. Run toolbelt help.`);
+				value = true;
+			}
 			flags.set(name, value);
 			if (REPEATABLE.has(name) && typeof value === "string") repeated.set(name, [...(repeated.get(name) ?? []), value]);
 		} else positional.push(a);
@@ -121,13 +141,16 @@ function parse(argv: string[]): Args {
 
 /** read_screen/show_screen's `view` from the view flags, or undefined without any. */
 /** `--set FIELD=VALUE` pairs as a form's values; undefined without any. */
-function setValues(sets: string[]): Record<string, string> | undefined {
+function setValues(sets: string[]): Record<string, string | string[]> | undefined {
 	if (!sets.length) return undefined;
-	const values: Record<string, string> = {};
+	const values: Record<string, string | string[]> = {};
 	for (const pair of sets) {
 		const at = pair.indexOf("=");
 		if (at <= 0) throw new UsageError(`--set needs FIELD=VALUE (got ${pair}). Run toolbelt help.`);
-		values[pair.slice(0, at)] = pair.slice(at + 1);
+		const [field, value] = [pair.slice(0, at), pair.slice(at + 1)];
+		// The same field given again gathers its values (several values of a tag, or of an options field).
+		const had = values[field];
+		values[field] = had === undefined ? value : Array.isArray(had) ? [...had, value] : [had, value];
 	}
 	return values;
 }
@@ -160,6 +183,17 @@ function socketPath(flags: Args["flags"]) {
 	return join(homedir(), "Library/Application Support", folder, "agent.sock");
 }
 
+/**
+ * The name this command's session goes by in ToolBelt's approvals, grants and audit log:
+ * --client, else TOOLBELT_CLIENT; undefined for the default ("toolbelt-cli", or for `mcp` the MCP
+ * client's own name). Grants for a while bind to it, so naming each agent keeps its grants its own.
+ */
+function clientName(flags: Args["flags"]) {
+	const flag = flags.get("client");
+	const name = (typeof flag === "string" ? flag : process.env.TOOLBELT_CLIENT ?? "").trim().slice(0, 64);
+	return name || undefined;
+}
+
 const UNREACHABLE = (path: string) =>
 	`ToolBelt isn't reachable at ${path}.\nIs ToolBelt running, with Settings → Agent Access → "Let agents use ToolBelt" on?`;
 
@@ -185,8 +219,48 @@ async function connect(path: string, onLine: (line: string) => void, onClose: ()
 	});
 }
 
-const RESTARTING =
-	"ToolBelt isn't reachable right now: it's restarting or quit, or agents were turned off in Settings → Agent Access. Try again in a few seconds; if it persists, ask the person to open ToolBelt and turn agents on.";
+const RESTARTING = (path: string) =>
+	`ToolBelt isn't reachable right now: it's restarting or quit, or agents were turned off in Settings → Agent Access. Try again in a few seconds; if it persists, ask the person to open ToolBelt and turn agents on. (Agent socket: ${path})`;
+
+/** The version of the app this command ships in, for the shim's own answers; "unknown" outside a bundle. */
+function bundledVersion() {
+	try {
+		const info = JSON.parse(readFileSync(join(import.meta.dir, "../../version.json"), "utf8")) as { version?: unknown };
+		return typeof info.version === "string" ? info.version : "unknown";
+	} catch {
+		return "unknown";
+	}
+}
+
+/**
+ * What the shim answers itself while ToolBelt can't be reached: the handshake and the lists that
+ * don't depend on ToolBelt's state (the tools and the screen template are fixed for this build;
+ * no screen can be read, so there are no resources). Undefined for anything that needs ToolBelt.
+ */
+function offlineAnswer(method: string, params: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+	switch (method) {
+		case "initialize": {
+			const requested = typeof params?.protocolVersion === "string" ? params.protocolVersion : "";
+			return {
+				protocolVersion: MCP_VERSIONS.includes(requested) ? requested : MCP_VERSIONS[0],
+				capabilities: MCP_CAPABILITIES,
+				serverInfo: { name: "toolbelt", title: "ToolBelt", version: bundledVersion() },
+				instructions: MCP_INSTRUCTIONS,
+			};
+		}
+		case "server/discover":
+			return { supportedVersions: [...MODERN_VERSIONS, ...MCP_VERSIONS], capabilities: MCP_CAPABILITIES, instructions: MCP_INSTRUCTIONS };
+		case "tools/list":
+			return { tools: mcpTools() };
+		case "prompts/list":
+			return { prompts: [] };
+		case "resources/list":
+			return { resources: [] };
+		case "resources/templates/list":
+			return { resourceTemplates: MCP_RESOURCE_TEMPLATES };
+	}
+	return undefined;
+}
 
 /**
  * `toolbelt mcp`: pipe stdio to the socket, after a hello line. When ToolBelt goes away (an
@@ -248,8 +322,15 @@ async function mcp(path: string, autonomous: boolean, name?: string) {
 		return true;
 	}
 
-	/** Connects again and restores the client's session on the new connection. */
-	async function reopen(): Promise<boolean> {
+	/**
+	 * Connects again and restores the client's session on the new connection. The retry loop and a
+	 * client's request may both ask at once: they share one attempt, so only one connection opens.
+	 */
+	let reopening: Promise<boolean> | null = null;
+	function reopen(): Promise<boolean> {
+		return (reopening ??= restore().finally(() => (reopening = null)));
+	}
+	async function restore(): Promise<boolean> {
 		if (socket) return true;
 		if (!(await open())) return false;
 		const request = (method: string, params: unknown) => {
@@ -284,9 +365,12 @@ async function mcp(path: string, autonomous: boolean, name?: string) {
 		retrying = false;
 	}
 
+	// ToolBelt not running yet (or agents off): stay up for the client, answer its handshake and
+	// tools/list ourselves, and connect when ToolBelt comes up, so the client doesn't mark the
+	// server failed for the rest of its session.
 	if (!(await open())) {
-		console.error(UNREACHABLE(path));
-		process.exit(1);
+		console.error(`${UNREACHABLE(path)}\nServing ToolBelt's tools anyway; they connect once ToolBelt is reachable.`);
+		void retry();
 	}
 	const decoder = new TextDecoder();
 	let buffer = "";
@@ -309,10 +393,21 @@ async function mcp(path: string, autonomous: boolean, name?: string) {
 			if (message?.method === "subscriptions/listen" && message.id !== undefined && message.id !== null) listens.set(JSON.stringify(message.id), line);
 			if (message?.method === "notifications/cancelled" && message.params?.requestId !== undefined) listens.delete(JSON.stringify(message.params.requestId));
 			const isRequest = message?.id !== undefined && message?.id !== null;
+			// A reconnection replays initialize itself, so an initialize that finds ToolBelt away is answered here.
 			if (!current() && isRequest && message?.method !== "initialize") await reopen();
 			const conn = current();
 			if (conn) conn.write(line + "\n");
-			else if (isRequest) out({ jsonrpc: "2.0", id: message!.id, error: { code: -32000, message: RESTARTING, data: { reason: "unreachable" } } });
+			else if (isRequest) {
+				const method = typeof message?.method === "string" ? message.method : "";
+				const params = message?.params as Record<string, unknown> | undefined;
+				const answer = offlineAnswer(method, params);
+				const meta = params?._meta as Record<string, unknown> | undefined;
+				// A modern request (MCP 2026-07-28) gets a modern result.
+				const modern = !!meta && "io.modelcontextprotocol/protocolVersion" in meta;
+				if (answer)
+					out({ jsonrpc: "2.0", id: message!.id, result: modern ? { ...answer, resultType: "complete", _meta: { "io.modelcontextprotocol/serverInfo": { name: "toolbelt", title: "ToolBelt", version: bundledVersion() } } } : answer });
+				else out({ jsonrpc: "2.0", id: message!.id, error: { code: -32000, message: RESTARTING(path), data: { reason: "unreachable" } } });
+			}
 		}
 	}
 	ended = true;
@@ -320,7 +415,9 @@ async function mcp(path: string, autonomous: boolean, name?: string) {
 }
 
 /** One tool call over MCP, for the terminal commands. */
-async function call(path: string, autonomous: boolean, tool: string, args: Record<string, unknown>) {
+async function call(path: string, autonomous: boolean, tool: string, args: Record<string, unknown>, name?: string) {
+	const PROGRESS = "toolbelt-cli";
+	let waiting = false;
 	const pending = new Map<number, (message: any) => void>();
 	let socket: Awaited<ReturnType<typeof connect>>;
 	try {
@@ -329,6 +426,12 @@ async function call(path: string, autonomous: boolean, tool: string, args: Recor
 			(line) => {
 				const message = JSON.parse(line);
 				if (typeof message.id === "number") pending.get(message.id)?.(message);
+				// The call waits for the person: say so once, on stderr, so the wait isn't silent.
+				else if (message.method === "notifications/progress" && message.params?.progressToken === PROGRESS && !waiting) {
+					waiting = true;
+					const total = Number(message.params.total);
+					console.error(`Waiting for the person to answer in ToolBelt${Number.isFinite(total) && total > 0 ? ` (up to ${Math.round(total)} s)` : ""}…`);
+				}
 			},
 			() => {
 				for (const resolve of pending.values()) resolve({ error: { message: "ToolBelt closed the connection" } });
@@ -347,9 +450,9 @@ async function call(path: string, autonomous: boolean, tool: string, args: Recor
 		});
 	// One shell's, script's or agent's calls group into one session: its acting copy, drafts and
 	// "this session" grants carry over (TOOLBELT_SESSION, else the nearest stable ancestor process).
-	socket.write(JSON.stringify({ toolbelt: 1, client: "toolbelt-cli", mode: autonomous ? "autonomous" : "interactive", group: sessionGroup(process.env, process.ppid) }) + "\n");
+	socket.write(JSON.stringify({ toolbelt: 1, client: "toolbelt-cli", ...(name ? { name } : {}), mode: autonomous ? "autonomous" : "interactive", group: sessionGroup(process.env, process.ppid) }) + "\n");
 	// A modern (MCP 2026-07-28) request needs no handshake: it names its version itself.
-	const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "toolbelt-cli", version: "1" }, "io.modelcontextprotocol/clientCapabilities": {} };
+	const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "toolbelt-cli", version: "1" }, "io.modelcontextprotocol/clientCapabilities": {}, progressToken: PROGRESS };
 	const response = await request("tools/call", { name: tool, arguments: args, _meta: meta });
 	socket.end();
 	if (response.error) throw new Error(response.error.message);
@@ -375,7 +478,7 @@ async function main() {
 	}
 	const path = socketPath(flags);
 	const autonomous = flags.has("autonomous");
-	if (command === "mcp") return mcp(path, autonomous, typeof flags.get("client") === "string" ? (flags.get("client") as string) : undefined);
+	if (command === "mcp") return mcp(path, autonomous, clientName(flags));
 	const int = (name: string) => {
 		const v = flags.get(name);
 		if (typeof v !== "string") return undefined;
@@ -490,7 +593,7 @@ async function main() {
 	}
 	// --json asks every tool for its structured result.
 	if (flags.has("json")) args.format = "json";
-	const result = await call(path, autonomous, tool, args);
+	const result = await call(path, autonomous, tool, args, clientName(flags));
 	if (flags.has("json") && result.structuredContent !== undefined && !result.isError)
 		console.log(JSON.stringify(result.structuredContent, null, 2));
 	else console.log(result.content.map((c) => c.text).join("\n"));

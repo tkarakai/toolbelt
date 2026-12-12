@@ -7,12 +7,10 @@
 // `subscriptions/listen`); anything else follows the legacy `initialize` handshake revisions. One
 // connection may carry both.
 import type { AgentSession } from "../../shared/agents";
+import { MCP_CAPABILITIES, MCP_INSTRUCTIONS as INSTRUCTIONS, MCP_RESOURCE_TEMPLATES, MCP_VERSIONS, MODERN_VERSIONS, SCREEN_TEMPLATE as TEMPLATE, mcpTools } from "../../shared/agent-tools";
 import { AgentRefusal, ViewRefusal, type AgentCore, type ViewInput } from "./core";
 
-/** Legacy revisions, negotiated by `initialize`. */
-export const MCP_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-/** Modern revisions, named in every request's `_meta`. */
-export const MODERN_VERSIONS = ["2026-07-28"];
+export { MCP_VERSIONS, MODERN_VERSIONS };
 const META = "io.modelcontextprotocol/";
 /** MCP 2026-07-28 error codes. */
 const UNSUPPORTED_VERSION = -32022;
@@ -31,23 +29,9 @@ const CACHE: Record<string, { ttlMs: number; cacheScope: "public" | "private" }>
 	"resources/list": { ttlMs: 5_000, cacheScope: "private" },
 	"resources/read": { ttlMs: 1_000, cacheScope: "private" },
 };
-const INSTRUCTIONS =
-	"ToolBelt is a Mac app whose plugins show the person's tasks, software updates, processes and more as screens. You read those screens and, in plugins where the person allows it, change things on them. " +
-	"Reading: toolbelt_status lists the plugins, their screens and what needs the person now. read_screen reads a screen, one line per row; narrow it with view (a search, filters) instead of reading everything, and pass row (a row's id, or words from its title) to read one row with its details, notes, actions and forms. search_screens finds words across every screen. A read's filter counts answer \"how many\" questions. " +
-	"Changing (where toolbelt_status says you can act): run_action runs an action by its label, on a row or on the screen. An action whose label ends in …, or that a read lists with its dialog's fields, opens a dialog: pass values named as those fields to fill it and submit it in the same call. Pass text to an action that takes text. fill_form with row and values changes a row's fields. Rows go by id or by words from their title. " +
-	"Changes ask the person on their ToolBelt screens and wait for the answer: make only the changes the person asked for, each once. If the person declines, say so and don't try again. When a call is refused, its message says what to pass instead: correct the call rather than repeating it. " +
-	"show_screen puts a screen or one row in front of the person when they ask to see it. read_history says what changed, when and who changed it. " +
-	"Where your access is read-only, say what the person can do in ToolBelt rather than claiming to have done it. Plugins kept from agents aren't listed.";
-
 type Message = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 const RESOURCE = /^toolbelt:\/\/screens\/([a-z0-9][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*)(?:\?([^#]*))?$/;
 const uriOf = (plugin: string, screen: string) => `toolbelt://screens/${plugin}/${screen}`;
-/**
- * A screen read with paging and a view (RFC 6570 form-style query): read_screen's parameters.
- * View controls named by the screen go as `filter.<id>=a,b`, `sort.<table>=-key` and
- * `control.<id>=value`; `view=person` reads the person's view.
- */
-const TEMPLATE = "toolbelt://screens/{plugin}/{screen}{?table,parent,offset,max_rows,details,view,search}";
 
 /** read_screen arguments from a resource URI's query; malformed values are refused. */
 function pagingOf(query: string | undefined): Record<string, unknown> {
@@ -259,7 +243,7 @@ export class McpSession {
 				if (typeof client?.name === "string" && !this.named) this.core.renameSession(this.session, client.name);
 				return {
 					protocolVersion: MCP_VERSIONS.includes(requested) ? requested : MCP_VERSIONS[0],
-					capabilities: { tools: { listChanged: false }, resources: { subscribe: true, listChanged: true } },
+					capabilities: MCP_CAPABILITIES,
 					serverInfo: this.serverInfo(),
 					instructions: INSTRUCTIONS,
 				};
@@ -267,7 +251,7 @@ export class McpSession {
 			case "server/discover":
 				return {
 					supportedVersions: [...MODERN_VERSIONS, ...MCP_VERSIONS],
-					capabilities: { tools: { listChanged: false }, resources: { subscribe: true, listChanged: true } },
+					capabilities: MCP_CAPABILITIES,
 					instructions: INSTRUCTIONS,
 				};
 			case "notifications/initialized":
@@ -278,17 +262,7 @@ export class McpSession {
 				if (era === "modern") throw new RpcError(-32601, "Method not found: ping");
 				return {};
 			case "tools/list":
-				return {
-					tools: this.core.operations.map((op) => ({
-						name: op.name,
-						title: op.title,
-						description: op.description,
-						inputSchema: op.params,
-						// show_screen changes only what the person's screens show: not read-only, never destructive.
-						// run_action and fill_form declare their own.
-						annotations: { title: op.title, ...(op.annotations ?? { readOnlyHint: op.risk === "read", destructiveHint: false, idempotentHint: true, openWorldHint: false }) },
-					})),
-				};
+				return { tools: mcpTools() };
 			case "tools/call": {
 				const name = typeof params.name === "string" ? params.name : "";
 				if (!this.core.operations.some((o) => o.name === name)) throw new RpcError(-32602, `Unknown tool ${name}`);
@@ -332,17 +306,7 @@ export class McpSession {
 					})),
 				};
 			case "resources/templates/list":
-				return {
-					resourceTemplates: [
-						{
-							uriTemplate: TEMPLATE,
-							name: "screen",
-							title: "A ToolBelt screen, paged",
-							description: "One screen as text, with read_screen's paging and view: table and offset for the next page of a long table, parent to page one row's child rows, max_rows, details=true for rows' inspector details; search, filter.<id>=a,b, sort.<table>=-key and control.<id>=value for your own view of it, or view=person for the person's.",
-							mimeType: "text/markdown",
-						},
-					],
-				};
+				return { resourceTemplates: MCP_RESOURCE_TEMPLATES };
 			case "resources/read": {
 				const uri = String(params.uri ?? "");
 				const [, plugin, screen, query] = uri.match(RESOURCE) ?? [];

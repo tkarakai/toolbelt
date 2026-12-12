@@ -1415,6 +1415,18 @@ describe("agent socket", () => {
 		await Bun.sleep(80);
 		const sessions = new Set(readFileSync(join(dir, "agent-audit.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((e) => e.client === "toolbelt-cli").map((e) => e.session));
 		expect(sessions.size).toBe(1);
+		// A valued option followed by another option has no value; switches take true or false.
+		expect((await cli("read", "tasks", "--row", "--json")).err).toContain("--row needs a value");
+		expect((await cli("read", "tasks", "main", "--max-rows", "1", "--details=false")).out).not.toContain("note 0");
+		expect((await cli("read", "tasks", "main", "--max-rows", "1", "--details=true")).out).toContain("note 0");
+		expect((await cli("read", "tasks", "--details=maybe")).err).toContain("--details is a switch");
+		// --client, else TOOLBELT_CLIENT, names the session: its grants and audit entries are its own.
+		await cli("status", "--client", "Claude Code · repo");
+		const named = Bun.spawn([process.execPath, join(import.meta.dir, "../src/cli/toolbelt.ts"), "--socket", join(dir, "agent.sock"), "status"], { stdout: "pipe", stderr: "pipe", env: { ...process.env, TOOLBELT_CLIENT: "Codex" } });
+		expect(await named.exited).toBe(0);
+		await Bun.sleep(80);
+		const clients = new Set(readFileSync(join(dir, "agent-audit.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).client));
+		expect(clients).toEqual(new Set(["toolbelt-cli", "Claude Code · repo", "Codex"]));
 		expect(state.commandWarning).toContain("ToolBelt's source at");
 		expect((await cli("skill")).out).toContain("name: toolbelt");
 		agents.stop();

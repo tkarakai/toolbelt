@@ -528,6 +528,10 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 			const problem = recurrenceProblem(raw);
 			return problem ? { refused: `${name} takes ${fieldKind(field)}; ${problem}.` } : fits(raw);
 		}
+		case "datetime":
+			// Cleared as the person's clear button does it: an empty value.
+			if (raw === null || (typeof raw === "string" && ["none", "null"].includes(norm(raw)))) return fits("");
+			return fits(raw);
 		case "duration": {
 			if (raw === null || (typeof raw === "string" && ["none", "null", ""].includes(norm(raw)))) return fits(null);
 			const n = typeof raw === "string" ? Number(raw) : raw;
@@ -559,7 +563,7 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 				for (const [keyName, given] of Object.entries(raw as Record<string, unknown>)) {
 					const key = keyOf(keyName);
 					if (!key) return noKey(keyName);
-					const off = given === null || given === false || (typeof given === "string" && ["", "none", "off", "false", "no"].includes(norm(given)) && (key.flag || !key.values?.some((v) => norm(v) === norm(given))));
+					const off = given === null || given === false || (typeof given === "string" && ["", "none", "null", "off", "false", "no"].includes(norm(given)) && (key.flag || !key.values?.some((v) => norm(v) === norm(given))));
 					if (off) {
 						next = next.filter((t) => t.key !== key.key);
 						continue;
