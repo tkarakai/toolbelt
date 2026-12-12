@@ -4,8 +4,10 @@
 // with a view of their own. They change the person's view (`show_screen`) under a grant the person
 // gives on their own screens, and in plugins at `act` they run actions and fill forms in an acting
 // instance of their own, with the person approving on ToolBelt's screens wherever it matters.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { sheetLines } from "../../shared/lines";
-import { defaultScreen, PERSON, type Cell, type Manifest, type Node, type Row, type ViewDeclaration, type ViewState } from "../../shared/protocol";
+import { summaryLines } from "../../shared/summary";
+import { defaultScreen, PERSON, type Cell, type Manifest, type Node, type PreviewSummary, type Row, type ViewDeclaration, type ViewState } from "../../shared/protocol";
 import type { PluginInfo } from "../../shared/plugin-state";
 import { cleanView, viewProblem } from "../../shared/views";
 import type { NavigationSelection } from "../../shared/navigation";
@@ -15,6 +17,7 @@ import { LIMITS } from "../../shared/package";
 import { changes, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, keepDetails, openDialog, placeMarks, rowIds as rowIdSet, rowTitles, targetFinder, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	atLeast,
+	BATCH_STEPS,
 	DEFAULT_GRANT,
 	declaredAccess,
 	effectiveAccess,
@@ -34,11 +37,14 @@ import {
 	type ChangeApprovalOutcome,
 	type ChangePreview,
 	type ChangeRequest,
+	type ChangeStep,
 	type GrantDuration,
 	type ShownView,
 	type ViewApproval,
 	type ViewGrant,
 	type WriteGrant,
+	worstEffect,
+	WRITE_GRANT_DURATIONS,
 } from "../../shared/agents";
 import { AuditLog } from "./audit";
 import type { HistoryEntry, HistoryRecord } from "../../shared/history";
@@ -204,18 +210,74 @@ type SentEvent = {
 	settle(event: EventSettled): void;
 };
 /** What a run_action or fill_form entry in the audit log says, filled in as the call goes. */
-type ActAudit = Partial<Pick<AuditEntry, "plugin" | "screen" | "action" | "form" | "rows" | "effect" | "approval" | "result" | "error" | "events">>;
+type ActAudit = Partial<Pick<AuditEntry, "plugin" | "screen" | "action" | "form" | "rows" | "effect" | "approval" | "result" | "error" | "events" | "steps" | "step">>;
 /**
  * An approval preview to ask for: the agent's event as the plugin would get it, and the action's
  * declared `describe`. `shown`: what the person was shown before answering (prose, or that the
  * plugin couldn't describe it, with its reason).
  */
-type Previewing = { surface: string; instance: string; name: string; payload: unknown; actor: { kind: "agent"; client: string; session: string; mode: AgentMode }; describe?: string; shown?: { text?: string; reason?: string } };
+type Previewing = { surface: string; instance: string; name: string; payload: unknown; actor: { kind: "agent"; client: string; session: string; mode: AgentMode }; describe?: string; shown?: Shown };
+/** What the person was shown of an approval preview: its prose and summary, or that the plugin couldn't describe it. */
+type Shown = { text?: string; summary?: PreviewSummary; reason?: string };
 
 /** What the person was shown of an approval preview, as result lines for the agent. */
-function previewText(plugin: string, shown: { text?: string; reason?: string }): string[] {
-	if (shown.text === undefined) return [`The person was told ${plugin} couldn't describe this change${shown.reason ? ` (${oneLine(shown.reason)})` : ""}.`];
-	return [`The person was shown what ${plugin} says this change does:`, ...shown.text.split("\n").filter((l) => l.trim()).map((l) => `  ${l}`)];
+function previewText(plugin: string, shown: Shown): string[] {
+	if (shown.text === undefined && shown.summary === undefined) return [`The person was told ${plugin} couldn't describe this change${shown.reason ? ` (${oneLine(shown.reason)})` : ""}.`];
+	const lines = [...(shown.summary ? summaryLines(shown.summary) : []), ...(shown.text ?? "").split("\n").filter((l) => l.trim())];
+	return [`The person was shown what ${plugin} says this change does:`, ...lines.map((l) => `  ${l}`)];
+}
+/** The preview a result's JSON carries: what the person was shown, or why not. */
+const previewData = (shown: Shown | undefined) =>
+	shown ? (shown.text !== undefined || shown.summary !== undefined ? { shown: true, ...(shown.text !== undefined ? { text: shown.text } : {}), ...(shown.summary ? { summary: summaryLines(shown.summary) } : {}) } : { shown: false, ...(shown.reason ? { reason: shown.reason } : {}) }) : null;
+
+/**
+ * A step of a `run_batch` being prepared: the batch, the step's place, and its lane, the acting
+ * instance of its own a step that fills a dialog uses (`agent:<session>:<screen>~<lane>`), so two
+ * steps' dialogs don't meet.
+ */
+type StepContext = { batch: Batch; index: number; lane?: string };
+const stepContext = new AsyncLocalStorage<StepContext>();
+
+/** What a batch step asks the person, held until the batch is answered. */
+type PlannedStep = { screen: { id: string; title: string }; step: ChangeStep; kept: KeptDetails; preview?: Previewing; grantable: boolean; granted: boolean };
+
+/**
+ * A `run_batch` while it runs: each step is prepared up to the point where it would ask the
+ * person (`plan`), and waits there; once the person answered for all of them, each is let go in
+ * turn (`go`) or stopped (`stop`).
+ */
+class Batch {
+	planned: (PlannedStep | undefined)[];
+	private reachedAt: (() => void)[] = [];
+	private reachedP: Promise<void>[] = [];
+	private decide: { go: (approval: "once" | "grant") => void; stop: (error: Error) => void }[] = [];
+	private decided: Promise<"once" | "grant">[] = [];
+	lanes = new Set<string>();
+	constructor(readonly size: number) {
+		this.planned = Array.from({ length: size }, () => undefined);
+		for (let i = 0; i < size; i++) {
+			this.reachedP.push(new Promise<void>((resolve) => this.reachedAt.push(resolve)));
+			this.decided.push(new Promise<"once" | "grant">((go, stop) => this.decide.push({ go, stop })));
+			// A step stopped before it asked never awaits its decision.
+			this.decided[i]!.catch(() => {});
+		}
+	}
+	/** A step reached its approval: it waits here for the batch's answer. */
+	plan(index: number, step: PlannedStep): Promise<"once" | "grant"> {
+		if (this.planned[index]) throw new ActRefusal("This step needs the person's approval more than once, which a batch can't ask for. Nothing was done: run it on its own with run_action or fill_form.", "batch step asks twice");
+		this.planned[index] = step;
+		this.reachedAt[index]!();
+		return this.decided[index]!;
+	}
+	reached(index: number) {
+		return this.reachedP[index]!;
+	}
+	go(index: number, approval: "once" | "grant") {
+		this.decide[index]!.go(approval);
+	}
+	stop(index: number, error: Error) {
+		this.decide[index]!.stop(error);
+	}
 }
 /** How long the host waits for a plugin's result, in seconds. */
 const NO_ANSWER_S = LIMITS.resultMs / 1000;
@@ -1074,10 +1136,10 @@ export class AgentCore {
 	// ── the person's view: grants, approvals, show and restore ─────────────
 	private sessionGrants = new Map<string, ViewGrant & { session: string }>();
 	/**
-	 * Questions waiting for the person. A change's keeps what its targets' drawers and its dialog
-	 * showed (`kept`, for View details) and can wait longer while the person inspects them (`inspect`).
+	 * Questions waiting for the person. A change's keeps what each step's targets' drawers and its
+	 * dialog showed (`kept`, for View details) and can wait longer while the person inspects them (`inspect`).
 	 */
-	private approvals = new Map<string, ViewApproval & { session: string; resolve: (answer: Answer | null | "cancelled") => void; kept?: KeptDetails; inspect?: () => void }>();
+	private approvals = new Map<string, ViewApproval & { session: string; resolve: (answer: Answer | null | "cancelled") => void; kept?: KeptDetails[]; inspect?: () => void }>();
 	/** Screens an agent changed: what the person's view was before, and what it was set to. */
 	private shown = new Map<string, ShownView & { previous: ViewState; set: ViewState }>();
 
@@ -1098,7 +1160,7 @@ export class AgentCore {
 	 * details, and each `inspecting` signal moves its end to `approvalMs` from then, up to
 	 * `inspectMs` after it was asked (`waited` says how long it waited when nobody answered).
 	 */
-	private ask(session: AgentSession, what: string, change?: ChangeRequest, hooks?: CallHooks, kept?: KeptDetails, waited?: { ms: number }, opened?: (id: string) => void) {
+	private ask(session: AgentSession, what: string, change?: ChangeRequest, hooks?: CallHooks, kept?: KeptDetails[], waited?: { ms: number }, opened?: (id: string) => void) {
 		const id = crypto.randomUUID();
 		const wait = this.o.approvalMs ?? 60_000;
 		const most = this.o.inspectMs ?? INSPECT_MS;
@@ -1386,6 +1448,12 @@ export class AgentCore {
 		});
 	}
 
+	/** The session's acting instance of a screen; a batch step with a lane has one of its own (`~<lane>`). */
+	private actingId(session: AgentSession, screen: string) {
+		const lane = stepContext.getStore()?.lane;
+		return `agent:${session.id}:${screen}${lane ? `~${lane}` : ""}`;
+	}
+
 	/**
 	 * The session's acting instance of a screen (`agent:<session>:<screen>`), opened on first use and
 	 * held for `actingHoldMs` after the session's last call. `view` replaces its view (the screen's
@@ -1394,8 +1462,9 @@ export class AgentCore {
 	 */
 	private async actingInstance(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, input: ViewInput | undefined) {
 		const surface = `screen:${screen.id}`;
-		const instance = `agent:${session.id}:${screen.id}`;
-		const key = `${session.id}\n${p.id}\n${surface}`;
+		const instance = this.actingId(session, screen.id);
+		const lane = stepContext.getStore()?.lane;
+		const key = `${session.id}\n${p.id}\n${surface}${lane ? `\n${lane}` : ""}`;
 		const declared = this.o.host.declaredView(p.id, surface) ?? undefined;
 		let wanted: ViewState | null = null;
 		let notes: string[] = [];
@@ -1406,10 +1475,14 @@ export class AgentCore {
 		}
 		let a = this.acting.get(key);
 		if (!a || !this.holds.has(this.key(p.id, surface, instance))) {
-			a = { session: session.id, plugin: p.id, surface, instance, view: wanted ?? {} };
+			// A batch step's lane starts from the session's acting view, and stays open until the batch ends.
+			const main = lane ? this.acting.get(`${session.id}\n${p.id}\n${surface}`) : undefined;
+			a = { session: session.id, plugin: p.id, surface, instance, view: wanted ?? main?.view ?? {} };
 			this.acting.set(key, a);
 			const rendered = this.nextRender(p.id, surface, instance);
-			this.hold(p.id, surface, instance, a.view, false, this.actingMs);
+			const ctx = stepContext.getStore();
+			if (lane && ctx) ctx.batch.lanes.add(this.key(p.id, surface, instance));
+			this.hold(p.id, surface, instance, a.view, !!lane, this.actingMs);
 			await rendered;
 		} else {
 			this.hold(p.id, surface, instance, a.view, false, this.actingMs);
@@ -1551,16 +1624,38 @@ export class AgentCore {
 		);
 	}
 
+	/** Whether this call runs as a step of a `run_batch`, which asks once for all its steps. */
+	private inBatch() {
+		return stepContext.getStore() !== undefined;
+	}
+
 	/**
-	 * Asks the person on every open screen to allow a change, after checking someone can answer.
-	 * Autonomous sessions never ask (wave B2). Records the question as a `change_approval` entry.
-	 * Resolves when allowed (with a write grant when the person chose one); throws otherwise.
+	 * Asks the person to allow one step of a change (run_action, fill_form). A step of a batch waits
+	 * for the batch's one question instead (`Batch.plan`), even a write a grant covers, so nothing
+	 * runs before the person answered for all of them. Resolves with how it was allowed; throws
+	 * otherwise.
 	 */
-	private async approveChange(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, request: ChangeRequest, op: string, openWindow: boolean, hooks: CallHooks | undefined, audit: ActAudit, kept: KeptDetails, preview?: Previewing) {
-		const words = request.kind === "run" ? `"${request.label}"` : `this change to ${request.label}`;
+	private async approveChange(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, step: ChangeStep, grantable: boolean, op: string, openWindow: boolean, hooks: CallHooks | undefined, audit: ActAudit, kept: KeptDetails, preview?: Previewing): Promise<"once" | "grant"> {
+		const ctx = stepContext.getStore();
+		if (ctx) return ctx.batch.plan(ctx.index, { screen, step, kept, preview, grantable, granted: grantable && !!this.writeGrant(session, p.id) });
+		const request: ChangeRequest = { plugin: p.id, pluginName: p.name, steps: [step], effect: step.effect, grantable };
+		await this.askChange(session, p, screen, request, op, openWindow, hooks, audit, [kept], [preview]);
+		return "once";
+	}
+
+	/**
+	 * Asks the person on every open screen to allow a change (one step, or a batch's steps), after
+	 * checking someone can answer. Autonomous sessions never ask (wave B2). Records the question as
+	 * a `change_approval` entry. Resolves when allowed (with a write grant when the person chose
+	 * one); throws otherwise.
+	 */
+	private async askChange(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, request: ChangeRequest, op: string, openWindow: boolean, hooks: CallHooks | undefined, audit: ActAudit, kept: KeptDetails[], previews: (Previewing | undefined)[]) {
+		const first = request.steps[0]!;
+		const several = request.steps.length > 1;
+		const words = several ? `these ${request.steps.length} changes` : first.kind === "run" ? `"${first.label}"` : `this change to ${first.label}`;
 		if (session.mode === "autonomous")
 			throw new ActRefusal(
-				`${words[0].toUpperCase()}${words.slice(1)} needs the person's approval, and an autonomous session can't ask for it. Nothing was done. Approvals an autonomous agent can wait for come with a later ToolBelt (wave B2); until then an autonomous session runs only what needs no approval${request.grantable ? ` or what a grant for changes in ${p.name} covers` : ""}.`,
+				`${words[0].toUpperCase()}${words.slice(1)} ${several ? "need" : "needs"} the person's approval, and an autonomous session can't ask for it. Nothing was done. Approvals an autonomous agent can wait for come with a later ToolBelt (wave B2); until then an autonomous session runs only what needs no approval${request.grantable ? ` or what a grant for changes in ${p.name} covers` : ""}.`,
 				"autonomous: approval needed",
 				"denied",
 			);
@@ -1576,12 +1671,27 @@ export class AgentCore {
 				"denied",
 			);
 		const waited = { ms: this.o.approvalMs ?? 60_000 };
-		const answer = await this.ask(session, `${p.name} › ${screen.title}`, request, hooks, kept, waited, preview ? (id) => void this.describe(id, p, kept, preview) : undefined);
-		const shown = preview?.shown;
+		const describing = previews.some((x) => x);
+		const answer = await this.ask(session, `${p.name} › ${screen.title}`, request, hooks, kept, waited, describing ? (id) => previews.forEach((x, i) => x && void this.describe(id, i, p, kept[i]!, x)) : undefined);
+		const shownAll = previews.filter((x): x is Previewing => !!x?.shown).map((x) => x.shown!);
+		const rows = request.steps.reduce((n, s) => n + s.rowCount, 0);
 		const asked = (outcome: AuditEntry["outcome"], approval: ChangeApprovalOutcome, detail: string) =>
-			this.record(session, { operation: "change_approval", plugin: p.id, screen: screen.id, outcome, detail, ...(audit.action ? { action: audit.action } : {}), ...(audit.form ? { form: audit.form } : {}), rows: audit.rows ?? 0, effect: request.effect, approval, ...(shown ? { preview: shown.text !== undefined ? ("shown" as const) : ("unavailable" as const) } : {}) });
+			this.record(session, {
+				operation: "change_approval",
+				plugin: p.id,
+				screen: screen.id,
+				outcome,
+				detail,
+				...(!several && audit.action ? { action: audit.action } : {}),
+				...(!several && audit.form ? { form: audit.form } : {}),
+				...(several ? { steps: request.steps.length } : {}),
+				rows: several ? rows : (audit.rows ?? 0),
+				effect: request.effect,
+				approval,
+				...(shownAll.length ? { preview: shownAll.some((x) => x.text !== undefined || x.summary !== undefined) ? ("shown" as const) : ("unavailable" as const) } : {}),
+			});
 		// What the person read before answering, for the agent.
-		const told = shown ? ` ${previewText(p.name, shown).map((l) => l.trim()).join(" ")}` : "";
+		const told = shownAll.length && !several ? ` ${previewText(p.name, shownAll[0]!).map((l) => l.trim()).join(" ")}` : "";
 		if (answer === "cancelled") {
 			asked("denied", "cancelled", "withdrawn by the agent");
 			throw new ActRefusal("You withdrew the request, so nothing was done.", "cancelled", "cancelled");
@@ -1592,21 +1702,21 @@ export class AgentCore {
 		}
 		if (!answer.allow) {
 			asked("denied", "denied", "the person said no");
-			throw new ActRefusal(`The person didn't allow this. Nothing was done. Don't ask again unless they ask you to.${told}`, "the person said no", "denied");
+			throw new ActRefusal(`The person didn't allow ${several ? "these changes" : "this"}. Nothing was done. Don't ask again unless they ask you to.${told}`, "the person said no", "denied");
 		}
 		if (answer.scope === "grant" && request.grantable) {
-			const duration = GRANT_DURATIONS.some((d) => d.id === answer.duration) ? answer.duration! : DEFAULT_GRANT;
+			const duration = WRITE_GRANT_DURATIONS.includes(answer.duration as GrantDuration) ? answer.duration! : DEFAULT_GRANT;
 			this.grantWrites(session, p.id, duration);
 			asked("ok", "once", `allowed, and changes in this plugin for ${GRANT_DURATIONS.find((d) => d.id === duration)!.label.toLowerCase()}`);
 		} else asked("ok", "once", "allowed once");
 	}
 
 	/**
-	 * An approval preview while its question is open: asks the plugin to describe the change, then
-	 * shows its prose (marks placed in what the approval kept) or that it couldn't, if the question
-	 * is still open. `preview.shown` records what the person was shown.
+	 * An approval preview while its question is open: asks the plugin to describe a step's change,
+	 * then shows its prose and summary (marks placed in what the approval kept) or that it couldn't,
+	 * if the question is still open. `preview.shown` records what the person was shown.
 	 */
-	private async describe(id: string, p: AgentPlugin & { info: PluginInfo }, kept: KeptDetails, preview: Previewing) {
+	private async describe(id: string, index: number, p: AgentPlugin & { info: PluginInfo }, kept: KeptDetails, preview: Previewing) {
 		let answer: PreviewAnswer;
 		try {
 			answer = (await this.o.host.preview?.(p.id, preview.surface, preview.instance, preview.name, preview.payload, preview.actor)) ?? { failed: "this ToolBelt can't ask for previews" };
@@ -1614,23 +1724,27 @@ export class AgentCore {
 			answer = { failed: error instanceof Error ? error.message : String(error) };
 		}
 		const entry = this.approvals.get(id);
-		if (!entry?.change) return;
+		const step = entry?.change?.steps[index];
+		if (!entry?.change || !step) return;
 		let next: ChangePreview;
-		let targets = entry.change.targets;
+		let targets = step.targets;
 		let dialogMarks: number | undefined;
-		if (!("failed" in answer) && answer.unavailable === undefined && typeof answer.text === "string" && answer.text.trim()) {
+		const text = !("failed" in answer) && answer.unavailable === undefined && typeof answer.text === "string" && answer.text.trim() ? answer.text : undefined;
+		const summary = !("failed" in answer) && answer.unavailable === undefined ? answer.summary : undefined;
+		if (!("failed" in answer) && (text !== undefined || summary !== undefined)) {
 			const { placed, unmatched } = placeMarks(answer.marks ?? [], kept);
 			kept.marks = placed;
 			targets = targets.map((t) => ({ ...t, ...(placed.get(t.id)?.length ? { marks: placed.get(t.id)!.length } : {}) }));
 			dialogMarks = placed.get(DIALOG_MARKS)?.length;
-			next = { state: "ready", text: answer.text, unmatched };
-			preview.shown = { text: answer.text };
+			next = { state: "ready", ...(text !== undefined ? { text } : {}), ...(summary ? { summary } : {}), unmatched };
+			preview.shown = { ...(text !== undefined ? { text } : {}), ...(summary ? { summary } : {}) };
 		} else {
 			const reason = "failed" in answer ? undefined : answer.unavailable?.trim() || undefined;
 			next = { state: "unavailable", ...(preview.describe ? { describe: preview.describe } : {}), ...(reason ? { reason } : {}) };
 			preview.shown = { ...(reason ? { reason } : {}) };
 		}
-		entry.change = { ...entry.change, preview: next, targets, ...(dialogMarks ? { dialogMarks } : {}) };
+		const steps = entry.change.steps.map((s, i) => (i === index ? { ...s, preview: next, targets, ...(dialogMarks ? { dialogMarks } : {}) } : s));
+		entry.change = { ...entry.change, steps };
 		this.emit();
 	}
 
@@ -1736,7 +1850,7 @@ export class AgentCore {
 	}
 
 	/** Runs an acting call: the per-minute limit, one at a time per session, and its one audit entry. */
-	private async act(session: AgentSession, op: "run_action" | "fill_form", params: Record<string, unknown>, body: (audit: ActAudit) => Promise<CallResult>): Promise<CallResult> {
+	private async act(session: AgentSession, op: "run_action" | "fill_form" | "run_batch", params: Record<string, unknown>, body: (audit: ActAudit) => Promise<CallResult>): Promise<CallResult> {
 		const audit: ActAudit = { plugin: typeof params.plugin === "string" ? params.plugin : undefined, screen: typeof params.screen === "string" ? params.screen : undefined };
 		const record = (outcome: AuditEntry["outcome"], detail?: string) =>
 			this.record(session, {
@@ -1753,14 +1867,17 @@ export class AgentCore {
 				...(audit.result ? { result: audit.result } : {}),
 				...(audit.error ? { error: audit.error.slice(0, 300) } : {}),
 				...(audit.events?.length ? { events: audit.events } : {}),
+				...(audit.steps !== undefined ? { steps: audit.steps } : {}),
 			});
 		const now = Date.now();
 		const times = (this.actTimes.get(session.id) ?? []).filter((t) => now - t < 60_000);
-		if (times.length >= ACTIONS_PER_MINUTE) {
+		// A batch counts each of its steps.
+		const cost = op === "run_batch" && Array.isArray(params.steps) ? Math.max(1, Math.min(BATCH_STEPS, params.steps.length)) : 1;
+		if (times.length + cost > ACTIONS_PER_MINUTE) {
 			record("denied", "too many changes in a minute");
-			return { text: `This session has asked for ${ACTIONS_PER_MINUTE} changes in the last minute, the most ToolBelt allows. Nothing was done. Wait a minute before trying again.`, isError: true, kind: "refused" };
+			return { text: `This session has asked for ${times.length} changes in the last minute${cost > 1 ? `, and this batch has ${cost}` : ""}; ToolBelt allows ${ACTIONS_PER_MINUTE}. Nothing was done. Wait a minute before trying again.`, isError: true, kind: "refused" };
 		}
-		times.push(now);
+		for (let i = 0; i < cost; i++) times.push(now);
 		this.actTimes.set(session.id, times);
 		const previous = this.actQueue.get(session.id) ?? Promise.resolve();
 		let done!: () => void;
@@ -1793,7 +1910,7 @@ export class AgentCore {
 	}
 
 	/** run_action: one action in the session's acting instance, approved where it matters. */
-	private async runAction(session: AgentSession, params: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit, approved?: "once"): Promise<CallResult> {
+	private async runAction(session: AgentSession, params: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit, approved?: "once" | "grant"): Promise<CallResult> {
 		const { p, screen } = this.screenOf(params.plugin, params.screen);
 		audit.plugin = p.id;
 		audit.screen = screen.id;
@@ -1842,19 +1959,34 @@ export class AgentCore {
 			const lines: string[] = [];
 			// The person is asked once for all of them, where each alone would ask and none of them is
 			// one that asks every time (deleting, reaching outside, an action with its own confirmation).
+			// A batch asks once for everything anyway, so there every effect is asked for together.
+			const batch = this.inBatch();
 			const each = input.rows.map((id) => pickAction(a.tree, declared, { ...input, rows: undefined, row: id }));
 			const all = each.every((e) => "offering" in e) ? (each as Picked[]) : null;
 			const one0 = all?.[0];
-			let together: "once" | undefined;
-			if (all && one0 && all.every((e) => e.offering.name === one0.offering.name && e.offering.action.confirm === undefined) && input.text === undefined) {
+			let together: "once" | "grant" | undefined;
+			if (all && one0 && all.every((e) => e.offering.name === one0.offering.name && (batch || e.offering.action.confirm === undefined)) && (batch || input.text === undefined)) {
 				const effect: ActionEffect = declared.actions[one0.offering.name]?.effect ?? "view";
-				if (effect === "write" && !this.writeGrant(session, p.id)) {
+				if (batch ? effect !== "view" : effect === "write" && !this.writeGrant(session, p.id)) {
 					const rows = all.flatMap((e) => e.rows);
-					const kept = keepDetails(a.tree, rows, this.now(), { table: one0.offering.table ?? one0.offering.list });
+					const table = one0.offering.table ?? one0.offering.list;
+					const kept = keepDetails(a.tree, rows, this.now(), { table });
+					const confirm = one0.offering.action.confirm;
+					const grantable = effect === "write" && confirm === undefined;
 					audit.action = one0.offering.name;
 					audit.rows = rows.length;
-					await this.approveChange(session, p, screen, { kind: "run", plugin: p.id, pluginName: p.name, screen: screen.title, label: one0.offering.action.label, effect, targets: kept.targets, rowCount: rows.length, grantable: true }, "run_action", params.open_window === true, hooks, audit, kept);
-					together = "once";
+					audit.effect = effect;
+					together = await this.approveChange(session, p, screen, { kind: "run", screen: screen.title, label: one0.offering.action.label, effect, targets: kept.targets, rowCount: rows.length, ...(confirm !== undefined ? { confirm } : {}) }, grantable, "run_action", params.open_window === true, hooks, audit, kept);
+					// What can't be undone runs only on what the person could look at.
+					if (effect === "destructive") {
+						const now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree;
+						const find = now ? targetFinder(now) : null;
+						for (const t of kept.targets) {
+							const was = kept.rows.get(t.id);
+							if (was && (!find || detailsDigest(find(t.id, table)) !== was.digest))
+								throw new ActRefusal(`"${t.title}" changed since the person looked; nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.`, "details changed after approval", "changed");
+						}
+					}
 				}
 			}
 			for (const [i, id] of input.rows.entries()) {
@@ -1890,9 +2022,11 @@ export class AgentCore {
 		let before = a.tree;
 		let previewing: Previewing | undefined;
 		if (effect !== "view") {
-			if (!asksAlways && this.writeGrant(session, p.id)) approval = "grant";
-			// Asked already, with the other rows of the call (several rows, an action that takes one).
-			else if (approved && effect === "write" && !asksAlways) approval = approved;
+			// A batch's step waits for the batch's answer, even under a grant.
+			if (!asksAlways && this.writeGrant(session, p.id) && !this.inBatch()) approval = "grant";
+			// Asked already, with the other rows of the call (several rows, an action that takes one;
+			// in a batch, any effect).
+			else if (approved && (this.inBatch() || (effect === "write" && !asksAlways))) approval = approved;
 			else {
 				// What each target's drawer, and the dialog, show now: the person can look before answering.
 				const kept = keepDetails(a.tree, picked.rows, this.now(), { table: picked.offering.table ?? picked.offering.list, dialog: dialog ? picked.offering.dialog : undefined });
@@ -1901,10 +2035,8 @@ export class AgentCore {
 					declared.actions[name]?.preview === true && this.o.host.preview
 						? { surface: a.surface, instance: a.instance, name, payload: picked.payload, actor: { kind: "agent", client: session.client, session: session.id, mode: session.mode }, ...(declared.actions[name].describe ? { describe: declared.actions[name].describe } : {}) }
 						: undefined;
-				const request: ChangeRequest = {
+				const step: ChangeStep = {
 					kind: "run",
-					plugin: p.id,
-					pluginName: p.name,
 					screen: screen.title,
 					label: picked.offering.action.label,
 					effect,
@@ -1912,12 +2044,10 @@ export class AgentCore {
 					rowCount: picked.rows.length,
 					...(confirm !== undefined ? { confirm } : {}),
 					...(dialog ? { fields: { title: dialog.title, values: dialog.values } } : {}),
-					grantable: !asksAlways,
 					...(kept.dialog ? { dialogDetails: true } : {}),
 					...(previewing ? { preview: { state: "describing" as const } } : {}),
 				};
-				await this.approveChange(session, p, screen, request, "run_action", params.open_window === true, hooks, audit, kept, previewing);
-				approval = "once";
+				approval = await this.approveChange(session, p, screen, step, !asksAlways, "run_action", params.open_window === true, hooks, audit, kept, previewing);
 				// Only what the person saw runs: resolved again against the acting copy as it is now.
 				const now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
 				const again = now ? pickAction(now, declared, input) : null;
@@ -1987,7 +2117,7 @@ export class AgentCore {
 				action: { id: name, label, effect },
 				rows: picked.rows,
 				approval,
-				preview: shown ? (shown.text !== undefined ? { shown: true, text: shown.text } : { shown: false, ...(shown.reason ? { reason: shown.reason } : {}) }) : null,
+				preview: previewData(shown),
 				namesRead: names,
 				data: s.data ?? null,
 				toasts: sent.record.toasts.map((t) => ({ ...t, shownToPerson: effect !== "view" })),
@@ -2008,7 +2138,7 @@ export class AgentCore {
 	 */
 	private async fillAndRun(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, params: Record<string, unknown>, values: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit, opened: { label: string; names: string[] }): Promise<CallResult> {
 		const surface = `screen:${screen.id}`;
-		const instance = `agent:${session.id}:${screen.id}`;
+		const instance = this.actingId(session, screen.id);
 		const tree = this.o.host.snapshot(p.id, surface, instance)?.tree ?? null;
 		const dialog = tree ? openDialog(tree) : null;
 		if (!tree || !dialog) return { text: `"${opened.label}" ran, but it opened no dialog to fill with values, so nothing was changed. Read the screen (read_screen with acting: true) to see what it did.`, isError: true, kind: "error" };
@@ -2034,6 +2164,169 @@ export class AgentCore {
 			};
 		const ran = await this.runAction(session, { ...base, action: changing[0].name, dialog: open.id }, hooks, audit);
 		return { ...ran, text: [ran.text.split("\n")[0].replace(/^Done: ran /, `Done: "${opened.label}" filled and ran `), set.replace(/^Done: set/, "Set"), ...ran.text.split("\n").slice(1), ...opened.names].join("\n") };
+	}
+
+	/**
+	 * run_batch: several actions and form fills in one plugin, with one question for all of them.
+	 * Each step is prepared in turn (rows and names resolved, a dialog opened and filled in a lane
+	 * of its own) up to where it would ask, and waits there; a step that needs no approval (it
+	 * changes only the acting copy) runs as it comes. Once every step is prepared the person is
+	 * asked once (no question when a grant covers every step), and the steps run in order, each
+	 * checked again against the screen as it is then. A step that fails stops the rest; what ran
+	 * stays done. A refusal or no answer runs none.
+	 */
+	private async runBatch(session: AgentSession, params: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit): Promise<CallResult> {
+		const p = this.plugin(params.plugin);
+		audit.plugin = p.id;
+		this.mayAct(p);
+		const raw = params.steps;
+		if (!Array.isArray(raw) || !raw.length) throw new ActRefusal("steps must be a list of changes: each like run_action's arguments (with action) or fill_form's (with values, without action).", "malformed call");
+		if (raw.length > BATCH_STEPS) throw new ActRefusal(`A batch takes at most ${BATCH_STEPS} steps. Nothing was done: split it into batches of ${BATCH_STEPS} or fewer.`, "too many steps");
+		const RUN = ["screen", "action", "row", "rows", "values", "text", "table", "dialog", "target", "view"];
+		const FILL = ["screen", "form", "row", "values", "view"];
+		const steps = raw.map((step, i) => {
+			if (!step || typeof step !== "object" || Array.isArray(step)) throw new ActRefusal(`Step ${i + 1} must be an object, like run_action's or fill_form's arguments.`, "malformed call");
+			const s = step as Record<string, unknown>;
+			const run = s.action !== undefined;
+			const extra = Object.keys(s).filter((k) => !(run ? RUN : FILL).includes(k));
+			if (extra.length) throw new ActRefusal(`Step ${i + 1} ${run ? "runs an action" : "fills a form (it has no action)"} and can't take ${extra.join(", ")}. Nothing was done.`, "malformed call");
+			if (!run && s.values === undefined) throw new ActRefusal(`Step ${i + 1} needs action (to run an action) or values (to fill a form). Nothing was done.`, "malformed call");
+			return { run, params: { ...s, plugin: p.id, ...(params.open_window === true ? { open_window: true } : {}) } as Record<string, unknown> };
+		});
+		audit.steps = steps.length;
+		const batch = new Batch(steps.length);
+		const tag = crypto.randomUUID().slice(0, 6);
+		type Ran = { result: CallResult; audit: ActAudit; error?: unknown };
+		const runs: Promise<Ran>[] = [];
+		const results: (Ran | undefined)[] = [];
+		const label = (i: number) => `Step ${i + 1} of ${steps.length}`;
+		// One audit entry per step, as run_action or fill_form, saying it was one of a batch.
+		const recordStep = (i: number, r: Ran, detail?: string) => {
+			const a = r.audit;
+			this.record(session, {
+				operation: steps[i]!.run ? "run_action" : "fill_form",
+				outcome: r.error ? (r.result.kind === "refused" || r.result.kind === "invalid" ? "denied" : "error") : r.result.isError ? "error" : "ok",
+				step: i + 1,
+				steps: steps.length,
+				...(a.plugin ? { plugin: a.plugin.slice(0, 64) } : {}),
+				...(a.screen ? { screen: a.screen.slice(0, 64) } : {}),
+				...(detail ? { detail } : r.error instanceof ActRefusal ? { detail: r.error.reason } : {}),
+				...(a.action ? { action: a.action.slice(0, 64) } : {}),
+				...(a.form ? { form: a.form.slice(0, 64) } : {}),
+				...(a.rows !== undefined ? { rows: a.rows } : {}),
+				...(a.effect ? { effect: a.effect } : {}),
+				...(a.approval ? { approval: a.approval } : {}),
+				...(a.result ? { result: a.result } : {}),
+				...(a.error ? { error: a.error.slice(0, 300) } : {}),
+				...(a.events?.length ? { events: a.events } : {}),
+			});
+		};
+		const start = (i: number) => {
+			const step = steps[i]!;
+			const stepAudit: ActAudit = { plugin: p.id, ...(typeof step.params.screen === "string" ? { screen: step.params.screen } : {}) };
+			// A step that fills a dialog gets a lane: its own acting instance, so two dialogs don't meet.
+			const lane = step.run && step.params.values !== undefined ? `${tag}-${i + 1}` : undefined;
+			const body = () => (step.run ? this.runAction(session, step.params, hooks, stepAudit) : this.fillForm(session, step.params, hooks, stepAudit));
+			return stepContext.run({ batch, index: i, ...(lane ? { lane } : {}) }, body).then(
+				(result): Ran => ({ result, audit: stepAudit }),
+				(error): Ran => {
+					if (error instanceof ActRefusal && error.approval) stepAudit.approval = error.approval;
+					const kind = error instanceof ViewRefusal ? "invalid" : error instanceof AgentRefusal ? "refused" : error instanceof AgentUnavailable ? "unavailable" : "error";
+					return { result: { text: error instanceof Error ? error.message : String(error), isError: true, kind }, audit: stepAudit, error };
+				},
+			);
+		};
+		const release = () => {
+			for (const key of batch.lanes) {
+				const h = this.holds.get(key);
+				if (h) h.pins = 0;
+				this.release(key);
+			}
+		};
+		/** Stops every prepared step that hasn't run, and waits for them to end. */
+		const stopRest = async (from: number, error: Error) => {
+			for (let i = from; i < steps.length; i++) if (batch.planned[i] && !results[i]) batch.stop(i, error);
+			for (let i = from; i < runs.length; i++) if (!results[i]) results[i] = await runs[i]!;
+		};
+		try {
+			// Prepare each step up to its question, in order.
+			for (let i = 0; i < steps.length; i++) {
+				runs[i] = start(i);
+				const first = await Promise.race([batch.reached(i).then(() => null), runs[i]!]);
+				if (first === null) continue;
+				results[i] = first;
+				recordStep(i, first);
+				if (first.result.isError) {
+					await stopRest(0, new ActRefusal(`Not run: ${label(i).toLowerCase()} couldn't be prepared.`, "an earlier step failed"));
+					for (let j = 0; j < steps.length; j++) if (j !== i && results[j]?.error) recordStep(j, results[j]!, "not run: another step couldn't be prepared");
+					audit.result = "error";
+					return { text: [`${label(i)} couldn't be prepared, so nothing was asked and no step that changes your data ran: ${first.result.text}`, ...this.batchDone(results, i)].join("\n"), isError: true, kind: first.result.kind ?? "error" };
+				}
+			}
+			const planned = batch.planned.map((x, i) => (x ? { ...x, index: i } : null)).filter((x): x is PlannedStep & { index: number } => !!x);
+			// Ask once, unless a grant covers every step.
+			const asking = planned.some((x) => !x.granted);
+			if (planned.length && asking) {
+				const request: ChangeRequest = {
+					plugin: p.id,
+					pluginName: p.name,
+					steps: planned.map((x) => ({ ...x.step, ...(x.granted ? { granted: true } : {}) })),
+					effect: worstEffect(planned.map((x) => x.step.effect)),
+					grantable: planned.every((x) => x.grantable),
+				};
+				audit.effect = request.effect;
+				audit.rows = request.steps.reduce((n, x) => n + x.rowCount, 0);
+				try {
+					await this.askChange(session, p, planned[0]!.screen, request, "run_batch", params.open_window === true, hooks, audit, planned.map((x) => x.kept), planned.map((x) => x.preview));
+				} catch (error) {
+					if (error instanceof ActRefusal && error.approval) audit.approval = error.approval;
+					await stopRest(0, error instanceof Error ? error : new Error(String(error)));
+					for (const x of planned) recordStep(x.index, results[x.index]!);
+					throw error;
+				}
+			}
+			audit.approval = !planned.length ? "none" : asking ? "once" : "grant";
+			// Run the prepared steps in order; the first that fails stops the rest.
+			for (const x of planned) {
+				batch.go(x.index, asking ? "once" : "grant");
+				const r = (results[x.index] = await runs[x.index]!);
+				recordStep(x.index, r);
+				if (r.result.isError) {
+					await stopRest(x.index + 1, new ActRefusal(`Not run: ${label(x.index).toLowerCase()} didn't go through.`, "an earlier step failed"));
+					for (const y of planned) if (y.index > x.index) recordStep(y.index, results[y.index]!, "not run: an earlier step failed");
+					audit.result = "error";
+					const done = results.filter((d, j) => d && !d.result.isError && j !== x.index).length;
+					return { text: [`${label(x.index)} didn't go through, so the batch stopped there (${done} step${done === 1 ? "" : "s"} done before it stay done; the person can revert them in ToolBelt's History): ${r.result.text}`, ...this.batchDone(results, x.index)].join("\n"), isError: true, kind: r.result.kind ?? "error" };
+				}
+			}
+			audit.result = "ok";
+			const approval = !planned.length ? "No approval needed: every step changes only your acting copy." : asking ? `The person allowed ${planned.length === 1 ? "the change" : planned.length === 2 ? "both changes" : `all ${planned.length} changes`} in ToolBelt, at once.` : this.approvalText("grant", p, session, "write");
+			return { text: [`Done: all ${steps.length} steps ran in ${p.name}. ${approval}`, ...this.batchDone(results)].join("\n"), data: this.batchData(results) };
+		} finally {
+			release();
+		}
+	}
+
+	/** Each step's result, indented under "Step n:", leaving out one already said (`skip`). */
+	private batchDone(results: ({ result: CallResult } | undefined)[], skip?: number) {
+		const lines: string[] = [];
+		results.forEach((r, i) => {
+			if (!r || i === skip) return;
+			const [head, ...rest] = r.result.text.split("\n");
+			lines.push(`Step ${i + 1}: ${r.result.isError ? `not done: ${head}` : head}`, ...(r.result.isError ? [] : rest.map((l) => `  ${l}`)));
+		});
+		return lines;
+	}
+
+	/** A finished batch's JSON: each step's own result data, in order. */
+	private batchData(results: ({ result: CallResult } | undefined)[]) {
+		const at = Date.now();
+		return {
+			outcome: "done",
+			steps: results.map((r, i) => ({ step: i + 1, ...(r?.result.data && typeof r.result.data === "object" ? r.result.data : { outcome: "done" }) })),
+			at,
+			atIso: new Date(at).toISOString(),
+		};
 	}
 
 	/** fill_form: field events in the session's acting instance, one per value, in order. */
@@ -2066,26 +2359,22 @@ export class AgentCore {
 		let approval: "none" | "grant" | "once" = "none";
 		let before = a.tree;
 		if (effect === "write") {
-			if (this.writeGrant(session, p.id)) approval = "grant";
+			if (this.writeGrant(session, p.id) && !this.inBatch()) approval = "grant";
 			else {
 				const kept = keepDetails(a.tree, picked.row ? [picked.row] : [], this.now());
 				// ToolBelt marks each field it sets in View details: from what it shows now to the new value.
 				const { placed } = placeMarks(fillMarks(picked, this.now()), kept);
 				kept.marks = placed;
-				const request: ChangeRequest = {
+				const step: ChangeStep = {
 					kind: "fill",
-					plugin: p.id,
-					pluginName: p.name,
 					screen: screen.title,
 					label: picked.title,
 					effect,
 					targets: kept.targets.map((t) => ({ ...t, ...(placed.get(t.id)?.length ? { marks: placed.get(t.id)!.length } : {}) })),
 					rowCount: picked.row ? 1 : 0,
 					fields: { title: picked.title, values: picked.entries.map((e) => ({ label: e.label, value: e.shown })) },
-					grantable: true,
 				};
-				await this.approveChange(session, p, screen, request, "fill_form", params.open_window === true, hooks, audit, kept);
-				approval = "once";
+				approval = await this.approveChange(session, p, screen, step, true, "fill_form", params.open_window === true, hooks, audit, kept);
 				const now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
 				const again = now ? pickForm(now, declared, input, this.now()) : null;
 				const same = again && "entries" in again && again.form === picked.form && JSON.stringify(again.row) === JSON.stringify(picked.row) && JSON.stringify(again.entries.map((e) => e.payload)) === JSON.stringify(picked.entries.map((e) => e.payload));
@@ -2515,6 +2804,10 @@ export class AgentCore {
 				...tool("fill_form"),
 				run: async (session, params, hooks) => this.act(session, "fill_form", params, (audit) => this.fillForm(session, params, hooks, audit)),
 			},
+			{
+				...tool("run_batch"),
+				run: async (session, params, hooks) => this.act(session, "run_batch", params, (audit) => this.runBatch(session, params, hooks, audit)),
+			},
 		];
 	}
 
@@ -2594,7 +2887,7 @@ export class AgentCore {
 				return this.state();
 			case "approvalDetails": {
 				// Only while the approval waits: its details go with it.
-				const kept = this.approvals.get(request.id)?.kept;
+				const kept = this.approvals.get(request.id)?.kept?.[typeof request.step === "number" ? request.step : 0];
 				if (!kept) return null;
 				const details = typeof request.target === "string" ? (kept.rows.get(request.target)?.details ?? null) : (kept.dialog ?? null);
 				const marks = kept.marks?.get(typeof request.target === "string" ? request.target : DIALOG_MARKS);

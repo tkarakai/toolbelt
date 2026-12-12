@@ -331,14 +331,41 @@ definePlugin({
 });
 ```
 
-- **What it returns.** `{ text, marks? }`; `{ unavailable: reason }` when it can't describe this
-  payload; or `null` (no preview for it). A thrown error or a missing `onPreview` is the same as
+- **What it returns.** `{ text, marks? }`, `{ summary, text?, marks? }`; `{ unavailable: reason }`
+  when it can't describe this payload; or `null` (no preview for it). A thrown error or a missing `onPreview` is the same as
   unavailable without a reason.
 - **Text** is light Markdown: bold, italics, `code`, lists and paragraphs, at most 2,000
   characters (`PREVIEW_LIMITS.text`). Links show as their text; images, headings, tables and HTML
   show as plain text. It may quote values the agent supplied, so the dialog labels it
   "<Plugin> says" under what ToolBelt resolved (the action, plugin, screen, targets, `confirm`
   and the dialog's values); it never replaces them.
+- **Summary** (`PreviewSummary`, capability `agent.preview-summary`, ToolBelt 0.26.0 or newer)
+  is the change as data, drawn by ToolBelt as the approval's headline and details:
+
+  ```ts
+  summary: {
+    verb: "Settle", icon: "circle-check", tone: "change", noun: "tasks",
+    subjects: [{ title: "Milk", ref: "#79",
+      context: [{ label: "Workflow", text: "Ready", icon: "circle-dot", color: "info", will: "change" }],
+      details: [{ title: "Notes", rows: [{ label: "Note", value: "Two litres", long: true }] }] }],
+    changes: [{ field: "Workflow", kind: "set", from: "Ready", to: "Settled", color: "success" },
+              { field: "Label", kind: "add", to: "Couldn't" }],
+    scope: "Stays in Groceries.",
+  }
+  ```
+
+  `verb` heads it (with a lucide `icon` and a `tone`: `add`, `change`, `remove` or `danger`);
+  `subjects` are the items it acts on (their title, `ref` such as `#79`, `new` for an item it
+  creates, `context` chips for facts the person recognises them by, with `will` on a chip the
+  change touches, and `details` groups of label/value rows shown under Details); `changes` are
+  what it sets (`set`, with `from` and `to`), adds or removes, the same for every subject; `noun`
+  names several subjects ("2 tasks"); `scope` is one closing line. Chip and change `color` is a
+  tone or hue as table cells use. Limits (`SUMMARY_LIMITS`): 50 subjects, 40 changes, 16 chips
+  per subject, 8 groups of 24 rows, texts of 200 characters (`long` values 4,000). Write it from
+  the plugin's own data, not the agent's words where you can. The agent's result gets it in
+  words ("Settle: #79 Milk", "Workflow → Settled"). On a host without the capability the SDK
+  sends it as light Markdown text instead, unless `text` is given, so a plugin returns one answer
+  for every host.
 - **Marks** (at most 50, `PREVIEW_LIMITS.marks`) point at what changes in the details the
   approval keeps for View details. Each has a `kind` (`change`, `remove` or `add`), at least one
   locator as the screen names things (`row`, with `column` for a cell; `form` and `field`;
@@ -368,8 +395,9 @@ definePlugin({
   badge, clipboard text, navigation, declarations or a secret write) or when the answer is over
   the limits. Compare the plugin's own state before and after as well.
 - **Protocol.** The host sends `{ type: "preview", id, surface, instance, name, payload?, origin:
-  "agent", agent }`; the SDK answers `{ type: "preview", id, text?, marks?, unavailable? }`.
-  It's additive: no protocol bump, and hosts without previews ignore `preview` in declarations.
+  "agent", agent }`; the SDK answers `{ type: "preview", id, text?, summary?, marks?, unavailable? }`
+  (`summary` only to a host with `agent.preview-summary`). It's additive: no protocol bump, and
+  hosts without previews ignore `preview` in declarations.
 
 ### Instances opening and closing
 

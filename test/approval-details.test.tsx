@@ -102,8 +102,8 @@ describe("the core keeps details while it asks", () => {
 		const s = core.openSession("looking-agent", "interactive");
 		const pending = core.call(s, "run_action", { plugin: "errands", action: "remove", row: "e4" });
 		const a = await asked();
-		expect(a.change!.targets).toEqual([{ id: "e4", title: "Order birthday cake", details: true, ...(a.change!.preview?.state === "ready" ? { marks: 1 } : {}) }]);
-		expect(a.change!.dialogDetails).toBeUndefined();
+		expect(a.change!.steps[0]!.targets).toEqual([{ id: "e4", title: "Order birthday cake", details: true, ...(a.change!.steps[0]!.preview?.state === "ready" ? { marks: 1 } : {}) }]);
+		expect(a.change!.steps[0]!.dialogDetails).toBeUndefined();
 		expect(JSON.stringify(core.state())).not.toContain('"pane"');
 		const details = world.agents.handle({ operation: "approvalDetails", id: a.id, target: "e4" }) as ApprovalDetails;
 		expect(details).toMatchObject({ kind: "row", cut: false, row: { id: "e4", cells: { title: "Order birthday cake" }, pane: [{ type: "form", id: "details" }] } });
@@ -119,7 +119,7 @@ describe("the core keeps details while it asks", () => {
 		await core.call(s, "fill_form", { plugin: "errands", form: "draft", values: { title: "Buy stamps" } });
 		const save = core.call(s, "run_action", { plugin: "errands", action: "add" });
 		const d = await asked();
-		expect(d.change!.dialogDetails).toBe(true);
+		expect(d.change!.steps[0]!.dialogDetails).toBe(true);
 		const dialog = world.agents.handle({ operation: "approvalDetails", id: d.id }) as Extract<ApprovalDetails, { kind: "dialog" }>;
 		expect(dialog).toMatchObject({ kind: "dialog", cut: false, dialog: { id: "new-errand", title: "New errand" } });
 		expect(dialog.dialog.children[0]).toMatchObject({ type: "form", id: "draft", fields: expect.arrayContaining([expect.objectContaining({ id: "title", value: "Buy stamps" })]) });

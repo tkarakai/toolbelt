@@ -16,25 +16,27 @@ const CHECKED =
  * the current choice and says what it will do; the chevron opens a menu that only changes the
  * choice ("Allow once", then `heading` and the grant durations). With one choice, a plain button.
  */
-export function AllowButton({ choices, choice, onChoose, onAllow, heading, destructive, autoFocus }: { choices: ApprovalChoice[]; choice: ApprovalChoice; onChoose: (c: ApprovalChoice) => void; onAllow: () => void; heading: string; destructive?: boolean; autoFocus?: boolean }) {
+export function AllowButton({ choices, choice, onChoose, onAllow, heading, destructive, autoFocus, changes, className }: { choices: ApprovalChoice[]; choice: ApprovalChoice; onChoose: (c: ApprovalChoice) => void; onAllow: () => void; heading: string; destructive?: boolean; autoFocus?: boolean; /** How many changes it allows at once. */ changes?: number; className?: string }) {
 	const main = useRef<HTMLButtonElement>(null);
 	const variant = destructive ? "destructive" : "default";
-	const label = allowLabel(choice);
+	// Allowing a deletion is the strongest red on the dialog: solid, beyond Deny's tint.
+	const solid = destructive ? "bg-destructive text-white hover:bg-destructive/85 dark:bg-destructive dark:hover:bg-destructive/85" : "";
+	const label = allowLabel(choice, changes);
 	if (choices.length < 2)
 		return (
-			<Button ref={main} variant={variant} autoFocus={autoFocus} onClick={onAllow}>
+			<Button ref={main} variant={variant} autoFocus={autoFocus} onClick={onAllow} className={cn(solid, className)}>
 				{label}
 			</Button>
 		);
 	const durations = choices.filter((c) => c !== "once");
 	return (
-		<div role="group" aria-label="Allow" data-slot="split-button" className="inline-flex max-w-full min-w-0 items-stretch">
-			<Button ref={main} variant={variant} autoFocus={autoFocus} onClick={onAllow} className="min-w-0 rounded-r-none">
+		<div role="group" aria-label="Allow" data-slot="split-button" className={cn("inline-flex max-w-full min-w-0 items-stretch", className)}>
+			<Button ref={main} variant={variant} autoFocus={autoFocus} onClick={onAllow} className={cn("min-w-0 flex-1 rounded-r-none", solid)}>
 				<span className="truncate">{label}</span>
 			</Button>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
-					<Button variant={variant} size="icon" aria-label="Choose how long to allow" className={cn("w-7 rounded-l-none", destructive ? "border-l-destructive/25" : "border-l-primary-foreground/25")}>
+					<Button variant={variant} size="icon" aria-label="Choose how long to allow" className={cn("w-7 rounded-l-none border-l", destructive ? cn(solid, "border-l-white/25") : "border-l-primary-foreground/25")}>
 						<ChevronDown className="size-3.5" />
 					</Button>
 				</DropdownMenuTrigger>

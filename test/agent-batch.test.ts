@@ -1,0 +1,144 @@
+// run_batch (docs/agent-interface.md, "Batches"): several changes in one plugin, one question for
+// all of them, all or nothing before they run, in order after; dialogs in lanes of their own.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createWorld, until, type World } from "./agent-scenarios/harness";
+
+type Errand = { id: string; title: string; done: boolean; note: string; priority: string };
+type State = { errands: Errand[]; removed: string[]; drafts: string[]; counts: Record<string, number> };
+
+describe("run_batch", () => {
+	let world: World;
+	beforeAll(async () => {
+		world = await createWorld({ acting: true });
+	});
+	afterAll(async () => {
+		await world.stop();
+	});
+	const core = () => world.agents.core;
+	const asked = () => until(() => core().state().approvals.find((a) => a.change), 4000, "the batch's question");
+	/** The fixture's state once `ready` holds for it (the debug screen renders after each event). */
+	const state = async (ready: (s: State) => boolean = () => true) => {
+		const end = Date.now() + 4000;
+		for (;;) {
+			const s = (await world.state()) as State;
+			if (ready(s) || Date.now() > end) return s;
+			await Bun.sleep(20);
+		}
+	};
+	const errand = (s: State, id: string) => s.errands.find((e) => e.id === id);
+
+	test("refused before anything is asked: no steps, too many, a malformed step", async () => {
+		const s = core().openSession("malformed-agent", "interactive");
+		expect(await core().call(s, "run_batch", { plugin: "errands", steps: [] })).toMatchObject({ isError: true, kind: "refused" });
+		const many = await core().call(s, "run_batch", { plugin: "errands", steps: Array.from({ length: 21 }, () => ({ action: "done", row: "e1" })) });
+		expect(many.text).toContain("at most 20 steps");
+		const mixed = await core().call(s, "run_batch", { plugin: "errands", steps: [{ action: "done", row: "e1", form: "details" }] });
+		expect(mixed.text).toContain("Step 1 runs an action and can't take form");
+		expect((await core().call(s, "run_batch", { plugin: "errands", steps: [{ row: "e1" }] })).text).toContain("Step 1 needs action");
+		expect(core().state().approvals).toEqual([]);
+		core().closeSession(s);
+	});
+
+	test("a step that can't be prepared asks nothing and runs nothing", async () => {
+		const s = core().openSession("unprepared-agent", "interactive");
+		const r = await core().call(s, "run_batch", { plugin: "errands", steps: [{ action: "done", row: "e1" }, { action: "done", row: "nope" }] });
+		expect(r).toMatchObject({ isError: true });
+		expect(r.text).toContain("Step 2 of 2 couldn't be prepared, so nothing was asked");
+		await Bun.sleep(100);
+		expect(errand(await state(), "e1")!.done).toBe(false);
+		core().closeSession(s);
+	});
+
+	test("the person is asked once for every step; a no runs none of them", async () => {
+		const s = core().openSession("denied-agent", "interactive");
+		const pending = core().call(s, "run_batch", { plugin: "errands", steps: [{ action: "done", row: "e1" }, { action: "urgent", row: "e2" }] });
+		const q = await asked();
+		expect(q.change).toMatchObject({ plugin: "errands", effect: "write", grantable: true, steps: [{ kind: "run", label: "Mark done", targets: [{ id: "e1" }] }, { kind: "run", label: "Make urgent", targets: [{ id: "e2" }] }] });
+		expect(core().state().approvals.filter((a) => a.change)).toHaveLength(1);
+		world.agents.handle({ operation: "answer", id: q.id, allow: false });
+		const r = await pending;
+		expect(r).toMatchObject({ isError: true, kind: "refused" });
+		expect(r.text).toContain("didn't allow these changes. Nothing was done.");
+		const after = await state();
+		expect(errand(after, "e1")!.done).toBe(false);
+		expect(errand(after, "e2")!.priority).toBe("normal");
+		expect(world.audit().filter((a) => a.session === s.id && a.operation === "change_approval")).toMatchObject([{ outcome: "denied", steps: 2, rows: 2, approval: "denied" }]);
+		core().closeSession(s);
+	});
+
+	test("allowed: every step runs in order, two dialogs in lanes of their own, and the lanes close", async () => {
+		const s = core().openSession("batch-agent", "interactive");
+		const pending = core().call(s, "run_batch", {
+			plugin: "errands",
+			steps: [
+				{ action: "done", row: "e1" },
+				{ action: "new-errand", values: { title: "Buy milk" } },
+				{ action: "new-errand", values: { title: "Buy eggs" } },
+				{ form: "details", row: "e4", values: { note: "Chocolate" } },
+			],
+		});
+		const q = await asked();
+		expect(q.change!.steps.map((x) => [x.kind, x.label])).toEqual([["run", "Mark done"], ["run", "Add errand"], ["run", "Add errand"], ["fill", "details"]]);
+		// Nothing that changes data ran before the answer; both drafts are open, apart.
+		const before = await state((x) => x.drafts.join() === "Buy eggs,Buy milk");
+		expect([...(core() as unknown as { holds: Map<string, unknown> }).holds.keys()].filter((k) => k.includes("~"))).toHaveLength(2);
+		expect(before.drafts).toEqual(["Buy eggs", "Buy milk"]);
+		expect(errand(before, "e1")!.done).toBe(false);
+		world.agents.handle({ operation: "answer", id: q.id, allow: true, scope: "grant", duration: "session" });
+		const r = await pending;
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain("Done: all 4 steps ran in Errands. The person allowed all 4 changes in ToolBelt, at once.");
+		expect(r.text).toContain("Step 2: ");
+		const after = await state((x) => x.errands.some((e) => e.title === "Buy eggs") && errand(x, "e4")!.note === "Chocolate");
+		expect(errand(after, "e1")!.done).toBe(true);
+		expect(errand(after, "e4")!.note).toBe("Chocolate");
+		expect(after.errands.map((e) => e.title).filter((t) => t.startsWith("Buy "))).toEqual(["Buy light bulbs", "Buy milk", "Buy eggs"]);
+		expect(after.drafts).toEqual([]);
+		// The lanes were released with the batch.
+		const holds = (core() as unknown as { holds: Map<string, unknown> }).holds;
+		expect([...holds.keys()].filter((k) => k.includes("~"))).toEqual([]);
+		const audit = world.audit().filter((a) => a.session === s.id);
+		expect(audit.filter((a) => a.operation === "change_approval")).toMatchObject([{ outcome: "ok", steps: 4, effect: "write", approval: "once" }]);
+		expect(audit.filter((a) => a.step).map((a) => [a.operation, a.step, a.steps, a.outcome])).toEqual([["run_action", 1, 4, "ok"], ["run_action", 2, 4, "ok"], ["run_action", 3, 4, "ok"], ["fill_form", 4, 4, "ok"]]);
+		expect(audit.find((a) => a.operation === "run_batch")).toMatchObject({ outcome: "ok", steps: 4, approval: "once" });
+
+		// The grant the person chose covers the next batch: nothing is asked.
+		const granted = await core().call(s, "run_batch", { plugin: "errands", steps: [{ action: "urgent", row: "e2" }, { action: "urgent", row: "e4" }] });
+		expect(granted.text).toContain("Done: all 2 steps ran in Errands. Allowed by the person's grant for changes in Errands (this session)");
+		const json = await core().call(s, "run_batch", { plugin: "errands", steps: [{ action: "urgent", row: "e5" }], format: "json" });
+		expect(json.data).toMatchObject({ outcome: "done", steps: [{ step: 1 }] });
+		expect(world.audit().filter((a) => a.session === s.id && a.operation === "change_approval")).toHaveLength(1);
+		core().closeSession(s);
+	});
+
+	test("a step that fails after the answer stops the rest; what ran stays done", async () => {
+		const s = core().openSession("failing-agent", "interactive");
+		const pending = core().call(s, "run_batch", { plugin: "errands", steps: [{ action: "remove", row: "e2" }, { action: "done", row: "e2" }, { action: "done", row: "e4" }] });
+		const q = await asked();
+		expect(q.change).toMatchObject({ effect: "destructive", grantable: false });
+		world.agents.handle({ operation: "answer", id: q.id, allow: true, scope: "once" });
+		const r = await pending;
+		expect(r.isError).toBe(true);
+		expect(r.text).toContain("Step 2 of 3 didn't go through, so the batch stopped there (1 step done before it stay done");
+		const after = await state((x) => x.removed.includes("e2"));
+		expect(errand(after, "e4")!.done).toBe(false);
+		core().closeSession(s);
+	});
+
+	test("an autonomous session can't be asked; each step counts toward the minute's limit", async () => {
+		const auto = core().openSession("auto-agent", "autonomous");
+		const r = await core().call(auto, "run_batch", { plugin: "errands", steps: [{ action: "done", row: "e4" }, { action: "urgent", row: "e4" }] });
+		expect(r).toMatchObject({ isError: true, kind: "refused" });
+		expect(r.text).toContain("These 2 changes need the person's approval, and an autonomous session can't ask for it.");
+		core().closeSession(auto);
+		const s = core().openSession("limited-agent", "interactive");
+		// Calls refused at once (too many rows) still count, as run_action's do.
+		const rows = Array.from({ length: 201 }, (_, i) => `r${i}`);
+		for (let i = 0; i < 15; i++) await core().call(s, "run_action", { plugin: "errands", action: "done-all", rows });
+		const over = await core().call(s, "run_batch", { plugin: "errands", steps: Array.from({ length: 16 }, () => ({ action: "copy-list" })) });
+		expect(over).toMatchObject({ isError: true, kind: "refused" });
+		expect(over.text).toContain("15 changes in the last minute, and this batch has 16");
+		expect((await core().call(s, "run_batch", { plugin: "errands", steps: [{ action: "copy-list" }] })).text).toContain("No approval needed");
+		core().closeSession(s);
+	});
+});

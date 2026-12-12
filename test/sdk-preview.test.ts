@@ -4,7 +4,9 @@
 // it runs are ignored and logged once; answers over the limits, a thrown error or a missing
 // handler give no preview; the fake host's `preview()` refuses a plugin that sends anything else.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { PREVIEW_LIMITS, type PluginDefinition } from "../src/sdk";
+import { PREVIEW_LIMITS, SUMMARY_LIMITS, type PluginDefinition, type PreviewSummary } from "../src/sdk";
+import { CAPABILITIES } from "../src/shared/package";
+import { summaryLines } from "../src/shared/summary";
 import { fakeHost } from "../src/sdk/testing";
 import { previewProblem, validateDeclarations, validateMessage } from "../src/shared/validation";
 
@@ -156,5 +158,83 @@ describe("onPreview", () => {
 		expect(() => validateDeclarations(declarations)).not.toThrow();
 		expect(() => validateDeclarations({ ...declarations, actions: { snooze: { effect: "write", preview: "yes" } } })).toThrow();
 		expect(() => validateDeclarations({ ...declarations, forms: { task: { effect: "write", fields: { state: { agent: "no" } } } } })).toThrow();
+	});
+});
+
+describe("structured summaries", () => {
+	const summary: PreviewSummary = {
+		verb: "Settle",
+		icon: "circle-check",
+		tone: "change",
+		noun: "tasks",
+		subjects: [
+			{ title: "Milk", ref: "#79", context: [{ label: "Workflow", text: "Ready", icon: "circle-dot", color: "info", will: "change" }], details: [{ title: "Notes", rows: [{ label: "Note", value: "Two litres", long: true }] }] },
+			{ title: "Bread", ref: "#80", new: true },
+		],
+		changes: [{ field: "Workflow", kind: "set", from: "Ready", to: "Settled", icon: "circle-check", color: "success" }, { field: "Label", kind: "add", to: "Couldn't" }],
+		scope: "Both tasks stay in Groceries.",
+	};
+	const with_ = (answer: unknown) => plugin({ onPreview: () => answer as never });
+
+	test("a host with agent.preview-summary gets the summary as given, with or without prose", async () => {
+		const { host } = with_({ summary, marks: [{ kind: "change", row: "12", field: "state", to: "Settled" }] });
+		await host.hello();
+		expect(await host.preview("screen:main", "snooze", { rowId: "12" })).toEqual({ summary, marks: [{ kind: "change", row: "12", field: "state", to: "Settled" }] });
+		const both = with_({ text: "Settles both.", summary });
+		await both.host.hello();
+		expect(await both.host.preview("screen:main", "snooze", { rowId: "12" })).toEqual({ text: "Settles both.", summary });
+		expect(previewProblem({ summary })).toBeNull();
+		// Keys left undefined are dropped, as JSON drops them.
+		const loose = with_({ summary: { ...summary, scope: undefined, changes: [{ field: "Label", kind: "add", to: "Couldn't", from: undefined }] } });
+		await loose.host.hello();
+		expect(await loose.host.preview("screen:main", "snooze", { rowId: "12" })).toEqual({ summary: { ...summary, scope: undefined, changes: [{ field: "Label", kind: "add", to: "Couldn't" }] } });
+	});
+
+	test("a host without it gets the summary as prose; the plugin's own prose wins", async () => {
+		const older = CAPABILITIES.filter((c) => c !== "agent.preview-summary");
+		const { host } = with_({ summary });
+		await host.hello(older);
+		expect(await host.preview("screen:main", "snooze", { rowId: "12" })).toEqual({ text: "**Settle: 2 tasks (#79 Milk; #80 Bread)**\n- Workflow → Settled\n- + Label: Couldn't\n- Both tasks stay in Groceries." });
+		const own = with_({ text: "Settles both.", summary });
+		await own.host.hello(older);
+		expect(await own.host.preview("screen:main", "snooze", { rowId: "12" })).toEqual({ text: "Settles both." });
+	});
+
+	test("summaries in words, for agents", () => {
+		expect(summaryLines({ ...summary, subjects: [summary.subjects[0]!], scope: undefined })).toEqual(["Settle: #79 Milk", "Workflow → Settled", "+ Label: Couldn't"]);
+		const many = { ...summary, subjects: Array.from({ length: 12 }, (_, i) => ({ title: `T${i}` })) };
+		expect(summaryLines(many)[0]).toBe("Settle: 12 tasks (T0; T1; T2; T3; T4; T5; T6; T7; T8; T9; and 2 more)");
+		expect(summaryLines({ verb: "Archive", subjects: [], changes: [{ field: "Note", kind: "remove" }, { field: "Body", kind: "set", to: "a\nb" }] })).toEqual(["Archive", "− Note", "Body → a ⏎ b"]);
+	});
+
+	test("summaries over the limits, or misshapen, are dropped (logged), and the host's validation agrees", async () => {
+		const errors = spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const subject = { title: "T" };
+			const bad: unknown[] = [
+				{ summary: { ...summary, subjects: Array.from({ length: SUMMARY_LIMITS.subjects + 1 }, () => subject) } },
+				{ summary: { ...summary, changes: Array.from({ length: SUMMARY_LIMITS.changes + 1 }, () => ({ field: "F", kind: "set" })) } },
+				{ summary: { ...summary, verb: "v".repeat(SUMMARY_LIMITS.text + 1) } },
+				{ summary: { ...summary, changes: [{ field: "F", kind: "move" }] } },
+				{ summary: { ...summary, changes: [{ field: "F", kind: "set", to: "x".repeat(SUMMARY_LIMITS.long + 1), long: true }] } },
+				{ summary: { ...summary, subjects: [{ title: "T", context: Array.from({ length: SUMMARY_LIMITS.chips + 1 }, () => ({ text: "c" })) }] } },
+				{ summary: { verb: "Settle", changes: [] } },
+				{},
+			];
+			let i = 0;
+			const h = plugin({ onPreview: () => bad[i++] as never }).host;
+			await h.hello();
+			for (const a of bad) {
+				if (Object.keys(a as object).length) expect(previewProblem(a)).toContain("summary");
+				expect(await h.preview("screen:main", "snooze", { rowId: "12" })).toEqual({});
+			}
+			expect(errors.mock.calls.filter((c) => String(c[0]).includes("was dropped"))).toHaveLength(bad.length);
+			// A long value may be longer than a text, up to its own limit.
+			expect(previewProblem({ summary: { ...summary, changes: [{ field: "F", kind: "set", to: "x".repeat(SUMMARY_LIMITS.long), long: true }] } })).toBeNull();
+			expect(() => validateMessage({ type: "preview", id: "p1", summary })).not.toThrow();
+			expect(() => validateMessage({ type: "preview", id: "p1", ...(bad[0] as object) })).toThrow();
+		} finally {
+			errors.mockRestore();
+		}
 	});
 });

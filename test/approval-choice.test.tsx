@@ -11,8 +11,8 @@ describe("the approval dialogs' choices", () => {
 		expect(defaultChoice({ kind: "change" })).toBe("once");
 		expect(defaultChoice({ kind: "view" })).toBe("today");
 	});
-	test("a plain write offers once and every duration; a call that always asks offers only once; a view only durations", () => {
-		expect(approvalChoices({ kind: "change", grantable: true })).toEqual(["once", ...durations]);
+	test("a plain write offers once and the shorter durations; a call that always asks offers only once; a view only durations", () => {
+		expect(approvalChoices({ kind: "change", grantable: true })).toEqual(["once", "session", "hour", "today"]);
 		expect(approvalChoices({ kind: "change", grantable: false })).toEqual(["once"]);
 		expect(approvalChoices({ kind: "view" })).toEqual(durations);
 	});

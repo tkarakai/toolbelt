@@ -10,8 +10,10 @@
 //   });
 //
 // An action declared `preview: true` can describe what an agent's run of it would do before the
-// person is asked to allow it: `onPreview` (same arguments as `onEvent`) returns light Markdown
-// and marks on what changes. It must not change anything: the SDK ignores effects while it runs.
+// person is asked to allow it: `onPreview` (same arguments as `onEvent`) returns light Markdown,
+// a structured summary (a verb, the items and their facts, and what changes, which ToolBelt draws
+// as the approval's headline) and marks on what changes. It must not change anything: the SDK
+// ignores effects while it runs.
 //
 // Per-record history: `ctx.recorded({ row, field, from, to, revert })` while handling an event
 // reports what it changed, sent with the event's result. An action declared `revert: true` gets
@@ -33,6 +35,8 @@ import {
   type HostMessage,
   type Line,
   type PreviewMark,
+  type PreviewSummary,
+  PREVIEW_LIMITS,
   type Node,
   type Origin,
   type PluginMessage,
@@ -45,6 +49,7 @@ import {
 } from "../shared/protocol";
 import { applyView, cleanView, resolveView, viewChange, viewProblem, type View } from "../shared/views";
 import { checkRecords, previewProblem, resultDataProblem } from "../shared/validation";
+import { summaryMarkdown } from "../shared/summary";
 import { withCatalogValues, withoutUnusedCatalogs } from "../shared/catalogs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolve, sep } from "node:path";
@@ -102,6 +107,11 @@ export type {
   FormDeclaration,
   FormFieldDeclaration,
   PreviewMark,
+  PreviewSummary,
+  SummaryChip,
+  SummaryChange,
+  SummaryGroup,
+  SummarySubject,
   Declarations,
   HistoryDeclaration,
   RecordChange,
@@ -117,7 +127,7 @@ export type {
   LineAction,
   LineUrgency,
 } from "../shared/protocol";
-export { HISTORY_LIMITS, HUES, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS } from "../shared/protocol";
+export { HISTORY_LIMITS, HUES, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS } from "../shared/protocol";
 
 /**
  * Thrown from `onRevert` to refuse a revert, with a message the person reads ("#12 moved again
@@ -351,11 +361,13 @@ export type RevertInfo = { id: string; origin: "person" };
 
 /**
  * What `onPreview` returns: light Markdown prose (bold, italics, code, lists and paragraphs; at
- * most `PREVIEW_LIMITS.text` characters) and optional marks on what changes in the target's
- * details (at most `PREVIEW_LIMITS.marks`); `{ unavailable }` with a reason the person reads; or
- * null: no preview for this payload.
+ * most `PREVIEW_LIMITS.text` characters), a structured `summary` the approval draws as its
+ * headline (`PreviewSummary`, `SUMMARY_LIMITS`; capability `agent.preview-summary`, on hosts
+ * without it the SDK sends the summary as prose when there's no `text`), and optional marks on
+ * what changes in the target's details (at most `PREVIEW_LIMITS.marks`); `{ unavailable }` with a
+ * reason the person reads; or null: no preview for this payload.
  */
-export type PreviewResult = { text: string; marks?: PreviewMark[] } | { unavailable: string } | null;
+export type PreviewResult = { text: string; summary?: PreviewSummary; marks?: PreviewMark[] } | { text?: string; summary: PreviewSummary; marks?: PreviewMark[] } | { unavailable: string } | null;
 
 type Declared<T> = Record<string, T> | ((ctx: Context) => Record<string, T>);
 
@@ -852,7 +864,7 @@ export function definePlugin(
    */
   const runPreview = async (msg: Extract<HostMessage, { type: "preview" }>) => {
     const id = typeof msg.id === "string" ? msg.id : "";
-    const answer = (a: { text?: string; marks?: PreviewMark[]; unavailable?: string }) => send({ type: "preview", id, ...a });
+    const answer = (a: { text?: string; summary?: PreviewSummary; marks?: PreviewMark[]; unavailable?: string }) => send({ type: "preview", id, ...a });
     if (!def.onPreview) return answer({});
     const instance = typeof msg.instance === "string" ? msg.instance : PERSON;
     const declared = views()[msg.surface];
@@ -866,13 +878,28 @@ export function definePlugin(
     try {
       const r = await previewing.run(new Set(), () => def.onPreview!(msg.surface, msg.name, msg.payload, ctx, info));
       if (!r || typeof r !== "object") return answer({});
-      const out = "unavailable" in r ? { unavailable: String(r.unavailable).slice(0, 1000) } : { text: r.text, ...(r.marks !== undefined ? { marks: r.marks } : {}) };
-      const problem = previewProblem(out);
+      // A host that can't draw a summary gets it as prose, unless the plugin wrote its own.
+      const summarized = !("unavailable" in r) && r.summary !== undefined && !capabilities.has("agent.preview-summary");
+      const out =
+        "unavailable" in r
+          ? { unavailable: String(r.unavailable).slice(0, 1000) }
+          : {
+              ...(r.text !== undefined ? { text: r.text } : summarized && r.summary ? { text: summaryMarkdown(r.summary).slice(0, PREVIEW_LIMITS.text) } : {}),
+              ...(r.summary !== undefined && !summarized ? { summary: r.summary } : {}),
+              ...(r.marks !== undefined ? { marks: r.marks } : {}),
+            };
+      if (!("unavailable" in out) && out.text === undefined && out.summary === undefined) {
+        console.error(`toolbelt sdk: onPreview's result for ${JSON.stringify(msg.name)} was dropped: it has neither text nor a summary`);
+        return answer({});
+      }
+      // Checked as it is sent: keys set to undefined (`will: touched ? "change" : undefined`) go.
+      const sent = JSON.parse(JSON.stringify(out)) as typeof out;
+      const problem = previewProblem(sent);
       if (problem) {
         console.error(`toolbelt sdk: onPreview's result for ${JSON.stringify(msg.name)} was dropped: ${problem}`);
         return answer({});
       }
-      answer(out);
+      answer(sent);
     } catch (e) {
       console.error(`toolbelt sdk: onPreview failed for ${JSON.stringify(msg.name)}: ${message(e)}`);
       answer({});

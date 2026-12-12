@@ -1,6 +1,6 @@
 import { isLocalDate, recurrenceProblem } from "./recurrence";
 import { LIMITS, SECRET_NAME } from "./package";
-import { HISTORY_LIMITS, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, type Declarations, type Line, type LineAction, type Node, type PluginMessage, type RecordChange } from "./protocol";
+import { HISTORY_LIMITS, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS, type Declarations, type Line, type LineAction, type Node, type PluginMessage, type RecordChange } from "./protocol";
 
 type Schema = (value: unknown, path: string) => void;
 const fail = (path: string): never => {
@@ -917,14 +917,47 @@ const previewMark: Schema = (v, p) => {
   const m = v as Record<string, unknown>;
   if (!LOCATORS.some((k) => m[k] !== undefined)) fail(p);
 };
-const previewAnswer: Schema = object({ text: optional(capped(PREVIEW_LIMITS.text)), marks: optional(previewMarks), unavailable: optional(shortText) });
+/** A list of at most `max` items, each `schema`. */
+const most =
+  (max: number, schema: Schema): Schema =>
+  (v, p) => {
+    array(schema)(v, p);
+    if ((v as unknown[]).length > max) fail(p);
+  };
+const summaryText = capped(SUMMARY_LIMITS.text);
+const summaryIcon = optional(capped(64));
+/** A chip of an approval preview's summary (`SummaryChip`). */
+const summaryChip: Schema = object({ text: summaryText, label: optional(summaryText), icon: summaryIcon, color: optional(color), will: optional(enumeration("change", "add", "remove")) });
+/** A change of a summary (`SummaryChange`): `long` values may be longer. */
+const summaryChange: Schema = (v, p) => {
+  object({ field: summaryText, kind: enumeration("set", "add", "remove"), icon: summaryIcon, color: optional(color), long: optional(bool) })(v, p);
+  const value = optional(capped((v as { long?: boolean }).long ? SUMMARY_LIMITS.long : SUMMARY_LIMITS.text));
+  object({ to: value, from: value })(v, p);
+};
+const summaryRow: Schema = (v, p) => {
+  object({ label: optional(summaryText), long: optional(bool) })(v, p);
+  object({ value: capped((v as { long?: boolean }).long ? SUMMARY_LIMITS.long : SUMMARY_LIMITS.text) })(v, p);
+};
+const summaryGroup: Schema = object({ title: optional(summaryText), rows: most(SUMMARY_LIMITS.rows, summaryRow) });
+const summarySubject: Schema = object({ title: summaryText, ref: optional(capped(32)), new: optional(bool), context: optional(most(SUMMARY_LIMITS.chips, summaryChip)), details: optional(most(SUMMARY_LIMITS.groups, summaryGroup)) });
+/** An approval preview's structured summary (`PreviewSummary`). */
+const previewSummary: Schema = object({
+  verb: summaryText,
+  icon: summaryIcon,
+  tone: optional(enumeration("add", "change", "remove", "danger")),
+  noun: optional(capped(64)),
+  subjects: most(SUMMARY_LIMITS.subjects, summarySubject),
+  changes: most(SUMMARY_LIMITS.changes, summaryChange),
+  scope: optional(capped(SUMMARY_LIMITS.long)),
+});
+const previewAnswer: Schema = object({ text: optional(capped(PREVIEW_LIMITS.text)), summary: optional(previewSummary), marks: optional(previewMarks), unavailable: optional(shortText) });
 function previewMarks(v: unknown, p: string) {
   array(previewMark)(v, p);
   if ((v as unknown[]).length > PREVIEW_LIMITS.marks) fail(p);
 }
 /**
- * Why an approval preview's answer (`{ text, marks, unavailable }`) isn't one the host takes: prose
- * over `PREVIEW_LIMITS.text` characters, more than `PREVIEW_LIMITS.marks` marks, a mark without a
+ * Why an approval preview's answer (`{ text, summary, marks, unavailable }`) isn't one the host
+ * takes: prose over `PREVIEW_LIMITS.text` characters, a summary over `SUMMARY_LIMITS`, more than `PREVIEW_LIMITS.marks` marks, a mark without a
  * locator or with text over `PREVIEW_LIMITS.value` characters. Null when it's fine.
  */
 export function previewProblem(answer: unknown): string | null {
@@ -936,8 +969,9 @@ export function previewProblem(answer: unknown): string | null {
     const at = reason.match(/at (preview\S*)/)?.[1] ?? "preview";
     if (at.startsWith("preview.text")) return `its text is longer than ${PREVIEW_LIMITS.text} characters, or isn't text`;
     if (at === "preview.marks") return `it has more than ${PREVIEW_LIMITS.marks} marks, or they aren't a list`;
+    if (at.startsWith("preview.summary")) return `${at.slice("preview.".length)} doesn't fit a summary: a verb, subjects (each with a title) and changes (each with a field and a kind: set, add or remove), texts of at most ${SUMMARY_LIMITS.text} characters (${SUMMARY_LIMITS.long} for long values), at most ${SUMMARY_LIMITS.subjects} subjects, ${SUMMARY_LIMITS.changes} changes and ${SUMMARY_LIMITS.chips} chips per subject`;
     if (at.startsWith("preview.marks[")) return `${at.slice("preview.".length)} isn't a mark: it needs a kind (change, remove or add), at least one of row, form, field, timeline, entry, list or item, and from, to and note of at most ${PREVIEW_LIMITS.value} characters`;
-    return `it isn't { text, marks } or { unavailable } (${reason})`;
+    return `it isn't { text, summary, marks } or { unavailable } (${reason})`;
   }
   return null;
 }

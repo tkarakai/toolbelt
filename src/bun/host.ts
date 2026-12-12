@@ -19,6 +19,7 @@ import {
   type FormDeclaration,
   type HistoryDeclaration,
   type PreviewMark,
+  type PreviewSummary,
   type RecordChange,
   type RevertRecord,
   type Field,
@@ -344,7 +345,7 @@ export const PREVIEW_MS = 2000;
  * preview for this payload), or `failed`: ToolBelt's reason there's no answer (it didn't come in
  * time, was refused, or the host couldn't ask).
  */
-export type PreviewAnswer = { text?: string; marks?: PreviewMark[]; unavailable?: string } | { failed: string };
+export type PreviewAnswer = { text?: string; summary?: PreviewSummary; marks?: PreviewMark[]; unavailable?: string } | { failed: string };
 
 /**
  * An event the host sent and waits on. `tree`: the tree it was checked against (its fields' values
@@ -1082,7 +1083,7 @@ export class PluginProcess {
           this.log("preview answer for an unknown or finished request ignored");
           break;
         }
-        answer({ ...(msg.text !== undefined ? { text: msg.text } : {}), ...(msg.marks !== undefined ? { marks: msg.marks } : {}), ...(msg.unavailable !== undefined ? { unavailable: msg.unavailable } : {}) });
+        answer({ ...(msg.text !== undefined ? { text: msg.text } : {}), ...(msg.summary !== undefined ? { summary: msg.summary } : {}), ...(msg.marks !== undefined ? { marks: msg.marks } : {}), ...(msg.unavailable !== undefined ? { unavailable: msg.unavailable } : {}) });
         break;
       }
       case "badge":
