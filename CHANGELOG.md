@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.28.0 — 2026-12-12
 - Approving an agent's change: Details starts with one line saying what the agent did on the plugin's own screen ("Claude filled in OnTrack's New task form and wants to press Save."), on a quiet strip with a Look button to see that form or task as the agent has it. An arrow line ("which adds this task", "which changes this task", "which deletes this task") leads into the plugin's description of the change (a new item on its own card, with its labels as pills); the form's values and the plugin's "says" text are no longer repeated, and only reaching outside the plugin is called out. An item's number always comes before its name. On a phone the "asks to change" line and the countdown stay in place while Details scrolls, and the toggle reads "Less".
 
 ## 0.27.0 — 2026-12-12
