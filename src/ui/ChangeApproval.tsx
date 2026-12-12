@@ -600,7 +600,12 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 		<div>
 			{index && <h4 className="mb-2 text-sm leading-tight font-semibold text-foreground">{`${index}. ${summary?.verb ?? step.label}`}</h4>}
 			{ran}
-			{summarized && <p className="mt-[18px] mb-2.5 text-[0.8125rem] leading-tight font-medium text-muted-foreground">Summary</p>}
+			{summarized && (
+				<p className="mt-[18px] mb-2.5 flex items-center gap-2.5 text-[0.8125rem] leading-tight font-medium text-muted-foreground">
+					Summary
+					<span aria-hidden className="h-px min-w-0 flex-1 bg-border" />
+				</p>
+			)}
 			{summary && changes.length > 0 && (
 				<Section title="What changes" sub={many ? `The same for each of the ${subjects.length} ${summary.noun ?? "items"}` : undefined}>
 					<NowAfter changes={changes} />
