@@ -452,7 +452,9 @@ describe("the renderer draws marks and read-only values", () => {
 			// A dialog's Save, in the words of what the agent did on the plugin's screen; its values aren't listed again.
 			const saved = text(<Change.StepDetails step={{ ...base, label: "Save", targets: [], rowCount: 0, fields: { title: "New task", values: [{ label: "Name", value: "Oat milk" }] }, dialogDetails: true, preview: { state: "ready", summary: made, unmatched: [] } }} pluginName="OnTrack" client="Claude" onLook={() => {}} />);
 			expect(saved).toContain("Claude filled in OnTrack’s New task form and wants to press Save");
-			expect(saved).toContain("See what Claude filled in");
+			expect(saved).toContain("Look");
+			expect(saved).toContain("Summary");
+			expect(saved.indexOf("wants to press")).toBeLessThan(saved.indexOf("Summary"));
 			expect(saved).not.toContain("Name");
 			for (const part of ["What changes", "New description", "OnTrack says", "#7", "Project: ToolBelt"]) expect(task).not.toContain(part);
 			const many = text(<Change.StepDetails step={ready({ subjects: [{ title: "Milk", ref: "#79", details: [{ rows: [{ label: "Area", value: "Groceries" }] }] }, { title: "Bread", ref: "#80", details: [{ rows: [{ label: "Area", value: "Bakery" }] }] }] })} pluginName="OnTrack" />);

@@ -498,7 +498,7 @@ function Facts({ subject }: { subject: SummarySubject }) {
 
 /** A section of the details: its heading, an optional quiet line under it, then `children`. */
 const Section = ({ title, sub, children }: { title: ReactNode; sub?: ReactNode; children: ReactNode }) => (
-	<section className="mt-[18px] first:mt-0">
+	<section className="mt-[18px] first:mt-0 [p+&]:mt-0">
 		<h4 className="mb-2 flex items-center gap-2 text-sm leading-tight font-semibold text-foreground">{title}</h4>
 		{sub && <p className="-mt-0.5 mb-2 text-[0.8125rem] text-muted-foreground">{sub}</p>}
 		{children}
@@ -506,10 +506,11 @@ const Section = ({ title, sub, children }: { title: ReactNode; sub?: ReactNode; 
 );
 
 /**
- * A step's details: each change before and after (headed by the step in a batch), the new items'
- * facts or what stays as it is, and under a rule what the agent did on the plugin's own screen,
- * as ToolBelt resolved it ("Claude filled in OnTrack's New task form and wants to press Save."),
- * with a button to see that form or row as the agent has it (View details).
+ * A step's details. First what the agent did on the plugin's own screen, as ToolBelt resolved it
+ * ("Claude filled in OnTrack's New task form and wants to press Save."), with Look beside it to
+ * see that form or row as the agent has it (View details). Then, under "Summary", what the plugin
+ * described: each change before and after, the new items' facts and what stays as it is. A
+ * batch's step is headed "n. <verb>".
  */
 export function StepDetails({ step, pluginName, client = "The agent", onLook, index }: { step: ChangeStep; pluginName: string; /** The agent asking, as the header names it. */ client?: string; onLook?: (target: string | null) => void; /** Its place in a batch (from 1). */ index?: number }) {
 	const summary = summaryOf(step);
@@ -520,7 +521,6 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 	// Only new items: their cards say everything, so there's no before and after.
 	const creating = fresh.length > 0 && fresh.length === subjects.length;
 	const changes = creating ? [] : (summary?.changes ?? []);
-	const lead = (fallback: string) => (index ? `${index}. ${summary?.verb ?? step.label}` : fallback);
 	const made = fresh.length > 1 ? `The new ${summary?.noun ?? "items"}` : `The new ${summary?.item ?? "item"}`;
 	// What the agent did on the plugin's own screen, as ToolBelt resolved it, and the way to see that screen.
 	const B = ({ children }: { children: ReactNode }) => <span className="font-medium text-foreground">{children}</span>;
@@ -537,10 +537,12 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 				on <B>{count(step.rowCount, summary?.noun)}</B>
 			</>
 		) : null;
-	const look = "h-7 rounded-lg px-2.5 text-[0.8125rem] font-normal";
+	// The one thing to look at: the dialog, or the single row.
+	const target = step.dialogDetails ? null : step.rowCount === 1 && shown[0]?.details ? shown[0].id : undefined;
 	const ran = (
 		<div className="space-y-2.5 text-[0.8125rem] leading-[1.45] text-muted-foreground">
-			<p className="break-words">
+			<div className="flex min-w-0 items-start gap-3">
+			<p className="min-w-0 flex-1 break-words">
 				{step.kind === "fill" ? (
 					<>
 						<B>{client}</B> wants to fill in <B>{step.label}</B>
@@ -559,21 +561,18 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 				{EFFECT_TEXT[step.effect](pluginName)}
 				{step.granted && <> Your grant for changes in {pluginName} already covers it.</>}
 			</p>
+			{target !== undefined && onLook && (
+				<Button size="xs" variant="ghost" className="-mt-0.5 h-7 shrink-0 gap-0.5 rounded-lg bg-muted pr-1.5 pl-2.5 text-[0.8125rem] font-medium text-foreground hover:bg-muted/70" aria-label={target === null ? `Look at what ${client} filled in` : `Look at what ${client} sees`} onClick={() => onLook(target)}>
+					Look
+					<ChevronRight aria-hidden className="size-3.5 text-muted-foreground" />
+				</Button>
+			)}
+			</div>
 			{summary && step.confirm && (
 				<p className="rounded-[10px] border px-3 py-2 text-sm text-foreground">
 					<span className="block text-xs font-medium text-muted-foreground">{pluginName} asks</span>
 					<span className="break-words">{step.confirm}</span>
 				</p>
-			)}
-			{step.dialogDetails && onLook && (
-				<Button size="xs" variant="outline" className={look} onClick={() => onLook(null)}>
-					See what {client} filled in
-				</Button>
-			)}
-			{step.rowCount === 1 && shown[0]?.details && onLook && (
-				<Button size="xs" variant="outline" className={look} onClick={() => onLook(shown[0]!.id)}>
-					See what {client} sees
-				</Button>
 			)}
 			{step.rowCount > 1 && shown.length > 0 && (
 				<ul aria-label="What it acts on" className="overflow-hidden rounded-xl border bg-card text-sm text-foreground">
@@ -584,8 +583,9 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 							</span>
 							{t.marks ? <span className={cn("shrink-0 rounded-full px-1.5 text-[0.6875rem] leading-4 font-medium", pillClass("warning"))}>{t.marks === 1 ? "1 change" : `${t.marks} changes`}</span> : null}
 							{t.details && onLook && (
-								<Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={`See ${t.title} as ${client} sees it`} onClick={() => onLook(t.id)}>
-									See it
+								<Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={`Look at ${t.title} as ${client} sees it`} onClick={() => onLook(t.id)}>
+									Look
+									<ChevronRight aria-hidden className="size-3.5" />
 								</Button>
 							)}
 						</li>
@@ -595,16 +595,20 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 			)}
 		</div>
 	);
+	const summarized = changes.length > 0 || fresh.length > 0 || kept.length > 0;
 	return (
 		<div>
+			{index && <h4 className="mb-2 text-sm leading-tight font-semibold text-foreground">{`${index}. ${summary?.verb ?? step.label}`}</h4>}
+			{ran}
+			{summarized && <p className="mt-[18px] mb-2.5 text-[0.8125rem] leading-tight font-medium text-muted-foreground">Summary</p>}
 			{summary && changes.length > 0 && (
-				<Section title={lead("What changes")} sub={many ? `The same for each of the ${subjects.length} ${summary.noun ?? "items"}` : undefined}>
+				<Section title="What changes" sub={many ? `The same for each of the ${subjects.length} ${summary.noun ?? "items"}` : undefined}>
 					<NowAfter changes={changes} />
 					{summary.scope && <Scope>{summary.scope}</Scope>}
 				</Section>
 			)}
 			{fresh.length > 0 && (
-				<Section title={changes.length ? made : lead(made)}>
+				<Section title={made}>
 					<div className="grid gap-2.5">
 						{fresh.map((s, i) => (
 							<SubjectCard key={i} subject={s}>
@@ -616,7 +620,7 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 				</Section>
 			)}
 			{kept.length > 0 && (
-				<Section title={!changes.length && !fresh.length ? lead("Unchanged") : "Unchanged"}>
+				<Section title="Unchanged">
 					{kept.length === 1 && subjects.length === 1 ? (
 						<Facts subject={kept[0]!} />
 					) : (
@@ -632,7 +636,6 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 					)}
 				</Section>
 			)}
-			{summary || !index ? <div className="mt-[18px] border-t pt-3.5 first:mt-0 first:border-t-0 first:pt-0">{ran}</div> : <Section title={lead("")}>{ran}</Section>}
 		</div>
 	);
 }
