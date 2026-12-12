@@ -697,11 +697,13 @@ other agents' and the person's screens never show them.
     headline on a wide screen (the dialog widens over 200 ms) and on a phone grows the sheet and
     takes the place of what's under the headline, which stays (`StepDetails`, per step, headed
     "n. <verb>" in a batch): each change's Now and After in one table (a long value spans its row,
-    the old text folded under Now), each new item's values on a card, what stays as it is (a card
-    per item when there are several), the plugin's prose when it gave a summary too, and
-    "What ToolBelt checked": the action and screen, what the effect means, a grant that already
-    covers the step, the target rows with **View details**, the dialog's values and the plugin's
-    `confirm` text. While Details is open the agent waits longer, as for View details (below).
+    the old text folded under Now), each new item's values on a card headed "The new <item>" (a
+    step that only makes items has no Now and After), what stays as it is (a card per item when
+    there are several), and "What will really run": the action and screen, what the effect means,
+    a grant that already covers the step, the target rows with **View details**, the dialog's
+    values and the plugin's `confirm` text. With a summary it is folded under a quiet link at the
+    bottom and the plugin's prose isn't shown; without one it is open. On a phone the header
+    stays put while the rest scrolls, and the toggle reads "Less". While Details is open the agent waits longer, as for View details (below).
   - **The footer** is Details, **Deny** (tinted destructive) and one primary **Allow** button
     (`AllowButton`; choices, labels and answers in `src/ui/lib/approval-choice.ts`), 38 px tall; on
     a phone Details sits on its own row above Deny and Allow, which are 46 px tall. Allow reads "Allow all n"

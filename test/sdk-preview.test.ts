@@ -184,6 +184,11 @@ describe("structured summaries", () => {
 		await both.host.hello();
 		expect(await both.host.preview("screen:main", "snooze", { rowId: "12" })).toEqual({ text: "Settles both.", summary });
 		expect(previewProblem({ summary })).toBeNull();
+		// What one subject is called, quiet "none" facts and a row's chips.
+		const facts = (row: object) => ({ ...summary, item: "task", subjects: [{ title: "Milk", new: true, context: [{ text: "No due date", muted: true }], details: [{ rows: [{ label: "Due", value: "None", muted: true }, row] }] }] });
+		expect(previewProblem({ summary: facts({ label: "Labels", value: "Project: A", chips: [{ label: "Project", text: "A", color: "blue" }] }) })).toBeNull();
+		expect(previewProblem({ summary: facts({ label: "Labels", value: "Project: A", chips: [{ label: "Project" }] }) })).toContain("summary");
+		expect(previewProblem({ summary: { ...summary, item: 3 } })).toContain("summary");
 		// Keys left undefined are dropped, as JSON drops them.
 		const loose = with_({ summary: { ...summary, scope: undefined, changes: [{ field: "Label", kind: "add", to: "Couldn't", from: undefined }] } });
 		await loose.host.hello();

@@ -20,7 +20,7 @@ import { dotClass, pillClass } from "./renderer/colors";
 import { Markdown, ReadOnlyDetails } from "./renderer/Render";
 import { MarkNote } from "./renderer/read-only";
 import type { ApprovalDetails, ChangePreview, ChangeRequest, ChangeStep, PlacedMark, ViewApproval } from "../shared/agents";
-import type { PreviewSummary, SummaryChange, SummaryChip, SummarySubject } from "../shared/protocol";
+import type { PreviewSummary, SummaryChange, SummaryChip, SummaryRow, SummarySubject } from "../shared/protocol";
 
 async function run(request: Parameters<typeof agentsRequest>[0]) {
 	try {
@@ -114,16 +114,16 @@ const WILL: Record<NonNullable<SummaryChip["will"]>, { ring: string; dot: string
 };
 
 /** A fact on a chip: an icon or a color dot, a muted label, the text; ringed when the change alters it. */
-export function Chip({ chip, fresh }: { chip: SummaryChip; fresh?: boolean }) {
+export function Chip({ chip, fresh, outlined }: { chip: SummaryChip; fresh?: boolean; /** In a table cell: on the card's color, with a border. */ outlined?: boolean }) {
 	const will = chip.will ? WILL[chip.will] : null;
 	return (
 		<span
-			className={cn("inline-flex max-w-full min-w-0 items-center gap-[5px] rounded-lg px-2 py-1 text-[0.8125rem] leading-[18px] whitespace-nowrap text-foreground", fresh ? "bg-emerald-500/14 dark:bg-emerald-400/14" : "bg-muted", will?.ring)}
+			className={cn("inline-flex max-w-full min-w-0 items-center gap-[5px] rounded-lg px-2 py-1 text-[0.8125rem] leading-[18px] whitespace-nowrap text-foreground", outlined ? "border bg-card py-[3px]" : fresh ? "bg-emerald-500/14 dark:bg-emerald-400/14" : "bg-muted", will?.ring)}
 			title={will ? `${chip.label ? `${chip.label} ` : ""}${chip.text} ${will.word}` : undefined}
 		>
-			{chip.color ? <span aria-hidden className={cn("size-[7px] shrink-0 rounded-full", dotClass(chip.color))} /> : chip.icon ? <Icon name={chip.icon} aria-hidden className={cn("size-3.5 shrink-0", fresh ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground")} /> : null}
+			{chip.color ? <span aria-hidden className={cn("size-[7px] shrink-0 rounded-full", dotClass(chip.color))} /> : chip.icon ? <Icon name={chip.icon} aria-hidden className={cn("size-3.5 shrink-0", fresh && !outlined ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground")} /> : null}
 			{chip.label && <span className="shrink-0 font-normal text-muted-foreground">{chip.label}</span>}
-			<span className="min-w-0 truncate">{chip.text}</span>
+			<span className={cn("min-w-0 truncate", chip.muted && "text-muted-foreground")}>{chip.text}</span>
 			{will && <span aria-hidden className={cn("ml-0.5 size-1.5 shrink-0 rounded-full", will.dot)} />}
 		</span>
 	);
@@ -437,6 +437,20 @@ function SubjectCard({ subject, children }: { subject: SummarySubject; children:
 	);
 }
 
+/** A fact's value: its chips, a description's light Markdown, or its words (quiet when it says there is none). */
+function FactValue({ row }: { row: SummaryRow }) {
+	if (row.chips?.length)
+		return (
+			<span className="flex min-w-0 flex-wrap gap-1.5 font-normal">
+				{row.chips.map((c, i) => (
+					<Chip key={i} chip={c} outlined />
+				))}
+			</span>
+		);
+	if (row.long) return <Long text={row.value} />;
+	return row.muted ? <span className="font-normal text-muted-foreground">{row.value}</span> : <>{row.value}</>;
+}
+
 /** A new item's facts: one row per value, each on the green of an addition. */
 function NewFacts({ subject }: { subject: SummarySubject }) {
 	const rows = (subject.details ?? []).flatMap((g) => g.rows);
@@ -447,7 +461,9 @@ function NewFacts({ subject }: { subject: SummarySubject }) {
 				{rows.map((r, i) => (
 					<tr key={i}>
 						<td className={cn(CELL, LABEL_CELL, "pl-3")}>{r.label}</td>
-						<td className={cn(CELL, "font-semibold", TINT.add)}>{r.long ? <Long text={r.value} /> : r.value}</td>
+						<td className={cn(CELL, "font-semibold", TINT.add)}>
+							<FactValue row={r} />
+						</td>
 					</tr>
 				))}
 			</tbody>
@@ -468,7 +484,9 @@ function Facts({ subject }: { subject: SummarySubject }) {
 						{g.rows.map((r, j) => (
 							<div key={j} className={cn("grid min-w-0 gap-2.5 border-t border-dashed py-1.5 text-sm leading-[1.4] first:border-t-0", r.label ? "grid-cols-[78px_minmax(0,1fr)]" : "grid-cols-1")}>
 								{r.label && <dt className="truncate text-[0.8125rem] text-muted-foreground">{r.label}</dt>}
-								<dd className="min-w-0 break-words">{r.long ? <Long text={r.value} /> : r.value}</dd>
+								<dd className="min-w-0 break-words">
+									<FactValue row={r} />
+								</dd>
 							</div>
 						))}
 					</dl>
@@ -489,27 +507,89 @@ const Section = ({ title, sub, children }: { title: ReactNode; sub?: ReactNode; 
 
 /**
  * A step's details: each change before and after (headed by the step in a batch), the new items'
- * facts or what stays as it is, the plugin's prose, and what ToolBelt itself resolved (the action,
- * where, the rows with View details, the plugin's question and the dialog's values).
+ * facts or what stays as it is, and "What will really run": what ToolBelt itself resolved (the
+ * action, where, the rows with View details, the plugin's question and the dialog's values),
+ * folded under a quiet link when the plugin described the change.
  */
 export function StepDetails({ step, pluginName, onLook, index }: { step: ChangeStep; pluginName: string; onLook?: (target: string | null) => void; /** Its place in a batch (from 1). */ index?: number }) {
 	const summary = summaryOf(step);
-	const text = step.preview?.state === "ready" ? step.preview.text : undefined;
 	const subjects = summary?.subjects ?? [];
 	const fresh = subjects.filter((s) => s.new);
 	const kept = subjects.filter((s) => !s.new && s.details?.length);
 	const many = subjects.length > 1;
+	// Only new items: their cards say everything, so there's no before and after.
+	const creating = fresh.length > 0 && fresh.length === subjects.length;
+	const changes = creating ? [] : (summary?.changes ?? []);
 	const lead = (fallback: string) => (index ? `${index}. ${summary?.verb ?? step.label}` : fallback);
+	const made = fresh.length > 1 ? `The new ${summary?.noun ?? "items"}` : `The new ${summary?.item ?? "item"}`;
+	// What ToolBelt itself resolved, whatever the plugin says: the action, where, the rows, the dialog's values.
+	const ran = (
+			<div className="space-y-2 text-sm">
+				<p className="leading-[1.4] break-words">
+					{step.kind === "run" ? "Runs" : "Changes"} <span className="font-medium">“{step.label}”</span> in {pluginName} › {step.screen}. <span className="text-muted-foreground">{EFFECT_TEXT[step.effect](pluginName)}</span>
+					{step.granted && <span className="text-muted-foreground"> Your grant for changes in {pluginName} already covers it.</span>}
+				</p>
+				{step.targets.length > 0 && (
+					<ul aria-label="What it acts on" className="overflow-hidden rounded-xl border bg-card">
+						{step.targets.slice(0, 50).map((t) => (
+							<li key={t.id} className="flex min-h-10 min-w-0 items-center gap-2 border-t py-1 pr-1.5 pl-3 first:border-t-0">
+								<span className="min-w-0 flex-1 truncate" title={t.title}>
+									{t.title}
+								</span>
+								{t.marks ? <span className={cn("shrink-0 rounded-full px-1.5 text-[0.6875rem] leading-4 font-medium", pillClass("warning"))}>{t.marks === 1 ? "1 change" : `${t.marks} changes`}</span> : null}
+								{t.details && onLook && (
+									<Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={`View details of ${t.title}`} onClick={() => onLook(t.id)}>
+										View details
+									</Button>
+								)}
+							</li>
+						))}
+						{step.rowCount > Math.min(50, step.targets.length) && <li className="border-t px-3 py-1.5 text-xs text-muted-foreground">and {step.rowCount - Math.min(50, step.targets.length)} more</li>}
+					</ul>
+				)}
+				{summary && step.fields && step.fields.values.length > 0 && (
+					<div className="overflow-hidden rounded-xl border bg-card">
+						<div className="flex min-h-9 items-center gap-2 border-b bg-muted py-1 pr-1.5 pl-3">
+							<span className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">{step.kind === "fill" ? "It sets" : step.fields.title}</span>
+							{step.dialogDetails && onLook && (
+								<Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={`View details of ${step.fields.title ?? "the dialog"}`} onClick={() => onLook(null)}>
+									View details
+								</Button>
+							)}
+						</div>
+						<dl className="px-3 py-1">
+							{step.fields.values.map((f, i) => (
+								<div key={i} className="grid min-w-0 grid-cols-[78px_minmax(0,1fr)] gap-2.5 border-t border-dashed py-1.5 first:border-t-0">
+									<dt className="truncate text-[0.8125rem] text-muted-foreground">{f.label}</dt>
+									<dd className="break-words">{f.value || <span className="text-muted-foreground">empty</span>}</dd>
+								</div>
+							))}
+						</dl>
+					</div>
+				)}
+				{!summary && step.dialogDetails && onLook && (
+					<Button size="xs" variant="outline" onClick={() => onLook(null)}>
+						View details of {step.fields?.title ?? "the dialog"}
+					</Button>
+				)}
+				{summary && step.confirm && (
+					<p className="rounded-xl border px-3 py-2">
+						<span className="block text-xs font-medium text-muted-foreground">{pluginName} asks</span>
+						<span className="break-words">{step.confirm}</span>
+					</p>
+				)}
+			</div>
+	);
 	return (
 		<div>
-			{summary && summary.changes.length > 0 && (
+			{summary && changes.length > 0 && (
 				<Section title={lead("What changes")} sub={many ? `The same for each of the ${subjects.length} ${summary.noun ?? "items"}` : undefined}>
-					<NowAfter changes={summary.changes} />
+					<NowAfter changes={changes} />
 					{summary.scope && <Scope>{summary.scope}</Scope>}
 				</Section>
 			)}
 			{fresh.length > 0 && (
-				<Section title={summary!.changes.length ? (fresh.length > 1 ? "The new items" : "The new item") : lead(fresh.length > 1 ? "The new items" : "The new item")}>
+				<Section title={changes.length ? made : lead(made)}>
 					<div className="grid gap-2.5">
 						{fresh.map((s, i) => (
 							<SubjectCard key={i} subject={s}>
@@ -517,11 +597,11 @@ export function StepDetails({ step, pluginName, onLook, index }: { step: ChangeS
 							</SubjectCard>
 						))}
 					</div>
-					{!summary!.changes.length && summary!.scope && <Scope>{summary!.scope}</Scope>}
+					{!changes.length && summary!.scope && <Scope>{summary!.scope}</Scope>}
 				</Section>
 			)}
 			{kept.length > 0 && (
-				<Section title={!summary!.changes.length && !fresh.length ? lead("Unchanged") : "Unchanged"}>
+				<Section title={!changes.length && !fresh.length ? lead("Unchanged") : "Unchanged"}>
 					{kept.length === 1 && subjects.length === 1 ? (
 						<Facts subject={kept[0]!} />
 					) : (
@@ -537,68 +617,17 @@ export function StepDetails({ step, pluginName, onLook, index }: { step: ChangeS
 					)}
 				</Section>
 			)}
-			{summary && text && (
-				<Section title={`${pluginName} says`}>
-					<Markdown light text={text} className="space-y-2 text-sm" />
-				</Section>
+			{summary ? (
+				<details className="group mt-[18px] first:mt-0">
+					<summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm text-[0.8125rem] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-details-marker]:hidden">
+						<ChevronRight aria-hidden className="size-3.5 transition-transform duration-200 ease-out group-open:rotate-90 motion-reduce:transition-none" />
+						What will really run
+					</summary>
+					<div className="mt-2">{ran}</div>
+				</details>
+			) : (
+				<Section title={lead("What will really run")}>{ran}</Section>
 			)}
-			<Section title={summary ? "What ToolBelt checked" : lead("What ToolBelt checked")}>
-				<div className="space-y-2 text-sm">
-					<p className="leading-[1.4] break-words">
-						{step.kind === "run" ? "Runs" : "Changes"} <span className="font-medium">“{step.label}”</span> in {pluginName} › {step.screen}. <span className="text-muted-foreground">{EFFECT_TEXT[step.effect](pluginName)}</span>
-						{step.granted && <span className="text-muted-foreground"> Your grant for changes in {pluginName} already covers it.</span>}
-					</p>
-					{step.targets.length > 0 && (
-						<ul aria-label="What it acts on" className="overflow-hidden rounded-xl border bg-card">
-							{step.targets.slice(0, 50).map((t) => (
-								<li key={t.id} className="flex min-h-10 min-w-0 items-center gap-2 border-t py-1 pr-1.5 pl-3 first:border-t-0">
-									<span className="min-w-0 flex-1 truncate" title={t.title}>
-										{t.title}
-									</span>
-									{t.marks ? <span className={cn("shrink-0 rounded-full px-1.5 text-[0.6875rem] leading-4 font-medium", pillClass("warning"))}>{t.marks === 1 ? "1 change" : `${t.marks} changes`}</span> : null}
-									{t.details && onLook && (
-										<Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={`View details of ${t.title}`} onClick={() => onLook(t.id)}>
-											View details
-										</Button>
-									)}
-								</li>
-							))}
-							{step.rowCount > Math.min(50, step.targets.length) && <li className="border-t px-3 py-1.5 text-xs text-muted-foreground">and {step.rowCount - Math.min(50, step.targets.length)} more</li>}
-						</ul>
-					)}
-					{summary && step.fields && step.fields.values.length > 0 && (
-						<div className="overflow-hidden rounded-xl border bg-card">
-							<div className="flex min-h-9 items-center gap-2 border-b bg-muted py-1 pr-1.5 pl-3">
-								<span className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">{step.kind === "fill" ? "It sets" : step.fields.title}</span>
-								{step.dialogDetails && onLook && (
-									<Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={`View details of ${step.fields.title ?? "the dialog"}`} onClick={() => onLook(null)}>
-										View details
-									</Button>
-								)}
-							</div>
-							<dl className="px-3 py-1">
-								{step.fields.values.map((f, i) => (
-									<div key={i} className="grid min-w-0 grid-cols-[78px_minmax(0,1fr)] gap-2.5 border-t border-dashed py-1.5 first:border-t-0">
-										<dt className="truncate text-[0.8125rem] text-muted-foreground">{f.label}</dt>
-										<dd className="break-words">{f.value || <span className="text-muted-foreground">empty</span>}</dd>
-									</div>
-								))}
-							</dl>
-						</div>
-					)}
-					{!summary && step.dialogDetails && onLook && (
-						<Button size="xs" variant="outline" onClick={() => onLook(null)}>
-							View details of {step.fields?.title ?? "the dialog"}
-						</Button>
-					)}
-					{summary && step.confirm && (
-						<p className="rounded-xl border px-3 py-2">
-							<span className="block text-xs font-medium text-muted-foreground">{pluginName} asks</span>
-							<span className="break-words">{step.confirm}</span>
-						</p>
-					)}
-				</div>
-			</Section>
 		</div>
 	);
 }
@@ -655,6 +684,15 @@ export function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { 
 	useInspecting(approval.id, open || looking !== null);
 	// On a phone, Details takes the place of what's under the headline.
 	const peek = open && "phone:hidden";
+	const asks = (
+		<div className="flex min-w-0 items-center gap-1.5 text-[0.8125rem] text-muted-foreground">
+			<Bot aria-hidden className="size-[15px] shrink-0" />
+			<span className="min-w-0 truncate">
+				<span className="font-semibold text-foreground">{approval.client}</span> asks to change {c.pluginName}
+			</span>
+			<CountdownRing left={left} total={total} />
+		</div>
+	);
 	return (
 		<Dialog open onOpenChange={(o) => !o && looking === null && deny()}>
 			<DialogContent
@@ -668,15 +706,11 @@ export function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { 
 				<button type="button" aria-label={open ? "Hide details" : "Show details"} aria-expanded={open} onClick={toggle} className="hidden w-full shrink-0 pt-2 pb-1 phone:block">
 					<span aria-hidden className="mx-auto mb-1.5 block h-[5px] w-[38px] rounded-full bg-border" />
 				</button>
+				{/* On a phone the header stays put while the sheet's content scrolls under it. */}
+				<div className="hidden shrink-0 px-[18px] pb-1 phone:block">{asks}</div>
 				<div ref={body} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain sm:flex-row sm:overflow-hidden">
 					<div className={cn("flex min-w-0 flex-col transition-[width] duration-200 ease-out motion-reduce:transition-none sm:min-h-0 sm:max-w-full sm:shrink-0", open ? "sm:w-[27.5rem]" : "sm:w-[32rem]")}>
-						<div className="flex min-w-0 items-center gap-1.5 px-[22px] pt-[18px] text-[0.8125rem] text-muted-foreground phone:px-[18px] phone:pt-0">
-							<Bot aria-hidden className="size-[15px] shrink-0" />
-							<span className="min-w-0 truncate">
-								<span className="font-semibold text-foreground">{approval.client}</span> asks to change {c.pluginName}
-							</span>
-							<CountdownRing left={left} total={total} />
-						</div>
+						<div className="px-[22px] pt-[18px] phone:hidden">{asks}</div>
 						<DialogTitle icon={null} className="sr-only">
 							{headline}
 						</DialogTitle>
@@ -744,7 +778,14 @@ export function ChangeApprovalDialog({ approval }: { approval: ViewApproval & { 
 					>
 						<ChevronRight aria-hidden className={cn("size-4 transition-transform duration-200 ease-out motion-reduce:transition-none phone:hidden", open && "rotate-180")} />
 						<ChevronUp aria-hidden className={cn("hidden size-4 transition-transform duration-200 ease-out motion-reduce:transition-none phone:block", open && "rotate-180")} />
-						{open ? "Hide details" : "Details"}
+						{open ? (
+							<>
+								<span className="phone:hidden">Hide details</span>
+								<span className="hidden phone:inline">Less</span>
+							</>
+						) : (
+							"Details"
+						)}
 					</Button>
 					{/* Enter answers with Allow, except for a destructive change, where Deny keeps the focus. */}
 					<div className="flex min-w-0 items-center gap-2 phone:grid phone:w-full phone:grid-cols-[104px_minmax(0,1fr)]">
