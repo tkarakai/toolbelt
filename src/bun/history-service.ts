@@ -4,14 +4,14 @@
 // records and reverting them. Restoring runs through the package manager's transaction
 // (`PackageManager.restoreData`) inside the plugin's history queue. Reverting a form field's record
 // sets the field back in an instance of the host's own; reverting an action's asks the plugin
-// (`revert`). Only the person on the Mac reverts.
+// (`revert`). Only the person reverts, on the Mac or a paired device; agents read history only.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { History } from "./history";
 import type { Snapshot } from "./history-store";
 import { canonical, type ChangeJournal, type JournalEntry } from "./journal";
 import { offerings, screenNames, type ScreenNames } from "../shared/actions";
-import type { ActionDeclaration, Field, FormDeclaration, Node, RevertRecord, ViewState } from "../shared/protocol";
+import { isRevertible, type ActionDeclaration, type Field, type FormDeclaration, type Node, type RevertRecord, type ViewState } from "../shared/protocol";
 import { recordText, WINDOW, type Actor, type EventSettled, type PersonActor } from "./host";
 import { recordsOf, type FieldRevert, type NewRecord, type RecordSummary, type StoredRecord } from "./history-records";
 import { restoreMigration, type Installed, type PackageManager, type RestoreActor, type RestoreRecord } from "./packages";
@@ -131,15 +131,18 @@ export class HistoryService {
 		return kept;
 	}
 
-	/** An entry with its action's or field's label and its rows' titles, where the screens name them. */
-	private named(e: HistoryEntry, names: Map<string, ScreenNames>): HistoryEntry {
+	/**
+	 * An entry with its action's or field's label and its rows' titles, where the screens name them,
+	 * else where its records do (`rowTitle`: rows no screen shows, such as a plugin's settings).
+	 */
+	private named(e: HistoryEntry, names: Map<string, ScreenNames>, recorded: Record<string, string> = {}): HistoryEntry {
 		let n = names.get(e.plugin);
 		if (!n) names.set(e.plugin, (n = this.namesOf(e.plugin)));
 		// ToolBelt's own changes (a revert's rows) get row titles, never a plugin's action names.
 		const own = e.name.startsWith("toolbelt:");
 		const label = own ? undefined : n.actions.get(e.name);
 		const field = label || own ? undefined : n.fields.get(e.name);
-		const titles = Object.fromEntries((e.rows ?? []).flatMap((id) => (n.rows.has(id) ? [[id, n.rows.get(id)!]] : [])));
+		const titles = Object.fromEntries((e.rows ?? []).flatMap((id) => (n.rows.has(id) ? [[id, n.rows.get(id)!]] : Object.hasOwn(recorded, id) ? [[id, recorded[id]!]] : [])));
 		return { ...e, ...(label ? { label } : {}), ...(field ? { field } : {}), ...(Object.keys(titles).length ? { titles } : {}) };
 	}
 
@@ -231,7 +234,7 @@ export class HistoryService {
 			// A change whose event names no row (a dialog's Save) is named by the rows its records changed.
 			if (!entry.rows?.length && c?.rows.length) entry.rows = c.rows;
 			return {
-				...this.named(entry, names),
+				...this.named(entry, names, c?.titles),
 				...(e.actor.kind === "agent" ? { event: e.event } : {}),
 				...(c?.records ? { records: c.records } : {}),
 				...(c?.revertible ? { revertible: c.revertible } : {}),
@@ -353,7 +356,7 @@ export class HistoryService {
 
 	/**
 	 * Reverts a journal entry's records (all of them, as a whole, or only `record`), by the person on
-	 * the Mac: agents and paired devices are refused. Each revertible record is put back, newest
+	 * the Mac or a paired device: agents are refused. Each revertible record is put back, newest
 	 * first: a form field's in an instance of the host's own, set to the value it had, unless it
 	 * changed since; an action's by the plugin (`revert`). When anything was sent, the revert is
 	 * journaled (`toolbelt:revert`, naming the entry and the records tried) with the records it made,
@@ -361,8 +364,7 @@ export class HistoryService {
 	 */
 	async revert(plugin: string, seq: number, actor: Actor = WINDOW, only?: number): Promise<RevertResult> {
 		if (actor.kind !== "person") throw new RevertRefusal("Only the person reverts changes: agents can read history but not revert it.");
-		if (actor.via === "remote") throw new RevertRefusal("Reverting is on the Mac: paired devices can't revert changes yet.");
-		const host = this.o.host;
+				const host = this.o.host;
 		if (!host) throw new RevertRefusal("Reverting isn't available here.");
 		const previous = this.reverting.get(plugin) ?? Promise.resolve();
 		const work = previous.then(
@@ -425,7 +427,8 @@ export class HistoryService {
 
 	/** Puts back one record, or says why it can't. */
 	private async revertOne(host: RevertHost, plugin: string, entry: JournalEntry, r: StoredRecord, actor: PersonActor, names: ScreenNames): Promise<Reverted> {
-		const rowName = r.row ? (names.rows.get(r.row) ? JSON.stringify(names.rows.get(r.row)) : `#${r.row}`) : "";
+		const title = r.row ? (names.rows.get(r.row) ?? r.rowTitle) : undefined;
+		const rowName = r.row ? (title ? JSON.stringify(title) : `#${r.row}`) : "";
 		const what = r.field ? (rowName ? `${rowName}'s ${r.field}` : r.field) : rowName || "It";
 		const refuse = (error: string, sent = false): Reverted => ({ record: r.id, ok: false, error, sent, rows: [r.row] });
 		if (entry.effect === "external") return refuse(`${what} reached outside the plugin and can't be reverted`);
@@ -433,7 +436,7 @@ export class HistoryService {
 		if (r.revertedBy !== undefined) return refuse(`${what} was already reverted`);
 		if (r.source === "field") return this.revertField(host, plugin, r, actor, what, refuse);
 		const declared = host.declarations(plugin)?.actions;
-		if (!declared || !Object.hasOwn(declared, r.name) || declared[r.name].revert !== true) return refuse(`${what} can't be reverted: the plugin no longer declares ${JSON.stringify(r.name)} revertible`);
+		if (!declared || !Object.hasOwn(declared, r.name) || !isRevertible(declared[r.name])) return refuse(`${what} can't be reverted: the plugin no longer declares ${JSON.stringify(r.name)} revertible`);
 		const record: RevertRecord = {
 			row: r.row,
 			kind: r.kind,
@@ -516,7 +519,7 @@ export class HistoryService {
 		this.o.changed?.();
 	}
 
-	/** The `history` request of the web view (the Mac's window; paired devices are refused by the caller). */
+	/** The `history` request of a person's screen (the Mac's window or a paired device; `actor` says which). */
 	async handle(req: HistoryRequest, actor?: RestoreActor): Promise<HistoryResponse> {
 		const named = (plugin: unknown) => {
 			if (typeof plugin !== "string" || !/^[a-z0-9][\w.-]*$/i.test(plugin)) throw new Error("plugin required");

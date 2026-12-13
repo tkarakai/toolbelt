@@ -34,8 +34,7 @@ import { cleanView, withoutFocus } from "../src/shared/views";
 import { actorFilters } from "../src/shared/history";
 import { PERSON } from "../src/shared/protocol";
 import { popoverSettings } from "../src/shared/lines";
-import { forDevice } from "../src/bun/history-node";
-import { isDevice, previewActor } from "../src/bun/preview-actor";
+import { previewActor } from "../src/bun/preview-actor";
 import type { EventSettled, PersonActor } from "../src/bun/host";
 import {
   DEVELOPMENT_ENV,
@@ -206,8 +205,6 @@ const actorOf = (client: RemoteClient) => ({ kind: "person" as const, via: "remo
 let broadcast: (name: string, payload: unknown) => void = () => {};
 // The server's connections, once it listens.
 let clients: () => Iterable<RemoteClient> = () => [];
-/** A tree as a connection gets it: a paired device's without Revert in `history` nodes. */
-const treeFor = <T,>(client: RemoteClient, tree: T): T => (isDevice(client) ? forDevice(tree) : tree);
 /** Settled events the `/event` route waits for, by id. */
 const settling = new Map<string, (e: EventSettled) => void>();
 const localArchives = developmentProfile
@@ -231,7 +228,7 @@ const development = new DevelopmentController({
 host.subscribe({
   plugins: (list) => broadcast("plugins", list),
   tree: (plugin, surface, tree, instance) => {
-    if (instance === PERSON) for (const client of clients()) client.send("tree", { plugin, surface, tree: treeFor(client, tree) });
+    if (instance === PERSON) for (const client of clients()) client.send("tree", { plugin, surface, tree });
   },
   // As the app routes them: an agent's toasts reach the person only for changes, its clipboard
   // text and navigation never.
@@ -485,9 +482,9 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
   // One viewer count per connection and surface, however often it opens or closes (as the app).
   open: (p, client) => {
     const key = `${p.plugin}\n${p.surface}`;
-    if (client.opened.has(key)) return treeFor(client, host.tree(p.plugin, p.surface));
+    if (client.opened.has(key)) return host.tree(p.plugin, p.surface);
     client.opened.add(key);
-    return treeFor(client, host.open(p.plugin, p.surface));
+    return host.open(p.plugin, p.surface);
   },
   close: (p, client) => {
     if (client.opened.delete(`${p.plugin}\n${p.surface}`)) {
@@ -555,12 +552,9 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
     return state;
   },
   agents: (p) => agents.handle(p),
-  // The preview's own browser tabs stand in for the Mac's window; paired devices see history later, as in the app.
-  history: (p, client) => {
-    if (isDevice(client)) throw new Error("History is available on the Mac");
-    return historyService.handle(p, previewActor(client));
-  },
-  rowHistory: (p, client) => host.rowHistory(p.plugin, p.surface, p.row, typeof p.before === "number" ? p.before : undefined, isDevice(client), actorFilters(p.actors)),
+  // The preview's own browser tabs stand in for the Mac's window, paired connections are devices (previewActor).
+  history: (p, client) => historyService.handle(p, previewActor(client)),
+  rowHistory: (p) => host.rowHistory(p.plugin, p.surface, p.row, typeof p.before === "number" ? p.before : undefined, actorFilters(p.actors)),
   buildId: () => buildIdOf("dist"),
   updateState: () => update,
   checkForUpdates: () => {

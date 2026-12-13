@@ -293,14 +293,16 @@ describe("reverting an action", () => {
 });
 
 describe("who may revert", () => {
-	test("only the person on the Mac: agents and paired devices are refused by the host", async () => {
+	test("only the person, on the Mac or a paired device: agents are refused by the host", async () => {
 		const t = await start();
+		await t.send("snooze", { rowId: "13" });
+		const fromPhone = t.newest();
+		await expect(t.service.revert("tasks", fromPhone.seq, PHONE)).resolves.toMatchObject({ ok: true });
+		expect(t.journal.read(1)[0]).toMatchObject({ name: "toolbelt:revert", actor: PHONE });
 		await t.send("snooze", { rowId: "12" });
 		const snooze = t.newest();
 		await expect(t.service.revert("tasks", snooze.seq, AGENT)).rejects.toBeInstanceOf(RevertRefusal);
 		await expect(t.service.revert("tasks", snooze.seq, AGENT)).rejects.toThrow("Only the person reverts changes");
-		await expect(t.service.revert("tasks", snooze.seq, PHONE)).rejects.toThrow("Reverting is on the Mac");
-		expect(await t.service.handle({ kind: "revert", plugin: "tasks", seq: snooze.seq }, PHONE as never)).toMatchObject({ ok: false, error: expect.stringContaining("Reverting is on the Mac") });
 		expect(t.journal.read(1)[0].name).toBe("snooze");
 		// The debug route reverts as the person in the window, and reads records.
 		const read = await t.service.route(new Request("http://x/history/records"), new URL(`http://x/history/records?plugin=tasks&seq=${snooze.seq}`));
@@ -326,6 +328,23 @@ describe("storage", () => {
 		expect(statSync(store.file).mode & 0o777).toBe(0o600);
 		expect(store.file).toBe(join(dir, "records.sqlite"));
 		expect(store.count()).toBe(1);
+	});
+
+	test("a records.sqlite made before rowTitle gains the column: old records read without one, new ones keep theirs", () => {
+		const dir = temp("toolbelt-records-old-");
+		const old = new Database(join(dir, "records.sqlite"), { create: true });
+		old.exec(`CREATE TABLE records (id INTEGER PRIMARY KEY, seq INTEGER NOT NULL, at INTEGER NOT NULL, actor TEXT NOT NULL, surface TEXT NOT NULL, name TEXT NOT NULL, source TEXT NOT NULL, row TEXT NOT NULL, kind TEXT NOT NULL, field TEXT, "from" TEXT, "to" TEXT, sensitive INTEGER NOT NULL, revert TEXT, revertible INTEGER NOT NULL, reverted_by INTEGER, reverts INTEGER)`);
+		old.query(`INSERT INTO records (seq, at, actor, surface, name, source, row, kind, field, "from", "to", sensitive, revertible) VALUES (1, ?, ?, 's', 'e', 'plugin', 'settings', 'change', 'Auto', 'Off', 'On', 0, 0)`).run(Date.now(), JSON.stringify(YOU));
+		old.close();
+		const store = new RecordStore(dir, () => {});
+		store.insert(2, Date.now(), YOU, [{ surface: "s", name: "e", source: "plugin", row: "settings", rowTitle: "Upkeep settings", kind: "change", field: "Auto", from: "On", to: "Off", sensitive: false, revertible: false }]);
+		const [newer, older] = store.byRow("settings").records;
+		expect(newer!.rowTitle).toBe("Upkeep settings");
+		expect(older!.rowTitle).toBeUndefined();
+		expect(older!.field).toBe("Auto");
+		expect(store.summaries([1, 2]).get(1)!.titles).toEqual({});
+		expect(store.summaries([1, 2]).get(2)!.titles).toEqual({ settings: "Upkeep settings" });
+		store.close();
 	});
 
 	test("pruning deletes records older than 90 days, then the oldest until they fit the cap", async () => {

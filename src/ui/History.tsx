@@ -1,8 +1,8 @@
-// The History screen (docs/architecture.md, "History"), in the Mac's main window, with its two tabs
+// The History screen (docs/architecture.md, "History"), in the main window and on paired devices, with its two tabs
 // in a second sidebar: Changes (the change journal newest first, searchable and filtered by plugin,
 // who, result, kind and time, and breaks the journal's start check found) and Restore (each
 // plugin's snapshots with Restore…). Settings → Plugins has each plugin's history size,
-// Delete history… and the size cap (`HistorySettings`). Paired devices get history later.
+// Delete history… and the size cap (`HistorySettings`).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AlertTriangle, ChevronRight, History as HistoryIcon, Loader2, RotateCcw, Search, Trash2, X } from "lucide-react";
@@ -554,7 +554,7 @@ function EntryDetails({ entry: e, plugin, onOriginal, onRevert }: { entry: Histo
 					<ul aria-label="What changed" className="space-y-1">
 						{records.map((r) => (
 							<li key={r.id} className="flex min-w-0 flex-wrap gap-x-2">
-								{r.row && <span className="max-w-full truncate font-medium">{e.titles?.[r.row] ? `“${e.titles[r.row]}”` : `Row ${r.row}`}</span>}
+								{r.row && <span className="max-w-full truncate font-medium">{(e.titles?.[r.row] ?? r.rowTitle) ? `“${e.titles?.[r.row] ?? r.rowTitle}”` : `Row ${r.row}`}</span>}
 								<span className="min-w-0 break-words">{recordText(r)}</span>
 								{r.revertedBy !== undefined ? <span className="text-xs text-muted-foreground">reverted</span> : r.revertible && <span className="text-xs text-muted-foreground">can be reverted</span>}
 							</li>

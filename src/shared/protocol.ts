@@ -115,10 +115,16 @@ export type ActionDeclaration = {
 	 * True: the person can revert this action's changes from their history, one record at a time.
 	 * The host sends a `revert` message with the record (its `revert` payload) and the plugin puts
 	 * it back (`onRevert`). Only records that carry `revert` can be reverted. Hosts without
-	 * per-record history ignore it.
+	 * per-record history ignore it. The SDK sends it as both `revertible` and `revert`, so hosts
+	 * that know only `revert` still offer reverting.
 	 */
+	revertible?: boolean;
+	/** @deprecated Spell it `revertible`. `revert: true` still works and means the same. */
 	revert?: boolean;
 };
+
+/** Whether an action's records can be reverted: it's declared `revertible: true` (or the older `revert: true`). */
+export const isRevertible = (declaration: ActionDeclaration | undefined): boolean => declaration?.revertible === true || declaration?.revert === true;
 
 /**
  * One field of a form, for agents: `agent: false` keeps it for the person (agents read it as
@@ -210,7 +216,7 @@ export type PreviewSummary = { verb: string; icon?: string; tone?: "add" | "chan
 
 /**
  * Per-record history's limits: records per result, characters in `row` and `field`, characters
- * of `from` and `to` (longer text is cut with …), and bytes of a `revert` payload's JSON.
+ * of `from`, `to` and `rowTitle` (longer text is cut with …), and bytes of a `revert` payload's JSON.
  */
 export const RECORD_LIMITS = { records: 200, id: 256, text: 500, revertBytes: 16 * 1024 } as const;
 
@@ -218,11 +224,17 @@ export const RECORD_LIMITS = { records: 200, id: 256, text: 500, revertBytes: 16
  * What one change did to one row, as a plugin reports it with an event's result (`ctx.recorded`,
  * docs/plugins.md, "History"): the row, the field's label as the person reads it, and the display
  * text before and after. `revert` is JSON the plugin gets back to put the change back (actions
- * declared `revert: true`). `sensitive`: `from` and `to` are kept and shown as •••••• only.
+ * declared `revertible: true`). `sensitive`: `from` and `to` are kept and shown as •••••• only.
  */
 export type RecordChange = {
 	/** The row's id, as the screen names it. */
 	row: string;
+	/**
+	 * What to call the row where no screen names it, such as settings that aren't a row of any
+	 * screen ("Upkeep settings"). History uses the screens' own title when they have one. At most
+	 * `RECORD_LIMITS.text` characters (cut with …), on one line. Hosts before it ignore it.
+	 */
+	rowTitle?: string;
 	/** Default `change`; `add` and `remove` are a whole row added or removed (usually without `field`). */
 	kind?: "change" | "add" | "remove";
 	/** The field's label, as the person reads it. */
@@ -259,7 +271,7 @@ export type HistoryNodeActor = { kind: "person"; via: "window" | "popover" | "re
 /**
  * A record in a filled `history` node (host-filled; a plugin never sends these): its id and journal
  * entry (`seq`), when and by whom, the field and display text (`••••••` when `sensitive`).
- * `revertible`: this screen may revert it (the Mac's screens only).
+ * `revertible`: the person may revert it, from any of their screens.
  */
 export type HistoryNodeRecord = {
 	id: number;
@@ -1335,7 +1347,7 @@ export type Node =
 	 * Capability `ui.history`: a row's per-record history (docs/plugins.md, "The history element"),
 	 * meant for a row's details (`pane`). The host fills it before the tree goes anywhere: a
 	 * read-only timeline of the row's records, newest first, 20 at a time, each with when, who, the
-	 * field and `from → to` (sensitive values masked); on the Mac, revertible records get a Revert
+	 * field and `from → to` (sensitive values masked); revertible records get a Revert
 	 * button (a host action, not a plugin event). `row`: the row's id, as records name it; `empty`:
 	 * what it says when the row has no records. Older hosts don't offer `ui.history`: check
 	 * `ctx.capabilities.has("ui.history")` and leave the node out there.
@@ -1424,7 +1436,7 @@ export type HostMessage =
 	 */
 	| { type: "preview"; id: string; surface: string; instance: string; name: string; payload?: unknown; origin: "agent"; agent: string }
 	/**
-	 * Put back one record of an action declared `revert: true` (the person reverting it from their
+	 * Put back one record of an action declared `revertible: true` (the person reverting it from their
 	 * history). Answered by a `result` with the same `id`, like an event: handled when it was put
 	 * back (with records for what changed), not handled with `error` when the plugin refuses
 	 * (it changed again since), handled with `error` when it failed. Toasts and records sent while

@@ -683,7 +683,8 @@ boundary (`snapshot-synced`, `candidate-synced`, `previous-renamed`, `candidate-
 views, the journal or the history itself.
 
 **The History screen** (`src/ui/History.tsx`, opened from History in the sidebar; route
-`#/_history/<tab>`) is the Mac window's only: the `history` request is refused for paired devices.
+`#/_history/<tab>`) is on every person's screen, the Mac's window and paired devices; the `history`
+request runs as the screen's actor, so a paired device's restore or revert is journaled as its own.
 Its two tabs are a second sidebar (`TabSidebar`, as in Settings; a list at `#/_history` on a narrow
 window). **Changes** shows journal breaks from the start check and the journal newest first,
 searchable and filtered (`HistoryEntriesFilter`, every part must match) by plugin, by who (you,
@@ -695,7 +696,8 @@ ids only, so `HistoryService.entries` adds what the plugin's person
 screens, as last rendered, call the action (`label`), the form field (`field`) and the rows
 (`titles`): `PluginHost.screenNames` reads them with `screenNames` (`src/shared/actions.ts`), and the
 service remembers them while ToolBelt runs (up to 5,000 per kind and plugin), so a row deleted or
-filtered out keeps the title it had. Unnamed ids read as words (`src/ui/lib/history-names.ts`). Each
+filtered out keeps the title it had. A row no screen names takes its records' newest `rowTitle`
+(from the same summaries query); the search doesn't see those titles. Unnamed ids read as words (`src/ui/lib/history-names.ts`). Each
 entry also gets how many records it has, how many can still be reverted and how many were reverted
 since (`records`, `revertible`, `revertedRecords`: one `RecordStore.summaries` query per plugin and
 page), an agent's its `event` id, and a
@@ -722,10 +724,11 @@ belongs to one journal entry (`seq`) and says which row (and field) a change tou
 what as display text, and whether it can be reverted. The journal stays value-free; records are
 kept like the plugin's data, deleted with it.
 
-- **From plugins.** A plugin's result may carry `records` (`RecordChange`: `row`, `kind`,
-  `field`, `from`, `to`, `sensitive`, `revert`; `ctx.recorded` in the SDK). `PluginProcess` checks
-  them with `checkRecords` (`src/shared/validation.ts`): at most 200; `row` and `field` 1–256
-  characters; `from` and `to` cut to 500 with …; `revert` JSON of at most 16 KB; unknown keys
+- **From plugins.** A plugin's result may carry `records` (`RecordChange`: `row`, `rowTitle`,
+  `kind`, `field`, `from`, `to`, `sensitive`, `revert`; `ctx.recorded` in the SDK). `PluginProcess`
+  checks them with `checkRecords` (`src/shared/validation.ts`): at most 200; `row` and `field` 1–256
+  characters; `from` and `to` cut to 500 with …; `rowTitle` non-empty text, folded to one line and
+  cut to 500; `revert` JSON of at most 16 KB; unknown keys
   dropped. A record that doesn't fit is dropped and logged, never the result. Records for a secret
   field (one the event's tree has with that label or id, or any record of a secret field's event)
   are refused. Only a handled result's records are kept (outcome `ok` or `error`), and only for a
@@ -745,9 +748,10 @@ kept like the plugin's data, deleted with it.
   auto-vacuum), table `records`: `id`, `seq`, `at`, `actor` (JSON), `surface`, `name` (the action
   id or `form.field`: what reverts it), `source` (`field` or `plugin`), `row`, `kind`, `field`,
   `from`, `to`, `sensitive`, `revert` (JSON), `revertible`, `reverted_by` (the `toolbelt:revert`
-  entry that put it back) and `reverts` (a revert's record: the entry it put back), indexed by row,
-  time and seq. A record put back can't be reverted again: a whole entry reverts only the rest. A
-  plugin record is revertible when the action was declared `revert: true` when it settled, the
+  entry that put it back), `reverts` (a revert's record: the entry it put back) and `row_title`
+  (the record's `rowTitle`), indexed by row, time and seq. Columns added since the table's first
+  version are added on open when missing. A record put back can't be reverted again: a whole entry reverts only the rest. A
+  plugin record is revertible when the action was declared `revertible: true` (or the older `revert: true`; `isRevertible`) when it settled, the
   record carries `revert` and the change wasn't `external`; a host field record always is. Records
   a plugin reports for a field event aren't revertible (no action declares them). Sensitive text
   is stored masked. `History.prunePlugin` prunes records in the same runs as snapshots (after each
@@ -796,16 +800,16 @@ since who made a record is JSON in its row). Every `rowHistory` answer carries `
 who made any of the row's records with their counts (`RecordStore.rowActors`), so the legend
 counts and offers actors whose changes aren't loaded yet. **Show more** asks `rowHistory` (every
 person's screen; `PluginHost.rowHistory` serves only rows the person's tree of that surface shows
-a history node for, without `revertible` for devices) and merges pages by id. **Revert** on a revertible
+a history node for) and merges pages by id. **Revert** on a revertible
 record (never in read-only mode) confirms, sends the `history` request's `revert` for that record
 and shows the outcome in place (the popover has no toasts): the plugin's refusal, or the host's
-("…'s Title changed again since"). The history service refuses agents and paired devices whatever
-the caller.
+("…'s Title changed again since"). The history service refuses agents whatever the caller.
 
 **Revert** (`HistoryService.revert(plugin, seq, actor, record?)`, the `revert` history request and
 `POST /history/revert`) puts back a journal entry's records (all of them, as a whole, or one), newest
-first, one revert at a time per plugin. Only the person on the Mac reverts: an agent actor or a
-paired device (`via: "remote"`) is refused by the service itself, whatever the caller. A record
+first, one revert at a time per plugin. Only the person reverts, on the Mac or a paired device
+(`via: "remote"`, credited to the device): an agent actor is refused by the service itself,
+whatever the caller. A record
 that isn't revertible, or whose entry reached outside (`external`), is refused with why.
 
 - **A form field's record:** the service opens the record's surface in an instance of the host's
@@ -816,7 +820,7 @@ that isn't revertible, or whose entry reached outside (`external`), is refused w
   setting the raw `from`, as the person (`PluginHost.hostFieldEvent`, checked against that
   instance's tree, secret fields refused), and closes the instance. The event isn't journaled on
   its own; its `FieldChange` becomes the revert's record.
-- **An action's record:** the action must still be declared `revert: true`. The host sends
+- **An action's record:** the action must still be declared revertible. The host sends
   `{ type: "revert", id, record, origin: "person" }` (`RevertRecord`: what the plugin reported, with
   `at`, `seq`, `name` and `surface`; no `from`/`to` for sensitive records) and waits for the
   `result` like an event's (`PluginProcess.revert`, 10 s): handled is put back (its records are the
@@ -875,8 +879,7 @@ the newest render tree per surface while a socket is backed up. The browser prev
 same server module (`remote-server.ts`) with loopback checks and its own handler table. Its own
 browser tabs stand in for the Mac's window: their events, reverts and restores are `via: "window"`.
 A connection that paired as a device (`PREVIEW_REQUIRE_PAIRING=1`) or came through a tailnet
-address is a paired device (`via: "remote"`, refused the History screen, `history` nodes without
-Revert). The server decides from the pairing it verified, never from what a client sends
+address is a paired device (`via: "remote"`: its events, reverts and restores are the device's). The server decides from the pairing it verified, never from what a client sends
 (`src/bun/preview-actor.ts`). In a
 browser, `lib/connection.ts` reconnects with backoff, follows the server's heartbeat and closes
 surfaces while the page is hidden; remote and touch devices get the main window only and hide
@@ -1069,7 +1072,7 @@ Settings and plugin headers support ⌥⌘number and ⌃Tab navigation; F6 / ⇧
 Shared tab strips hide scrollbar chrome, reveal the active tab, and expose edge arrows when overflow exists. The strip clips controls to its shared outline; adjacent free header space remains a native window drag target.
 Main-window navigation cancels pending popover dismissal and explicitly activates both the application and its target window, including first creation. Keyboard focus is assigned to the actual WKWebView in that window at navigation and initial renderer readiness; Electrobun BrowserView wrapper pointers are never passed as native responder views.
 Settings sections share grouped-card and heading components across tabs, with stable scrollbar space and matching content widths. Horizontal tab strips suppress vertical overflow and overscroll.
-Plugins has Installed, History and (when development mode is available) Development tabs in the segmented style Agent Access uses; the last one is remembered (`toolbelt.plugins-tab`), and the `plugin-development` and `installed-plugins` Settings sections open those tabs (`installed-plugins:<id>`, used by a plugin's "needs an update" screen, also expands that plugin and scrolls to it). The Installed tab's Add plugin button, beside Check all, opens a dialog with the repository/tag form; a successful lookup closes it and opens the release review. History shows on the Mac only. Installed shows the time of the last full check (hidden when narrow), Check all and Add plugin, then search and filter chips with counts (All, Updates, Issues, Disabled, Local; chips with nothing to show are hidden). Each plugin is a compact row (icon, name, a status pill unless running, repository, version or installed → available, update status and the age of its last check, Update, its own check button and the action menu). Below a 36rem list width (a container query, so it follows the space the list has, not the window) the version and status replace the repository line, the status pill hides and Update is icon-only. Rows expand, several at once, into About-style Installed, Updates and Details sections (`components/about-section.tsx`); an expanded plugin becomes its own rounded block with space above and below. Keyboard: `/` focuses the search, ↓ moves from it to the first plugin, and Esc clears it or, when empty, leaves it for the content region so the next Esc closes Settings; on a plugin, ↑/↓ and Home/End move between plugins (↑ from the first returns to the search), → expands and ← collapses. While an action runs, the list's buttons stay focusable but `aria-disabled` (the shared lock ignores them, and the action menu doesn't open), and focus returns to where it was if the action's re-render dropped it. A plugin's own check is the manager's `checkUpdate` operation: it resolves only that plugin's release, refuses local archives and runs only when no other check is running, and it leaves the schedule's last full check and next check alone while replacing that plugin's line in the schedule's error. The sections separate identity, runtime status, the installed release, the future update-channel preference and available releases. The installed and available release channels are recorded independently from that preference; legacy records may omit them. Changing preferences clears stale availability, and installing a release preserves the existing update preference. Each plugin's Details have a collapsed Compatibility and details section (`src/bun/plugin-inspection.ts`): the installed manifest's ToolBelt, Bun, platform and protocol requirements checked against this host, required and optional capabilities marked by whether this host supports them, the SDK version the running plugin reported in its handshake, its declared `agent.access` (or that it declares none), data schema, what it provides, and when the installed and available releases were published and the installed version was installed. It reads only local state and never contacts GitHub or runs plugin code; release times come from the GitHub release when it is resolved, so older installations show them as not recorded. Each plugin's Details expose the last three timestamped activities, summarized by the latest one's kind (such as "Runtime failure"); recent check activities are retained in the registry across restarts. New check errors notify through a toast; opening Settings does not replay historical errors. Installed release metadata distinguishes resolved tags from explicitly requested tags; legacy unknown channels are labeled. Release review failures use toasts. Release reviews move and resize within the viewport with the opposite edge anchored and label approval as Install or Update; the global check button's tooltip shows the last check after 200 ms.
+Plugins has Installed, History and (when development mode is available) Development tabs in the segmented style Agent Access uses; the last one is remembered (`toolbelt.plugins-tab`), and the `plugin-development` and `installed-plugins` Settings sections open those tabs (`installed-plugins:<id>`, used by a plugin's "needs an update" screen, also expands that plugin and scrolls to it). The Installed tab's Add plugin button, beside Check all, opens a dialog with the repository/tag form; a successful lookup closes it and opens the release review. Installed shows the time of the last full check (hidden when narrow), Check all and Add plugin, then search and filter chips with counts (All, Updates, Issues, Disabled, Local; chips with nothing to show are hidden). Each plugin is a compact row (icon, name, a status pill unless running, repository, version or installed → available, update status and the age of its last check, Update, its own check button and the action menu). Below a 36rem list width (a container query, so it follows the space the list has, not the window) the version and status replace the repository line, the status pill hides and Update is icon-only. Rows expand, several at once, into About-style Installed, Updates and Details sections (`components/about-section.tsx`); an expanded plugin becomes its own rounded block with space above and below. Keyboard: `/` focuses the search, ↓ moves from it to the first plugin, and Esc clears it or, when empty, leaves it for the content region so the next Esc closes Settings; on a plugin, ↑/↓ and Home/End move between plugins (↑ from the first returns to the search), → expands and ← collapses. While an action runs, the list's buttons stay focusable but `aria-disabled` (the shared lock ignores them, and the action menu doesn't open), and focus returns to where it was if the action's re-render dropped it. A plugin's own check is the manager's `checkUpdate` operation: it resolves only that plugin's release, refuses local archives and runs only when no other check is running, and it leaves the schedule's last full check and next check alone while replacing that plugin's line in the schedule's error. The sections separate identity, runtime status, the installed release, the future update-channel preference and available releases. The installed and available release channels are recorded independently from that preference; legacy records may omit them. Changing preferences clears stale availability, and installing a release preserves the existing update preference. Each plugin's Details have a collapsed Compatibility and details section (`src/bun/plugin-inspection.ts`): the installed manifest's ToolBelt, Bun, platform and protocol requirements checked against this host, required and optional capabilities marked by whether this host supports them, the SDK version the running plugin reported in its handshake, its declared `agent.access` (or that it declares none), data schema, what it provides, and when the installed and available releases were published and the installed version was installed. It reads only local state and never contacts GitHub or runs plugin code; release times come from the GitHub release when it is resolved, so older installations show them as not recorded. Each plugin's Details expose the last three timestamped activities, summarized by the latest one's kind (such as "Runtime failure"); recent check activities are retained in the registry across restarts. New check errors notify through a toast; opening Settings does not replay historical errors. Installed release metadata distinguishes resolved tags from explicitly requested tags; legacy unknown channels are labeled. Release review failures use toasts. Release reviews move and resize within the viewport with the opposite edge anchored and label approval as Install or Update; the global check button's tooltip shows the last check after 200 ms.
 Enable/disable and destructive removal live in a compact action menu. Checking only records availability, while Update opens the existing release approval flow. Reload uses the host’s prepare-aware restart path.
 Legal includes the app Privacy Policy and nested dependency notices. License notices include publisher repository links alongside exact published license files.
 Escape dismissal of the popover restores the application captured before activation; blur dismissal does not change focus. The popover window can be larger than its panel while it catches up with the content; a pointer-down whose target is that transparent background (the root box, `#root`, body or html) dismisses like Escape.

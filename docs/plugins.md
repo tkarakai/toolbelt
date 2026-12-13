@@ -155,7 +155,7 @@ definePlugin({
   actions: {
     "new-task": { effect: "view" },                 // opens a dialog in this instance
     done: { effect: "write" },
-    snooze: { effect: "write", describe: "Hides the task until the date", preview: true, revert: true },
+    snooze: { effect: "write", describe: "Hides the task until the date", preview: true, revertible: true },
     "open-in-editor": { effect: "external" },
     delete: { effect: "destructive" },
     reveal: { effect: "view", agent: false },       // never offered to agents
@@ -181,8 +181,9 @@ definePlugin({
   line for agents when the label isn't enough (at most 1,000 characters).
 - `preview: true` lets the plugin describe an agent's run of the action before the person is
   asked to allow it ("Approval previews" below).
-- `revert: true` lets the person revert the action's records from their history: ToolBelt hands
-  a record back to `onRevert` ("History" below).
+- `revertible: true` lets the person revert the action's records from their history: ToolBelt hands
+  a record back to `onRevert` ("History" below). `revert: true` is its older spelling, deprecated
+  and still accepted; giving both with different values is refused.
 - `fields` on a form keeps single fields for the person: `{ agent: false, describe? }` per field
   id. Agents read such a field as "person only" with its `describe`, can't fill it (refused before
   anything is sent, with the `describe`), and `list_screens` names it as not fillable. The person's
@@ -837,7 +838,7 @@ they're deleted with your data or by **Delete history…**.
 
 ```ts
 definePlugin({
-  actions: { "snooze:tomorrow": { effect: "write", revert: true } },
+  actions: { "snooze:tomorrow": { effect: "write", revertible: true } },
   onEvent(surface, name, payload, ctx, event) {
     const task = tasks.get(payload.rowId);
     // … make the change and write it, then:
@@ -852,18 +853,23 @@ definePlugin({
 });
 ```
 
-`RecordChange` is `{ row, kind?, field?, from?, to?, sensitive?, revert? }`:
+`RecordChange` is `{ row, rowTitle?, kind?, field?, from?, to?, sensitive?, revert? }`:
 
 - `row`: the row's id as the screen names it (1–256 characters). `kind`: `change` (the default),
   or `add` and `remove` for a whole row, usually without `field`.
+- `rowTitle`: what to call the row where no screen names it, such as settings that aren't a row
+  of any table (`{ row: "settings", rowTitle: "Upkeep settings", … }`). History shows it in
+  entries, record lines, agents' `read_history` and revert messages. A screen's own title for the
+  row wins when it has one. One line, cut at 500 characters with …; empty text is refused. Hosts
+  before 0.31.0 ignore it and show the row's id.
 - `field`: the field's label (at most 256 characters). `from` and `to`: display text, as the person
   reads it (option labels, not values), cut at 500 characters with … (`RECORD_LIMITS`).
 - `sensitive: true`: `from` and `to` are kept and shown as `••••••` only; only `revert` keeps the
   value. Never record a secret: ToolBelt refuses records naming a secret field (a Keychain `text`
   or `environment` field) and never records those fields itself.
 - `revert`: JSON of at most 16 KB, only for changes you can revert, on actions declared
-  `revert: true`. A record is revertible when it carries `revert`, its action is declared
-  `revert: true` and the action isn't `external`.
+  `revertible: true`. A record is revertible when it carries `revert`, its action is declared
+  `revertible: true` and the action isn't `external`.
 - At most 200 records per result. The SDK sends them only when the event is handled (a thrown
   error still counts: the record says what happened before it failed), and ToolBelt keeps them
   only for changes it journals (`write`, `external` or `destructive` actions, `write` forms,
@@ -911,18 +917,20 @@ definePlugin({
   which the person sees as such.
 - A change with several records (a bulk snooze of five tasks) is reverted as a whole: ToolBelt
   sends each record in turn and reports the ones that didn't go back.
-- Only the person on the Mac reverts in this version, from a row's history (below) or the History
-  screen; agents and paired devices can't. Agents read history (`read_history`).
+- Only the person reverts, on the Mac or a paired device, from a row's history (below) or the
+  History screen; agents can't. Agents read history (`read_history`).
 - **Protocol.** The host sends `{ type: "revert", id, record, origin: "person" }` and the SDK
   answers with a `result` for that `id`: handled with `records`, not handled with the refusal in
   `error`, or handled with `error` when it failed. Toasts and records sent while `onRevert` runs
   carry its id. Results carry `records?: RecordChange[]`. All of it is additive to protocol 3:
-  hosts without per-record history ignore `records` and `revert: true` (their validators ignore
-  unknown keys) and never send `revert`.
+  hosts without per-record history ignore `records` and `revertible` (their validators ignore
+  unknown keys) and never send `revert`. The SDK sends a revertible action as both `revertible:
+  true` and `revert: true`, the key older ToolBelt versions read, and ToolBelt reads either, so
+  plugins built with older SDKs keep working.
 - **Testing.** `fakeHost(plugin).event(…)` resolves with `records`, checked as the host checks
   them (one that doesn't fit lands in `invalid`); `fakeHost(plugin).revert({ row, name, revert,
   … })` sends a revert and resolves the same way; `revertible(action)` says whether the action is
-  declared `revert: true`.
+  declared revertible (either spelling).
 
 ### The history element
 
@@ -958,9 +966,9 @@ read-only timeline of the row's records, newest first under day headings, 20 at 
 and counted in a legend above), the field, the new value and when, with sensitive values masked. A
 change's line opens to its old value above the new one. When more than one of them changed the
 row, the legend is a filter: picking actors shows only their changes. A revert's records are marked as a revert, and a change put back since says
-"Reverted" and can't be reverted again. On the Mac, each revertible record has **Revert** in its opened line, a ToolBelt action that never
+"Reverted" and can't be reverted again. Each revertible record has **Revert** in its opened line, a ToolBelt action that never
 reaches your `onEvent`: it asks the person, then reverts the record as in "Records and revert" and
-shows the outcome, or your refusal's message. Paired devices show the timeline without Revert. The
+shows the outcome, or your refusal's message, on the Mac and on paired devices alike. The
 timeline updates when records change (a field edit appears once its 10 s journal window closes). The
 node renders anywhere, but belongs in a row's details. ToolBelt replaces whatever else the node
 carries with the records, so a plugin can't show records of its own through it. Agents read the

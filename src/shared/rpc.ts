@@ -61,7 +61,7 @@ export type ToolbeltRPC = {
 			remoteAccess: { params: import("./remote").RemoteAccessRequest; response: import("./remote").RemoteAccessState };
 			/** Settings → Agent Access (docs/agent-interface.md); changes arrive as `agentsState`. */
 			agents: { params: import("./agents").AgentsRequest; response: import("./agents").AgentsState | import("./agents").AuditPage | import("./agents").ApprovalDetails | null };
-			/** The History screen and Settings' history controls (docs/architecture.md, "History"); the Mac's window only. Changes arrive as `historyChanged`. */
+			/** The History screen and Settings' history controls (docs/architecture.md, "History"); every person's screen, the Mac's and paired devices'. Changes arrive as `historyChanged`. */
 			history: { params: import("./history").HistoryRequest; response: import("./history").HistoryResponse };
 			/** Older records of a row a `history` node shows on that surface ("Show more"), newest first, only `actors`' when given; every person's screen. */
 			rowHistory: { params: Surface & { row: string; before?: number; actors?: import("./history").HistoryActorFilter[] }; response: import("./history").RowHistoryPage };

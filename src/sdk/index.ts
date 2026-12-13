@@ -16,7 +16,7 @@
 // ignores effects while it runs.
 //
 // Per-record history: `ctx.recorded({ row, field, from, to, revert })` while handling an event
-// reports what it changed, sent with the event's result. An action declared `revert: true` gets
+// reports what it changed, sent with the event's result. An action declared `revertible: true` gets
 // `onRevert(record, ctx, event)` when the person reverts one of its records; it throws
 // `InvalidInput` to refuse.
 //
@@ -25,6 +25,7 @@
 // instance's view. Unchanged trees aren't sent again. Trees may use only declared action and
 // form ids: the host rejects a render that uses another.
 import {
+  isRevertible,
   PERSON,
   PROTOCOL_VERSION,
   splitLines,
@@ -329,9 +330,10 @@ export type Context = {
   readonly voice: Voice;
   /**
    * Reports what the event being handled changed, one row (and field) at a time, for the person's
-   * history (docs/plugins.md, "History"): `row`, `field` (its label as the person reads it), `from`
+   * history (docs/plugins.md, "History"): `row` (with `rowTitle`, what to call a row no screen
+   * names, such as "Upkeep settings"), `field` (its label as the person reads it), `from`
    * and `to` (display text, cut at `RECORD_LIMITS.text` characters), `kind` (`add` or `remove` for
-   * a whole row) and, for actions declared `revert: true`, `revert`: JSON `onRevert` gets back. The
+   * a whole row) and, for actions declared `revertible: true`, `revert`: JSON `onRevert` gets back. The
    * SDK sends them with the event's result when it's handled (at most `RECORD_LIMITS.records`).
    * Mark values that mustn't be shown `sensitive`; never record a secret. Ignored outside an event
    * handler (logged once), and in `onPreview`. Report records for a field event only when you can
@@ -441,7 +443,7 @@ export type PluginDefinition = {
     event: EventInfo,
   ) => PreviewResult | Promise<PreviewResult>;
   /**
-   * Put back one record of an action declared `revert: true`: the person reverted it from their
+   * Put back one record of an action declared `revertible: true`: the person reverted it from their
    * history. `record` is what the plugin reported (`row`, `kind`, `field`, `from`, `to`; no `from`
    * or `to` when it was sensitive) with its `revert` payload, when it was made (`at`), its journal
    * entry (`seq`), the action (`name`) and surface it came from. Check the row is still as the
@@ -598,7 +600,11 @@ export function definePlugin(
   let pending: Set<string> | "all" | null = null;
   let declarations: Declarations = { views: {}, actions: {}, forms: {} };
   const read = <T,>(d: Declared<T> | undefined): Record<string, T> => (typeof d === "function" ? d(ctx) : d) ?? {};
-  const readDeclarations = () => (declarations = { views: read(def.views), actions: read(def.actions), forms: read(def.forms), ...(def.history ? { history: def.history } : {}) });
+  // A revertible action goes out as both `revertible` and the older `revert`, which hosts before
+  // `revertible` read (and later hosts read either).
+  const wire = (actions: Record<string, ActionDeclaration>) =>
+    Object.fromEntries(Object.entries(actions).map(([id, a]) => [id, isRevertible(a) ? { ...a, revertible: true, revert: true } : a]));
+  const readDeclarations = () => (declarations = { views: read(def.views), actions: wire(read(def.actions)), forms: read(def.forms), ...(def.history ? { history: def.history } : {}) });
   const views = () => declarations.views;
 
   // A preview running: effects called from its async context are ignored, each logged once.

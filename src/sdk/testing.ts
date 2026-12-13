@@ -15,7 +15,7 @@
 //   const back = await host.revert({ row: "1", name: "done", revert: { status: "open" } });
 //   expect(back).toMatchObject({ handled: true });
 import { definePlugin, type PluginDefinition } from "./index";
-import { PERSON, PROTOCOL_VERSION, type Declarations, type HostMessage, type Line, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState } from "../shared/protocol";
+import { isRevertible, PERSON, PROTOCOL_VERSION, type Declarations, type HostMessage, type Line, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState } from "../shared/protocol";
 import { CAPABILITIES } from "../shared/package";
 import { checkLines, checkRecords, offeredLines, validateMessage } from "../shared/validation";
 import { undeclared } from "../shared/actions";
@@ -239,16 +239,16 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 		 * handled with the refusal in `error` (`InvalidInput`), or handled with an error. The record
 		 * needs `row`, `name` (the action) and `revert`; the rest defaults (`kind` "change",
 		 * `surface` "screen:main", `seq` 1, `at` now). It doesn't check that `name` declares
-		 * `revert: true`: `revertible(name)` does.
+		 * `revertible: true`: `revertible(name)` does.
 		 */
 		async revert(record: Pick<RevertRecord, "row" | "name" | "revert"> & Partial<RevertRecord>, options: { timeout?: number } = {}): Promise<FakeResult> {
 			const id = `r${++ids}`;
 			const full: RevertRecord = { kind: "change", surface: "screen:main", seq: 1, at: Date.now(), ...record };
 			return answered(id, `the revert of ${record.name}`, { type: "revert", id, record: full, origin: "person" }, options.timeout);
 		},
-		/** Whether the host would offer reverting an action's records: it's declared `revert: true`. */
+		/** Whether the host would offer reverting an action's records: it's declared `revertible: true` (or the older `revert: true`). */
 		revertible(action: string): boolean {
-			return Object.hasOwn(declarations.actions, action) && declarations.actions[action].revert === true;
+			return Object.hasOwn(declarations.actions, action) && isRevertible(declarations.actions[action]);
 		},
 		/**
 		 * Asks the plugin to describe an agent event (an action declared `preview: true`), as the host

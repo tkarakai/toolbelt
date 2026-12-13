@@ -12,7 +12,7 @@ import { ChangeJournal } from "../src/bun/journal";
 import { fieldChangeOf, PluginHost, type Actor, type EventSettled } from "../src/bun/host";
 import { History } from "../src/bun/history";
 import { HistoryService } from "../src/bun/history-service";
-import { fillHistory, forDevice, hasHistory, historyNodes, HISTORY_PAGE, nodeRecord } from "../src/bun/history-node";
+import { fillHistory, hasHistory, historyNodes, HISTORY_PAGE, nodeRecord } from "../src/bun/history-node";
 import { MemorySecretBackend, SecretStore } from "../src/bun/secrets";
 import { isDevice, previewActor } from "../src/bun/preview-actor";
 import { treeJson, treeText } from "../src/bun/agent/serialize";
@@ -110,13 +110,8 @@ describe("the host fills history nodes", () => {
 		]);
 		expect(t.node("13")!.records).toEqual([]);
 		expect(hasHistory(t.tree())).toBe(true);
-		// A paired device's copy: the same timeline without Revert.
-		const device = forDevice(t.tree());
-		expect(t.node("12", device)!.records.map((r) => r.revertible)).toEqual([undefined, undefined]);
-		expect(t.node("12", device)!.records.map((r) => r.field)).toEqual(["Status", "Snoozed"]);
-		// The window's tree keeps them, and the device copy is made once.
+		// Every person's screen gets this tree, paired devices included: Revert shows everywhere.
 		expect(t.node("12")!.records.every((r) => r.revertible)).toBe(true);
-		expect(forDevice(t.tree())).toBe(device);
 		// An agent's instance is filled too, and reads it as text and JSON.
 		t.host.open("tasks", "screen:main", "agent:test", {});
 		const agentTree = await until(() => t.host.snapshot("tasks", "screen:main", "agent:test")?.tree);
@@ -134,7 +129,7 @@ describe("the host fills history nodes", () => {
 		const filled = await until(() => t.node("13")?.records[0]);
 		expect(filled).toMatchObject({ field: "Token", from: "", to: "••••••", sensitive: true, revertible: true });
 		// (The plugin's own form shows its value, as it does without history; the record never does.)
-		for (const tree of [t.tree(), forDevice(t.tree())]) expect(JSON.stringify(t.node("13", tree))).not.toContain("tok-live-9999");
+		expect(JSON.stringify(t.node("13"))).not.toContain("tok-live-9999");
 		expect(treeText(t.tree(), { details: true }).text).toContain('Token: (empty) → "••••••"');
 		// The secret field's event is journaled but never recorded.
 		await t.send("field", { form: "prefs", field: "key", value: "sk-live-123" });
@@ -151,7 +146,7 @@ describe("the host fills history nodes", () => {
 		const by = (i: number): Actor => (i <= 2 ? { kind: "person", via: i === 1 ? "window" : "popover" } : i === 250 ? DEVICE : i > 250 ? OTHER : AGENT);
 		for (let i = 1; i <= 253; i++) t.history.keepRecords({ plugin: "tasks", seq: i, at: Date.now(), actor: by(i) }, [record(i)]);
 		await until(() => t.node("12")?.records[0]?.to === "253");
-		const ask = (actors: HistoryActorFilter[], before?: number) => t.host.rowHistory("tasks", "screen:main", "12", before, false, actors);
+		const ask = (actors: HistoryActorFilter[], before?: number) => t.host.rowHistory("tasks", "screen:main", "12", before, actors);
 		// Yours are older than every page of the agent's: the filter finds them from the top.
 		const yours = ask(["you"]);
 		expect(yours.records.map((r) => r.to)).toEqual(["2", "1"]);
@@ -201,15 +196,13 @@ describe("the host fills history nodes", () => {
 		const node = await until(() => (t.node("12")?.records.length === HISTORY_PAGE ? t.node("12") : null));
 		expect(node.more).toBe(true);
 		expect(node.records[0]!.to).toBe(String(HISTORY_PAGE + 5));
-		const older = t.host.rowHistory("tasks", "screen:main", "12", node.records.at(-1)!.id, false);
+		const older = t.host.rowHistory("tasks", "screen:main", "12", node.records.at(-1)!.id);
 		expect(older.records.map((r) => r.to)).toEqual(["5", "4", "3", "2", "1"]);
 		expect(older.more).toBe(false);
 		expect(older.records.filter((r) => r.revertible).map((r) => r.to)).toEqual(["4", "2"]);
-		// A paired device pages without Revert.
-		expect(t.host.rowHistory("tasks", "screen:main", "12", node.records.at(-1)!.id, true).records.some((r) => r.revertible)).toBe(false);
 		// A row the screen shows no history node for isn't readable this way.
-		expect(() => t.host.rowHistory("tasks", "screen:main", "99", undefined, false)).toThrow("shows no history");
-		expect(() => t.host.rowHistory("tasks", "screen:other", "12", undefined, false)).toThrow("shows no history");
+		expect(() => t.host.rowHistory("tasks", "screen:main", "99", undefined)).toThrow("shows no history");
+		expect(() => t.host.rowHistory("tasks", "screen:other", "12", undefined)).toThrow("shows no history");
 		// Every page says who changed the row, for the timeline's Who filter.
 		expect(older.actors).toEqual([{ group: "agent:claude-code", count: HISTORY_PAGE + 5 }]);
 		// The renderer merges pages by id, newest first.
@@ -227,12 +220,11 @@ describe("the host fills history nodes", () => {
 		const plain = { type: "text", text: "hi" } as Node;
 		expect(fillHistory(plain, () => ({ records: [], more: false }))).toBe(plain);
 		expect(hasHistory(plain)).toBe(false);
-		expect(forDevice(plain)).toBe(plain);
 	});
 });
 
 describe("revert from a history node", () => {
-	test("is a host action by the person on the Mac; refusals say why, and devices and agents can't", async () => {
+	test("is a host action by the person, on the Mac or a paired device; refusals say why, and agents can't", async () => {
 		const t = await start();
 		await t.send("snooze", { rowId: "12" });
 		t.newest();
@@ -253,9 +245,16 @@ describe("revert from a history node", () => {
 		// (Before toMatchObject, which replaces matched values in what it's given.)
 		expect(revertOutcome(refused as never).text).toBe("Not reverted: #13 stays pinned: unpin it from its menu instead.");
 		expect(refused).toMatchObject({ ok: false, reverted: [], failed: [{ record: pinned.id, error: expect.stringContaining("#13 stays pinned") }] });
-		// Paired devices and agents are refused by the service itself.
-		for (const actor of [PHONE, AGENT])
-			expect(await t.service.handle({ kind: "revert", plugin: "tasks", seq: pinned.seq, record: pinned.id }, actor as never)).toMatchObject({ ok: false, error: expect.any(String) });
+		// Agents are refused by the service itself.
+		expect(await t.service.handle({ kind: "revert", plugin: "tasks", seq: pinned.seq, record: pinned.id }, AGENT as never)).toMatchObject({ ok: false, error: expect.stringContaining("Only the person reverts") });
+		// A paired device reverts as itself: the revert is journaled and shown as the phone's.
+		await t.send("snooze", { rowId: "13" });
+		const phoneSnooze = t.newest();
+		const record = (await until(() => t.node("13")?.records.find((r) => r.seq === phoneSnooze.seq)))!;
+		expect(await t.service.handle({ kind: "revert", plugin: "tasks", seq: record.seq, record: record.id }, PHONE as never)).toMatchObject({ ok: true, reverted: [record.id] });
+		expect(t.newest()).toMatchObject({ name: "toolbelt:revert", actor: PHONE });
+		const shown = await until(() => t.node("13")?.records.find((r) => r.reverts));
+		expect(shown!.by).toEqual({ kind: "person", via: "remote", device: "iPhone" });
 	});
 });
 
@@ -299,6 +298,23 @@ describe("the History screen's entries", () => {
 		const entry = t.service.entries({ plugins: ["tasks"] }).entries.find((e) => e.seq === save.seq)!;
 		expect(entry.rows).toEqual(["13"]);
 		expect(entry.titles?.["13"]).toBeString();
+	});
+
+	test("a row no screen shows is named by its records' rowTitle; the screens' own titles win", async () => {
+		const t = await start();
+		await t.send("tidy", {});
+		const tidy = t.newest();
+		const entry = t.service.entries({ plugins: ["tasks"] }).entries.find((e) => e.seq === tidy.seq)!;
+		expect(entry.rows).toEqual(["settings", "12"]);
+		// Whitespace in the plugin's title is folded to one line.
+		expect(entry.titles?.settings).toBe("Task settings");
+		expect(entry.titles?.["12"]).toBe("Pay invoice #4411");
+		// The title is kept with each record (newest first).
+		const records = t.service.records("tasks", { seq: tidy.seq }).records;
+		expect(records.map((r) => r.rowTitle)).toEqual(["Not what the screen calls it", "Task settings"]);
+		// ToolBelt's own refusals name it the same way.
+		const settings = records.find((r) => r.row === "settings")!;
+		expect(await t.service.revert("tasks", tidy.seq, undefined, settings.id)).toMatchObject({ ok: false, failed: [{ error: expect.stringContaining(`"Task settings"'s Tidy up`) }] });
 	});
 
 	test("an event the plugin didn't handle isn't listed as a change", async () => {
@@ -386,7 +402,7 @@ describe("naming helpers", () => {
 		expect(byWho({ kind: "agent", client: "Claude Code" })).toBe("Claude Code");
 		expect(revertOutcome({ ok: true, seq: 9, reverted: [1, 2], failed: [] })).toEqual({ ok: true, text: "Reverted 2 changes." });
 		expect(revertOutcome({ ok: false, seq: 9, reverted: [1], failed: [{ record: 2, error: "#12 moved again since" }] })).toEqual({ ok: false, text: "Reverted 1 of 2. Not reverted: #12 moved again since." });
-		expect(revertOutcome({ ok: false, error: "Reverting is on the Mac", reverted: [], failed: [] })).toEqual({ ok: false, text: "Reverting is on the Mac" });
+		expect(revertOutcome({ ok: false, error: "Reverting isn't available here.", reverted: [], failed: [] })).toEqual({ ok: false, text: "Reverting isn't available here." });
 	});
 });
 
