@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Agents connected to ToolBelt, the Assistant included, are told to set everything in the call that creates or changes an item (labels, dates, relations, a description), such as a new task made as another task's subtask in one step, and to name the related task by words from its title instead of looking up its number first.
 - An agent can name a related task, or any other value picked from a list, by its words in any order: "DNS switch" finds "#12 Switch DNS to the new host", as it already does when naming a row. Before, the words had to appear exactly as written, so the change was refused and the agent had to look the task up first.
 
 ## 0.29.1 — 2026-12-12
