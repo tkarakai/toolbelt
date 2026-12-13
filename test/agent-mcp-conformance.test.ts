@@ -305,6 +305,7 @@ describe("MCP conformance", () => {
 		});
 		expect(d._meta["io.modelcontextprotocol/serverInfo"]).toMatchObject({ name: "toolbelt" });
 		expect(d.instructions).toContain("read_screen");
+		expect(d.instructions).toContain("no need to look up its id");
 		// A legacy client probing without _meta gets an error and falls back to initialize.
 		expect((await request("server/discover", {})).error.code).toBe(-32602);
 		const old = (await request("tools/list", { _meta: META("1999-01-01") })).error;

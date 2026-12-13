@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Agents connected to ToolBelt, the Assistant included, are told to set everything in the call that creates or changes an item (labels, dates, relations, a description), such as a new task made as another task's subtask in one step, and to name the related task by words from its title instead of looking up its number first.
 
 ## 0.29.1 — 2026-12-12
 - An approval's Look view of an item is now fully read only. The Workflow dropdown (and any other dropdown or menu there) no longer opens, the Add relationship button is gone, and no field offers Add, remove, clear, preset or drag controls or reacts on hover: each shows only its value.
