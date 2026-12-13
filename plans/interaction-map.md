@@ -4,6 +4,19 @@ A proposal, not a specification: the format in "Declaring surfaces" is a first d
 against real plugin screens. It describes what was measured, what plugins would declare, what
 ToolBelt would generate from it, and the order to build it in.
 
+## Status (2026-12-12)
+
+Built, and described in [docs/agent-interface.md](../docs/agent-interface.md#the-interaction-map):
+the map generated from what plugins already declare and what their screens show, `read_map`, the
+plugin list in the server instructions, the single `change` tool and reads that lean on the map.
+Measured the same way as below, with the generated OnTrack map in the system prompt: 69/72 cases,
+1.9 calls and 8.1 s per conversation, 121 KB of tool output. When the model has to fetch the map
+itself: 64/72, 3.0 calls, 18.7 s, 794 KB, so preloading is what pays.
+
+Not built: the declaration format below (the map's "which rows offer it" is inferred from the
+rows shown when it was made), and the Assistant's part (preloading the map of the plugin on
+screen, keeping maps through compaction).
+
 ## The problem
 
 An agent learns what a plugin can do by reading its screens. Each request then pays for that
