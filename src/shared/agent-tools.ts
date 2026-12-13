@@ -106,6 +106,14 @@ export const AGENT_TOOLS: AgentTool[] = [
 		params: { type: "object", properties: { format }, additionalProperties: false },
 	},
 	{
+		name: "read_map",
+		title: "Read a plugin's map",
+		description:
+			"What a plugin's screens let you do, read once: its screens and filters, each action and which rows offer it, the dialogs actions open and their fields, and a row's fields with the values they take. Then act from the map, without reading a screen to learn what it offers. Without a plugin it lists the plugins you can use and what each is for.",
+		risk: "read",
+		params: { type: "object", properties: { plugin: str("Plugin id. Omit to list the plugins."), format }, additionalProperties: false },
+	},
+	{
 		name: "list_screens",
 		title: "List screens",
 		description:

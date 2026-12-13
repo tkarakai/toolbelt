@@ -7,7 +7,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sheetLines } from "../../shared/lines";
 import { summaryLines } from "../../shared/summary";
-import { defaultScreen, PERSON, type Cell, type Field, type Manifest, type Node, type PreviewSummary, type Row, type ViewDeclaration, type ViewState } from "../../shared/protocol";
+import { defaultScreen, PERSON, type Action, type Cell, type Field, type Manifest, type Node, type PreviewSummary, type Row, type ViewDeclaration, type ViewState } from "../../shared/protocol";
 import type { PluginInfo } from "../../shared/plugin-state";
 import { cleanView, viewProblem } from "../../shared/views";
 import type { NavigationSelection } from "../../shared/navigation";
@@ -15,6 +15,7 @@ import type { EventSettled, EventTag, PreviewAnswer } from "../host";
 import { checkEvent, isRefused } from "../../shared/actions";
 import { LIMITS } from "../../shared/package";
 import type { FieldExpect } from "../../shared/expect";
+import { mapRules, screenMap } from "./map";
 import { changes, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, keepDetails, openDialog, placeMarks, rowIds as rowIdSet, rowTitles, targetFinder, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	atLeast,
@@ -198,6 +199,8 @@ export const INSPECT_MS = 5 * 60_000;
 const INSPECTING_MS = 15_000;
 /** How long a dialog probe (`probeDialog`) waits for each render before giving up. */
 const PROBE_MS = 1500;
+/** How long a made map is served again. */
+const MAP_MS = 30_000;
 /** Toolbar dialogs remembered at most (`dialogsFor`), oldest dropped first. */
 const DIALOG_CACHE = 500;
 
@@ -1544,6 +1547,8 @@ export class AgentCore {
 
 	/** Toolbar dialogs learned by `probeDialog`, by plugin, version, surface and action: their fields, or null (no dialog). */
 	private dialogCache = new Map<string, string | null>();
+	/** What a probe for a map opened: the tree with its dialog, by plugin, surface, table and action. */
+	private probed = new Map<string, Node>();
 	/** Probes in flight, so concurrent reads share one. */
 	private probing = new Map<string, Promise<string | null>>();
 
@@ -1584,9 +1589,9 @@ export class AgentCore {
 	 * A `view` action changes nothing, so it isn't journaled; what it says (a toast) stays with the
 	 * probe. Null when it opened no dialog, or not within `PROBE_MS`.
 	 */
-	private async probeDialog(p: AgentPlugin & { info: PluginInfo }, surface: string, name: string, declared: Declared): Promise<string | null> {
+	private async probeDialog(p: AgentPlugin & { info: PluginInfo }, surface: string, name: string, declared: Declared, of?: { row?: string; table?: string }): Promise<string | null> {
 		if (!this.o.host.agentEvent) return null;
-		const instance = `agent:probe:${surface.slice("screen:".length)}:${name}`;
+		const instance = `agent:probe:${surface.slice("screen:".length)}:${name}${of ? `:map:${of.table ?? ""}` : ""}`;
 		const key = this.key(p.id, surface, instance);
 		try {
 			const opened = this.nextRender(p.id, surface, instance, PROBE_MS);
@@ -1594,8 +1599,8 @@ export class AgentCore {
 			await opened;
 			const tree = this.o.host.snapshot(p.id, surface, instance)?.tree;
 			if (!tree) return null;
-			const picked = pickAction(tree, declared, { action: name });
-			if (!("offering" in picked) || picked.rows.length) return null;
+			const picked = pickAction(tree, declared, of?.row !== undefined ? { action: name, row: of.row, table: of.table } : { action: name });
+			if (!("offering" in picked) || (of?.row === undefined && picked.rows.length)) return null;
 			const rendered = this.nextRender(p.id, surface, instance, PROBE_MS);
 			const r = this.o.host.agentEvent(p.id, surface, instance, name, picked.payload, { kind: "agent", client: "ToolBelt", session: "probe", mode: "autonomous" }, "none");
 			if ("refused" in r) return null;
@@ -1603,7 +1608,9 @@ export class AgentCore {
 			await Promise.race([sent.settled, Bun.sleep(PROBE_MS)]);
 			await rendered;
 			const after = this.o.host.snapshot(p.id, surface, instance)?.tree;
+			// The map lists a dialog's fields with what each takes; a read's toolbar line, their names.
 			const fields = after ? dialogFields(after, declared) : null;
+			if (of && after && openDialog(after)) this.probed.set(`${p.id}\n${surface}\n${of.table ?? ""}\n${name}`, after);
 			// Closed as the person would close it, so the plugin lets go of its draft.
 			const dialog = after ? openDialog(after) : null;
 			if (dialog) {
@@ -1618,6 +1625,101 @@ export class AgentCore {
 			if (h) h.pins = 0;
 			this.release(key);
 		}
+	}
+
+	/** Maps made lately, by plugin id and version: a map costs a render and a probe per dialog. */
+	private maps = new Map<string, { at: number; text: string; stamp: string }>();
+
+	/** The plugins an agent may read, a line each: what `read_map` gives without a plugin, and the instructions carry. */
+	pluginList(): string {
+		const plugins = this.visible();
+		const hidden = this.o.host.list().length - plugins.length;
+		return [
+			...plugins.map((p) => {
+				const about = p.info.manifest.description ? `: ${oneLine(p.info.manifest.description).slice(0, 200)}` : "";
+				const screens = p.info.manifest.screens.map((s, i) => `${s.id}${(s.default ?? (i === 0 && !p.info.manifest.screens.some((x) => x.default))) ? " (default)" : ""}`).join(", ");
+				return `- ${p.id} (${p.name})${about}${about && !/[.!?]$/.test(about) ? "." : about ? "" : "."} ${p.effective === "act" ? "You can read and act" : p.ceiling === "act" ? "Read only (the person allows only reading)" : "Read only"}${p.info.state !== "running" ? `; ${p.info.state} now` : ""}. Screens: ${screens}.`;
+			}),
+			...(plugins.length ? [] : ["- none"]),
+			...(hidden > 0 ? [`${hidden} more plugin${hidden === 1 ? " is" : "s are"} kept from agents.`] : []),
+		].join("\n");
+	}
+
+	/**
+	 * A plugin's interaction map (`map.ts`): every screen as it starts and with its search and
+	 * filters cleared, the dialogs its `view` actions open (each opened once in a hidden instance,
+	 * as `probeDialog` does), and one row's drawer per table for its forms. Kept for `MAP_MS`.
+	 */
+	async pluginMap(pluginId: unknown): Promise<{ text: string; stamp: string; plugin: string }> {
+		const p = this.plugin(pluginId);
+		if (p.info.state !== "running") throw new AgentUnavailable(`${p.name} is ${p.info.state}${p.info.error ? `: ${p.info.error.split("\n")[0]}` : ""}. The person can restart it in ToolBelt.`);
+		const key = `${p.id}@${p.info.manifest.version}@${p.effective}`;
+		const kept = this.maps.get(key);
+		if (kept && this.now() - kept.at < MAP_MS) return { text: kept.text, stamp: kept.stamp, plugin: p.id };
+		const declared: Declared = this.o.host.declarations?.(p.id) ?? { actions: {}, forms: {} };
+		const acting = p.effective === "act";
+		const body: string[] = [];
+		const told = new Map<string, string>();
+		const screens = this.screens().filter((s) => s.plugin === p.id);
+		for (const screen of screens) {
+			const surface = `screen:${screen.screen}`;
+			const { instance, state } = this.viewFor(p.id, surface, undefined);
+			const snap = await this.fresh(p.id, surface, instance, state);
+			if (!snap?.tree) {
+				body.push("", `## Screen ${JSON.stringify(screen.screen)}: ${screen.title}`, snap?.error ? `Couldn't be shown: ${snap.error}` : "Hasn't rendered yet: read it to see what it offers.");
+				continue;
+			}
+			const tree = snap.tree;
+			const all = this.everything(p.id, surface, tree, state);
+			let wide = all ? ((await this.fresh(p.id, surface, instanceOf(all), all))?.tree ?? tree) : tree;
+			const wideAt = all && wide !== tree ? instanceOf(all) : instance;
+			const dialogs = new Map<string, Node>();
+			const samples = new Map<string, string>();
+			if (acting) {
+				// One row per table lends its drawer; the first row offering a `view` action lends itself to open its dialog.
+				const probes: Promise<void>[] = [];
+				const opens = (a: Action) => !a.disabled && a.confirm === undefined && Object.hasOwn(declared.actions, a.id) && declared.actions[a.id].effect === "view" && forAgents(declared, a.id);
+				const probe = (table: string, a: Action, of: { row?: string; table?: string }) =>
+					probes.push(
+						this.probeDialog(p, surface, a.id, declared, { ...of, table }).then(() => {
+							const at = `${p.id}\n${surface}\n${table}\n${a.id}`;
+							const opened = this.probed.get(at);
+							this.probed.delete(at);
+							if (opened) dialogs.set(`${table}\n${a.id}`, redact(opened));
+						}),
+					);
+				if (tree.type === "page") for (const a of tree.actions ?? []) if (opens(a) && !a.menu?.length) probe("", a, {});
+				// Actions in the page's cards and sections open dialogs too ("New label").
+				for (const a of offerings(tree).actions) if ((a.kind === "card" || a.kind === "section") && !a.rows.length && a.table === undefined && a.dialog === undefined && opens(a.action)) probe("", a.action, {});
+				for (const id of tableIds(tree)) {
+					const node = tableOf(tree, id) as Extract<Node, { type: "table" }> | undefined;
+					if (!node) continue;
+					const flat: Row[] = [];
+					const walkRows = (rows: Row[]) => rows.forEach((r) => (flat.push(r), r.children && walkRows(r.children)));
+					walkRows(node.rows);
+					for (const a of node.actions ?? []) {
+						if (!opens(a)) continue;
+						const row = flat.find((r) => r.context === undefined && (!r.actions || r.actions.includes(a.id)));
+						if (row) probe(id, a, { row: row.id, table: id });
+					}
+				}
+				for (const id of tableIds(wide)) {
+					const first = tableOf(wide, id)?.rows.find((r) => r.context === undefined);
+					if (first) samples.set(id, first.id);
+				}
+				await Promise.all(probes);
+				if (samples.size) wide = (await this.withPanes(p.id, surface, wideAt, [...samples.values()])) ?? wide;
+			}
+			body.push("", ...screenMap({ screen: { id: screen.screen, title: screen.title, default: screen.default }, tree: redact(tree), wide: redact(wide), declared, acting, dialogs, samples, told }));
+		}
+		const about = p.info.manifest.description ? ` ${oneLine(p.info.manifest.description)}` : "";
+		const rules = mapRules(acting, "change");
+		const text = [`# Map of ${p.name} (plugin ${JSON.stringify(p.id)}) ${p.info.manifest.version}.${about}`, ...rules, ...body].join("\n");
+		const stamp = new Bun.CryptoHasher("sha1").update(text).digest("hex").slice(0, 8);
+		const stamped = text.replace(/^(# Map of [^\n]*)/, `$1\nMap ${stamp}: it stays right until this plugin's labels, settings or version change.`);
+		if (this.maps.size >= 50) this.maps.delete(this.maps.keys().next().value!);
+		this.maps.set(key, { at: this.now(), text: stamped, stamp });
+		return { text: stamped, stamp, plugin: p.id };
 	}
 
 	/** Keeps the session's acting instances open for another `actingHoldMs`: each call counts. */
@@ -2782,6 +2884,14 @@ export class AgentCore {
 							hiddenPlugins: Math.max(0, hidden),
 						},
 					};
+				},
+			},
+			{
+				...tool("read_map"),
+				run: async (_s, params) => {
+					if (params.plugin === undefined) return { text: `Plugins:\n${this.pluginList()}\nread_map with a plugin gives its map: its screens, filters, actions, dialogs and fields.`, data: { plugins: this.visible().map((p) => ({ id: p.id, name: p.name, access: p.effective })) } };
+					const map = await this.pluginMap(params.plugin);
+					return { text: map.text, data: map };
 				},
 			},
 			{
