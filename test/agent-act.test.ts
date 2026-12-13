@@ -177,6 +177,17 @@ describe("names the agent gives", () => {
 		expect(pickNamed(names, "o")).toHaveLength(3);
 		expect(pickNamed(names, "visa")).toEqual([]);
 	});
+
+	test("pickNamed: words in any order, when nothing contains them as written", () => {
+		const names = ["#10 Launch the new marketing website", "#12 Switch DNS to the new host", "#13 Legal review of the website privacy policy"];
+		expect(pickNamed(names, "DNS switch")).toEqual(["#12 Switch DNS to the new host"]);
+		expect(pickNamed(names, "website launch")).toEqual(["#10 Launch the new marketing website"]);
+		// A phrase found as written wins over rows that only have its words.
+		expect(pickNamed(names, "the website")).toEqual(["#13 Legal review of the website privacy policy"]);
+		// Several rows with every word are candidates, not a match.
+		expect(pickNamed(names, "new the")).toHaveLength(2);
+		expect(pickNamed(names, "website renewal")).toEqual([]);
+	});
 });
 
 describe("reads say what can be done, only at act", () => {

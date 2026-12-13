@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- An agent can name a related task, or any other value picked from a list, by its words in any order: "DNS switch" finds "#12 Switch DNS to the new host", as it already does when naming a row. Before, the words had to appear exactly as written, so the change was refused and the agent had to look the task up first.
 
 ## 0.29.1 — 2026-12-12
 - An approval's Look view of an item is now fully read only. The Workflow dropdown (and any other dropdown or menu there) no longer opens, the Add relationship button is gone, and no field offers Add, remove, clear, preset or drag controls or reacts on hover: each shows only its value.
