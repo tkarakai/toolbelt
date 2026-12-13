@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.30.0 — 2026-12-13
 - Agents connected to ToolBelt, the Assistant included, are told to set everything in the call that creates or changes an item (labels, dates, relations, a description), such as a new task made as another task's subtask in one step, and to name the related task by words from its title instead of looking up its number first.
 - An agent can name a related task, or any other value picked from a list, by its words in any order: "DNS switch" finds "#12 Switch DNS to the new host", as it already does when naming a row. Before, the words had to appear exactly as written, so the change was refused and the agent had to look the task up first.
 - Paired devices have History too: the History screen (Changes and Restore), each plugin's history in Settings → Plugins → History, and **Revert** in a row's history. A revert or restore made on a phone is credited to that phone. Before, all of this was on the Mac only.
