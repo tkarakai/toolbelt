@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.21.0 — 2026-12-13
 - Actions are declared revertible with `revertible: true`. The older `revert: true` still works but is deprecated; giving both with different values is refused. The SDK sends a revertible action with both keys, so ToolBelt versions that read only `revert` keep offering Revert, and ToolBelt reads either. `fakeHost(plugin).revertible(action)` accepts both spellings.
 
 ## 0.20.0 — 2026-12-12
