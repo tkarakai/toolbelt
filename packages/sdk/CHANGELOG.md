@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.24.0 — 2026-12-13
 - `HOST_VERSION` is 0.34.0, the ToolBelt release that ships `in-view`: plugin release tooling probes packages as it by default.
 - Add `in-view`: the screen the person has open in ToolBelt's main window. A plugin that declares the capability in its manifest (required or optional) gets `ctx.inView` (`InView`: `{ plugin, name, screen, title }`, or `null` while the window shows none of a plugin's screens or is closed) and `onInView(inView, ctx)` when it changes. Floating windows and the popover never count; with several screens it is the one used last, so during an event it is what the screen that sent the event shows. `onInView` runs at once, also while an event is being handled. New host message `in-view` (`{ view }`), sent once the plugin is ready and on every change; nothing new from the plugin. `fakeHost()` gains `inView(view)`. Additive: on older hosts, and without the declaration, `ctx.inView` stays `null`.
 
