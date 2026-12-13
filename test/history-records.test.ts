@@ -330,6 +330,23 @@ describe("storage", () => {
 		expect(store.count()).toBe(1);
 	});
 
+	test("a records.sqlite made before rowTitle gains the column: old records read without one, new ones keep theirs", () => {
+		const dir = temp("toolbelt-records-old-");
+		const old = new Database(join(dir, "records.sqlite"), { create: true });
+		old.exec(`CREATE TABLE records (id INTEGER PRIMARY KEY, seq INTEGER NOT NULL, at INTEGER NOT NULL, actor TEXT NOT NULL, surface TEXT NOT NULL, name TEXT NOT NULL, source TEXT NOT NULL, row TEXT NOT NULL, kind TEXT NOT NULL, field TEXT, "from" TEXT, "to" TEXT, sensitive INTEGER NOT NULL, revert TEXT, revertible INTEGER NOT NULL, reverted_by INTEGER, reverts INTEGER)`);
+		old.query(`INSERT INTO records (seq, at, actor, surface, name, source, row, kind, field, "from", "to", sensitive, revertible) VALUES (1, ?, ?, 's', 'e', 'plugin', 'settings', 'change', 'Auto', 'Off', 'On', 0, 0)`).run(Date.now(), JSON.stringify(YOU));
+		old.close();
+		const store = new RecordStore(dir, () => {});
+		store.insert(2, Date.now(), YOU, [{ surface: "s", name: "e", source: "plugin", row: "settings", rowTitle: "Upkeep settings", kind: "change", field: "Auto", from: "On", to: "Off", sensitive: false, revertible: false }]);
+		const [newer, older] = store.byRow("settings").records;
+		expect(newer!.rowTitle).toBe("Upkeep settings");
+		expect(older!.rowTitle).toBeUndefined();
+		expect(older!.field).toBe("Auto");
+		expect(store.summaries([1, 2]).get(1)!.titles).toEqual({});
+		expect(store.summaries([1, 2]).get(2)!.titles).toEqual({ settings: "Upkeep settings" });
+		store.close();
+	});
+
 	test("pruning deletes records older than 90 days, then the oldest until they fit the cap", async () => {
 		const now = Date.now();
 		const { store } = filled(5, { at: now - RECORD_AGE_MS - 1 });

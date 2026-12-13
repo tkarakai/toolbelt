@@ -852,10 +852,15 @@ definePlugin({
 });
 ```
 
-`RecordChange` is `{ row, kind?, field?, from?, to?, sensitive?, revert? }`:
+`RecordChange` is `{ row, rowTitle?, kind?, field?, from?, to?, sensitive?, revert? }`:
 
 - `row`: the row's id as the screen names it (1–256 characters). `kind`: `change` (the default),
   or `add` and `remove` for a whole row, usually without `field`.
+- `rowTitle`: what to call the row where no screen names it, such as settings that aren't a row
+  of any table (`{ row: "settings", rowTitle: "Upkeep settings", … }`). History shows it in
+  entries, record lines, agents' `read_history` and revert messages. A screen's own title for the
+  row wins when it has one. One line, cut at 500 characters with …; empty text is refused. Hosts
+  before 0.31.0 ignore it and show the row's id.
 - `field`: the field's label (at most 256 characters). `from` and `to`: display text, as the person
   reads it (option labels, not values), cut at 500 characters with … (`RECORD_LIMITS`).
 - `sensitive: true`: `from` and `to` are kept and shown as `••••••` only; only `revert` keeps the

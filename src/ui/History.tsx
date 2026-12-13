@@ -554,7 +554,7 @@ function EntryDetails({ entry: e, plugin, onOriginal, onRevert }: { entry: Histo
 					<ul aria-label="What changed" className="space-y-1">
 						{records.map((r) => (
 							<li key={r.id} className="flex min-w-0 flex-wrap gap-x-2">
-								{r.row && <span className="max-w-full truncate font-medium">{e.titles?.[r.row] ? `“${e.titles[r.row]}”` : `Row ${r.row}`}</span>}
+								{r.row && <span className="max-w-full truncate font-medium">{(e.titles?.[r.row] ?? r.rowTitle) ? `“${e.titles?.[r.row] ?? r.rowTitle}”` : `Row ${r.row}`}</span>}
 								<span className="min-w-0 break-words">{recordText(r)}</span>
 								{r.revertedBy !== undefined ? <span className="text-xs text-muted-foreground">reverted</span> : r.revertible && <span className="text-xs text-muted-foreground">can be reverted</span>}
 							</li>

@@ -2,6 +2,7 @@
 
 ## Unreleased
 - The bundled SDK Explorer is 0.12.0 (was 0.8.0). It adds a Lines tab that sends sample lines to the menu bar popover (its quick view is gone), shows the long-list features (drawers sent only when needed, Show 4 older, shared-list relation fields), refuses an agent's field change when the field changed since the agent read it, and declares its revertible actions `revertible: true`. New profiles get it; existing ones update it from its releases.
+- History names changes to rows that no screen shows, such as a plugin's settings, by the name the plugin gives them ("Upkeep settings") instead of the row's id ("Row settings"), in its changes, a row's history, revert messages and what agents read with `read_history`. Plugins built with SDK 0.22.0 or newer can give that name.
 
 ## 0.30.0 — 2026-12-13
 - Agents connected to ToolBelt, the Assistant included, are told to set everything in the call that creates or changes an item (labels, dates, relations, a description), such as a new task made as another task's subtask in one step, and to name the related task by words from its title instead of looking up its number first.

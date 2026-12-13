@@ -696,7 +696,8 @@ ids only, so `HistoryService.entries` adds what the plugin's person
 screens, as last rendered, call the action (`label`), the form field (`field`) and the rows
 (`titles`): `PluginHost.screenNames` reads them with `screenNames` (`src/shared/actions.ts`), and the
 service remembers them while ToolBelt runs (up to 5,000 per kind and plugin), so a row deleted or
-filtered out keeps the title it had. Unnamed ids read as words (`src/ui/lib/history-names.ts`). Each
+filtered out keeps the title it had. A row no screen names takes its records' newest `rowTitle`
+(from the same summaries query); the search doesn't see those titles. Unnamed ids read as words (`src/ui/lib/history-names.ts`). Each
 entry also gets how many records it has, how many can still be reverted and how many were reverted
 since (`records`, `revertible`, `revertedRecords`: one `RecordStore.summaries` query per plugin and
 page), an agent's its `event` id, and a
@@ -723,10 +724,11 @@ belongs to one journal entry (`seq`) and says which row (and field) a change tou
 what as display text, and whether it can be reverted. The journal stays value-free; records are
 kept like the plugin's data, deleted with it.
 
-- **From plugins.** A plugin's result may carry `records` (`RecordChange`: `row`, `kind`,
-  `field`, `from`, `to`, `sensitive`, `revert`; `ctx.recorded` in the SDK). `PluginProcess` checks
-  them with `checkRecords` (`src/shared/validation.ts`): at most 200; `row` and `field` 1–256
-  characters; `from` and `to` cut to 500 with …; `revert` JSON of at most 16 KB; unknown keys
+- **From plugins.** A plugin's result may carry `records` (`RecordChange`: `row`, `rowTitle`,
+  `kind`, `field`, `from`, `to`, `sensitive`, `revert`; `ctx.recorded` in the SDK). `PluginProcess`
+  checks them with `checkRecords` (`src/shared/validation.ts`): at most 200; `row` and `field` 1–256
+  characters; `from` and `to` cut to 500 with …; `rowTitle` non-empty text, folded to one line and
+  cut to 500; `revert` JSON of at most 16 KB; unknown keys
   dropped. A record that doesn't fit is dropped and logged, never the result. Records for a secret
   field (one the event's tree has with that label or id, or any record of a secret field's event)
   are refused. Only a handled result's records are kept (outcome `ok` or `error`), and only for a
@@ -746,8 +748,9 @@ kept like the plugin's data, deleted with it.
   auto-vacuum), table `records`: `id`, `seq`, `at`, `actor` (JSON), `surface`, `name` (the action
   id or `form.field`: what reverts it), `source` (`field` or `plugin`), `row`, `kind`, `field`,
   `from`, `to`, `sensitive`, `revert` (JSON), `revertible`, `reverted_by` (the `toolbelt:revert`
-  entry that put it back) and `reverts` (a revert's record: the entry it put back), indexed by row,
-  time and seq. A record put back can't be reverted again: a whole entry reverts only the rest. A
+  entry that put it back), `reverts` (a revert's record: the entry it put back) and `row_title`
+  (the record's `rowTitle`), indexed by row, time and seq. Columns added since the table's first
+  version are added on open when missing. A record put back can't be reverted again: a whole entry reverts only the rest. A
   plugin record is revertible when the action was declared `revertible: true` (or the older `revert: true`; `isRevertible`) when it settled, the
   record carries `revert` and the change wasn't `external`; a host field record always is. Records
   a plugin reports for a field event aren't revertible (no action declares them). Sensitive text

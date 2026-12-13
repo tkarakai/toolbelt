@@ -330,7 +330,8 @@ export type Context = {
   readonly voice: Voice;
   /**
    * Reports what the event being handled changed, one row (and field) at a time, for the person's
-   * history (docs/plugins.md, "History"): `row`, `field` (its label as the person reads it), `from`
+   * history (docs/plugins.md, "History"): `row` (with `rowTitle`, what to call a row no screen
+   * names, such as "Upkeep settings"), `field` (its label as the person reads it), `from`
    * and `to` (display text, cut at `RECORD_LIMITS.text` characters), `kind` (`add` or `remove` for
    * a whole row) and, for actions declared `revertible: true`, `revert`: JSON `onRevert` gets back. The
    * SDK sends them with the event's result when it's handled (at most `RECORD_LIMITS.records`).
