@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.32.0 — 2026-12-13
 - Focus on a few sections of a table and nothing else, in plugins that offer it. Press the ◎ button on a section's header (or `F` with the header selected) and only that section stays: the other sections, the filter row, the sidebar and the tabs are put away, and a bar at the top names what you focus on. ⌘-click several headers' buttons (or `⇧F`) and press `↵` to focus on them together, or press `F` anywhere to choose from a list that remembers your last focus. Filters and search still apply. Press Escape twice to leave (the first press says so), or **Leave**; everything returns as it was. The focus is yours on every device: on a phone, long press a heading or use the ◎ button in the header, and **Leave** ends it. Agents keep seeing and reaching every section.
 
 ## 0.31.0 — 2026-12-13
