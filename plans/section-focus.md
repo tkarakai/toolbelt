@@ -1,6 +1,6 @@
 # Section focus: work in a few groups and nothing else (proposal)
 
-A proposal, not a specification: names and timings are a first draft to be settled while building.
+A proposal, not a specification: names are a first draft to be settled while building.
 It describes what the person sees, what a plugin declares, what the host and SDK do, and the order
 to build it in.
 
@@ -55,10 +55,13 @@ nor set a focus (see Agents).
 - **The focus bar** replaces the toolbar: a ◎ mark, one chip per focused section with ×, a `+`
   that opens the picker, and **Leave** at the right with its `esc esc` hint. The page's toolbar
   actions (New task) stay at the right of the bar with their keys.
+- Chips carry the label only. The headers below them have the counts.
 - **Filters and search still apply**, and the bar says so in one quiet line when any is set
   ("Label is Work"). `/` and ⌘F open the search box in the bar. The filter row itself is hidden.
 - **The sidebar** is hidden, not collapsed to its rail. The pane header keeps the window
-  controls, the details drawer toggle and nothing else. The screen's tabs are hidden.
+  controls, the details drawer toggle and nothing else. The screen's tabs are hidden. ⌘1…9 still
+  switch screens: the other screen shows as usual, with its sidebar and tabs, and the focus is
+  there again on return.
 - **The details drawer** behaves as before.
 - **An empty focused section** stays, with its `empty` text. When every focused section is empty,
   the table says so and offers **Leave**. The focus doesn't end by itself.
@@ -93,9 +96,11 @@ the sections that were focused are highlighted once (the `tb-received` flash).
 After leaving on touch, a toast offers **Return** for 5 s. The focus header doesn't slide away on
 scroll, as the bars do, since it is the only way out.
 
-### Other devices
+### Other devices and the popover
 
 The focus is in the person's view, so the window, the popover and paired devices show it together.
+The popover has no sidebar to hide: it shows the focused sections under a one-line bar with the
+chips and **Leave**.
 A screen that didn't start the focus shows a toast when it arrives ("Focus on To do, Working on",
 with **Leave**). A renderer knows whether it sent the change, so no device identity is needed.
 
@@ -205,14 +210,3 @@ have to keep working while the person is focused.
 
 Steps 1 and 2 are useful alone and can ship first. OnTrack then pins the SDK, declares
 `focus: { tasks: [] }`, raises `requires.host` and, later, lands new tasks in a focused section.
-
-## Open questions
-
-- **Tabs.** Hiding a screen's tabs is right for a single-screen plugin. For a plugin with several,
-  does ⌘1…9 leave the focus, or keep it for when the person returns? Proposed: switching works,
-  and the focus is still there on return.
-- **The Escape window.** 1.5 s is a guess. Shorter is safer against leaving by accident, longer is
-  kinder to a slow second press.
-- **Counts in the bar.** Chips could carry each section's count. The headers below already do.
-- **Popover.** The popover shares the person's view. Proposed: it shows the pruned table and a
-  one-line bar, since it has no sidebar to hide.
