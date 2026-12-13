@@ -73,7 +73,7 @@ import {
 } from "@/components/ui/sidebar";
 
 const TOOLBELT = "toolbelt";
-/** The History screen's route (#/_history): not a plugin id, which can't start with `_`. The Mac's window only. */
+/** The History screen's route (#/_history): not a plugin id, which can't start with `_`. */
 const HISTORY = "_history";
 /** "For you" on a paired device (#/_foryou): every plugin's lines, as the Mac's popover shows them. */
 const FOR_YOU = "_foryou";
@@ -217,7 +217,7 @@ export default function App() {
 			<SidebarInset className="min-w-0" onPointerDownCapture={() => setHandoff(null)} onKeyDownCapture={() => setHandoff(null)}>
 				{route.plugin === TOOLBELT ? (
 					<ToolbeltPage plugins={plugins} onClose={back} section={route.screen} />
-				) : route.plugin === HISTORY && !remoteClient ? (
+				) : route.plugin === HISTORY ? (
 					<HistoryPage onClose={back} section={route.screen} />
 				) : forYou ? (
 					<ForYouPage plugins={all} show={show} />
@@ -347,13 +347,12 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 							<span className="truncate">Sandbox</span>
 						</SidebarMenuButton>
 					</SidebarMenuItem>}
-					{/* History is the Mac's for now: paired devices get it later. */}
-					{!remoteClient && <SidebarMenuItem>
+					<SidebarMenuItem>
 						<SidebarMenuButton isActive={current === HISTORY} tooltip="History: changes and restoring data" onClick={() => go(HISTORY)} className={cn(row, ACTIVE)}>
 							<HistoryIcon />
 							<span className="truncate">History</span>
 						</SidebarMenuButton>
-					</SidebarMenuItem>}
+					</SidebarMenuItem>
 					<SidebarMenuItem>
 						{/* ToolBelt's settings: the cog, its name and its shortcut. */}
 						<ShortcutTooltip label={current === TOOLBELT ? "Settings" : "Open settings"} detail={update ? "Updates available" : undefined} keys="⌘," side={state === "collapsed" ? "right" : "top"} align={state === "collapsed" ? "center" : "start"}>
@@ -953,10 +952,9 @@ function PluginsTab({ section }: { section?: string }) {
     const development = useDevelopment();
     const updates = usePluginUpdateCount();
     const [remembered, remember] = usePersisted<string>("toolbelt.plugins-tab", "installed");
-    // History is the Mac's for now: paired devices get it later.
     const tabs = [
         { id: "installed", label: "Installed", icon: Puzzle },
-        ...(remoteClient ? [] : [{ id: "history", label: "History", icon: HistoryIcon }]),
+        { id: "history", label: "History", icon: HistoryIcon },
         ...(development?.available ? [{ id: "development", label: "Development", icon: FlaskConical }] : []),
     ];
     const linked = section === "plugin-development" ? "development" : section?.startsWith("installed-plugins") ? "installed" : undefined;
@@ -985,7 +983,7 @@ function PluginsTab({ section }: { section?: string }) {
                 </TabsList>
             </div>
             <TabsContent value="installed" className="space-y-8"><PluginManager focus={focus} /></TabsContent>
-            {!remoteClient && <TabsContent value="history" className="space-y-8"><HistorySettings onOpen={() => setHash(`#/${HISTORY}`)} /></TabsContent>}
+            <TabsContent value="history" className="space-y-8"><HistorySettings onOpen={() => setHash(`#/${HISTORY}`)} /></TabsContent>
             {development?.available && <TabsContent value="development" className="space-y-8"><DevelopmentSettings /></TabsContent>}
         </Tabs>
     );

@@ -293,14 +293,16 @@ describe("reverting an action", () => {
 });
 
 describe("who may revert", () => {
-	test("only the person on the Mac: agents and paired devices are refused by the host", async () => {
+	test("only the person, on the Mac or a paired device: agents are refused by the host", async () => {
 		const t = await start();
+		await t.send("snooze", { rowId: "13" });
+		const fromPhone = t.newest();
+		await expect(t.service.revert("tasks", fromPhone.seq, PHONE)).resolves.toMatchObject({ ok: true });
+		expect(t.journal.read(1)[0]).toMatchObject({ name: "toolbelt:revert", actor: PHONE });
 		await t.send("snooze", { rowId: "12" });
 		const snooze = t.newest();
 		await expect(t.service.revert("tasks", snooze.seq, AGENT)).rejects.toBeInstanceOf(RevertRefusal);
 		await expect(t.service.revert("tasks", snooze.seq, AGENT)).rejects.toThrow("Only the person reverts changes");
-		await expect(t.service.revert("tasks", snooze.seq, PHONE)).rejects.toThrow("Reverting is on the Mac");
-		expect(await t.service.handle({ kind: "revert", plugin: "tasks", seq: snooze.seq }, PHONE as never)).toMatchObject({ ok: false, error: expect.stringContaining("Reverting is on the Mac") });
 		expect(t.journal.read(1)[0].name).toBe("snooze");
 		// The debug route reverts as the person in the window, and reads records.
 		const read = await t.service.route(new Request("http://x/history/records"), new URL(`http://x/history/records?plugin=tasks&seq=${snooze.seq}`));
