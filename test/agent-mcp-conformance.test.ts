@@ -51,8 +51,7 @@ describe("MCP conformance", () => {
 			const validate = ajv.compile(tool.inputSchema);
 			expect(validate({ unexpected: true })).toBe(tool.inputSchema.additionalProperties !== false);
 			// show_screen changes only what the person's screens show; run_action and fill_form act.
-			if (tool.name === "run_action" || tool.name === "run_batch") expect(tool.annotations).toEqual({ title: tool.title, readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
-			else if (tool.name === "fill_form") expect(tool.annotations).toEqual({ title: tool.title, readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+			if (tool.name === "change") expect(tool.annotations).toEqual({ title: tool.title, readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
 			else expect(tool.annotations).toEqual({ title: tool.title, readOnlyHint: tool.name !== "show_screen", destructiveHint: false, idempotentHint: true, openWorldHint: false });
 		}
 		const read = ajv.compile(tools.find((t: { name: string }) => t.name === "read_screen").inputSchema);
@@ -305,7 +304,9 @@ describe("MCP conformance", () => {
 		});
 		expect(d._meta["io.modelcontextprotocol/serverInfo"]).toMatchObject({ name: "toolbelt" });
 		expect(d.instructions).toContain("read_screen");
-		expect(d.instructions).toContain("no need to look up its id");
+		expect(d.instructions).toContain("no id needs looking up");
+		// The plugins the agent may use end the instructions.
+		expect(d.instructions).toContain("Plugins now:\n- ");
 		// A legacy client probing without _meta gets an error and falls back to initialize.
 		expect((await request("server/discover", {})).error.code).toBe(-32602);
 		const old = (await request("tools/list", { _meta: META("1999-01-01") })).error;

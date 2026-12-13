@@ -252,7 +252,7 @@ describe("a section's more (ui.section-more)", () => {
 
 	test("agents read what it shows and how to run it", () => {
 		const text = treeText(tree).text;
-		expect(text).toContain('Section Older (312 older tasks): "Show 100 more" shows more of its rows (run_action "show-older" with table "tasks")');
+		expect(text).toContain('Section Older (312 older tasks): "Show 100 more" shows more of its rows (action "show-older" with table "tasks")');
 	});
 });
 

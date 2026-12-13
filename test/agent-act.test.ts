@@ -196,7 +196,7 @@ describe("reads say what can be done, only at act", () => {
 		expect(acting).toContain("Toolbar actions: New, Refresh");
 		expect(acting).toContain("Row actions: Done, Snooze (or: Star), Purge (asks) (a row that allows fewer lists its own)");
 		expect(acting).toContain("Dialog actions: Save");
-		expect(acting).toContain("## Form [draft] (fill_form; a draft: changes nothing until its action runs)");
+		expect(acting).toContain("## Form [draft] (set with values; a draft: changes nothing until its action runs)");
 		expect(acting).toContain("- PIN [pin] (not offered to agents): (empty)");
 		expect(acting).not.toContain("Secret thing");
 		const read = treeText(tree(true), { declared }).text;

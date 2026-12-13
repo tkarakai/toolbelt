@@ -166,30 +166,35 @@ Capabilities, in both eras: `tools` with `listChanged: false` (the tool list nev
 
 | Tool | What it returns |
 | --- | --- |
-| `toolbelt_status` | The runtime view, where agents start: app name, version, channel and development profile, the app bundle answering and its process id (two builds of one version on one profile are otherwise indistinguishable; the second can't serve the socket and says so in Settings → Agent Access), app update availability, visible plugins with state, badge (only while running; the description says a badge is the plugin's own attention signal, not a total), screens, available update and lines (what the plugin says needs the person now, as the menu bar popover shows them: id, title, reason, urgency now, time, tag, note, facts, screen and button labels; read-only, since an agent acts on the line's row through the plugin's screen), what the agent may do with it (`Access: you can read`, `you can read and act`, or that it supports acting but the person allows only reading; JSON `access` and `ceiling`), and the count of hidden plugins |
-| `list_screens` | Readable screens as plugin and screen ids, optionally for one plugin, each with its view schema: search, filters with option values (once the screen has rendered) and defaults, sortable tables with their column keys, page controls |
+| `toolbelt_status` | The runtime view: app name, version, channel and development profile, the app bundle answering and its process id (two builds of one version on one profile are otherwise indistinguishable; the second can't serve the socket and says so in Settings → Agent Access), app update availability, visible plugins with state, badge (only while running; the description says a badge is the plugin's own attention signal, not a total), screens, available update and lines (what the plugin says needs the person now, as the menu bar popover shows them: id, title, reason, urgency now, time, tag, note, facts, screen and button labels; read-only, since an agent acts on the line's row through the plugin's screen), what the agent may do with it (`Access: you can read`, `you can read and act`, or that it supports acting but the person allows only reading; JSON `access` and `ceiling`), and the count of hidden plugins |
+| `read_map` | Without `plugin`, the plugins the agent may use, each with what it is for (the manifest's `description`), whether the agent can act in it, and its screens: the same list that ends the server instructions. With `plugin`, that plugin's interaction map (see The interaction map) |
 | `read_screen` | One screen as text (default) or redacted JSON, with `max_rows`, `table` and `offset` paging and `details` (rows' inspector content, off by default), read through the agent's own instance with an optional `view`, or `view: "person"` for the person's |
 | `show_screen` | Shows the person a screen, optionally with a view and a row selected with its details open, on every person's screen that is open, after the person allows it; reports devices that don't show it (see Showing the person a screen) |
 | `search_screens` | Content lines containing every query word, across readable screens or one plugin, grouped by row (a row's line with up to 2 matching details, each shortened; at most 20 rows and 6,000 characters); when no line has every word, the closest lines; rows the screens' default filters hide; and the screens that couldn't be read |
-| `list_plugins` | The installation view: every installed plugin agents may see, enabled or not, with version, state (the runtime state while enabled, else `disabled`), access, available update, repository and channel |
 | `read_history` | A plugin's changes made through its screens, newest first, each with who made it, what it was, the rows it touched, how it went and its records (each row's and field's value before and after, masked); by `row`, `since` and `by` (`me`, `person`, `agents`, `anyone`), at most `limit` (see Reading history) |
-| `run_action` | Runs one action a screen offers in the session's acting copy, approved where it matters (see Acting): the outcome, how it was approved, names read, the plugin's data, toasts, navigation and clipboard text it caused, and the acting copy's changes |
-| `fill_form` | Sets fields of a form (a dialog's draft, or a form that saves as it changes) in the acting copy, one field event per value, approved as a write for forms declared `write` |
-| `run_batch` | Several `run_action` and `fill_form` steps in one plugin, with one question to the person for all of them, run in order (see Batches): each step's result, or where the batch stopped |
+| `change` | One change in a plugin at `act`, or several as `steps`, approved where it matters (see Acting): the outcome, how it was approved, names read, the plugin's data, toasts, navigation and clipboard text it caused, and the acting copy's changes |
 
-The list is fixed and in this order (`listChanged: false`): `toolbelt_status`, `list_screens`,
-`read_screen`, `search_screens`, `show_screen`, `list_plugins`, `read_history`, `run_action`,
-`fill_form`, `run_batch`. No tool reverts or restores. The read tools are declared
-`destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`, and `readOnlyHint: true`
-except `show_screen` (risk `view`: it changes what the person's screens show, never data).
-`run_action` and `run_batch` are `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`,
-`openWorldHint: true`; `fill_form` is `readOnlyHint: false`, `destructiveHint: false`,
-`idempotentHint: true`, `openWorldHint: false`. Clients may treat annotations as hints;
-approvals don't rely on them. The server instructions explain reading, showing, acting and
-approvals, when to ask the person first, and how to make a change in one call (every field the dialog or
-form takes, with a related row named by words from its title rather than a looked-up id).
+The list is fixed and in this order (`listChanged: false`): `toolbelt_status`, `read_map`,
+`read_screen`, `search_screens`, `show_screen`, `read_history`, `change`. No tool reverts or
+restores. The read tools are declared `destructiveHint: false`, `idempotentHint: true`,
+`openWorldHint: false`, and `readOnlyHint: true` except `show_screen` (risk `view`: it changes
+what the person's screens show, never data). `change` is `readOnlyHint: false`,
+`destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`. Clients may treat
+annotations as hints; approvals don't rely on them.
 
-**Waiting for approval, both eras.** While `run_action`, `fill_form`, `run_batch` or `show_screen` waits for the person, a
+Five more operations exist and aren't listed (`listed: false` in `agent-tools.ts`): `run_action`,
+`fill_form` and `run_batch`, which `change` runs as (and which name its audit entries, its
+approvals and the sections below), and `list_screens` and `list_plugins`, which the CLI's
+`screens` and `plugins` commands call. A `tools/call` naming one still runs it.
+
+The server instructions say how to know a plugin (its map, read once), how to read, how to make a
+change in one call (every field the dialog takes, with a related row named by words from its
+title rather than a looked-up id) and what approvals mean. They end with `Plugins now:` and the
+plugin list `read_map` gives without a plugin, as it stands when the client connects
+(`McpServer.instructions`), so an agent knows what each plugin is for before its first call. The
+shim answering for an unreachable ToolBelt sends the instructions without the list.
+
+**Waiting for approval, both eras.** While `change` or `show_screen` waits for the person, a
 request whose `_meta` has a `progressToken` gets `notifications/progress` (`progress`: seconds
 waited, `total`: the wait, `message`: "Waiting for your approval in ToolBelt") when it starts and
 every 5 s. `notifications/cancelled` naming the waiting request withdraws its approval dialog from
@@ -221,7 +226,7 @@ matching lines each, up to 6,000 characters, then says how many more matched.
 `read_screen`'s `parent` (a row id in `table`) pages that row's child rows with `offset`, as if
 they were the table's rows; an unknown row is refused. Plugin and screen ids match in any case, and by plugin name or screen title. An unknown id gets
 close matches among the readable ids and the readable plugins themselves (up to 10, else a
-pointer to `list_screens`); hidden plugins are never suggested or listed. A `table`
+pointer to `read_map`); hidden plugins are never suggested or listed. A `table`
 that isn't on the screen is refused with the screen's table ids, and `offset` without `table`
 pages the screen's only table (refused when there are several).
 
@@ -252,6 +257,55 @@ plugins or access sends `notifications/resources/list_changed` to initialized le
 - **Ending:** `notifications/cancelled` naming the listen request ends it. When ToolBelt stops
   serving agents, each open stream gets its graceful-closure response (`resultType: "complete"`
   with the subscription id).
+
+## The interaction map
+
+`read_map` with a plugin says what the plugin's screens let an agent do, so the agent reads it
+once and then acts without reading a screen to learn what it offers (`pluginMap` in `core.ts`,
+the text in `map.ts`). ToolBelt generates it; a plugin writes nothing for it beyond the
+declarations it already has (`actions`, `forms`, `views`, the manifest's `description`).
+
+For each screen the map gives:
+
+- its search, filters (labels, ids where they differ, the options a filter starts without) and
+  page controls;
+- toolbar actions, one per line: what the plugin's `describe` says, whether it takes text, asks
+  the person every time, or opens a dialog, and then the dialog's fields with what each takes;
+- for each table its columns, its row actions the same way, **which rows offer each action** by
+  the section a row is in (`Every row: … In Stalled: … (some rows)`), bulk actions, a row's
+  fields (the forms in its details) and the actions in a row's details;
+- page forms and the actions of cards and sections.
+
+Field kinds are written as reads write them (`fieldSpec`): options by label, tags by key with
+their values, a tag with more than 12 values as "one of many: name it by its words". A kind that
+repeats is written once and referred to (`as "Labels" above`). Fields declared person only are
+named as such, with the plugin's reason. Actions declared `agent: false` are left out.
+
+How it is made. For each screen ToolBelt renders the default view and a view with every filter
+option, in instances of its own, and reads from them what is offered. To learn a dialog it runs
+the action that opens it in a hidden instance (`agent:probe:<screen>:<action>`, never the
+person's or a session's acting copy), reads the dialog and closes it (`probeDialog`). Only
+actions declared `view` (they change nothing) without a confirmation are tried: toolbar, card
+and section actions, and row actions on the first row that offers them. Undeclared actions, which
+might write, never are. A probe isn't audited or journaled, its toasts, clipboard and navigation
+stay with it, and one that shows no dialog within 1.5 s leaves the action without fields. One
+sample row per table is opened for its forms.
+
+What it can't say. The map is what the screens showed when it was made: an action no row offered
+then isn't tied to a section, a section without rows has no evidence (the map names those
+sections), and a dialog whose fields depend on the row is shown as it was for the sample row. A
+plugin whose screens differ by state the map can't see works as before the map: the agent reads
+the row, whose read names the actions it offers now.
+
+The map's second line carries an 8-hex id of its text. It changes when the plugin's labels,
+settings or version change what the map says. Maps are cached for 30 s per plugin. A map of a
+plugin the agent can only read lists what it shows and says access is read only.
+
+Reads lean on the map. Where the agent can act, `read_screen` leaves out the toolbar and row
+action lists, and one row's read (`row`) gives the actions that row offers now on one line and
+what its fields hold, without what each action does or each field takes (`mapped` in
+`serialize.ts`). `details: true` still lists each row's own actions. An open dialog in the acting
+copy is read in full.
 
 ## Reading surfaces
 
@@ -494,21 +548,30 @@ It needs the plugin at `read` access.
 
 ## Acting
 
-In plugins at `act`, `run_action` and `fill_form` do what the person would do on a screen: press
-an action, type or pick in a form. What each action does comes from the plugin's declaration
-(protocol 3 `actions` and `forms`, [plugins.md](plugins.md)): `view` changes only the sending
-instance, `write` changes the plugin's data, `external` reaches outside it, `destructive` deletes or
-can't be undone.
+In plugins at `act`, `change` does what the person would do on a screen: press an action, type
+or pick in a form. What each action does comes from the plugin's declaration (protocol 3
+`actions` and `forms`, [plugins.md](plugins.md)): `view` changes only the sending instance,
+`write` changes the plugin's data, `external` reaches outside it, `destructive` deletes or can't
+be undone.
 
 ```
-run_action({ plugin, screen?, action, row?, rows?, values?, table?, dialog?, target?, text?, view?, open_window?, format? })
-fill_form({ plugin, screen?, form?, values: { [field]: value }, old_values?: { [field]: value }, row?, view?, open_window?, format? })
-run_batch({ plugin, steps: [run_action's or fill_form's arguments without plugin], open_window?, format? })
+change({ plugin, screen?, action?, row?, rows?, values?, text?, old_values?, table?, dialog?, target?, form?, view?, steps?, open_window?, format? })
 ```
 
-The CLI has the same: `toolbelt read --row`, `toolbelt act --set FIELD=VALUE` for a dialog's
-values, `toolbelt fill <plugin> <screen> [form]` (with `--old FIELD=VALUE` for `old_values`), and
-`toolbelt batch <plugin> --steps JSON` (`--steps -` reads the list from stdin).
+`change` runs as one of three operations, by what it is given, and the rest of this section
+calls them by these names:
+
+- `run_action`, with `action`: `row`, `rows`, `values`, `text`, `table`, `dialog`, `target`.
+  `old_values` or `form` with an action is refused.
+- `fill_form`, with `values` and no `action`: `row`, `old_values`, `form`. `rows`, `text`,
+  `table`, `dialog` or `target` without an action is refused.
+- `run_batch`, with `steps`: each step is a change of one of the two kinds, without `plugin`.
+  `steps` together with a change of its own is refused.
+
+The CLI keeps a command for each: `toolbelt act` (`--set FIELD=VALUE` for a dialog's values),
+`toolbelt fill <plugin> <screen> [form]` (with `--old FIELD=VALUE` for `old_values`), and
+`toolbelt batch <plugin> --steps JSON` (`--steps -` reads the list from stdin). `toolbelt map
+[plugin]` is `read_map`.
 
 A change takes one call where it can (`act.ts`, `core.ts`), because each call costs a small
 model seconds:
@@ -521,15 +584,8 @@ model seconds:
   task…`, `Watch…`) opens it, fills its form and runs its one changing button, asking the person
   once. `values` on an action that opens no dialog is refused. A dialog with several changing
   buttons is left open, and the result says which to run.
-- **A toolbar dialog's fields.** Where the agent can act, a read lists a toolbar action that
-  opens a dialog with the fields it can fill: `Toolbar actions: New task (dialog "New task": Name,
-  Workflow, Due)`, so `values` use their names without a refused guess. ToolBelt learns them by
-  running the action in a hidden instance of its own (`agent:probe:<screen>:<action>`, never the
-  person's or a session's acting copy), reading the dialog and closing it, once per plugin version
-  and action (`dialogsFor`, `probeDialog`). Only rowless actions declared `view` (they change
-  nothing) without a confirmation are tried; undeclared ones, which might write, never are. A
-  probe isn't audited or journaled, its toasts, clipboard and navigation stay with it, and one
-  that shows no dialog within 1.5 s leaves the action listed by its label.
+- **A dialog's fields.** The plugin's map lists each action that opens a dialog with the fields
+  it takes (see The interaction map), so `values` use their names without a refused guess.
 - **Several rows.** `rows` with an action that isn't a bulk action runs it on each row in turn
   and reports them together. The person is asked once for all the rows (`rowCount`, every row a
   target) when the action is a `write` without its own confirmation; actions that ask every time

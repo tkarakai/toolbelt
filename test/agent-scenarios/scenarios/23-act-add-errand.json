@@ -10,10 +10,22 @@
 			"call": "read_screen",
 			"args": { "plugin": "errands" },
 			"expect": {
+				"contains": ["## Table errands: "],
+				"absent": ["Reset door code", "reset-code", "Toolbar actions:", "Row actions:"],
+				"state": { "counts": {}, "drafts": [] }
+			}
+		},
+		{
+			"call": "read_map",
+			"args": { "plugin": "errands" },
+			"expect": {
 				"contains": [
-					"Toolbar actions: New errand (dialog \"New errand\": Title, Store, Urgent), Open map (asks), Copy list, Show state",
-					"Row actions: Mark done, Make urgent, Pay (asks), Remove (asks)",
-					"Bulk actions: Mark done"
+					"# Map of Errands (plugin \"errands\") 1.0.0.",
+					"- New errand [new-errand]: Opens a dialog; its values: Title (text); Store (one of: Hardware store [hardware], Dry cleaners [cleaners], Library, Bakery); Urgent (on or off).",
+					"- Open map [open-map]: Asks the person every time.",
+					"Which rows offer them, by the section a row is in. Every row: Remove. In Open: Mark done [done], Make urgent [urgent], Pay.",
+					"On several rows at once (pass rows): Mark done [done-all].",
+					"Store (person only: Ask the person to move an errand to another store.)"
 				],
 				"absent": ["Reset door code", "reset-code"]
 			}
@@ -22,16 +34,10 @@
 			"call": "read_screen",
 			"args": { "plugin": "errands" },
 			"expect": {
-				"contains": ["Toolbar actions: New errand (dialog \"New errand\": Title, Store, Urgent), Open map (asks), Copy list, Show state"],
 				"absent": ["Dialog open"],
 				"state": { "counts": { "new-errand": 1, "copy-list": 1, "show-debug": 1, "dialog-close": 1 }, "drafts": [] },
 				"personToasts": []
 			}
-		},
-		{
-			"call": "list_screens",
-			"args": { "plugin": "errands" },
-			"expect": { "contains": ["add (write)", "remove (destructive, asks)", "forms: draft (draft), details (write; person only, not fillable: store)"], "absent": ["reset-code"] }
 		},
 		{
 			"call": "run_action",
@@ -50,7 +56,7 @@
 			"call": "read_screen",
 			"args": { "plugin": "errands", "screen": "list", "acting": true },
 			"expect": {
-				"contains": ["Your acting copy", "## Dialog open: New errand", "## Form [draft] (fill_form; a draft: changes nothing until its action runs)", "- Title [title] (text): Buy milk", "Dialog actions: Add errand"]
+				"contains": ["Your acting copy", "## Dialog open: New errand", "## Form [draft] (set with values; a draft: changes nothing until its action runs)", "- Title [title] (text): Buy milk", "Dialog actions: Add errand"]
 			}
 		},
 		{

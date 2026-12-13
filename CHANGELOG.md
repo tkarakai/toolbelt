@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Agents connected to ToolBelt, the Assistant included, learn a plugin from its map instead of reading its screens to find out what they offer. A map says, for every screen of a plugin, its filters, each action and which items offer it, the windows an action opens with their fields, and an item's fields with the values they take. ToolBelt makes the map from what the plugin declares and shows; a plugin needs no change. In tests with the local Qwen model, requests such as "create X as a subtask of Y" went from four or five steps to one or two.
+- Agents are told which plugins they can use, and what each is for, as soon as they connect, so they no longer ask ToolBelt for its status first.
+- Agents make every change with one tool, `change`, in place of `run_action`, `fill_form` and `run_batch`; the list of tools they get went from ten to seven (`read_map` is new; `list_screens` and `list_plugins` are no longer listed). An agent set up with the old tool names needs its instructions updated. The `toolbelt` command line keeps `act`, `fill` and `batch`, and gains `toolbelt map [plugin]`.
+- Screen reads for agents are shorter and faster: they no longer repeat what the map says (the lists of actions, what each field takes), and ToolBelt no longer opens a plugin's windows behind the scenes on every read to learn their fields.
 - Agents connected to ToolBelt, the Assistant included, are told to set everything in the call that creates or changes an item (labels, dates, relations, a description), such as a new task made as another task's subtask in one step, and to name the related task by words from its title instead of looking up its number first.
 - An agent can name a related task, or any other value picked from a list, by its words in any order: "DNS switch" finds "#12 Switch DNS to the new host", as it already does when naming a row. Before, the words had to appear exactly as written, so the change was refused and the agent had to look the task up first.
 

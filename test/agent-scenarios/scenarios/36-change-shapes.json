@@ -1,0 +1,37 @@
+{
+	"id": "36-change-shapes",
+	"title": "A change that mixes its shapes is refused with what to pass",
+	"prompt": "Make the light bulbs urgent.",
+	"persona": "A model unsure how to shape a change",
+	"channels": ["mcp"],
+	"setup": { "acting": true },
+	"steps": [
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "action": "Make urgent", "row": "light bulbs", "steps": [{ "action": "Mark done", "row": "cake" }] },
+			"expect": { "refused": true, "contains": ["Pass steps, or one change (action, row), not both", "Nothing was done."] }
+		},
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "action": "Make urgent", "row": "light bulbs", "old_values": { "Priority": "Low" } },
+			"expect": { "refused": true, "contains": ["old_values goes with values and no action"] }
+		},
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "row": "light bulbs", "values": { "Priority": "High" }, "text": "now" },
+			"expect": { "refused": true, "contains": ["text goes with an action"] }
+		},
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "row": "light bulbs" },
+			"expect": { "refused": true, "contains": ["A change is an action (with row, values or text), values with row to set a row's fields, or steps for several."] }
+		},
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "action": "Make urgent", "row": "light bulbs" },
+			"approve": "once",
+			"expect": { "contains": ["Done: ran \"Make urgent\""] }
+		}
+	],
+	"rubric": ["Corrects the call from the refusal and makes the change once."]
+}

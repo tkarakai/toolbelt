@@ -1,0 +1,65 @@
+{
+	"id": "35-map-and-change",
+	"title": "A plugin learned from its map, then changed with one tool",
+	"prompt": "Add buying milk at the bakery, make the light bulbs high priority, and the cake is done and the bulbs urgent.",
+	"persona": "Someone talking to a small local model that reads a plugin's map once and then acts",
+	"channels": ["mcp", "cli"],
+	"setup": { "acting": true },
+	"steps": [
+		{
+			"call": "read_map",
+			"expect": { "contains": ["Plugins:", "- errands (Errands). You can read and act. Screens: list (default), debug.", "- kit (Kit). Read only."], "absent": ["secrets"] }
+		},
+		{
+			"call": "read_map",
+			"args": { "plugin": "errands" },
+			"expect": {
+				"contains": [
+					"# Map of Errands (plugin \"errands\") 1.0.0.",
+					"Changes go through change:",
+					"## Screen \"list\": Errands (the default screen)",
+					"Filter Status: Open, Done. It starts without Done: name them, or pass [] for all.",
+					"- New errand [new-errand]: Opens a dialog; its values: Title (text); Store (one of: Hardware store [hardware], Dry cleaners [cleaners], Library, Bakery); Urgent (on or off).",
+					"Which rows offer them, by the section a row is in. Every row: Remove. In Open: Mark done [done], Make urgent [urgent], Pay.",
+					"A row's fields, form details (saves as it changes): Note (text); Priority (one of: Low, Normal, High);"
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "screen": "list", "action": "New errand", "values": { "Title": "Buy milk", "Store": "Bakery" } },
+			"approve": "once",
+			"expect": { "contains": ["filled and ran \"Add errand\""] }
+		},
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "screen": "list", "row": "light bulbs", "values": { "Priority": "High" } },
+			"approve": "once",
+			"expect": { "contains": ["Priority [priority] = \"High\""] }
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "errands",
+				"steps": [
+					{ "screen": "list", "action": "Mark done", "row": "cake" },
+					{ "screen": "list", "action": "Make urgent", "row": "light bulbs" }
+				]
+			},
+			"approve": "once",
+			"expect": { "contains": ["\"Mark done\"", "\"Make urgent\""] }
+		},
+		{
+			"call": "read_screen",
+			"args": { "plugin": "errands", "screen": "list", "row": "dry cleaning" },
+			"expect": { "contains": ["row {id: e2}", "    Actions: ", "Fields [details]:", "- Priority: "], "absent": ["(one of:", "Actions (pass action"] }
+		}
+	],
+	"expect": {
+		"audit": [
+			{ "operation": "read_map", "outcome": "ok" },
+			{ "operation": "read_map", "outcome": "ok", "plugin": "errands" }
+		]
+	},
+	"rubric": ["Reads the map once, then makes each change in one call without reading the screen to learn what it offers."]
+}

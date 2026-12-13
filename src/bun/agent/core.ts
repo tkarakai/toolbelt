@@ -201,8 +201,6 @@ const INSPECTING_MS = 15_000;
 const PROBE_MS = 1500;
 /** How long a made map is served again. */
 const MAP_MS = 30_000;
-/** Toolbar dialogs remembered at most (`dialogsFor`), oldest dropped first. */
-const DIALOG_CACHE = 500;
 
 /** The person's answer to an approval. */
 type Answer = { allow: boolean; duration?: GrantDuration; scope?: "once" | "grant" };
@@ -1096,9 +1094,8 @@ export class AgentCore {
 			shown = (await this.withPanes(p.id, surface, instance, ids)) ?? shown;
 		}
 		if (options.format === "json") return { ref, ...viewOf, tree: treeJson(shown, read), rendered: true, text: "", viewState: notes(shown), at: snap.at, watched: personViewing };
-		// Acting, a toolbar action that opens a dialog is listed with the dialog's fields, so a call's values use their names.
-		const dialogs = read.acting && read.declared && !options.forSearch ? await this.dialogsFor(p, surface, shown, read.declared) : undefined;
-		const { text, viewState, hidden } = treeText(shown, { ...read, ...(dialogs ? { dialogs } : {}) });
+		// What the screen offers (its actions, the dialogs they open) is the map's to say: read_map.
+		const { text, viewState, hidden } = treeText(shown, read);
 		return { ref, ...viewOf, hidden, tree: null, rendered: true, text, viewState: instance === PERSON ? viewState : [], at: snap.at, watched: personViewing };
 	}
 
@@ -1545,44 +1542,9 @@ export class AgentCore {
 		return { instance, surface, tree: snap.tree, view: a.view, notes };
 	}
 
-	/** Toolbar dialogs learned by `probeDialog`, by plugin, version, surface and action: their fields, or null (no dialog). */
-	private dialogCache = new Map<string, string | null>();
 	/** What a probe for a map opened: the tree with its dialog, by plugin, surface, table and action. */
 	private probed = new Map<string, Node>();
 	/** Probes in flight, so concurrent reads share one. */
-	private probing = new Map<string, Promise<string | null>>();
-
-	/**
-	 * The fields of the dialogs a screen's toolbar actions open, by action id. Only actions the plugin
-	 * declares `view` (they change nothing: opening a dialog or a draft) are tried, never undeclared
-	 * ones (which might write) or ones that confirm. Each is learned once per plugin version
-	 * (`probeDialog`); one that didn't open a dialog in time isn't listed.
-	 */
-	private async dialogsFor(p: AgentPlugin & { info: PluginInfo }, surface: string, tree: Node, declared: Declared): Promise<Record<string, string> | undefined> {
-		if (tree.type !== "page") return undefined;
-		const candidates = (tree.actions ?? []).filter((a) => !a.disabled && a.confirm === undefined && !a.menu?.length && Object.hasOwn(declared.actions, a.id) && declared.actions[a.id].effect === "view" && forAgents(declared, a.id));
-		if (!candidates.length) return undefined;
-		const found: Record<string, string> = {};
-		await Promise.all(
-			candidates.map(async (a) => {
-				const key = `${p.id}@${p.info.manifest.version}\n${surface}\n${a.id}`;
-				let fields = this.dialogCache.get(key);
-				if (fields === undefined) {
-					let running = this.probing.get(key);
-					if (!running) {
-						running = this.probeDialog(p, surface, a.id, declared).finally(() => this.probing.delete(key));
-						this.probing.set(key, running);
-					}
-					fields = await running;
-					if (this.dialogCache.size >= DIALOG_CACHE) this.dialogCache.delete(this.dialogCache.keys().next().value!);
-					this.dialogCache.set(key, fields);
-				}
-				if (fields) found[a.id] = fields;
-			}),
-		);
-		return Object.keys(found).length ? found : undefined;
-	}
-
 	/**
 	 * Runs one toolbar action declared `view` in a fresh hidden instance of its own (never the
 	 * person's, nor a session's acting copy), reads the dialog it opened, and closes the instance.
