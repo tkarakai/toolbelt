@@ -69,6 +69,13 @@ nor set a focus (see Agents).
   the focus is separate from the one outside it.
 - Removing the last chip leaves the focus.
 
+### A jump to a row outside the focus
+
+A link from a menu bar line, a link in another row's details or an agent's `show_screen` can
+select a row whose section is hidden. That section joins the focus while the row is selected,
+drawn as a dashed chip, and leaves it when the selection moves on. The saved focus doesn't
+change, and other screens of the person don't show the guest section.
+
 ### Leaving
 
 Escape peels one layer per press, in the order the host already has, with one layer added:
@@ -182,9 +189,7 @@ have to keep working while the person is focused.
 - An agent's instance keeps a view of its own. `focus` isn't in the view schema agents get, and
   the host drops it from a view an agent sends, without refusing the view.
 - Reads return every section and actions reach every row, whatever the person focuses on.
-- `show_screen` with a row outside the focus: the row's section joins the focus while that row is
-  selected, drawn as a dashed chip, and leaves it when the selection moves on. The saved focus
-  doesn't change.
+- `show_screen` with a row outside the focus follows the rule for any jump to a row (below).
 - An approval for an agent's change shows as it does today, also for a row outside the focus.
 
 ## Accessibility
