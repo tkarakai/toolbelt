@@ -990,7 +990,7 @@ const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)
  * The records a result carries (`RecordChange`, per-record history), as the host keeps them: at
  * most `RECORD_LIMITS.records`; each needs a `row` (1–256 characters); `kind` is `change`, `add` or
  * `remove`; `field` is at most 256 characters; `from` and `to` are cut to `RECORD_LIMITS.text`
- * characters with …; `sensitive` is `true` or absent; `revert` is JSON of at most
+ * characters with …; `rowTitle` is non-empty text, on one line and cut the same way; `sensitive` is `true` or absent; `revert` is JSON of at most
  * `RECORD_LIMITS.revertBytes`. Unknown keys are dropped. A record that doesn't fit is dropped with
  * a problem saying why; the others are kept. Undefined: none.
  */
@@ -1014,6 +1014,8 @@ export function checkRecords(value: unknown): { records: RecordChange[]; problem
               ? `has a field that isn't 1–${RECORD_LIMITS.id} characters`
               : (o.from !== undefined && typeof o.from !== "string") || (o.to !== undefined && typeof o.to !== "string")
                 ? "has a from or to that isn't text"
+                : o.rowTitle !== undefined && (typeof o.rowTitle !== "string" || !o.rowTitle.trim())
+                  ? "has a rowTitle that isn't text"
                 : o.sensitive !== undefined && o.sensitive !== true && o.sensitive !== false
                   ? "has a sensitive that isn't true"
                   : null;
@@ -1030,6 +1032,7 @@ export function checkRecords(value: unknown): { records: RecordChange[]; problem
     }
     records.push({
       row: o.row as string,
+      ...(o.rowTitle !== undefined ? { rowTitle: cut((o.rowTitle as string).replace(/\s+/g, " ").trim(), RECORD_LIMITS.text) } : {}),
       ...(o.kind !== undefined ? { kind: o.kind as RecordChange["kind"] } : {}),
       ...(o.field !== undefined ? { field: o.field as string } : {}),
       ...(o.from !== undefined ? { from: cut(o.from as string, RECORD_LIMITS.text) } : {}),

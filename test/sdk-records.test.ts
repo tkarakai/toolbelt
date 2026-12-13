@@ -194,6 +194,10 @@ describe("the protocol's additions", () => {
 		expect(checkRecords("not a list")).toEqual({ records: [], problems: ["records isn't a list"] });
 		expect(checkRecords([{ row: "1", extra: true, sensitive: false }])).toEqual({ records: [{ row: "1" }], problems: [] });
 		expect(checkRecords([{ row: "1", revert: { at: 1, list: [1, "a"] } }]).records[0].revert).toEqual({ at: 1, list: [1, "a"] });
+		// rowTitle: text on one line, cut like from and to; empty or not text drops the record.
+		expect(checkRecords([{ row: "settings", rowTitle: "  Upkeep\n settings " }]).records).toEqual([{ row: "settings", rowTitle: "Upkeep settings" }]);
+		expect(checkRecords([{ row: "1", rowTitle: "x".repeat(RECORD_LIMITS.text + 10) }]).records[0].rowTitle).toHaveLength(RECORD_LIMITS.text);
+		expect(checkRecords([{ row: "1", rowTitle: " " }, { row: "2", rowTitle: 3 }])).toEqual({ records: [], problems: ["records[0] has a rowTitle that isn't text", "records[1] has a rowTitle that isn't text"] });
 		expect(checkRecords([{ row: "x".repeat(257) }]).problems).toEqual(["records[0] needs a row of 1–256 characters"]);
 		expect(checkRecords([{ row: "1", from: 3 }]).problems).toEqual(["records[0] has a from or to that isn't text"]);
 	});

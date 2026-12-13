@@ -203,7 +203,7 @@ export type PreviewSummary = { verb: string; icon?: string; tone?: "add" | "chan
 
 /**
  * Per-record history's limits: records per result, characters in `row` and `field`, characters
- * of `from` and `to` (longer text is cut with …), and bytes of a `revert` payload's JSON.
+ * of `from`, `to` and `rowTitle` (longer text is cut with …), and bytes of a `revert` payload's JSON.
  */
 export const RECORD_LIMITS = { records: 200, id: 256, text: 500, revertBytes: 16 * 1024 } as const;
 
@@ -216,6 +216,12 @@ export const RECORD_LIMITS = { records: 200, id: 256, text: 500, revertBytes: 16
 export type RecordChange = {
 	/** The row's id, as the screen names it. */
 	row: string;
+	/**
+	 * What to call the row where no screen names it, such as settings that aren't a row of any
+	 * screen ("Upkeep settings"). History uses the screens' own title when they have one. At most
+	 * `RECORD_LIMITS.text` characters (cut with …), on one line. Hosts before it ignore it.
+	 */
+	rowTitle?: string;
 	/** Default `change`; `add` and `remove` are a whole row added or removed (usually without `field`). */
 	kind?: "change" | "add" | "remove";
 	/** The field's label, as the person reads it. */
