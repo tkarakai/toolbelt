@@ -28,7 +28,7 @@ import { Icon } from "@/lib/icon";
 import { PluginGlyph, PluginTile } from "@/lib/plugin-icon";
 import { pillClass } from "@/renderer/colors";
 import { cn } from "@/lib/utils";
-import { askPanes, committed, rpc, sendEvent, useCommand, useDevelopment, useNavigate, usePlugins, usePluginsKnown, useSettings, useSurface } from "@/lib/store";
+import { askPanes, committed, reportInView, rpc, sendEvent, useCommand, useDevelopment, useNavigate, usePlugins, usePluginsKnown, useSettings, useSurface } from "@/lib/store";
 import { THEMES, tokens } from "./themes";
 import { QuitDialog } from "./QuitDialog";
 import { ShownNotice, ViewApprovalDialog } from "./AgentPrompts";
@@ -197,6 +197,12 @@ export default function App() {
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [current, screen, plugins, go]);
+
+	// Plugins that declare `in-view` hear which plugin screen this window shows (none on ToolBelt's own pages).
+	const shownPlugin = route.plugin && HOST_PAGES.includes(route.plugin) ? undefined : current?.manifest.id;
+	useEffect(() => {
+		if (pluginsKnown) reportInView(shownPlugin && screen ? { plugin: shownPlugin, screen } : null);
+	}, [pluginsKnown, shownPlugin, screen]);
 
 	const [width, setWidth] = usePersisted("toolbelt.sidebarWidth", 240);
 	const [open, setOpen] = usePersisted("toolbelt.sidebarOpen", true);

@@ -11,6 +11,7 @@ JSON-lines and do not inject browser JavaScript, HTML or React components.
 | --- | --- |
 | App windows, menu, tray, shortcut, RPC and app updater | `src/bun/index.ts`, `native-popover.ts`, `hotkey.ts`, `updater.ts` |
 | Which view sent each plugin event, for its navigation | `src/bun/event-routes.ts` (the app and the browser preview) |
+| Which plugin screen the person has open, for plugins that declare `in-view` | `src/bun/in-view.ts` (the app and the browser preview), `PluginHost.setInView` |
 | Plugin processes, handshake, message bounds, restart and diagnostics | `src/bun/host.ts`, `owned-process.ts` |
 | Package storage, verification, transactions and recovery | `src/bun/packages.ts`, `durability.ts` |
 | GitHub release selection, downloads and source identity | `src/bun/plugin-github.ts` |
@@ -153,6 +154,18 @@ sessions (`lost`); a plugin that stops, fails or exits ends its session for the 
 (`src/ui/lib/voice.ts`) captures 16 kHz PCM16 through an AudioWorklet in 60 ms chunks and plays
 the plugin's clips through Web Audio; `src/ui/renderer/voice.tsx` draws the microphone button and
 the voice strip. Microphone audio is never logged; the diagnostic log shows a chunk's length.
+
+**The screen in view** (`in-view`, [plugins.md](plugins.md#the-screen-in-view)). The main window
+and each paired device send `inView` (`reportInView` in `src/ui/lib/store.ts`, from `App.tsx`)
+with the plugin screen their main area shows, or nothing for ToolBelt's own pages; the popover
+never does, and a reconnecting client says it again. `InViewRoutes` (`src/bun/in-view.ts`, used by
+`index.ts` and the browser preview) keeps one per view and takes the view used last: the one that
+last reported or sent a plugin an event (`used`, before the event reaches the plugin), falling
+back when a view closes. `PluginHost.setInView` resolves the ids against the manifests (unknown:
+none) and `PluginProcess.sendInView` sends `in-view` to running, active processes whose manifest
+declares the capability, when it differs from what that process was last told; a process is told
+again after every `ready`. Probes are told nothing. Only ids and names leave the host, never a
+tree. Agents over MCP aren't told what is in view.
 
 **Event ids and results.** `PluginHost.event(plugin, surface, name, payload, actor)` returns the
 id it gave the event (null when the event was refused). The actor is `{ kind: "person", via:

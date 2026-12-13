@@ -606,6 +606,45 @@ A plugin that starts an AI agent can give it ToolBelt's MCP server: `agentComman
 and `"--client", "<name>"` so grants and the audit log name the session
 ([agent-interface.md](agent-interface.md)). It is undefined when ToolBelt has no CLI to offer.
 
+### The screen in view
+
+With capability `in-view` (ToolBelt 0.34.0 or newer), a plugin learns which screen the person has
+open in the main window: what its floating window sits over. An assistant uses it to know what
+"this" means. Declare it in the manifest, required or optional; ToolBelt tells only plugins that do:
+
+```json
+"capabilities": { "required": ["ui.core", "ui.floating"], "optional": ["in-view"] }
+```
+
+```ts
+definePlugin({
+  onInView: (inView, ctx) => { /* it changed; ctx.inView === inView */ },
+  onEvent: (surface, name, payload, ctx) => {
+    if (name === "ask") ask(text, ctx.inView); // { plugin: "ontrack", name: "OnTrack", screen: "tasks", title: "Tasks" } or null
+  },
+});
+```
+
+- `ctx.inView` is `{ plugin, name, screen, title }` (`InView`): the plugin's and the screen's
+  manifest ids and the names people read. It is `null` while the main window shows none of a
+  plugin's screens (Settings, History, a paired device's For you page), while no window is open,
+  on hosts without the capability and for plugins that don't declare it.
+- It names the screen in the main area only. Floating windows are never in view, the asking
+  plugin's own included; the menu-bar popover doesn't count either. A plugin with screens gets
+  its own id when the person has one of them open.
+- With several screens (the Mac's window, paired devices), it is the one used last: the screen
+  that last changed what it shows or sent a plugin an event. So while a plugin handles an event,
+  `ctx.inView` is what the screen that sent it shows. A screen that closes or disconnects hands
+  over to the one used before it.
+- `onInView(inView, ctx)` runs when it changes, and once after `start` when something is in view.
+  It runs as soon as ToolBelt says so, also while an event is being handled, so `ctx.inView` is
+  current in a long-running handler.
+- ToolBelt says only which screen, never what it shows. To read it, the plugin goes through the
+  agent interface like any agent (`agentCommand()`), with what the person allows there.
+
+The host sends `{ type: "in-view", view }` once the plugin is ready and whenever it changes. Test
+with `fakeHost`: `inView({ plugin, screen, name?, title? })` or `inView(null)`.
+
 ### Voice
 
 With capability `ui.voice` (ToolBelt 0.13.0 or newer), a floating window's `composer` can take
@@ -732,7 +771,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.

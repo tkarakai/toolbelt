@@ -402,3 +402,42 @@ test("lines: sent only when the host offers them, checked as the host checks the
 	expect(host.lines).toEqual([]);
 	host.close();
 });
+
+test("in-view: ctx.inView and onInView follow what the host says, also during a long event", async () => {
+	const seen: unknown[] = [];
+	let release!: () => void;
+	let during: unknown;
+	const host = fakeHost({
+		actions: { slow: { effect: "view" } },
+		render: { "screen:main": (): Node => ({ type: "text", text: "main" }) },
+		onInView: (inView, ctx) => void seen.push([inView, ctx.inView]),
+		onEvent: async (_surface, _name, _payload, ctx) => {
+			await new Promise<void>((r) => (release = r));
+			during = ctx.inView;
+		},
+	});
+	await host.hello();
+	expect(host.context.inView).toBeNull();
+	await host.inView(null);
+	expect(seen).toEqual([]);
+	const tasks = { plugin: "ontrack", name: "OnTrack", screen: "tasks", title: "Tasks" };
+	await host.inView(tasks);
+	expect(host.context.inView).toEqual(tasks);
+	expect(seen).toEqual([[tasks, tasks]]);
+	// The same screen again isn't a change.
+	await host.inView(tasks);
+	expect(seen.length).toBe(1);
+	// While an event runs, a change arrives at once; names default to the ids.
+	await host.open("screen:main");
+	const result = host.event("screen:main", "slow");
+	await host.idle();
+	await host.inView({ plugin: "upkeep", screen: "main" });
+	expect(seen.at(-1)).toEqual([{ plugin: "upkeep", name: "upkeep", screen: "main", title: "main" }, { plugin: "upkeep", name: "upkeep", screen: "main", title: "main" }]);
+	release();
+	await result;
+	expect(during).toEqual({ plugin: "upkeep", name: "upkeep", screen: "main", title: "main" });
+	await host.inView(null);
+	expect(host.context.inView).toBeNull();
+	expect(seen.at(-1)).toEqual([null, null]);
+	host.close();
+});

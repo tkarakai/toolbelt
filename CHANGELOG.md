@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A plugin with a window that floats over ToolBelt, such as the Assistant, can know which plugin and screen you have open under it, and hears when you switch. ToolBelt tells only plugins that ask for it in their manifest (`in-view`), and only which screen it is, never what the screen shows. With several screens open (the Mac's window, a paired phone) it is the one you used last. The Assistant needs an update to use it.
 
 ## 0.33.0 — 2026-12-13
 - Agents connected to ToolBelt, the Assistant included, learn a plugin from its map instead of reading its screens to find out what they offer. A map says, for every screen of a plugin, its filters, each action and which items offer it, the windows an action opens with their fields, and an item's fields with the values they take. ToolBelt makes the map from what the plugin declares and shows; a plugin needs no change. In tests with the local Qwen model, requests such as "create X as a subtask of Y" went from four or five steps to one or two.

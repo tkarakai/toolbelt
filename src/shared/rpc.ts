@@ -96,6 +96,12 @@ export type ToolbeltRPC = {
 			 * asleep) or shown again. While hidden it gets no trees; shown, it opens its surfaces again.
 			 */
 			viewHidden: { hidden: boolean };
+			/**
+			 * The main window or a paired device: the plugin screen its main area shows now, or neither
+			 * key when it shows none (Settings, History, no plugins). Plugins that declare `in-view` hear
+			 * the one of the screen used last (src/bun/in-view.ts).
+			 */
+			inView: { plugin?: string; screen?: string };
             selectionChanged: { plugin: string; selection: import("./navigation").NavigationSelection | null; at?: number };
 			closeWindow: {};
 			zoomWindow: {};

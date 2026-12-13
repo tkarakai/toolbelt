@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NO_ANSWER, PluginHost, discover, pluginDirs, type EventSettled, type EventTag } from "../src/bun/host";
 import { EventRoutes } from "../src/bun/event-routes";
+import { InViewRoutes } from "../src/bun/in-view";
 import type { Node, ToastAction, ViewState } from "../src/shared/protocol";
 import { LIMITS } from "../src/shared/package";
 import type { PluginInfo } from "../src/shared/plugin-state";
@@ -122,6 +123,69 @@ describe("PluginHost", () => {
     host.event("floater", "floating", "env");
     await until(() => toasts.length);
     expect(toasts).toEqual(['agent ["/bun","/cli.js","--socket","/agent.sock"]']);
+  });
+
+  test("in-view: a plugin that declares it hears the screen in the main window, others nothing", async () => {
+    const toasts: string[] = [];
+    const sent: { plugin: string; message: { type?: string; view?: unknown } }[] = [];
+    let rendered = false;
+    host = new PluginHost({
+      dirs: [join(fixtures, "floater"), join(fixtures, "echo")],
+      bun: process.execPath,
+      host: { name: "test", version: "0" },
+      data,
+      diagnostic: (plugin, kind, detail) => void (kind === "host-message" && sent.push({ plugin, message: detail as { type?: string } })),
+    });
+    host.subscribe({ plugins: () => {}, tree: (plugin) => (rendered ||= plugin === "floater"), toast: (p, t) => void (p === "floater" && toasts.push(t)), navigate: () => {} });
+    // Reported before the plugins run: they hear it once they're ready.
+    host.start();
+    host.setInView({ plugin: "echo", screen: "main" });
+    host.open("floater", "floating");
+    await until(() => rendered && toasts.includes("changed Echo › Main"));
+    expect(host.inViewNow()).toEqual({ plugin: "echo", name: "Echo", screen: "main", title: "Main" });
+    host.event("floater", "floating", "in-view");
+    await until(() => toasts.includes("in view echo/main"));
+    // The same screen again says nothing; a screen or plugin the host doesn't know is none.
+    host.setInView({ plugin: "echo", screen: "main" });
+    host.setInView({ plugin: "echo", screen: "nope" });
+    await until(() => toasts.includes("changed none"));
+    host.setInView({ plugin: "ghost", screen: "main" });
+    host.setInView(null);
+    host.setInView({ plugin: "echo", screen: "main" });
+    await until(() => toasts.filter((t) => t === "changed Echo › Main").length === 2);
+    const inView = sent.filter((s) => s.message.type === "in-view");
+    expect(inView.map((s) => s.plugin)).toEqual(["floater", "floater", "floater"]);
+    expect(inView.map((s) => s.message.view)).toEqual([{ plugin: "echo", name: "Echo", screen: "main", title: "Main" }, null, { plugin: "echo", name: "Echo", screen: "main", title: "Main" }]);
+    // A restarted process is told again.
+    await host.restart("floater");
+    await until(() => sent.filter((s) => s.message.type === "in-view").length === 4);
+    expect(sent.filter((s) => s.message.type === "in-view").at(-1)!.message.view).toEqual({ plugin: "echo", name: "Echo", screen: "main", title: "Main" });
+  });
+
+  test("in-view follows the screen used last, and the popover never counts", () => {
+    const told: unknown[] = [];
+    const routes = new InViewRoutes<string>({ setInView: (view) => void told.push(view) });
+    routes.report("window", { plugin: "echo", screen: "main" });
+    routes.report("phone", { plugin: "acts", screen: "main" });
+    expect(told.at(-1)).toEqual({ plugin: "acts", screen: "main" });
+    // An event from the window: the person is there now. One from the popover changes nothing.
+    routes.used("window");
+    expect(told.at(-1)).toEqual({ plugin: "echo", screen: "main" });
+    const before = told.length;
+    routes.used("popover");
+    routes.used("window");
+    expect(told.length).toBe(before);
+    // Settings on the window is no plugin's screen; malformed reports are none too.
+    routes.report("window", {});
+    expect(told.at(-1)).toBeNull();
+    routes.report("window", { plugin: 7, screen: "main" });
+    expect(told.at(-1)).toBeNull();
+    // The window closes: the phone's screen is what's left; then nothing.
+    routes.viewClosed("window");
+    expect(told.at(-1)).toEqual({ plugin: "acts", screen: "main" });
+    routes.viewClosed("phone");
+    expect(told.at(-1)).toBeNull();
+    routes.viewClosed("phone");
   });
 
   test("plugin processes get TOOLBELT_SANDBOX only when the host is sandboxed", async () => {

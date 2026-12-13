@@ -15,7 +15,7 @@
 //   const back = await host.revert({ row: "1", name: "done", revert: { status: "open" } });
 //   expect(back).toMatchObject({ handled: true });
 import { definePlugin, type PluginDefinition } from "./index";
-import { isRevertible, PERSON, PROTOCOL_VERSION, type Declarations, type HostMessage, type Line, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState } from "../shared/protocol";
+import { isRevertible, PERSON, PROTOCOL_VERSION, type Declarations, type HostMessage, type InView, type Line, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState } from "../shared/protocol";
 import { CAPABILITIES } from "../shared/package";
 import { checkLines, checkRecords, offeredLines, validateMessage } from "../shared/validation";
 import { undeclared } from "../shared/actions";
@@ -186,6 +186,15 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 		 */
 		async panes(surface: string, rows: Record<string, string[]>, instance: string = PERSON) {
 			send({ type: "panes", surface, instance, rows });
+			await host.idle();
+		},
+		/**
+		 * Says which screen the person has open in the main window (capability `in-view`), as the host
+		 * does for a plugin that declares it: `ctx.inView` and `onInView`. Null: none of a plugin's
+		 * screens. `name` and `title` default to the ids.
+		 */
+		async inView(view: (Pick<InView, "plugin" | "screen"> & Partial<InView>) | null) {
+			send({ type: "in-view", view: view && { name: view.plugin, title: view.screen, ...view } });
 			await host.idle();
 		},
 		/**
