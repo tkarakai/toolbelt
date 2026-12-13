@@ -20,6 +20,8 @@ export type AgentTool = {
 	params: Schema;
 	/** The operation writes its own audit entry (acting: one entry with what was asked and how it was allowed). */
 	audits?: boolean;
+	/** `false` keeps the tool out of `tools/list`: it still runs for the `toolbelt` commands that call it. */
+	listed?: boolean;
 };
 
 /** Legacy MCP revisions, negotiated by `initialize`. */
@@ -36,13 +38,20 @@ export const BULK_ROWS = 200;
 /** The server's capabilities, in both eras: the tool list never changes; screens are resources. */
 export const MCP_CAPABILITIES = { tools: { listChanged: false }, resources: { subscribe: true, listChanged: true } };
 
+/** The tool changes go through, as a map's rules name it. */
+export const CHANGE_TOOLS = "change";
+
+/**
+ * What every agent is told at the handshake. The server adds the plugins the agent may use
+ * (`read_map`'s list) after it; the shim answering for an unreachable ToolBelt sends this alone.
+ */
 export const MCP_INSTRUCTIONS =
 	"ToolBelt is a Mac app whose plugins show the person's tasks, software updates, processes and more as screens. You read those screens and, in plugins where the person allows it, change things on them. " +
-	"Reading: toolbelt_status lists the plugins, their screens and what needs the person now. read_screen reads a screen, one line per row; narrow it with view (a search, filters) instead of reading everything, and pass row (a row's id, or words from its title) to read one row with its details, notes, actions and forms. search_screens finds words across every screen. A read's filter counts answer \"how many\" questions. " +
-	"Changing (where toolbelt_status says you can act): run_action runs an action by its label, on a row or on the screen. An action whose label ends in …, or that a read lists with its dialog's fields, opens a dialog: pass values named as those fields to fill it and submit it in the same call. Pass text to an action that takes text. fill_form with row and values changes a row's fields. Rows go by id or by words from their title. Set every field a dialog or form takes (labels, dates, relations, a description) in the call that creates or changes the row, rather than editing it afterwards. Name a related row by words from its title, as you name rows elsewhere: there's no need to look up its id first. When the person asks for several changes in one plugin, send them together with run_batch: the person allows or declines them all at once, and they run in order. " +
+	"Knowing a plugin: the plugins you can use are listed below. What the person asks for goes in the plugin that fits it closest, in that plugin's own terms (a shopping list in a task plugin is a task): do it there and say where it went, rather than saying ToolBelt has no such thing. read_map with a plugin gives its map: its screens and filters, each action and which rows offer it, the dialogs actions open with their fields, and a row's fields. Read a plugin's map once, before your first change in it, and keep it. A map you already have needs no read_map, and no screen is read to learn what it offers. " +
+	"Reading: read_screen reads a screen's rows, one line per row; narrow it with view (a search, filters) instead of reading everything, and pass row to read one row with its details and notes. search_screens finds words across every screen. A read's filter counts answer \"how many\" questions. toolbelt_status says what needs the person now; read_history what changed, when and who changed it. show_screen puts a screen or a row in front of the person when they ask to see it. " +
+	"Changing (where you can act): change makes one change as the map names it: an action by its label, with row for a row's action, values for the dialog it opens (filled and submitted in the same call) or text if it takes text; or row and values, without action, to set a row's fields. Rows go by id or by words from their title, also as the value of a relation: no id needs looking up. Set every field a dialog takes in the call that creates the row, rather than editing it afterwards. Several changes in one plugin go as steps in one call: the person allows or declines them all at once, and they run in order. " +
 	"Changes ask the person on their ToolBelt screens and wait for the answer: make only the changes the person asked for, each once. If the person declines, say so and don't try again. When a call is refused, its message says what to pass instead: correct the call rather than repeating it. " +
-	"show_screen puts a screen or one row in front of the person when they ask to see it. read_history says what changed, when and who changed it. " +
-	"Where your access is read-only, say what the person can do in ToolBelt rather than claiming to have done it. Plugins kept from agents aren't listed.";
+	"Where your access is read-only, say what the person can do in ToolBelt rather than claiming to have done it.";
 
 /**
  * A screen read with paging and a view (RFC 6570 form-style query): read_screen's parameters.
@@ -101,12 +110,21 @@ export const AGENT_TOOLS: AgentTool[] = [
 		name: "toolbelt_status",
 		title: "ToolBelt status",
 		description:
-			"Start here. The plugins you can read and whether you can act in them, each with its screens, badge and any update, and the lines: what each plugin says needs the person now (late, soon, waiting), with the row to read or act on. A badge is a plugin's attention signal, not a count of its rows: read the screen for counts.",
+			"What needs the person now: the lines each plugin gives (late, soon, waiting), with the row to read or act on, and each plugin's state, badge and any update. A badge is a plugin's attention signal, not a count of its rows: read the screen for counts.",
 		risk: "read",
 		params: { type: "object", properties: { format }, additionalProperties: false },
 	},
 	{
+		name: "read_map",
+		title: "Read a plugin's map",
+		description:
+			"What a plugin's screens let you do, read once: its screens and filters, each action and which rows offer it, the dialogs actions open and their fields, and a row's fields with the values they take. Without a plugin it lists the plugins you can use and what each is for.",
+		risk: "read",
+		params: { type: "object", properties: { plugin: str("Plugin id. Omit to list the plugins."), format }, additionalProperties: false },
+	},
+	{
 		name: "list_screens",
+		listed: false,
 		title: "List screens",
 		description:
 			"Every screen you can read, as plugin and screen ids, with its search, filters and controls, and for plugins you can act in, what their actions do. read_screen shows the same filters with counts, so this is rarely needed.",
@@ -117,22 +135,22 @@ export const AGENT_TOOLS: AgentTool[] = [
 		name: "read_screen",
 		title: "Read a screen",
 		description:
-			"Read one screen: its filters with counts, and its tables as one line per row with each row's id. Narrow it with view (search, filters) instead of reading everything. Pass row to read just one row: its details, notes and history, and where you can act, the actions it allows and its forms' fields. details: true gives every listed row's details, which is long: use it with a view that leaves few rows. It reads your own copy of the screen and never changes what the person sees. Long tables are paged.",
+			"Read one screen: its filters with counts, and its tables as one line per row with each row's id. Narrow it with view (search, filters) instead of reading everything. Pass row to read just one row: its details, notes and history, and where you can act, the actions it offers now and what its fields hold. details: true gives every listed row's details, which is long: use it with a view that leaves few rows. It reads your own copy of the screen and never changes what the person sees. Long tables are paged.",
 		risk: "read",
 		params: {
 			type: "object",
 			properties: {
-				plugin: str("Plugin id, from toolbelt_status."),
+				plugin: str("Plugin id."),
 				screen: str("Screen id; omit for the plugin's default screen."),
 				format: { type: "string", enum: ["text", "json"], description: "text (default) is compact; json is the plugin's UI tree." },
 				max_rows: int("Rows per table (default 50); 0 gives only the filters, counts and columns."),
 				table: str("The table that offset pages."),
 				offset: int("First row of table to return."),
 				parent: str("A row id: page that row's child rows with offset."),
-				row: str("Read only this row: its id, or words from its title. Gives its details, notes and history, its actions and its forms' fields."),
+				row: str("Read only this row: its id, or words from its title."),
 				details: { type: "boolean", description: "Include every listed row's details (default false). Long: narrow with a view first, or use row for one." },
 				view: VIEW_PARAM,
-				acting: { type: "boolean", description: "Read your acting copy instead: the one run_action and fill_form act in, with any dialog you opened." },
+				acting: { type: "boolean", description: "Read your acting copy instead: the one your changes act in, with any dialog you opened." },
 			},
 			required: ["plugin"],
 			additionalProperties: false,
@@ -173,6 +191,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 	},
 	{
 		name: "list_plugins",
+		listed: false,
 		title: "Installed plugins",
 		description:
 			"What's installed, enabled or not: each plugin's version, state, repository, release channel and any update. toolbelt_status is the one to start with.",
@@ -188,7 +207,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 		params: {
 			type: "object",
 			properties: {
-				plugin: str("Plugin id, from toolbelt_status."),
+				plugin: str("Plugin id."),
 				row: str("Only changes to this row (its id)."),
 				since: str('Only changes since then: a span back ("90m", "24h", "7d") or a date ("2026-11-30", "2026-11-30T09:00").'),
 				by: { type: "string", enum: [...HISTORY_BY], description: 'Whose changes: "me" (yours), "person", "agents" or "anyone" (default).' },
@@ -200,7 +219,46 @@ export const AGENT_TOOLS: AgentTool[] = [
 	},
 	},
 	{
+		name: "change",
+		title: "Change something",
+		description:
+			"Make a change in a plugin you can act in, as its map (read_map) names it. Run an action: action, with row for a row's action (rows for several), values for the dialog it opens (filled and submitted in this call) or text if it takes text. Set a row's fields: row and values, without action. Make several changes at once: steps, each a change like these; the person allows or declines them together, they run in order, and one that fails stops the rest (a step can't use what an earlier one makes, such as a new row's id). Changes ask the person on their ToolBelt screens and the call waits for the answer. Change only what the person asked for. A refusal or no answer means nothing changed: say so, and don't retry a refusal. The result says what was done and how the row reads now.",
+		risk: "act",
+		annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+		audits: true,
+		params: {
+			type: "object",
+			properties: {
+				plugin: str("Plugin id."),
+				screen: str("Screen id; omit for the plugin's default screen."),
+				action: str("The action's label or id, as the map names it. Omit to set a row's fields with values."),
+				row: str("The row: its id, or words from its title."),
+				rows: { type: "array", items: { type: "string" }, minItems: 1, maxItems: BULK_ROWS, description: "Several rows: the action runs on each." },
+				values: { type: "object", minProperties: 1, additionalProperties: FIELD_VALUE, description: 'With action: the fields of the dialog it opens, {"<field>": value}. Without: the row\'s fields to set. A date as YYYY-MM-DD, an option by its label, true or false for a switch, a tag as {"<tag>": "<value>"} (null removes it).' },
+				text: str("The text for an action that takes text."),
+				old_values: { ...OLD_VALUES, description: 'Only when values change a row\'s tags (labels, relations): each tag you change → its value as the row\'s read shows it, null for none: {"Assignee": null}. Leave it out for other fields. If a tag no longer holds it, nothing is changed.' },
+				table: str("The table, when row ids repeat across tables."),
+				dialog: str("The open dialog the action is in, when it's offered in several places."),
+				target: str("One of the action's targets, when it has them."),
+				form: str("Without action: the form's id, when a row has several with the same fields."),
+				view: { ...VIEW_PARAM, description: "Rarely needed: replace your acting copy's view first (as read_screen's view)." },
+				steps: {
+					type: "array",
+					minItems: 1,
+					maxItems: BATCH_STEPS,
+					description: "Several changes in the order they run, in place of one: each with action, row, values and the rest, as above.",
+					items: { type: "object", additionalProperties: true },
+				},
+				open_window: { type: "boolean", description: "Open ToolBelt's window on the Mac to ask for approval if no ToolBelt screen is open (only when the person agreed)." },
+				format,
+			},
+			required: ["plugin"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "run_action",
+		listed: false,
 		title: "Run an action",
 		description:
 			"Run an action of a screen, as the person would press it: a row's action (pass row, or rows for several), or a toolbar or dialog button. Name the action by its label or id as read_screen lists it. An action whose label ends in …, or that read_screen lists with its dialog's fields, opens a dialog: pass values ({\"<field>\": value}, named as those fields) to fill the dialog and submit it in this call; without values the dialog opens in your acting copy, to fill with fill_form. Pass text to an action that takes text, such as adding a note. Changes ask the person on their ToolBelt screens first and the call waits for the answer; ones marked (asks) ask every time. Run only what the person asked for. A refusal or no answer means nothing changed: say so, and don't retry a refusal. The result says what was done and how the row reads now. Only in plugins you can act in.",
@@ -230,6 +288,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 	},
 	{
 		name: "fill_form",
+		listed: false,
 		title: "Fill in a form",
 		description:
 			"Change fields of a row (pass row), or fill an open dialog's form, as the person would type or pick them. values is {\"<field label or id>\": value}: a date as YYYY-MM-DD, an option by its label, true or false for a switch. A tag goes by its own name ({\"Priority\": \"High\"}; null removes it) and leaves the row's other tags as they are. Changing a row's tags needs old_values: each tag's value as you read it ({\"Priority\": \"Low\"}, null for none); give it for other fields too when someone else may change them. If a field no longer holds its old value, nothing is changed and the result says what it holds now. read_screen with row lists a row's fields and what each takes. Changing a row asks the person first, as run_action does; filling a dialog doesn't, until its button is run. Values are checked before anything is sent, and a refusal says what the field takes. Only in plugins you can act in.",
@@ -255,6 +314,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 	},
 	{
 		name: "run_batch",
+		listed: false,
 		title: "Make several changes",
 		description:
 			"Make several changes in one plugin with one approval: the person sees every change together and allows or denies them all. Use it whenever one request needs more than one change (\"add yogurt and oatmeal to the list\", \"note it, label it and settle it\"), instead of calling run_action or fill_form several times. Each step is run_action's arguments (action, with row, rows, values, text, …) or, without action, fill_form's (values, with row or form); plugin and open_window are given once. Nothing changes until the person answers; then the steps run in order, and a step that fails stops the rest (what ran stays done, and the result says which). A step can't use what an earlier one makes, such as a new row's id: give a dialog all its values instead. Steps may change the same row, also after one of them moves it out of your view; only a delete of a row another step changes goes in a call of its own (steps sure to stop each other are refused before the person is asked). Only in plugins you can act in.",
@@ -300,7 +360,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 
 /** tools/list's answer. */
 export function mcpTools() {
-	return AGENT_TOOLS.map((op) => ({
+	return AGENT_TOOLS.filter((op) => op.listed !== false).map((op) => ({
 		name: op.name,
 		title: op.title,
 		description: op.description,

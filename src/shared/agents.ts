@@ -193,6 +193,7 @@ export type AuditPage = { entries: AuditRecord[]; next: number | null };
 export const OPERATION_LABELS: Record<string, string> = {
 	toolbelt_status: "Read status",
 	list_screens: "Listed screens",
+	read_map: "Read a plugin's map",
 	read_screen: "Read a screen",
 	search_screens: "Searched screens",
 	list_plugins: "Listed plugins",

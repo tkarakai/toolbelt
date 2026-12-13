@@ -16,7 +16,10 @@ them where to do it in ToolBelt (plugin › screen › action).
 ## Commands
 
 ```sh
-toolbelt status                      # app version, plugins, their screens — start here
+toolbelt status                      # app version, plugins, what needs the person now
+toolbelt map                         # the plugins you can use and what each is for
+toolbelt map <plugin>                # what its screens let you do: filters, actions and which rows
+                                     # offer them, dialogs and their fields. Read it once, then act.
 toolbelt screens [plugin]            # screen ids for `read`, with each screen's view controls
 toolbelt read <plugin> [screen]      # one screen as text (default screen if omitted)
 toolbelt read <plugin> <screen> --filter status=done --sort tasks=-due --search budget
@@ -67,11 +70,11 @@ request was refused or failed (unknown plugin, screen, table or option, plugin n
   The first time, ToolBelt asks them to allow it and for how long, and waits up to a minute.
   It reports devices that don't show it (window closed, device without ToolBelt open): tell
   the person and ask what to do; `--open-window` opens the window on the Mac.
-- `Row actions` and `Toolbar actions` name what the person can do on that screen; a row that
-  allows fewer lists its own `(actions: …)`. In plugins you may act on, each action shows its id
-  where it differs (`Snooze [snooze]`) and what it does: `(write)` changes data, `(write, asks)`,
-  `(external, asks)` and `(destructive, asks)` always ask the person; no mark only changes your
-  copy (opens a dialog, copies text). Fillable forms list each field's id, type and options.
+- In plugins you may act on, `map <plugin>` says what each screen offers: every action with what
+  it does, the dialog it opens and that dialog's fields, which rows offer it, and a row's fields
+  with the values they take. Reads there leave this out: `read --row` names the actions that row
+  offers now and what its fields hold. In plugins you can only read, `Row actions` and `Toolbar
+  actions` name what the person can do on that screen.
 
 ## Acting
 

@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Agents connected to ToolBelt, the Assistant included, learn a plugin from its map instead of reading its screens to find out what they offer. A map says, for every screen of a plugin, its filters, each action and which items offer it, the windows an action opens with their fields, and an item's fields with the values they take. ToolBelt makes the map from what the plugin declares and shows; a plugin needs no change. In tests with the local Qwen model, requests such as "create X as a subtask of Y" went from four or five steps to one or two.
+- Agents are told which plugins they can use, and what each is for, as soon as they connect, so they no longer ask ToolBelt for its status first.
+- Agents make every change with one tool, `change`, in place of `run_action`, `fill_form` and `run_batch`; the list of tools they get went from ten to seven (`read_map` is new; `list_screens` and `list_plugins` are no longer listed). An agent set up with the old tool names needs its instructions updated. The `toolbelt` command line keeps `act`, `fill` and `batch`, and gains `toolbelt map [plugin]`.
+- Screen reads for agents are shorter and faster: they no longer repeat what the map says (the lists of actions, what each field takes), and ToolBelt no longer opens a plugin's windows behind the scenes on every read to learn their fields.
 
 ## 0.32.0 — 2026-12-13
 - Focus on a few sections of a table and nothing else, in plugins that offer it. Press the ◎ button on a section's header (or `F` with the header selected) and only that section stays: the other sections, the filter row, the sidebar and the tabs are put away, and a bar at the top names what you focus on. ⌘-click several headers' buttons (or `⇧F`) and press `↵` to focus on them together, or press `F` anywhere to choose from a list that remembers your last focus. Filters and search still apply. Press Escape twice to leave (the first press says so), or **Leave**; everything returns as it was. The focus is yours on every device: on a phone, long press a heading or use the ◎ button in the header, and **Leave** ends it. Agents keep seeing and reaching every section.

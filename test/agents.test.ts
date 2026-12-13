@@ -105,14 +105,6 @@ describe("serializer", () => {
 		expect(text).toContain(`API_KEY=${MASK}`);
 		expect(text).toContain("MODE=dev");
 	});
-	test("acting, a toolbar action that opens a dialog is listed with the dialog's fields", () => {
-		const screen = { type: "page", title: "Errands", actions: [{ id: "new", label: "New errand" }, { id: "copy", label: "Copy list" }], children: [] } as const;
-		const declared = { actions: { new: { effect: "view" as const }, copy: { effect: "view" as const } }, forms: {} };
-		const dialogs = { new: 'dialog "New errand": Title, Store' };
-		expect(treeText(screen as any, { declared, acting: true, dialogs }).text).toContain('Toolbar actions: New errand (dialog "New errand": Title, Store), Copy list');
-		// Only where the agent can act: a plain read lists the labels.
-		expect(treeText(screen as any, { declared, dialogs }).text).toContain("Toolbar actions: New errand, Copy list");
-	});
 	test("a pill after a title reads after it, in brackets like the one before", () => {
 		const table = { type: "table", id: "t", columns: [{ key: "name", title: "Name" }], rows: [{ id: "31", cells: { name: { text: "Pay property tax", prefix: { text: "#31" }, suffix: { text: "2026", icon: "repeat" } } } }] } as const;
 		expect(treeText(table as any).text).toContain("[#31] Pay property tax [2026]");
@@ -991,7 +983,7 @@ describe("agent core", () => {
 		});
 		const session = core.openSession("t", "interactive");
 		const status = await core.call(session, "toolbelt_status");
-		expect(status.text).toContain("- Tasks (tasks) 1.0.0: running; update available: 1.1.0. Screens:");
+		expect(status.text).toContain("- Tasks (tasks) 1.0.0: running; update available: 1.1.0. Access:");
 		// Which build answers: two builds of one version are told apart by where they run from.
 		expect(status.text).toStartWith(`ToolBelt Dev 9.9.9 (dev), answering from /w/a/build.noindex/Toolbelt-dev.app (process ${process.pid})`);
 		expect(((await core.call(session, "toolbelt_status", { format: "json" })).data as { app: unknown }).app).toMatchObject({ location: "/w/a/build.noindex/Toolbelt-dev.app", pid: process.pid });
@@ -1303,8 +1295,8 @@ describe("agent socket", () => {
 		c.send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
 		const tools = (await c.reply(2)).result.tools;
 		// A fixed list in a fixed order.
-		expect(tools.map((t: { name: string }) => t.name)).toEqual(["toolbelt_status", "list_screens", "read_screen", "search_screens", "show_screen", "list_plugins", "read_history", "run_action", "fill_form", "run_batch"]);
-		expect(tools.filter((t: { annotations: { readOnlyHint: boolean } }) => !t.annotations.readOnlyHint).map((t: { name: string }) => t.name)).toEqual(["show_screen", "run_action", "fill_form", "run_batch"]);
+		expect(tools.map((t: { name: string }) => t.name)).toEqual(["toolbelt_status", "read_map", "read_screen", "search_screens", "show_screen", "read_history", "change"]);
+		expect(tools.filter((t: { annotations: { readOnlyHint: boolean } }) => !t.annotations.readOnlyHint).map((t: { name: string }) => t.name)).toEqual(["show_screen", "change"]);
 		c.send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "read_screen", arguments: { plugin: "tasks" } } });
 		const read = (await c.reply(3)).result;
 		expect(read.content[0].text).toContain("Thing 0");

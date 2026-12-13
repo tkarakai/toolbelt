@@ -213,6 +213,12 @@ export class CliAdapter implements ChannelAdapter {
 			case "list_plugins":
 				known([]);
 				return ["plugins", ...json];
+			case "read_map":
+				known(["plugin"]);
+				return ["map", ...(args.plugin ? [String(args.plugin)] : []), ...json];
+			// The CLI keeps a command per kind of change: act, fill and batch.
+			case "change":
+				return CliAdapter.argv(args.steps !== undefined ? "run_batch" : args.action !== undefined ? "run_action" : "fill_form", args, structured);
 			case "read_history":
 				known(["plugin", "row", "since", "by", "limit"]);
 				return [

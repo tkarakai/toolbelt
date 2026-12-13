@@ -199,6 +199,8 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
 	read_screen: Eye,
 	search_screens: Search,
 	show_screen: AppWindow,
+	read_map: LayoutGrid,
+	change: MousePointerClick,
 	run_action: MousePointerClick,
 	fill_form: TextCursorInput,
 	list_plugins: LayoutGrid,

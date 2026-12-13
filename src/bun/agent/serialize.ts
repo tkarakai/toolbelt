@@ -31,8 +31,12 @@ export type ReadOptions = {
 	 */
 	declared?: Declared;
 	acting?: boolean;
-	/** Acting: toolbar actions that open a dialog, by id → its fillable fields (`dialogFields`), listed with the action. */
-	dialogs?: Record<string, string>;
+	/**
+	 * Acting: the plugin's map (`read_map`) says what its screens offer, so reads leave that out: no
+	 * toolbar or row action lists, and one row's read names its actions on one line and its fields
+	 * with their values, without what each does or takes.
+	 */
+	mapped?: boolean;
 };
 
 /** A plugin's action and form declarations, as reads use them. */
@@ -283,7 +287,7 @@ function emptyField(f: Field): boolean {
  * Enabled actions' labels, each once (plugins often offer variants under one label), without those
  * declared `agent: false`. Acting, each label gets its id where it differs and its effect.
  */
-function actionLabels(actions: Action[] | undefined, opts?: { declared?: Declared; acting?: boolean; single?: boolean }, dialogs?: Record<string, string>) {
+function actionLabels(actions: Action[] | undefined, opts?: { declared?: Declared; acting?: boolean; single?: boolean }) {
 	const shown = (list: Action[]) => list.filter((a) => !a.disabled && offeredTo(opts?.declared, a.id));
 	// Labels two of the listed actions share: those need their ids to be told apart.
 	const ids = new Map<string, Set<string>>();
@@ -300,8 +304,7 @@ function actionLabels(actions: Action[] | undefined, opts?: { declared?: Declare
 		...new Set(
 			shown(actions ?? []).map((a) => {
 				const menu = shown(a.menu ?? []);
-				const dialog = opts?.acting ? dialogs?.[a.id] : undefined;
-				return name(a) + (dialog ? ` (${dialog})` : "") + (menu.length ? ` (or: ${menu.map(name).join(", ")})` : "");
+				return name(a) + (menu.length ? ` (or: ${menu.map(name).join(", ")})` : "");
 			}),
 		),
 	];
@@ -349,11 +352,11 @@ function sizeOf(out: Out) {
 	return out.size;
 }
 
-type WalkOptions = Required<Omit<ReadOptions, "table" | "parent" | "resource" | "chosen" | "declared" | "acting" | "dialogs">> & {
+type WalkOptions = Required<Omit<ReadOptions, "table" | "parent" | "resource" | "chosen" | "declared" | "acting" | "mapped">> & {
+	mapped?: boolean;
 	chosen?: string[];
 	declared?: Declared;
 	acting?: boolean;
-	dialogs?: Record<string, string>;
 	/** One row is being read (`rowText`): its actions are listed in full, its child rows without details. */
 	single?: boolean;
 	table?: string;
@@ -465,10 +468,11 @@ function rowLines(row: Row, cols: Columns, depth: number, opts: WalkOptions, out
 	out.lines.push(`${indent}- ${cells.join(" · ")}  {id: ${row.id}}${flags.length ? ` [${flags.join(", ")}]` : ""}${own ? ` (actions: ${own.length ? own.join(", ") : "none"})` : ""}`);
 	if (opts.single) {
 		const mine = row.actions && actions ? actions.filter((a) => row.actions!.includes(a.id)) : actions;
-		const lines = opts.acting ? actionLines(mine, opts, `${indent}    `) : [];
-		if (lines.length) out.lines.push(`${indent}    Actions (run_action with this row):`, ...lines);
-		else if (!opts.acting) {
-			const labels = actionLabels(mine, opts);
+		const lines = opts.acting && !opts.mapped ? actionLines(mine, opts, `${indent}    `) : [];
+		if (lines.length) out.lines.push(`${indent}    Actions (pass action with this row):`, ...lines);
+		else if (opts.mapped || !opts.acting) {
+			// With a map, labels are enough: it says what each does and what asks.
+			const labels = actionLabels(mine, opts.mapped ? { declared: opts.declared } : opts);
 			if (labels.length) out.lines.push(`${indent}    Actions: ${labels.join(", ")}`);
 		}
 	}
@@ -539,8 +543,8 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 				out.lines.push(`Search: ${node.highlight.join(" ")}`);
 				out.notes.push(`search "${node.highlight.join(" ")}"`);
 			}
-			const toolbar = actionLabels(node.actions, opts, opts.dialogs);
-			if (toolbar.length) out.lines.push(`Toolbar actions: ${toolbar.join(", ")}`);
+			const toolbar = actionLabels(node.actions, opts);
+			if (toolbar.length && !(opts.acting && opts.mapped)) out.lines.push(`Toolbar actions: ${toolbar.join(", ")}`);
 			for (const child of node.children) walk(child, opts, out);
 			if (node.dialog) {
 				out.lines.push("", `## Dialog open: ${node.dialog.title}${node.dialog.description ? ` — ${node.dialog.description}` : ""}`);
@@ -574,7 +578,7 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			}
 			const rowActions = actionLabels(node.actions, opts);
 			const fewer = node.rows.some((r) => ownActions(r, node.actions, opts));
-			if (rowActions.length)
+			if (rowActions.length && !(opts.acting && opts.mapped && !opts.details))
 				out.lines.push(`Row actions: ${rowActions.join(", ")}${fewer ? (opts.details ? " (a row that allows fewer lists its own)" : ` (a row may allow fewer: ${detailsOn(opts)} to list each row's own)`) : ""}`);
 			if (!opts.details && hasDetails(page.rows)) out.lines.push(`(rows' details left out: ${detailsOn(opts)} to include them)`);
 			const bulk = actionLabels(node.bulkActions, opts);
@@ -615,7 +619,7 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			if (empty.length && offset === 0 && rows.length === total && stopped === null && !parent) out.lines.push(`Empty sections: ${empty.join(", ")}`);
 			// `Section.more`: rows a section leaves out, and the action that shows them.
 			const more = (list: Section[]): Section[] => list.flatMap((s) => [s, ...more(s.sections ?? [])]).filter((s) => s.more);
-			for (const s of more(node.sections ?? [])) out.lines.push(`Section ${s.label}${s.empty ? ` (${oneLine(s.empty)})` : ""}: "${s.more!.label}" shows more of its rows (run_action "${s.more!.id}" with table "${node.id}")`);
+			for (const s of more(node.sections ?? [])) out.lines.push(`Section ${s.label}${s.empty ? ` (${oneLine(s.empty)})` : ""}: "${s.more!.label}" shows more of its rows (action "${s.more!.id}" with table "${node.id}")`);
 			// Offsets and "of N" count top-level rows; max_rows counts nested rows too.
 			const unit = nested > total ? " (offsets count top-level rows; max_rows counts nested rows too)" : "";
 			const under = parent?.id;
@@ -654,8 +658,14 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			// id, type and choices, also when the field is empty.
 			const form = opts.acting && opts.declared && Object.hasOwn(opts.declared.forms, node.id) && opts.declared.forms[node.id].agent !== false ? opts.declared.forms[node.id] : null;
 			out.lines.push("");
+			if (form && opts.mapped && opts.single) {
+				// The map says what each field takes: a row's read says what it holds.
+				out.lines.push(`Fields${node.title ? ` (${node.title})` : ""} [${node.id}]:`);
+				for (const f of node.fields) out.lines.push(`- ${f.label ? labelled(oneLine(f.label), f.id) : f.id}${personOnly(opts.declared, node.id, f.id) ? " (person only)" : ""}: ${oneLine(fieldText(f, now)).trim() || "(empty)"}`);
+				return;
+			}
 			if (form)
-				out.lines.push(`## Form${node.title ? `: ${node.title}` : ""} [${node.id}] (fill_form; ${form.effect === "write" ? "saves as it changes, write" : "a draft: changes nothing until its action runs"})${node.description ? ` — ${node.description}` : ""}`);
+				out.lines.push(`## Form${node.title ? `: ${node.title}` : ""} [${node.id}] (set with values; ${form.effect === "write" ? "saves as it changes, write" : "a draft: changes nothing until its action runs"})${node.description ? ` — ${node.description}` : ""}`);
 			else if (node.title || node.description) out.lines.push(`## Form${node.title ? `: ${node.title}` : ""}${node.description ? ` — ${node.description}` : ""}`);
 			if (form) {
 				for (const f of node.fields) {
@@ -767,7 +777,7 @@ export function treeText(tree: Node, options: ReadOptions = {}) {
 		chosen: options.chosen,
 		declared: options.declared,
 		acting: options.acting,
-		dialogs: options.dialogs,
+		mapped: options.mapped,
 	}, out);
 	const lines = out.lines.flatMap((l) => l.split("\n"));
 	while (lines[0] === "") lines.shift();
@@ -808,7 +818,7 @@ export function rowText(tree: Node, id: string, options: ReadOptions = {}): stri
 	const declared = path.length ? sections.get(idOf(path[0])) : undefined;
 	const section = [...(declared?.labels ?? []), ...path.slice(declared ? 1 : 0).map((g) => sections.get(idOf(g))?.labels.at(-1) ?? labelOf(g))].filter((label, i, all) => label !== all[i - 1]);
 	const out: Out = { lines: [`Columns: ${table.columns.map((c) => c.title || c.key).join(" · ")}${section.length ? `. Section: ${section.join(" › ")}` : ""}${top !== row ? `. Under row {id: ${top.id}}` : ""}`], notes: [] };
-	const opts: WalkOptions = { maxRows: options.maxRows ?? DEFAULT_ROWS, budget: options.budget ?? TEXT_BUDGET, offset: 0, details: true, now: options.now ?? Date.now(), declared: options.declared, acting: options.acting, single: true };
+	const opts: WalkOptions = { maxRows: options.maxRows ?? DEFAULT_ROWS, budget: options.budget ?? TEXT_BUDGET, offset: 0, details: true, now: options.now ?? Date.now(), declared: options.declared, acting: options.acting, mapped: options.mapped, single: true };
 	rowLines(row, table.columns, 0, opts, out, { table: table.id, actions: table.actions, parentCells: [], sections: section });
 	const text = out.lines.flatMap((l) => l.split("\n")).join("\n");
 	return text.length > opts.budget ? `${text.slice(0, opts.budget)}\n(cut at the result's size limit)` : text;

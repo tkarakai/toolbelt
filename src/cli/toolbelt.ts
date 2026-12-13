@@ -14,6 +14,8 @@ const HELP = `toolbelt — read ToolBelt's plugin screens, and act in the ones y
 
 Usage:
   toolbelt status                       App version, updates, plugins and their screens
+  toolbelt map [plugin]                 What a plugin's screens let you do: filters, actions, dialogs
+                                        and fields (without a plugin: the plugins and what each is for)
   toolbelt screens [plugin]             Screens agents can read, with their view controls
   toolbelt read <plugin> [screen]       A screen as text (the plugin's default screen if omitted)
       --max-rows N   rows per table (default 50)
@@ -503,6 +505,10 @@ async function main() {
 	switch (command) {
 		case "status":
 			tool = "toolbelt_status";
+			break;
+		case "map":
+			tool = "read_map";
+			if (rest[0] ?? plugin) args = { plugin: rest[0] ?? plugin };
 			break;
 		case "screens":
 			tool = "list_screens";
