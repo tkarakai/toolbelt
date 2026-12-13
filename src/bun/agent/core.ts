@@ -9,7 +9,8 @@ import { sheetLines } from "../../shared/lines";
 import { summaryLines } from "../../shared/summary";
 import { defaultScreen, PERSON, type Cell, type Field, type Manifest, type Node, type PreviewSummary, type Row, type ViewDeclaration, type ViewState } from "../../shared/protocol";
 import type { PluginInfo } from "../../shared/plugin-state";
-import { cleanView, viewProblem } from "../../shared/views";
+import { cleanView as cleanAnyView, viewProblem, withoutFocus } from "../../shared/views";
+
 import type { NavigationSelection } from "../../shared/navigation";
 import type { EventSettled, EventTag, PreviewAnswer } from "../host";
 import { checkEvent, isRefused } from "../../shared/actions";
@@ -53,6 +54,9 @@ import { labelled, NameRefusal, resolveNames, type NamedView, type ViewNames } f
 import { cellText, changeText, effectNote, fieldText, findRow, maskSecrets, oneLine, recordWho, redact, rowText, searchText, stem, treeJson, treeText, when, type Declared, type Hidden, type SearchHit } from "./serialize";
 import { offerings } from "../../shared/actions";
 import { AGENT_TOOLS, BULK_ROWS, HISTORY_BY, type AgentTool } from "../../shared/agent-tools";
+
+/** Agents neither see nor set the person's section focus (`ui.section-focus`). */
+const cleanView = (declared: Parameters<typeof cleanAnyView>[0], view: unknown): ViewState => withoutFocus(cleanAnyView(declared, view));
 
 export { BULK_ROWS };
 

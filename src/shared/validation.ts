@@ -596,6 +596,8 @@ const node: Schema = (v, p) => {
       bulkActions: actions,
       empty: optional(empty),
       sort: optional(object({ key: text, desc: bool })),
+      focus: optional(array(text)),
+      lastFocus: optional(array(text)),
       overflow: optional(enumeration("hide", "scroll")),
       layoutVersion: optional(number),
       sections: optional(sections),
@@ -829,6 +831,8 @@ export const viewState: Schema = object({
   sort: optional(record(union(sortKey, literal(null)))),
   controls: optional(record(text)),
   arrange: optional(arrangement),
+  focus: optional(record(array(text))),
+  lastFocus: optional(record(array(text))),
 });
 const viewDeclaration: Schema = object({
   search: optional(bool),
@@ -836,6 +840,7 @@ const viewDeclaration: Schema = object({
   sort: optional(record(union(sortKey, literal(null)))),
   controls: optional(record(text)),
   arrange: optional(arrangement),
+  focus: optional(record(array(text))),
   options: optional(object({ filters: optional(record(array(text))), controls: optional(record(array(text))) })),
 });
 export function validateViewState(value: unknown) {

@@ -80,6 +80,9 @@ with `appearance: "inline"`, `text` fields with `heading`), `Action.focus` and t
 `lazyPane(() => nodes)` and ToolBelt asks for the selected rows' (and those beside them, and the
 rows agents read or act on); other rows go as `lazyPane: true`, so long tables stay within the
 tree's limits. Without the capability every drawer is built.
+`ui.section-focus` lets the person focus on a few of a table's declared sections: declare the
+table in `views[surface].focus` (`{ tasks: [] }`), keep rendering every section, and read
+`view.focus` if the plugin cares; the host does the rest.
 `ui.catalog-values` lets a `tags` key with a `catalog` leave out `values` and take its
 catalog's, so keys over the same long list don't each repeat it; the SDK lists them for hosts
 without it. A catalog no key in the rendered tree names isn't sent.

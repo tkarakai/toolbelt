@@ -73,7 +73,7 @@ import { POPOVER_MAX_HEIGHT } from "../shared/popover";
 import { createAgentInterface, declaredAccess } from "./agent";
 import { ViewStore } from "./views";
 import { KeychainBackend, SecretStore, profileKey } from "./secrets";
-import { cleanView } from "../shared/views";
+import { cleanView, withoutFocus } from "../shared/views";
 import { PERSON } from "../shared/protocol";
 import pkg from "../../package.json" with { type: "json" };
 
@@ -270,7 +270,10 @@ const agents = createAgentInterface({
     },
     view: (plugin, surface) => host.personView(plugin, surface),
     setView: (plugin, surface, view) => {
-      const clean = cleanView(host.declaredView(plugin, surface) ?? undefined, view);
+      // The section focus stays the person's: a view set for them (an agent showing something)
+      // neither carries one nor ends theirs.
+      const { focus, lastFocus } = host.personView(plugin, surface) ?? {};
+      const clean = { ...withoutFocus(cleanView(host.declaredView(plugin, surface) ?? undefined, view)), ...(focus ? { focus } : {}), ...(lastFocus ? { lastFocus } : {}) };
       // Open somewhere: the plugin applies it and reports it back to be saved. Else saved for next time.
       if ((host.snapshot(plugin, surface, PERSON)?.viewers ?? 0) > 0) host.setView(plugin, surface, PERSON, clean);
       else personViews.save(plugin, surface, clean);

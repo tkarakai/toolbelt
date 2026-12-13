@@ -71,6 +71,7 @@ export const CAPABILITIES = [
   "ui.lazy-panes",
   "ui.section-more",
   "ui.catalog-values",
+  "ui.section-focus",
   "agent.preview-summary",
   "agent.field-expect",
 ] as const;

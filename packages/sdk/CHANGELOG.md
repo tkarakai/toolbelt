@@ -1,6 +1,7 @@
 # SDK changelog
 
 ## Unreleased
+- Add `ui.section-focus`: declare a table in `views[surface].focus` (table id → starting section ids, usually `[]`) and the person can focus on its declared sections. The focus is part of the view (`ViewState.focus`, `View.focus`, and `lastFocus`, the one last entered): the SDK applies the host's `section-focus` event (`{ table, sections }`), tells `onView`, fills `Table.focus` and `Table.lastFocus`, and clears both when the filters are regrouped. The host reduces the table and draws the focus bar; the plugin keeps rendering every section and may read `view.focus`. Only the person's instance has a focus: agents' views and trees carry none, and an agent's `section-focus` event isn't applied. `section-focus` is a reserved event name. Exports `withoutFocus` and `MAX_FOCUS`; `applyView` takes a fourth argument to write the focus. Hosts without the capability get no `focus` in the tree.
 
 ## 0.22.0 — 2026-12-13
 - `RecordChange.rowTitle` names a row that no screen shows, such as settings (`ctx.recorded({ row: "settings", rowTitle: "Upkeep settings", … })`). ToolBelt 0.31.0 or newer shows it in History, agents' `read_history` and revert messages where a screen doesn't name the row; a screen's own title wins. One line, cut at `RECORD_LIMITS.text` characters; empty text is refused. Older hosts ignore it and show the row's id.

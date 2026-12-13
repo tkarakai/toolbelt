@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Focus on a few sections of a table and nothing else, in plugins that offer it. Press the ◎ button on a section's header (or `F` with the header selected) and only that section stays: the other sections, the filter row, the sidebar and the tabs are put away, and a bar at the top names what you focus on. ⌘-click several headers' buttons (or `⇧F`) and press `↵` to focus on them together, or press `F` anywhere to choose from a list that remembers your last focus. Filters and search still apply. Press Escape twice to leave (the first press says so), or **Leave**; everything returns as it was. The focus is yours on every device: on a phone, long press a heading or use the ◎ button in the header, and **Leave** ends it. Agents keep seeing and reaching every section.
 
 ## 0.31.0 — 2026-12-13
 - The bundled SDK Explorer is 0.12.0 (was 0.8.0). It adds a Lines tab that sends sample lines to the menu bar popover (its quick view is gone), shows the long-list features (drawers sent only when needed, Show 4 older, shared-list relation fields), refuses an agent's field change when the field changed since the agent read it, and declares its revertible actions `revertible: true`. New profiles get it; existing ones update it from its releases.
