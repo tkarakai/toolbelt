@@ -330,7 +330,7 @@ export async function runScenario(s: Scenario, channel: Channel): Promise<RunRec
 			}
 			if (step.expect?.state) {
 				const want = step.expect.state;
-				const matches = (state: Record<string, unknown>) => Object.entries(want).every(([k, v]) => JSON.stringify(state[k]) === JSON.stringify(v));
+				const matches = (state: Record<string, unknown>) => Object.entries(want).every(([k, v]) => Bun.deepEquals(state[k], v));
 				let last: Record<string, unknown> = {};
 				const end = Date.now() + 2000;
 				while (Date.now() < end) {
@@ -338,7 +338,7 @@ export async function runScenario(s: Scenario, channel: Channel): Promise<RunRec
 					if (matches(last)) break;
 					await Bun.sleep(20);
 				}
-				for (const [k, v] of Object.entries(want)) if (JSON.stringify(last[k]) !== JSON.stringify(v)) failures.push(`${where}: expected errands' ${k} to be ${JSON.stringify(v)}, got ${JSON.stringify(last[k])}`);
+				for (const [k, v] of Object.entries(want)) if (!Bun.deepEquals(last[k], v)) failures.push(`${where}: expected errands' ${k} to be ${JSON.stringify(v)}, got ${JSON.stringify(last[k])}`);
 			}
 			if (step.expect?.personToasts) {
 				// Toasts arrive while the plugin handles the event: give a late one a moment.
