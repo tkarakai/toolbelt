@@ -226,7 +226,7 @@ export function mapRules(acting: boolean, change: string): string[] {
 		"Name a row by words from its title, or by the id a read shows as {id: …}. Read a screen for its rows and their values; this map already says what the screen offers, so never read one to learn that.",
 		...(acting
 			? [
-					`Changes go through ${change}: an action by its label (with row for a row action, rows for several), a dialog's fields as values in the same step, text for an action that takes text, or values with row and no action to set a row's fields.`,
+					`Changes go through ${change}: an action by its label (with row for a row action, rows for several), a dialog's fields as values in the same call, text for an action that takes text, or values with row and no action to set a row's fields. Several changes in one plugin go together as steps in one call.`,
 					'A tag (a label, a relation) is set as {"<tag>": "<value>"} in its field, and a value that is another row goes by words from that row\'s title. Changing tags of a row that exists needs old_values: each changed tag\'s value now, null for none; a refusal says what it holds.',
 					"Changes ask the person in ToolBelt and wait for the answer.",
 				]

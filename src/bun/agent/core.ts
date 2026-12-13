@@ -284,7 +284,7 @@ class Batch {
 	}
 	/** A step reached its approval: it waits here for the batch's answer. */
 	plan(index: number, step: PlannedStep): Promise<"once" | "grant"> {
-		if (this.planned[index]) throw new ActRefusal("This step needs the person's approval more than once, which a batch can't ask for. Nothing was done: run it on its own with run_action or fill_form.", "batch step asks twice");
+		if (this.planned[index]) throw new ActRefusal("This step needs the person's approval more than once, which a batch can't ask for. Nothing was done: send it on its own, without steps.", "batch step asks twice");
 		this.planned[index] = step;
 		this.reachedAt[index]!();
 		return this.decided[index]!;
@@ -363,7 +363,7 @@ export function suggest(wanted: string, candidates: { id: string; title?: string
 const UNAVAILABLE = (id: string, close: string[] = [], available: { id: string; name: string }[] = []) =>
 	new AgentRefusal(
 		`No plugin "${id}" is available to agents.${close.length ? ` Did you mean ${close.map((c) => `"${c}"`).join(" or ")}?` : ""} ${
-			available.length && available.length <= 10 ? `Plugins agents can read: ${available.map((p) => `${p.id} (${p.name})`).join(", ")}.` : available.length ? "Call list_screens to see what is." : "No plugin is available to agents."
+			available.length && available.length <= 10 ? `Plugins agents can read: ${available.map((p) => `${p.id} (${p.name})`).join(", ")}.` : available.length ? "read_map lists what is." : "No plugin is available to agents."
 		}`,
 	);
 /** An epoch-milliseconds time as ISO 8601, or null. */
@@ -1058,7 +1058,7 @@ export class AgentCore {
 		// Filters the agent chose itself aren't pointed out as hiding rows: it asked for them. Actions
 		// declared `agent: false` are left out; at `act`, reads say what can be done.
 		// A search reads what the screens say, not how their forms are filled.
-		const read = { ...options, table, now: this.now(), chosen: Object.keys(state.filters ?? {}), declared: this.o.host.declarations?.(p.id) ?? undefined, acting: p.effective === "act" && !options.forSearch };
+		const read = { ...options, table, now: this.now(), chosen: Object.keys(state.filters ?? {}), declared: this.o.host.declarations?.(p.id) ?? undefined, acting: p.effective === "act" && !options.forSearch, mapped: true };
 		// One row: its line, details, actions and forms, and nothing else of the screen.
 		if (options.row !== undefined) {
 			let tree = snap.tree;
@@ -1975,7 +1975,7 @@ export class AgentCore {
 		const text = treeText(after, { declared, acting: true, maxRows: 0 }).text;
 		const at = text.indexOf("## Dialog open:");
 		if (at < 0) return [];
-		return [...text.slice(at).split("\n").filter((l) => l.trim()), `To fill and submit it in one call: run_action again with action ${JSON.stringify(label)} and values {"<field>": value, …}.`];
+		return [...text.slice(at).split("\n").filter((l) => l.trim()), `To fill and submit it in one call: change again with action ${JSON.stringify(label)} and values {"<field>": value, …}.`];
 	}
 
 	/** The approval in words, for the result. */
@@ -2228,7 +2228,7 @@ export class AgentCore {
 		const confirm = picked.offering.action.confirm;
 		// Values are for an action that opens a dialog: one that changes things at once has nothing to fill.
 		if (values !== undefined && effect !== "view")
-			throw new ActRefusal(`${labelled(picked.offering.action.label, name)} runs at once and takes no values${picked.offering.text ? " (it takes text)" : ""}. To set a row's fields, use fill_form with row and values. Nothing was done.`, "takes no values");
+			throw new ActRefusal(`${labelled(picked.offering.action.label, name)} runs at once and takes no values${picked.offering.text ? " (it takes text)" : ""}. To set a row's fields, pass row and values without action. Nothing was done.`, "takes no values");
 		audit.action = name;
 		audit.rows = picked.rows.length;
 		audit.effect = effect;
@@ -2376,7 +2376,7 @@ export class AgentCore {
 			filled = await this.fillForm(session, { ...base, values }, hooks, audit);
 		} catch (error) {
 			if (!(error instanceof AgentRefusal)) throw error;
-			throw new ActRefusal(`${error.message} Dialog "${dialog.title}" is open in your acting copy and nothing was changed: call run_action again with the same action and corrected values.`, error instanceof ActRefusal ? error.reason : "refused");
+			throw new ActRefusal(`${error.message} Dialog "${dialog.title}" is open in your acting copy and nothing was changed: call change again with the same action and corrected values.`, error instanceof ActRefusal ? error.reason : "refused");
 		}
 		if (filled.isError) return filled;
 		const declared = this.o.host.declarations?.(p.id) ?? { actions: {}, forms: {} };
@@ -2387,7 +2387,7 @@ export class AgentCore {
 		const set = filled.text.split("\n")[0];
 		if (!open || changing.length !== 1)
 			return {
-				text: [`${set}`, `Dialog "${dialog.title}" is filled but not submitted: ${changing.length ? `it has ${changing.length} buttons that change something (${changing.map((o) => labelled(o.action.label, o.name)).join(", ")}); run the one meant with run_action` : "it has no button that changes something"}.`, ...opened.names].join("\n"),
+				text: [`${set}`, `Dialog "${dialog.title}" is filled but not submitted: ${changing.length ? `it has ${changing.length} buttons that change something (${changing.map((o) => labelled(o.action.label, o.name)).join(", ")}); run the one meant by its label` : "it has no button that changes something"}.`, ...opened.names].join("\n"),
 				...(changing.length ? {} : { isError: true, kind: "error" as const }),
 			};
 		const ran = await this.runAction(session, { ...base, action: changing[0].name, dialog: open.id }, hooks, audit);
@@ -2408,12 +2408,12 @@ export class AgentCore {
 		audit.plugin = p.id;
 		this.mayAct(p);
 		const raw = params.steps;
-		if (!Array.isArray(raw) || !raw.length) throw new ActRefusal("steps must be a list of changes: each like run_action's arguments (with action) or fill_form's (with values, without action).", "malformed call");
+		if (!Array.isArray(raw) || !raw.length) throw new ActRefusal("steps must be a list of changes: each an action (with row, values or text) or, without action, values for a row.", "malformed call");
 		if (raw.length > BATCH_STEPS) throw new ActRefusal(`A batch takes at most ${BATCH_STEPS} steps. Nothing was done: split it into batches of ${BATCH_STEPS} or fewer.`, "too many steps");
 		const RUN = ["screen", "action", "row", "rows", "values", "text", "table", "dialog", "target", "view"];
 		const FILL = ["screen", "form", "row", "values", "old_values", "view"];
 		const steps = raw.map((step, i) => {
-			if (!step || typeof step !== "object" || Array.isArray(step)) throw new ActRefusal(`Step ${i + 1} must be an object, like run_action's or fill_form's arguments.`, "malformed call");
+			if (!step || typeof step !== "object" || Array.isArray(step)) throw new ActRefusal(`Step ${i + 1} must be an object: an action (with row, values or text) or, without action, values for a row.`, "malformed call");
 			const s = step as Record<string, unknown>;
 			const run = s.action !== undefined;
 			const extra = Object.keys(s).filter((k) => !(run ? RUN : FILL).includes(k));
@@ -2938,7 +2938,7 @@ export class AgentCore {
 					const viewLine = r.view === "person"
 						? `The person's view${r.viewState.length ? `, currently showing ${r.viewState.join("; ")}. Rows outside it are not listed.` : " (nothing set beyond the defaults)."}`
 						: r.view === "acting"
-							? `Your acting copy (run_action and fill_form act here; the person's screens are separate): ${r.viewSummary || "as the screen starts (default search, filters and sort)"}.`
+							? `Your acting copy (changes act here; the person's screens are separate): ${r.viewSummary || "as the screen starts (default search, filters and sort)"}.`
 							: [`Your view: ${r.viewSummary || "as the screen starts (default search, filters and sort)"}.`, ...r.names].join("\n");
 					const header = [`# ${r.ref.pluginName} › ${r.ref.title} (plugin "${r.ref.plugin}", screen "${r.ref.screen}")`, [age, r.watched ? "a person has it open" : ""].filter(Boolean).join("; "), viewLine].filter(Boolean).join("\n");
 					const meta = { ...r.ref, rendered: r.rendered, renderedAt: r.at || null, renderedAtIso: iso(r.at), personViewing: r.watched, view: r.view, viewSummary: r.viewSummary, viewState: r.viewState, namesRead: r.names };
@@ -3060,6 +3060,26 @@ export class AgentCore {
 			{
 				...tool("read_history"),
 				run: async (session, params) => this.readHistory(session, params),
+			},
+			{
+				// One tool for every change: steps make it a batch, an action runs, values alone set fields.
+				...tool("change"),
+				run: async (session, params, hooks) => {
+					const one = ["screen", "action", "row", "rows", "values", "text", "old_values", "table", "dialog", "target", "form", "view"].filter((k) => params[k] !== undefined);
+					if (params.steps !== undefined) {
+						if (one.length) throw new AgentRefusal(`Pass steps, or one change (${one.join(", ")}), not both: put it in steps as one more step. Nothing was done.`);
+						return this.act(session, "run_batch", params, (audit) => this.runBatch(session, params, hooks, audit));
+					}
+					if (params.action !== undefined) {
+						const not = ["old_values", "form"].filter((k) => params[k] !== undefined);
+						if (not.length) throw new AgentRefusal(`${not.join(" and ")} ${not.length > 1 ? "go" : "goes"} with values and no action (setting a row's fields). Nothing was done.`);
+						return this.act(session, "run_action", params, (audit) => this.runAction(session, params, hooks, audit));
+					}
+					if (params.values === undefined) throw new AgentRefusal("A change is an action (with row, values or text), values with row to set a row's fields, or steps for several. Nothing was done.");
+					const not = ["rows", "text", "table", "dialog", "target"].filter((k) => params[k] !== undefined);
+					if (not.length) throw new AgentRefusal(`${not.join(", ")} ${not.length > 1 ? "go" : "goes"} with an action. Without action, values set the fields of row. Nothing was done.`);
+					return this.act(session, "fill_form", params, (audit) => this.fillForm(session, params, hooks, audit));
+				},
 			},
 			{
 				...tool("run_action"),
