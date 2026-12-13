@@ -123,6 +123,8 @@ type ViewState = {
 	// …search, filters, sort, controls, arrange
 	/** Table id → the section ids the person focuses on, in the order chosen (none: no focus). */
 	focus?: Record<string, string[]>;
+	/** Table id → the focus the person last had, which the picker starts from. Set by the SDK. */
+	lastFocus?: Record<string, string[]>;
 };
 
 type ViewDeclaration = {
@@ -153,6 +155,9 @@ definePlugin({
   and an older SDK look as today.
 - `cleanView` keeps `focus` for declared tables: at most 50 ids, each a string within the text
   limit, duplicates dropped. It can't check the ids against sections, which come from the render.
+- The SDK copies a table's focus to `lastFocus` whenever a `focus` event sets a non-empty one, so
+  the picker starts from the same sections on every device. It has no event of its own and
+  follows the same cleaning and limits as `focus`.
 - One focused table per surface. Entering on a second table clears the first.
 - No protocol version change: the field and the event are additive, an older SDK drops the
   unknown field from a saved view, and an older host never sends the event.
@@ -165,7 +170,7 @@ definePlugin({
 | Counts and badges | Unchanged: the badge and lines count as before | Nothing |
 | Chrome | Hides sidebar, tabs and toolbar, draws the focus bar | Nothing |
 | Ids that are gone | Leaves out a focused id the table doesn't have; with none left, the table says "These groups aren't in this view" and offers **Leave** | Keeps declaring a focused section while it is empty (it reads `view.focus`) |
-| Regrouping | Nothing | The SDK clears a table's focus when `arrange` changes: the ids mean something else |
+| Regrouping | Nothing | The SDK clears a table's focus and last focus when `arrange` changes: the ids mean something else |
 | Where new rows land | Nothing | May read `view.focus` to put a new row in a focused section |
 
 The host prunes, not the plugin, for three reasons: a plugin opts in with one line, leaving is
@@ -177,8 +182,7 @@ Saying where it went stays the plugin's, with the toast it already sends.
 
 ### State that stays in the renderer
 
-Per table, in `useUIState`, not in the view: the last focus (for the picker), the tray being
-built, collapsed groups inside the focus, and the sidebar state to restore. The first Escape's
+Per table, in `useUIState`, not in the view: the tray being built, collapsed groups inside the focus, and the sidebar state to restore. The first Escape's
 timer is plain component state.
 
 ### Agents
