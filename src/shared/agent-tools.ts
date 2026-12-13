@@ -236,7 +236,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 				rows: { type: "array", items: { type: "string" }, minItems: 1, maxItems: BULK_ROWS, description: "Several rows: the action runs on each." },
 				values: { type: "object", minProperties: 1, additionalProperties: FIELD_VALUE, description: 'With action: the fields of the dialog it opens, {"<field>": value}. Without: the row\'s fields to set. A date as YYYY-MM-DD, an option by its label, true or false for a switch, a tag as {"<tag>": "<value>"} (null removes it).' },
 				text: str("The text for an action that takes text."),
-				old_values: { ...OLD_VALUES, description: `Without action: ${OLD_VALUES.description}` },
+				old_values: { ...OLD_VALUES, description: 'Only when values change a row\'s tags (labels, relations): each tag you change → its value as the row\'s read shows it, null for none: {"Assignee": null}. Leave it out for other fields. If a tag no longer holds it, nothing is changed.' },
 				table: str("The table, when row ids repeat across tables."),
 				dialog: str("The open dialog the action is in, when it's offered in several places."),
 				target: str("One of the action's targets, when it has them."),
