@@ -35,6 +35,7 @@ import { History, MAINTENANCE_MS, historyRoute } from "./history";
 import { actorFilters } from "../shared/history";
 import { HistoryService, recordRestore } from "./history-service";
 import { EventRoutes } from "./event-routes";
+import { InViewRoutes } from "./in-view";
 import { PATHS } from "electrobun/main";
 import { PackageManager, type Installed } from "./packages";
 import { PluginManagerService } from "./plugin-manager-service";
@@ -318,13 +319,15 @@ const voice = new VoiceRoutes<View>(host, {
   send: (view, message) => views.has(view) && view.send.voice(message),
   broadcast: (message) => views.forEach((v) => v.send.voice(message)),
 });
-/** Who an event from this view comes from, for the host's records. */
+/** The plugin screen each view's main area shows (`in-view`): plugins hear the one used last. */
+const inView = new InViewRoutes<View>(host);
 /** Registers ToolBelt as the foreground application before a plugin's action hands focus to another app (`handoffActions`). */
 async function prepareHandoff(plugin: string, action: string) {
   if (!win || !host.list().find((p) => p.manifest.id === plugin)?.manifest.handoffActions?.includes(action)) return;
   await win.activate();
   prepareAppHandoff();
 }
+/** Who an event from this view comes from, for the host's records. */
 function actorOf(view: View): PersonActor {
   if (remoteViews.has(view)) {
     const device = remoteDevices.get(view);
@@ -395,6 +398,7 @@ function requestHandlers(view: () => View): RequestHandlers {
               "ToolBelt is preparing to update; plugin actions are temporarily deferred",
             );
           await prepareHandoff(plugin, name);
+          inView.used(view());
           eventViews.record(host.event(plugin, surface, name, payload, actorOf(view())), view());
           return true;
         },
@@ -405,7 +409,7 @@ function requestHandlers(view: () => View): RequestHandlers {
           eventViews.record(event, view());
           return { event };
         },
-        voiceStart: (params) => voice.start(view(), actorOf(view()), params),
+        voiceStart: (params) => (inView.used(view()), voice.start(view(), actorOf(view()), params)),
         openUrl: ({ url }) =>
           /^(https?:|mailto:)/i.test(url) && Utils.openExternal(url),
         restartPlugin: async ({ plugin }): Promise<true> => {
@@ -501,6 +505,7 @@ function makeRPC() {
         },
         hidePopover: () => hidePopover(false, true),
         viewHidden: ({ hidden }) => void (hidden ? hiddenViews.add(rpc) : hiddenViews.delete(rpc)),
+        inView: (payload) => inView.report(rpc, payload),
         closeWindow: () => win?.close(),
         // Double-clicking the title area: zoom like a native title bar.
         zoomWindow: () => {
@@ -525,6 +530,7 @@ function makeRPC() {
 function releaseView(rpc: View) {
   // A closed window or a dropped connection lets go of its microphone.
   voice.viewClosed(rpc);
+  inView.viewClosed(rpc);
   for (const key of opened.get(rpc) ?? []) {
     const [plugin, surface] = key.split("\n");
     host.setPanes(plugin, surface, PERSON, paneSource(rpc), null);
@@ -623,6 +629,9 @@ const remoteAccess = new RemoteAccess({
       else if (name === "voiceAudio" || name === "voicePlayed" || name === "voiceMute" || name === "voiceStop") {
         const entry = remoteClients.get(client.id);
         if (entry) voice.message(entry.view, name, payload);
+      } else if (name === "inView") {
+        const entry = remoteClients.get(client.id);
+        if (entry) inView.report(entry.view, payload);
       }
     },
   },

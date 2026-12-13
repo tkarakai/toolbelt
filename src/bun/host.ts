@@ -11,6 +11,7 @@ import {
   requireProtocol,
   splitLines,
   type HostMessage,
+  type InView,
   type Manifest,
   type Node,
   type PluginMessage,
@@ -507,6 +508,8 @@ export class PluginProcess {
       secrets?: PluginSecrets;
       /** A row's newest records, to fill `history` nodes (src/bun/history-node.ts); none without it. */
       records?: RowRecords;
+      /** The screen the person has open in the main window, for plugins that declare `in-view`. */
+      inView?: () => InView | null;
     },
     private readonly changed: () => void,
     private readonly listener: Listener,
@@ -700,6 +703,21 @@ export class PluginProcess {
       if (!of.size) this.paneSources.delete(key);
     }
     this.sendPanes(surface, instance);
+  }
+
+  /** What the running process was last told is in view (JSON); undefined: nothing yet. */
+  private inViewSent?: string;
+  /**
+   * Tells the running process which screen the person has open in the main window, when its
+   * manifest declares `in-view` and it changed since the process was last told.
+   */
+  sendInView() {
+    if (this.state !== "running" || (this.opts.mode ?? "active") !== "active" || !declares(this.manifest, "in-view")) return;
+    const view = this.opts.inView?.() ?? null;
+    const json = JSON.stringify(view);
+    if (this.inViewSent === json) return;
+    this.inViewSent = json;
+    this.send({ type: "in-view", view });
   }
 
   /** Tells the running process an instance's pane union, when it changed since it was last told. */
@@ -954,6 +972,9 @@ export class PluginProcess {
           this.send({ type: "open", surface, instance, view: this.viewOf(surface, instance) });
           this.sendPanes(surface, instance);
         }
+      // A new process hasn't been told anything yet.
+      this.inViewSent = undefined;
+      this.sendInView();
       this.changed();
       return;
     }
@@ -1834,6 +1855,24 @@ export class PluginHost {
     return [...this.plugins.values()].map((p) => p.info());
   }
 
+  private inView: InView | null = null;
+  /**
+   * The screen the person has open in the main window (null: none of a plugin's screens), as
+   * their screens report it (src/bun/in-view.ts). Plugins that declare `in-view` are told when it
+   * changes. A plugin or screen the host doesn't know counts as none.
+   */
+  setInView(view: { plugin: string; screen: string } | null) {
+    const manifest = view ? this.plugins.get(view.plugin)?.manifest : undefined;
+    const screen = manifest?.screens.find((s) => s.id === view?.screen);
+    this.inView = manifest && screen ? { plugin: manifest.id, name: manifest.name, screen: screen.id, title: screen.title } : null;
+    for (const p of this.plugins.values()) p.sendInView();
+  }
+
+  /** The screen in view, as plugins that declare `in-view` were told. */
+  inViewNow(): InView | null {
+    return this.inView;
+  }
+
   /** Counts a viewer of a surface instance: the person's by default, or an agent's with its view. */
   open(plugin: string, surface: string, instance: string = PERSON, view?: ViewState) {
     return this.get(plugin).open(surface, instance, view);
@@ -2081,6 +2120,7 @@ export class PluginHost {
             ? this.opts.secrets.forPlugin({ id: manifest.id, name: manifest.name, repo: (manifest as PackageManifest).repo })
             : undefined,
         records: (row) => this.opts.history?.rowRecords(manifest.id, row, HISTORY_PAGE) ?? { records: [], more: false },
+        inView: () => this.inView,
         verify: this.opts.registryRoot
           ? () => {
               const m = parsePackageManifest(manifest),

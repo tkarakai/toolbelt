@@ -1405,6 +1405,13 @@ export type ComposerVoice = {
 /** Why a voice session stopped on the host's side: the person ended it, or its device went away. */
 export type VoiceStopReason = "person" | "lost";
 
+/**
+ * The screen the person has open in ToolBelt's main window (capability `in-view`): the plugin and
+ * its screen, by manifest id, with the names people read. Floating windows are never it: they sit
+ * over it.
+ */
+export type InView = { plugin: string; name: string; screen: string; title: string };
+
 export type HostMessage =
 	| { type: "prepare"; requestId: string; reason: string }
 	| { type: "shutdown" }
@@ -1467,7 +1474,13 @@ export type HostMessage =
 	 */
 	| { type: "voice-mute"; session: string; on: boolean }
 	/** The session ended on the host's side; the microphone is closed. */
-	| { type: "voice-stop"; session: string; reason: VoiceStopReason };
+	| { type: "voice-stop"; session: string; reason: VoiceStopReason }
+	/**
+	 * Capability `in-view`, for plugins whose manifest declares it: the screen the person has open
+	 * in the main window (`InView`), or null when it shows none of a plugin's screens (Settings,
+	 * History, no window open). Sent once the plugin is ready and whenever it changes.
+	 */
+	| { type: "in-view"; view: InView | null };
 
 export type PluginMessage =
 	/** `declarations`: its views, actions, forms and history (`Declarations`). */

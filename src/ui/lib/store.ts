@@ -262,9 +262,23 @@ const openSurface = (plugin: string, surface: string) =>
     const k = key(plugin, surface);
     if (tree && watched.has(k)) set({ trees: { ...state.trees, [k]: tree } });
   });
+/** What this view last said its main area shows (`reportInView`); undefined: nothing yet. */
+let inViewSent: { plugin?: string; screen?: string } | undefined;
+/**
+ * Tells the main process which plugin screen this view's main area shows (null: none), for
+ * plugins that declare `in-view`. The main window and paired devices call it; the popover never does.
+ */
+export function reportInView(shown: { plugin: string; screen: string } | null) {
+  const next: { plugin?: string; screen?: string } = shown ?? {};
+  if (inViewSent && inViewSent.plugin === next.plugin && inViewSent.screen === next.screen) return;
+  inViewSent = next;
+  rpc.send.inView(next);
+}
 /** After a reconnect or a return to the foreground: fresh plugins and current trees. */
 function resync() {
   void rpc.request.plugins({}).then((plugins) => handlers.plugins(plugins)).catch(() => {});
+  // A new connection is a new view to the main process: say again what this one shows.
+  if (inViewSent) rpc.send.inView(inViewSent);
   // A reconnect while hidden leaves surfaces closed; showing the page opens them.
   if (document.visibilityState === "hidden") return;
   // The main process forgot this view's pane asks with its surfaces: say them again once open.

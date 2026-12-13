@@ -35,6 +35,7 @@ import {
   type FormDeclaration,
   type HistoryDeclaration,
   type HostMessage,
+  type InView,
   type Line,
   type PreviewMark,
   type PreviewSummary,
@@ -128,6 +129,7 @@ export type {
   ComposerVoice,
   VoiceState,
   VoiceStopReason,
+  InView,
   Line,
   LineAction,
   LineUrgency,
@@ -324,6 +326,15 @@ export type Context = {
   moveOn(row: string): boolean;
   /** Surfaces with at least one open instance: poll and watch only for these. */
   readonly open: ReadonlySet<string>;
+  /**
+   * The screen the person has open in ToolBelt's main window (capability `in-view`, declared in
+   * the manifest): its plugin and screen by manifest id, with the names people read. Null when
+   * the main window shows none of a plugin's screens (Settings, History, no window open), on
+   * hosts without the capability and for plugins that don't declare it. A floating window is
+   * never in view: it sits over what is. With several screens (the Mac's window, paired devices)
+   * it is the one used last. `onInView` says when it changes.
+   */
+  readonly inView: InView | null;
   /** The plugin's secrets in the Keychain (capability `secrets`). */
   readonly secrets: Secrets;
   /** Voice sessions (capability `ui.voice`): play audio, duck, flush, end. */
@@ -476,6 +487,11 @@ export type PluginDefinition = {
   };
   /** Called once after the host said hello. */
   start?: (ctx: Context) => void | Promise<void>;
+  /**
+   * The screen in view changed (capability `in-view`): `ctx.inView` already holds `inView`. Called
+   * as soon as the host says so, also while an event is being handled.
+   */
+  onInView?: (inView: InView | null, ctx: Context) => void;
   /** An instance of a surface opened (every instance; `ctx.open` already lists the surface). */
   onOpen?: (surface: string, ctx: Context, info: InstanceInfo) => void;
   /** An instance of a surface closed (`ctx.open` no longer lists the surface once its last one has). */
@@ -596,6 +612,7 @@ export function definePlugin(
   /** `${surface}\n${instance}` → the rows whose `lazyPane` drawers it asked for (`panes`). */
   const panes = new Map<string, Record<string, string[]>>();
   const capabilities = new Set<string>();
+  let inView: InView | null = null;
   const last = new Map<string, string>();
   let pending: Set<string> | "all" | null = null;
   let declarations: Declarations = { views: {}, actions: {}, forms: {} };
@@ -743,6 +760,9 @@ export function definePlugin(
       return true;
     },
     open,
+    get inView() {
+      return inView;
+    },
     secrets,
     recorded(change) {
       if (previewing.getStore()) return void quiet("recorded");
@@ -1072,6 +1092,17 @@ export function definePlugin(
       case "revert":
         await runRevert(msg);
         break;
+      case "in-view": {
+        const v = msg.view;
+        const next: InView | null =
+          v && typeof v === "object" && typeof v.plugin === "string" && typeof v.screen === "string"
+            ? { plugin: v.plugin, name: typeof v.name === "string" ? v.name : v.plugin, screen: v.screen, title: typeof v.title === "string" ? v.title : v.screen }
+            : null;
+        if (JSON.stringify(next) === JSON.stringify(inView)) break;
+        inView = next;
+        def.onInView?.(inView, ctx);
+        break;
+      }
       case "voice-start": {
         const { type: _t, ...start } = msg;
         await def.voice?.start?.(start, ctx);
@@ -1102,7 +1133,8 @@ export function definePlugin(
   const input = io.input ?? Bun.stdin.stream();
   (async () => {
     // Messages are handled one at a time, in order, except secret answers: an event handler (or
-    // start) waiting for a secret must get its answer while it's still running.
+    // start) waiting for a secret must get its answer while it's still running. What is in view
+    // (`in-view`) is taken at once too: a long event mustn't leave `ctx.inView` behind.
     let queue = Promise.resolve();
     // Voice messages keep their own order, apart from events (a slow event mustn't stall audio).
     let voiceQueue = Promise.resolve();
@@ -1123,6 +1155,7 @@ export function definePlugin(
         }
         const message = msg;
         if (message?.type === "secret") void handle(message);
+        else if (message?.type === "in-view") void handle(message).catch((e) => console.error("toolbelt sdk:", e));
         else if (typeof message?.type === "string" && message.type.startsWith("voice-"))
           voiceQueue = voiceQueue.then(() => handle(message)).catch((e) => console.error("toolbelt sdk:", e));
         else queue = queue.then(() => handle(message)).catch((e) => console.error("toolbelt sdk:", e));

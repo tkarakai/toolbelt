@@ -12,6 +12,7 @@ import { History, MAINTENANCE_MS, historyRoute } from "../src/bun/history";
 import { HistoryService, recordRestore } from "../src/bun/history-service";
 import { EventRoutes } from "../src/bun/event-routes";
 import { VoiceRoutes } from "../src/bun/voice-routes";
+import { InViewRoutes } from "../src/bun/in-view";
 import { PackageManager } from "../src/bun/packages";
 import { PluginManagerService } from "../src/bun/plugin-manager-service";
 import { pluginAsset } from "../src/bun/plugin-assets";
@@ -195,6 +196,8 @@ agentCommand = agents.command;
 const icons = new FileIcons(join(root, "cache/icons"));
 /** The browser tab that sent each recent plugin event. */
 const eventClients = new EventRoutes<RemoteClient>();
+/** The plugin screen each tab's main area shows (`in-view`), as in the app. */
+const inView = new InViewRoutes<RemoteClient>(host);
 /** Voice sessions (`ui.voice`) and the tab holding each, as the app routes them. */
 const voice = new VoiceRoutes<RemoteClient>(host, {
   send: (client, message) => client.send("voice", message),
@@ -499,6 +502,7 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
   },
   event: (p, client) => {
     // The preview's own tabs are the Mac's window; paired connections are devices (src/bun/preview-actor.ts).
+    inView.used(client);
     eventClients.record(host.event(p.plugin, p.surface, p.name, p.payload, previewActor(client)), client);
     return true;
   },
@@ -507,7 +511,7 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
     eventClients.record(event, client);
     return { event };
   },
-  voiceStart: (p, client) => voice.start(client, actorOf(client), p),
+  voiceStart: (p, client) => (inView.used(client), voice.start(client, actorOf(client), p)),
   restartPlugin: async (p) => (await host.restart(p.plugin), true),
   settings: () => ({
     ...settings,
@@ -602,9 +606,11 @@ const server = startRemoteServer({
   message: (client, name, payload) => {
     if (name === "selectionChanged") broadcast("selectionChanged", payload);
     else if (name === "voiceAudio" || name === "voicePlayed" || name === "voiceStop") voice.message(client, name, payload);
+    else if (name === "inView") inView.report(client, payload);
   },
   closed: (client) => {
     voice.viewClosed(client);
+    inView.viewClosed(client);
     for (const k of client.opened) {
       const [plugin, surface] = k.split("\n") as [string, string];
       host.setPanes(plugin, surface, PERSON, `view:${client.id}`, null);
