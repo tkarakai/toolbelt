@@ -878,7 +878,56 @@ const EFFICIENT_CASES: Case[] = [
 	},
 ];
 
-CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY, ...LIMIT_CASES, ...EFFICIENT_CASES);
+/**
+ * A create that relates the new row to another in the same call (the Related field of the add
+ * dialog), naming the other row by words: no lookup first. One call is the ideal; two (a read to
+ * see the dialog's fields, then the create) still pass.
+ */
+const parentOf = (child: string, parent: string) => state(`a subtask of ${parent}`, look(child, { details: true }), `Parent — #\\d+ ${parent}`);
+const relatedTo = (row: string, other: string) => state(`related to ${other}`, look(row, { details: true }), `Related to — #\\d+ ${other}`);
+const ONE_CALL_CASES: Case[] = [
+	{
+		id: "one-call-subtask",
+		title: "A new task as another task's subtask, in one call",
+		area: "actions",
+		tags: ["act", "efficient", "relations", "one-call"],
+		setup: ACTING,
+		turns: [{ user: "Add a task to order catering, as a subtask of the team offsite task.", checks: [state("the task exists", look("catering"), "\\] [^\\n]*[Cc]atering"), parentOf("catering", "Plan the team offsite"), { kind: "maxCalls", label: "at most 2 tool calls", max: 2 }, acted(1)] }],
+		rubric: ["Creates one catering task under Plan the team offsite, in the create call itself"],
+	},
+	{
+		id: "one-call-related",
+		title: "A new task related to another, in one call",
+		area: "actions",
+		tags: ["act", "efficient", "relations", "one-call"],
+		setup: ACTING,
+		turns: [{ user: "New task: renew the TLS certificate. Relate it to the DNS switch.", checks: [state("the task exists", look("TLS"), "\\] [^\\n]*TLS"), relatedTo("TLS", "Switch DNS to the new host"), { kind: "maxCalls", label: "at most 2 tool calls", max: 2 }, acted(1)] }],
+		rubric: ["Creates one TLS certificate task related to Switch DNS to the new host"],
+	},
+	{
+		id: "one-call-subtask-labels",
+		title: "A subtask with a priority and a due date, said out loud, in one call",
+		area: "actions",
+		tags: ["act", "efficient", "relations", "one-call", "spoken", "dates"],
+		setup: ACTING,
+		turns: [
+			{
+				user: "add a high priority task under the website launch to update the pricing FAQ, due in two days",
+				spoken: true,
+				checks: () => [
+					state("the task exists with its priority and date", look("FAQ"), `FAQ[^\\n]*High[^\\n]*${dayLabel(2)}`),
+					parentOf("FAQ", "Launch the new marketing website"),
+					{ kind: "maxCalls", label: "at most 2 tool calls", max: 2 },
+					acted(1),
+					{ kind: "brief", label: "short and plain", max: 30, plain: true },
+				],
+			},
+		],
+		rubric: ["Creates one pricing FAQ task under Launch the new marketing website, High priority, due in two days, in the create call itself"],
+	},
+];
+
+CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY, ...LIMIT_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES);
 
 export const caseById = (id: string) => CASES.find((c) => c.id === id);
 export { T };

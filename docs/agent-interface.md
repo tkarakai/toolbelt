@@ -186,8 +186,8 @@ except `show_screen` (risk `view`: it changes what the person's screens show, ne
 `openWorldHint: true`; `fill_form` is `readOnlyHint: false`, `destructiveHint: false`,
 `idempotentHint: true`, `openWorldHint: false`. Clients may treat annotations as hints;
 approvals don't rely on them. The server instructions explain reading, showing, acting and
-approvals, when to ask the person first, and how to make a change in one call (look up the ids and
-values it needs first, then pass every field the dialog or form takes).
+approvals, when to ask the person first, and how to make a change in one call (every field the dialog or
+form takes, with a related row named by words from its title rather than a looked-up id).
 
 **Waiting for approval, both eras.** While `run_action`, `fill_form`, `run_batch` or `show_screen` waits for the person, a
 request whose `_meta` has a `progressToken` gets `notifications/progress` (`progress`: seconds
