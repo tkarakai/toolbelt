@@ -1,8 +1,8 @@
-// The History screen (docs/architecture.md, "History"), in the Mac's main window, with its two tabs
+// The History screen (docs/architecture.md, "History"), in the main window and on paired devices, with its two tabs
 // in a second sidebar: Changes (the change journal newest first, searchable and filtered by plugin,
 // who, result, kind and time, and breaks the journal's start check found) and Restore (each
 // plugin's snapshots with Restore…). Settings → Plugins has each plugin's history size,
-// Delete history… and the size cap (`HistorySettings`). Paired devices get history later.
+// Delete history… and the size cap (`HistorySettings`).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AlertTriangle, ChevronRight, History as HistoryIcon, Loader2, RotateCcw, Search, Trash2, X } from "lucide-react";

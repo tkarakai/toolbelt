@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.21.0 — 2026-12-13
+- Actions are declared revertible with `revertible: true`. The older `revert: true` still works but is deprecated; giving both with different values is refused. The SDK sends a revertible action with both keys, so ToolBelt versions that read only `revert` keep offering Revert, and ToolBelt reads either. `fakeHost(plugin).revertible(action)` accepts both spellings.
+
 ## 0.20.0 — 2026-12-12
 - Approval summaries: `PreviewSummary.item` names one subject ("task", for "The new task"), `SummaryChip.muted` and `SummaryRow.muted` mark a fact that says there is none, and a details row may carry `chips` drawn in place of its `value`. `SummaryRow` is exported. ToolBelt 0.28.0 or newer draws them; older hosts ignore them and show `value`.
 

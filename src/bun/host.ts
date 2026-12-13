@@ -28,6 +28,7 @@ import {
   type ViewState,
   type VoiceStopReason,
   type Line,
+  isRevertible,
 } from "../shared/protocol";
 import {
   LIMITS,
@@ -49,7 +50,7 @@ import type { AgentMode } from "../shared/agents";
 import type { ChangeJournal } from "./journal";
 import type { History } from "./history";
 import type { HistoryActorFilter, RowHistoryPage } from "../shared/history";
-import { fillHistory, hasHistory, historyNodes, HISTORY_PAGE, withoutRevert, nodeRecord, type RowRecords } from "./history-node";
+import { fillHistory, hasHistory, historyNodes, HISTORY_PAGE, nodeRecord, type RowRecords } from "./history-node";
 import { checkEvent, isRefused, offerings, screenNames, undeclared, type ScreenNames } from "../shared/actions";
 import { humanize } from "../shared/humanize";
 import { FIELD_EXPECT, sameFieldValue, type FieldExpect } from "../shared/expect";
@@ -173,7 +174,7 @@ export type EventSettled = {
    * (`checkRecords`), without records for secret fields. Absent when it reported none.
    */
   records?: RecordChange[];
-  /** The action was declared `revert: true` when it settled: its records that carry `revert` can be reverted. */
+  /** The action was declared `revertible: true` when it settled: its records that carry `revert` can be reverted. */
   revertible?: boolean;
   /** A field event of a `write` form: the field and its value before and after, for the host's own record. */
   field?: FieldChange;
@@ -1267,7 +1268,7 @@ export class PluginProcess {
       ...rest,
       ...(event.change ? { change: event.change } : {}),
       ...(records?.length ? { records } : {}),
-      ...(declared?.revert === true ? { revertible: true } : {}),
+      ...(isRevertible(declared) ? { revertible: true } : {}),
       ...(event.field ? { field: event.field } : {}),
     };
     // A revert's waiter first: it reads the outcome before listeners see an event that changed nothing they journal.
@@ -1538,14 +1539,14 @@ export class PluginProcess {
   }
 
   /**
-   * Asks the plugin to put back one record of an action declared `revert: true` (`revert`,
+   * Asks the plugin to put back one record of an action declared `revertible: true` (`revert`,
    * answered by a `result`). Resolves once it settles: `ok` (put back, with its records),
    * `not-handled` (refused, `error` says why), `error` or `no-answer`. Never journaled itself.
    */
   revert(record: RevertRecord, actor: PersonActor): Promise<EventSettled> | { refused: string } {
     if (this.state !== "running") return { refused: `the plugin is ${this.state}` };
     const declared = Object.hasOwn(this.declaredActions, record.name) ? this.declaredActions[record.name] : undefined;
-    if (declared?.revert !== true) return { refused: `${JSON.stringify(record.name)} isn't declared revertible` };
+    if (!isRevertible(declared)) return { refused: `${JSON.stringify(record.name)} isn't declared revertible` };
     const id = crypto.randomUUID();
     return new Promise<EventSettled>((done) => {
       const sent: SentEvent = { surface: record.surface, name: record.name, actor, sentAt: Date.now(), done, settled: false, navigated: false };
@@ -1874,17 +1875,16 @@ export class PluginHost {
 
   /**
    * Older records of a row whose `history` node the person's tree of `surface` shows ("Show more"):
-   * `HISTORY_PAGE` records before record `before`, newest first, masked, without `revertible` for a
-   * paired device. `actors` (the timeline's Who filter) keeps only the records of those who match
+   * `HISTORY_PAGE` records before record `before`, newest first, masked. `actors` (the timeline's Who filter) keeps only the records of those who match
    * any of them. `actors` in the answer: everyone who made any of the row's records, for the filter's
    * choices. Refused for a row the screen shows no `history` node for.
    */
-  rowHistory(plugin: string, surface: string, row: string, before: number | undefined, device: boolean, actors?: readonly HistoryActorFilter[]): RowHistoryPage {
+  rowHistory(plugin: string, surface: string, row: string, before: number | undefined, actors?: readonly HistoryActorFilter[]): RowHistoryPage {
     const tree = this.plugins.get(plugin)?.trees.get(surface);
     if (!tree || !historyNodes(tree).some((n) => n.row === row)) throw new Error(`${plugin} shows no history for row ${JSON.stringify(row)} on ${surface}`);
     const page = this.opts.history?.rowRecords(plugin, row, HISTORY_PAGE, before, actors) ?? { records: [], more: false };
     const records = page.records.map(nodeRecord);
-    return { records: device ? withoutRevert(records) : records, more: page.more, actors: this.opts.history?.rowActors(plugin, row) ?? [] };
+    return { records, more: page.more, actors: this.opts.history?.rowActors(plugin, row) ?? [] };
   }
 
   /**
