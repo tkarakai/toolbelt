@@ -246,7 +246,7 @@ export type HistoryNodeActor = { kind: "person"; via: "window" | "popover" | "re
 /**
  * A record in a filled `history` node (host-filled; a plugin never sends these): its id and journal
  * entry (`seq`), when and by whom, the field and display text (`••••••` when `sensitive`).
- * `revertible`: this screen may revert it (the Mac's screens only).
+ * `revertible`: the person may revert it, from any of their screens.
  */
 export type HistoryNodeRecord = {
 	id: number;
@@ -1315,7 +1315,7 @@ export type Node =
 	 * Capability `ui.history`: a row's per-record history (docs/plugins.md, "The history element"),
 	 * meant for a row's details (`pane`). The host fills it before the tree goes anywhere: a
 	 * read-only timeline of the row's records, newest first, 20 at a time, each with when, who, the
-	 * field and `from → to` (sensitive values masked); on the Mac, revertible records get a Revert
+	 * field and `from → to` (sensitive values masked); revertible records get a Revert
 	 * button (a host action, not a plugin event). `row`: the row's id, as records name it; `empty`:
 	 * what it says when the row has no records. Older hosts don't offer `ui.history`: check
 	 * `ctx.capabilities.has("ui.history")` and leave the node out there.

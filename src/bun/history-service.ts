@@ -4,7 +4,7 @@
 // records and reverting them. Restoring runs through the package manager's transaction
 // (`PackageManager.restoreData`) inside the plugin's history queue. Reverting a form field's record
 // sets the field back in an instance of the host's own; reverting an action's asks the plugin
-// (`revert`). Only the person on the Mac reverts.
+// (`revert`). Only the person reverts, on the Mac or a paired device; agents read history only.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { History } from "./history";
@@ -353,7 +353,7 @@ export class HistoryService {
 
 	/**
 	 * Reverts a journal entry's records (all of them, as a whole, or only `record`), by the person on
-	 * the Mac: agents and paired devices are refused. Each revertible record is put back, newest
+	 * the Mac or a paired device: agents are refused. Each revertible record is put back, newest
 	 * first: a form field's in an instance of the host's own, set to the value it had, unless it
 	 * changed since; an action's by the plugin (`revert`). When anything was sent, the revert is
 	 * journaled (`toolbelt:revert`, naming the entry and the records tried) with the records it made,
@@ -361,8 +361,7 @@ export class HistoryService {
 	 */
 	async revert(plugin: string, seq: number, actor: Actor = WINDOW, only?: number): Promise<RevertResult> {
 		if (actor.kind !== "person") throw new RevertRefusal("Only the person reverts changes: agents can read history but not revert it.");
-		if (actor.via === "remote") throw new RevertRefusal("Reverting is on the Mac: paired devices can't revert changes yet.");
-		const host = this.o.host;
+				const host = this.o.host;
 		if (!host) throw new RevertRefusal("Reverting isn't available here.");
 		const previous = this.reverting.get(plugin) ?? Promise.resolve();
 		const work = previous.then(
@@ -516,7 +515,7 @@ export class HistoryService {
 		this.o.changed?.();
 	}
 
-	/** The `history` request of the web view (the Mac's window; paired devices are refused by the caller). */
+	/** The `history` request of a person's screen (the Mac's window or a paired device; `actor` says which). */
 	async handle(req: HistoryRequest, actor?: RestoreActor): Promise<HistoryResponse> {
 		const named = (plugin: unknown) => {
 			if (typeof plugin !== "string" || !/^[a-z0-9][\w.-]*$/i.test(plugin)) throw new Error("plugin required");

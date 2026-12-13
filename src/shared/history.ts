@@ -183,7 +183,7 @@ export type HistoryRequest =
 	| { kind: "delete"; plugin: string }
 	/** A row's records (`row`), a journal entry's (`seq`), or the plugin's newest; newest first, paged by record id. */
 	| { kind: "records"; plugin: string; row?: string; seq?: number; before?: number; limit?: number }
-	/** Reverts a journal entry's records, or only `record` (by the person on the Mac). */
+	/** Reverts a journal entry's records, or only `record` (by the person, on the Mac or a paired device). */
 	| { kind: "revert"; plugin: string; seq: number; record?: number }
 	| { kind: "cap"; bytes: number };
 

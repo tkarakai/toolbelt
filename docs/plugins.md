@@ -910,8 +910,8 @@ definePlugin({
   which the person sees as such.
 - A change with several records (a bulk snooze of five tasks) is reverted as a whole: ToolBelt
   sends each record in turn and reports the ones that didn't go back.
-- Only the person on the Mac reverts in this version, from a row's history (below) or the History
-  screen; agents and paired devices can't. Agents read history (`read_history`).
+- Only the person reverts, on the Mac or a paired device, from a row's history (below) or the
+  History screen; agents can't. Agents read history (`read_history`).
 - **Protocol.** The host sends `{ type: "revert", id, record, origin: "person" }` and the SDK
   answers with a `result` for that `id`: handled with `records`, not handled with the refusal in
   `error`, or handled with `error` when it failed. Toasts and records sent while `onRevert` runs
@@ -957,9 +957,9 @@ read-only timeline of the row's records, newest first under day headings, 20 at 
 and counted in a legend above), the field, the new value and when, with sensitive values masked. A
 change's line opens to its old value above the new one. When more than one of them changed the
 row, the legend is a filter: picking actors shows only their changes. A revert's records are marked as a revert, and a change put back since says
-"Reverted" and can't be reverted again. On the Mac, each revertible record has **Revert** in its opened line, a ToolBelt action that never
+"Reverted" and can't be reverted again. Each revertible record has **Revert** in its opened line, a ToolBelt action that never
 reaches your `onEvent`: it asks the person, then reverts the record as in "Records and revert" and
-shows the outcome, or your refusal's message. Paired devices show the timeline without Revert. The
+shows the outcome, or your refusal's message, on the Mac and on paired devices alike. The
 timeline updates when records change (a field edit appears once its 10 s journal window closes). The
 node renders anywhere, but belongs in a row's details. ToolBelt replaces whatever else the node
 carries with the records, so a plugin can't show records of its own through it. Agents read the

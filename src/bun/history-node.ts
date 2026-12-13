@@ -2,8 +2,7 @@
 // `{ type: "history", row }` in a row's details and the host fills it with that row's records
 // before the tree goes anywhere (the window, the popover, paired devices, agents). Filling keeps
 // only the plugin's own keys and replaces `records` and `more` every time, so a plugin can't
-// supply records of its own. Records are read masked (sensitive values are stored masked), and
-// `revertible` is kept only for the Mac's screens: `forDevice` takes it out for paired devices.
+// supply records of its own. Records are read masked (sensitive values are stored masked).
 import type { FilledHistory, HistoryNodeActor, HistoryNodeRecord, Node } from "../shared/protocol";
 import type { Actor } from "./host";
 import type { HistoryRecord } from "./history-records";
@@ -16,8 +15,6 @@ export type RowRecords = (row: string) => { records: HistoryRecord[]; more: bool
 
 /** Trees `fillHistory` filled (they hold at least one `history` node). */
 const filled = new WeakSet<object>();
-/** Each filled tree's copy for paired devices, made once. */
-const forDevices = new WeakMap<object, Node>();
 
 /** Who made a record, without the agent's session and mode. */
 export function nodeActor(actor: Actor): HistoryNodeActor {
@@ -109,30 +106,4 @@ export function historyNodes(tree: unknown): Extract<Node, { type: "history" }>[
 	};
 	walk(tree);
 	return out;
-}
-
-/** Records without `revertible`: what a paired device's screen gets (it can't revert). */
-export const withoutRevert = (records: HistoryNodeRecord[]) => records.map(({ revertible: _, ...r }) => r);
-
-/**
- * The tree as a paired device gets it: filled `history` nodes without `revertible`, so no Revert
- * buttons (reverting is on the Mac; the history service refuses it from devices anyway). The same
- * tree when it has no `history` node.
- */
-export function forDevice<T>(tree: T): T {
-	if (!hasHistory(tree)) return tree;
-	const kept = forDevices.get(tree as object);
-	if (kept) return kept as T;
-	const walk = (v: unknown): unknown => {
-		if (Array.isArray(v)) return v.map(walk);
-		if (!v || typeof v !== "object") return v;
-		const o = v as Record<string, unknown>;
-		if (o.type === "history" && Array.isArray(o.records)) return { ...o, records: withoutRevert(o.records as HistoryNodeRecord[]) };
-		const out: Record<string, unknown> = {};
-		for (const key in o) out[key] = o[key] && typeof o[key] === "object" ? walk(o[key]) : o[key];
-		return out;
-	};
-	const copy = walk(tree) as Node;
-	forDevices.set(tree as object, copy);
-	return copy as T;
 }
