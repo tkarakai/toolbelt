@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The bundled SDK Explorer is 0.12.0 (was 0.8.0). It adds a Lines tab that sends sample lines to the menu bar popover (its quick view is gone), shows the long-list features (drawers sent only when needed, Show 4 older, shared-list relation fields), refuses an agent's field change when the field changed since the agent read it, and declares its revertible actions `revertible: true`. New profiles get it; existing ones update it from its releases.
 
 ## 0.30.0 — 2026-12-13
 - Agents connected to ToolBelt, the Assistant included, are told to set everything in the call that creates or changes an item (labels, dates, relations, a description), such as a new task made as another task's subtask in one step, and to name the related task by words from its title instead of looking up its number first.
