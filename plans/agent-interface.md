@@ -1,7 +1,8 @@
 # Agent interface: proposal and feasibility
 
-Status: **proposal**, not implemented. Nothing in this document describes current behavior
-except where it says "today". Analysis date: 2026-11-24. Revised 2026-11-25: backward
+Status: **proposal**, mostly implemented; where things stand is in 5.3 and 5.5, and current
+behavior is in [docs/agent-interface.md](../docs/agent-interface.md). Elsewhere nothing in this
+document describes current behavior except where it says "today". Analysis date: 2026-11-24. Revised 2026-11-25: backward
 compatibility dropped, view state and instances moved first, and agents may change the
 person's view under a timed grant (R6, R14, Part 5).
 
@@ -613,18 +614,18 @@ upgrade.
 | 2 | Read-only agent API in the host (done) | Phase 1a (step 1, read side) | R2, R8, R9, R10, R12 | — |
 | 3 | MCP server and stdio shim, read-only (done) | Step 2 | — | 2 |
 | 4 | `toolbelt` CLI and skill file, read-only (done) | Step 3 | — | 3 |
-| 5 | Protocol v2 specification for waves A and B | — | R2–R8, R14 | 4 |
-| 6 | Wave A in host, SDK and SDK Explorer | Phase A | R4 (view control), R6, R8, R9, R10, R12, R14 | 5 |
-| 7 | Wave A plugin upgrades (OnTrack, Upkeep, Processes) | Phase A | R11 | 6 |
-| 8 | Floating plugins in host and SDK (a window over the main screen; phone sheet), `TOOLBELT_AGENT_COMMAND` and `toolbelt mcp --client` | Step 4, host side | — | 7 |
-| 9 | Agent plugin 0.1: in-app chat as an ACP client, read-and-show only (reads screens, `show_screen` under a view grant) | Step 4 | — | 8, its SDK release |
-| 10 | Wave B1, specified in [agent-actions.md](agent-actions.md): B1.0 dual-era MCP server (2026-07-28 and legacy), B1.1 action resolver, B1.2 protocol 3, B1.3 agents act (`run_action`, `fill_form`, approvals, write grants), B1.4 plugin upgrades. Typed `params` and plugin management are not in it | Phase B1 (step 1, action side) | R1–R5, R9–R12 | 9 |
-| 11 | History wave, specified in [history.md](history.md): snapshots of plugin data after changes in a store of deduplicated pieces, with restore (host, every plugin); per-record history with revert, a host-filled history element and `read_history` (SDK, plugin by plugin, OnTrack first); the History screen and the journal's monthly files | — | — | 10 |
-| 12 | Revisit the approval rules: changes that history can undo ask less | — | R3, R4 | 11 |
-| 12a | Approval previews and per-field agent access, specified in [approval-previews.md](approval-previews.md): plugins describe what a change will do (light Markdown) and mark what it touches in View details; the host marks form fills; single form fields can be closed to agents | — | R3, R4 | 10 |
-| 13 | Autonomous sessions under standing grants, built on MCP 2026-07-28: pending approvals as Tasks-extension tasks, changes through `subscriptions/listen`, triggers through the Events extension, with plain-result fallbacks for clients without them | Phase B2 | R13 | 10 |
-| 14 | Remaining plugin-declared tools, per plugin | Rest of step 5 | R7 | 10 |
-| 15 | ToolBelt-hosted autonomous agents (scheduled ACP sessions under standing grants, on the same MCP 2026-07-28 features as item 13) | New step 6, optional | R13 | 9, 13 |
+| 5 | Protocol v2 specification for waves A and B (done: docs/agent-interface.md and docs/plugins.md) | — | R2–R8, R14 | 4 |
+| 6 | Wave A in host, SDK and SDK Explorer (done) | Phase A | R4 (view control), R6, R8, R9, R10, R12, R14 | 5 |
+| 7 | Wave A plugin upgrades (OnTrack, Upkeep, Processes) (done) | Phase A | R11 | 6 |
+| 8 | Floating plugins in host and SDK (a window over the main screen; phone sheet), `TOOLBELT_AGENT_COMMAND` and `toolbelt mcp --client` (done) | Step 4, host side | — | 7 |
+| 9 | Agent plugin 0.1: in-app chat as an ACP client, read-and-show only (reads screens, `show_screen` under a view grant) (done; the plugin has since gained acting, a Direct agent on a local model and experimental voice) | Step 4 | — | 8, its SDK release |
+| 10 | (Done.) Wave B1, specified in [agent-actions.md](agent-actions.md): B1.0 dual-era MCP server (2026-07-28 and legacy), B1.1 action resolver, B1.2 protocol 3, B1.3 agents act (`run_action`, `fill_form`, approvals, write grants), B1.4 plugin upgrades. Typed `params` and plugin management are not in it | Phase B1 (step 1, action side) | R1–R5, R9–R12 | 9 |
+| 11 | (Done.) History wave, specified in [history.md](history.md): snapshots of plugin data after changes in a store of deduplicated pieces, with restore (host, every plugin); per-record history with revert, a host-filled history element and `read_history` (SDK, plugin by plugin, OnTrack first); the History screen and the journal's monthly files | — | — | 10 |
+| 12 | ~~Revisit the approval rules: changes that history can undo ask less~~ Dropped 2026-12-13 (5.4) | — | R3, R4 | 11 |
+| 12a | (Done.) Approval previews and per-field agent access, specified in [approval-previews.md](approval-previews.md): plugins describe what a change will do (light Markdown) and mark what it touches in View details; the host marks form fills; single form fields can be closed to agents | — | R3, R4 | 10 |
+| 13 | **Deferred until further notice (2026-12-13).** Autonomous sessions under standing grants, built on MCP 2026-07-28: pending approvals as Tasks-extension tasks, changes through `subscriptions/listen`, triggers through the Events extension, with plain-result fallbacks for clients without them | Phase B2 | R13 | 10 |
+| 14 | ~~Remaining plugin-declared tools, per plugin~~ Replaced 2026-12-13 by interaction maps, proposed in [interaction-map.md](interaction-map.md): plugins declare their surfaces, ToolBelt generates a map agents read once (`read_map`) | Rest of step 5 | R7 | 10 |
+| 15 | **Deferred until further notice (2026-12-13), with 13.** ToolBelt-hosted autonomous agents (scheduled ACP sessions under standing grants, on the same MCP 2026-07-28 features as item 13) | New step 6, optional | R13 | 9, 13 |
 
 ## 5.4 Decisions
 
@@ -684,6 +685,17 @@ upgrade.
   tooling edits it ([agent-actions.md](agent-actions.md#change-journal)). History and
   reversibility follow as their own wave (roadmap 11), to be specified then. After it, the
   approval rules are revisited so that reversible changes ask less (roadmap 12).
+- **Approval rules settled, autonomy deferred (decided 2026-12-13).** Roadmap 12 is dropped:
+  batches (`run_batch`, one question for up to 20 changes), the change approval dialog with the
+  plugin's summary, and write grants of at most a day already keep approvals few, and changes
+  that can be reverted keep asking like any other write. Voice approval and an "Allow for this
+  request" grant ([#276](https://github.com/tkarakai/toolbelt/pull/276)) stay planned on their
+  own. Paired devices revert and restore like the Mac (ToolBelt #306), and actions are declared
+  `revertible: true` (`revert: true` deprecated; SDK #308). Autonomous sessions (13) and
+  ToolBelt-hosted autonomous agents (15) are deferred until further notice. Plugin-declared tools
+  (14) are replaced by interaction maps ([interaction-map.md](interaction-map.md)), since one-call
+  dialogs and rows named by words already cover most of what typed tools were for. Plugin
+  development mode stays on the Mac.
 - **Decided for wave A (2026-11-25):** `show_screen` with any device not showing ToolBelt tells
   the agent so it asks the person; grants are per agent; durations end (default today, at most
   30 days); the host saves the person's view; `agent.access` is required, so Settings → Agents
@@ -728,6 +740,19 @@ ToolBelt 0.10.0 and 0.11.0, SDK 0.7.0 and 0.8.0, with OnTrack, Upkeep and SDK Ex
 for agents and Processes and Agent kept from them. Sandbox mode for testing plugins on fakes
 followed in main, unreleased. The History wave (roadmap 11) is specified in
 [history.md](history.md).
+
+Since then (ToolBelt 0.12.0–0.29.1, SDK 0.9.0–0.20.0; described in
+[docs/agent-interface.md](../docs/agent-interface.md) and [docs/plugins.md](../docs/plugins.md)):
+
+- **History (roadmap 11)** shipped in ToolBelt 0.12.0–0.14.0 (2026-12-01): snapshots and restore
+  for every plugin, then per-record history with revert, the `history` node, `read_history` and
+  the History screen. OnTrack, Upkeep, SDK Explorer and later OnDisk record their changes.
+- **Acting in fewer calls:** dialogs filled and submitted in one `run_action` (`values`), rows named
+  by their number or words from their title, a read listing a toolbar dialog's fields, one row read
+  with its actions, and `old_values` refusing a change made from a stale value.
+- **Approvals:** `run_batch` with one question for all its steps, a change approval dialog led by the
+  plugin's structured summary (`agent.preview-summary`), and a grant menu of Once, This session,
+  1 hour and Today.
 
 Built differently from the plan:
 
