@@ -17,7 +17,7 @@ import { checkEvent, isRefused } from "../../shared/actions";
 import { LIMITS } from "../../shared/package";
 import type { FieldExpect } from "../../shared/expect";
 import { mapRules, screenMap } from "./map";
-import { changes, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, keepDetails, openDialog, placeMarks, rowIds as rowIdSet, rowTitles, targetFinder, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
+import { bareWord, changes, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, keepDetails, openDialog, placeMarks, rowIds as rowIdSet, rowTitles, targetFinder, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	atLeast,
 	BATCH_STEPS,
@@ -362,6 +362,10 @@ export function suggest(wanted: string, candidates: { id: string; title?: string
 		})
 		.map((c) => c.id);
 }
+/** Words too common to say which row a name means. */
+const SMALL_WORDS = new Set(["the", "and", "for", "with", "that", "this", "one", "from", "about", "task", "item", "row"]);
+/** How many rows a "no such row" refusal lists as the closest by their words, at most. */
+const NEAR_ROWS = 5;
 const UNAVAILABLE = (id: string, close: string[] = [], available: { id: string; name: string }[] = []) =>
 	new AgentRefusal(
 		`No plugin "${id}" is available to agents.${close.length ? ` Did you mean ${close.map((c) => `"${c}"`).join(" or ")}?` : ""} ${
@@ -1115,7 +1119,8 @@ export class AgentCore {
 		if (/^#/.test(wanted.trim()) && present.has(wanted.trim().slice(1))) return { id: wanted.trim().slice(1), candidates: [] };
 		if (!w) return { candidates: [] };
 		// "#6" and "6" are how people and screens write a row's number; ids are matched exactly above.
-		const words = w.split(/\s+/).filter(Boolean);
+		// Words as people say them: "Daniel's" fits a title that has "Daniel".
+		const words = w.split(/\s+/).map(bareWord).filter(Boolean);
 		for (const fits of [(t: string) => t === w, (t: string) => t.startsWith(w), (t: string) => t.includes(w), (t: string) => words.every((x) => t.includes(x))]) {
 			const found = rows.filter((r) => fits(r.title.trim().toLowerCase()));
 			if (found.length === 1) return { id: found[0].id, note: `row {id: ${found[0].id}} "${oneLine(found[0].title).slice(0, 80)}" for "${wanted}"`, candidates: [] };
@@ -1139,7 +1144,13 @@ export class AgentCore {
 		if (candidates.length)
 			return new ActRefusal(`"${wanted}" fits ${candidates.length >= 8 ? "8 or more" : candidates.length} rows of ${p.name} › ${screen.title}: ${candidates.map((c) => `"${oneLine(c.title).slice(0, 80)}" {id: ${c.id}}`).join(", ")}. Pass the id of the one meant (ask the person if you can't tell). ${nothing}`, "ambiguous row");
 		const close = suggest(wanted, rowIds(tree).map((r) => ({ id: r })));
-		return new ActRefusal(`${p.name} › ${screen.title} has no row "${wanted}", by id or by title, even with its search and filters cleared.${close.length ? ` Did you mean ${close.slice(0, 3).map((c) => `"${c}"`).join(" or ")}?` : ""} read_screen with view {"search": "…"} finds rows by other words. ${nothing}`, "no such row");
+		// The rows with the most of its words ("budget task": the rows that say "budget"), so no read is needed to ask which.
+		const words = [...new Set(wanted.toLowerCase().split(/\s+/).map(bareWord))].filter((x) => x.length > 2 && !SMALL_WORDS.has(x));
+		const scored = rowTitles(tree).map((r) => ({ r, n: words.filter((x) => r.title.toLowerCase().includes(x)).length })).filter((x) => x.n > 0);
+		const most = Math.max(0, ...scored.map((x) => x.n));
+		const near = scored.filter((x) => x.n === most).map((x) => x.r);
+		const some = near.length && near.length <= NEAR_ROWS ? ` Rows with some of those words: ${near.map((c) => `"${oneLine(c.title).slice(0, 80)}" {id: ${c.id}}`).join(", ")}. If one of them is meant, pass its id (ask the person if you can't tell).` : "";
+		return new ActRefusal(`${p.name} › ${screen.title} has no row "${wanted}", by id or by title, even with its search and filters cleared.${close.length ? ` Did you mean ${close.slice(0, 3).map((c) => `"${c}"`).join(" or ")}?` : ""}${some} read_screen with view {"search": "…"} finds rows by other words. ${nothing}`, "no such row");
 	}
 
 	/**
@@ -1151,16 +1162,18 @@ export class AgentCore {
 		if (here.id) return { a, id: here.id, notes: here.note ? [here.note] : [] };
 		if (here.candidates.length) throw this.noRow(p, screen, a.tree, wanted, here.candidates, "Nothing was done.");
 		const all = this.everything(p.id, a.surface, a.tree, a.view);
+		let widest = a.tree;
 		if (all) {
 			const wide = await this.fresh(p.id, a.surface, instanceOf(all), all);
 			const there = wide?.tree ? this.rowNamed(wide.tree, wanted) : null;
+			if (wide?.tree) widest = wide.tree;
 			if (wide?.tree && there?.candidates.length) throw this.noRow(p, screen, wide.tree, wanted, there.candidates, "Nothing was done.");
 			if (there?.id) {
 				const moved = (await this.actingInstance(session, p, screen, viewInput(all))) as unknown as A;
 				if (rowIdSet(moved.tree).has(there.id)) return { a: moved, id: there.id, notes: [...(there.note ? [there.note] : []), "your acting copy now shows every row (its view hid that one)"] };
 			}
 		}
-		throw this.noRow(p, screen, a.tree, wanted, [], "Nothing was done.");
+		throw this.noRow(p, screen, widest, wanted, [], "Nothing was done.");
 	}
 
 	// ── the person's view: grants, approvals, show and restore ─────────────

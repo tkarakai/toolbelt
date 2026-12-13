@@ -40,6 +40,21 @@
 			}
 		},
 		{
+			"call": "run_action",
+			"args": {
+				"plugin": "errands",
+				"screen": "list",
+				"action": "Remove",
+				"row": "overdue library task"
+			},
+			"expect": {
+				"refused": true,
+				"contains": [
+					"has no row \"overdue library task\", by id or by title, even with its search and filters cleared. Rows with some of those words: \"Return library books\" {id: e3}. If one of them is meant, pass its id (ask the person if you can't tell)."
+				]
+			}
+		},
+		{
 			"call": "fill_form",
 			"args": {
 				"plugin": "errands",

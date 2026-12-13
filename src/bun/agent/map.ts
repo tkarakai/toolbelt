@@ -223,7 +223,7 @@ export function screenMap(o: MapInput): string[] {
 /** The rules every map starts with, by what the agent may do in the plugin and the tool changes go through. */
 export function mapRules(acting: boolean, change: string): string[] {
 	return [
-		"Name a row by words from its title, or by the id a read shows as {id: …}. Read a screen for its rows and their values; this map already says what the screen offers, so never read one to learn that.",
+		"Name a row by the person's own words for it (words from its title: a call says when they fit no row, or several) or by the id a read shows as {id: …}, so no read is needed to find a row. Read a screen for what its rows hold; this map already says what the screen offers, so never read one to learn that.",
 		...(acting
 			? [
 					`Changes go through ${change}: an action by its label (with row for a row action, rows for several), a dialog's fields as values in the same call, text for an action that takes text, or values with row and no action to set a row's fields. Several changes in one plugin go together as steps in one call.`,
