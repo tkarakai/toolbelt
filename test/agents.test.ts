@@ -991,7 +991,7 @@ describe("agent core", () => {
 		});
 		const session = core.openSession("t", "interactive");
 		const status = await core.call(session, "toolbelt_status");
-		expect(status.text).toContain("- Tasks (tasks) 1.0.0: running; update available: 1.1.0. Screens:");
+		expect(status.text).toContain("- Tasks (tasks) 1.0.0: running; update available: 1.1.0. Access:");
 		// Which build answers: two builds of one version are told apart by where they run from.
 		expect(status.text).toStartWith(`ToolBelt Dev 9.9.9 (dev), answering from /w/a/build.noindex/Toolbelt-dev.app (process ${process.pid})`);
 		expect(((await core.call(session, "toolbelt_status", { format: "json" })).data as { app: unknown }).app).toMatchObject({ location: "/w/a/build.noindex/Toolbelt-dev.app", pid: process.pid });
@@ -1303,7 +1303,7 @@ describe("agent socket", () => {
 		c.send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
 		const tools = (await c.reply(2)).result.tools;
 		// A fixed list in a fixed order.
-		expect(tools.map((t: { name: string }) => t.name)).toEqual(["toolbelt_status", "list_screens", "read_screen", "search_screens", "show_screen", "list_plugins", "read_history", "run_action", "fill_form", "run_batch"]);
+		expect(tools.map((t: { name: string }) => t.name)).toEqual(["toolbelt_status", "read_map", "read_screen", "search_screens", "show_screen", "read_history", "run_action", "fill_form", "run_batch"]);
 		expect(tools.filter((t: { annotations: { readOnlyHint: boolean } }) => !t.annotations.readOnlyHint).map((t: { name: string }) => t.name)).toEqual(["show_screen", "run_action", "fill_form", "run_batch"]);
 		c.send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "read_screen", arguments: { plugin: "tasks" } } });
 		const read = (await c.reply(3)).result;

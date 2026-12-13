@@ -20,6 +20,8 @@ export type AgentTool = {
 	params: Schema;
 	/** The operation writes its own audit entry (acting: one entry with what was asked and how it was allowed). */
 	audits?: boolean;
+	/** `false` keeps the tool out of `tools/list`: it still runs for the `toolbelt` commands that call it. */
+	listed?: boolean;
 };
 
 /** Legacy MCP revisions, negotiated by `initialize`. */
@@ -36,10 +38,18 @@ export const BULK_ROWS = 200;
 /** The server's capabilities, in both eras: the tool list never changes; screens are resources. */
 export const MCP_CAPABILITIES = { tools: { listChanged: false }, resources: { subscribe: true, listChanged: true } };
 
+/** The tools changes go through, as a map's rules name them. */
+export const CHANGE_TOOLS = "run_action, fill_form and run_batch";
+
+/**
+ * What every agent is told at the handshake. The server adds the plugins the agent may use
+ * (`read_map`'s list) after it; the shim answering for an unreachable ToolBelt sends this alone.
+ */
 export const MCP_INSTRUCTIONS =
 	"ToolBelt is a Mac app whose plugins show the person's tasks, software updates, processes and more as screens. You read those screens and, in plugins where the person allows it, change things on them. " +
-	"Reading: toolbelt_status lists the plugins, their screens and what needs the person now. read_screen reads a screen, one line per row; narrow it with view (a search, filters) instead of reading everything, and pass row (a row's id, or words from its title) to read one row with its details, notes, actions and forms. search_screens finds words across every screen. A read's filter counts answer \"how many\" questions. " +
-	"Changing (where toolbelt_status says you can act): run_action runs an action by its label, on a row or on the screen. An action whose label ends in …, or that a read lists with its dialog's fields, opens a dialog: pass values named as those fields to fill it and submit it in the same call. Pass text to an action that takes text. fill_form with row and values changes a row's fields. Rows go by id or by words from their title. Set every field a dialog or form takes (labels, dates, relations, a description) in the call that creates or changes the row, rather than editing it afterwards. Name a related row by words from its title, as you name rows elsewhere: there's no need to look up its id first. When the person asks for several changes in one plugin, send them together with run_batch: the person allows or declines them all at once, and they run in order. " +
+	"Knowing a plugin: the plugins you can use are listed below (read_map without a plugin lists them again). read_map with a plugin gives its map: its screens and filters, each action and which rows offer it, the dialogs actions open with their fields, and a row's fields. Read a plugin's map once, before your first change in it, and keep it; never read a screen to learn what it offers. A map you were already given needs no read_map. " +
+	"Reading: read_screen reads a screen's rows, one line per row; narrow it with view (a search, filters) instead of reading everything, and pass row (a row's id, or words from its title) to read one row with its details and notes. search_screens finds words across every screen. A read's filter counts answer \"how many\" questions. toolbelt_status says what needs the person now. " +
+	"Changing (where you can act): run_action runs an action by its label, on a row or on the screen. For an action that opens a dialog, pass values named as the dialog's fields: it is filled and submitted in the same call. Pass text to an action that takes text. fill_form with row and values changes a row's fields. Rows go by id or by words from their title. Set every field a dialog or form takes (labels, dates, relations, a description) in the call that creates or changes the row, rather than editing it afterwards. Name a related row by words from its title, as you name rows elsewhere: there's no need to look up its id first. When the person asks for several changes in one plugin, send them together with run_batch: the person allows or declines them all at once, and they run in order. " +
 	"Changes ask the person on their ToolBelt screens and wait for the answer: make only the changes the person asked for, each once. If the person declines, say so and don't try again. When a call is refused, its message says what to pass instead: correct the call rather than repeating it. " +
 	"show_screen puts a screen or one row in front of the person when they ask to see it. read_history says what changed, when and who changed it. " +
 	"Where your access is read-only, say what the person can do in ToolBelt rather than claiming to have done it. Plugins kept from agents aren't listed.";
@@ -101,7 +111,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 		name: "toolbelt_status",
 		title: "ToolBelt status",
 		description:
-			"Start here. The plugins you can read and whether you can act in them, each with its screens, badge and any update, and the lines: what each plugin says needs the person now (late, soon, waiting), with the row to read or act on. A badge is a plugin's attention signal, not a count of its rows: read the screen for counts.",
+			"What needs the person now: the lines each plugin gives (late, soon, waiting), with the row to read or act on, and each plugin's state, badge and any update. A badge is a plugin's attention signal, not a count of its rows: read the screen for counts.",
 		risk: "read",
 		params: { type: "object", properties: { format }, additionalProperties: false },
 	},
@@ -115,6 +125,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 	},
 	{
 		name: "list_screens",
+		listed: false,
 		title: "List screens",
 		description:
 			"Every screen you can read, as plugin and screen ids, with its search, filters and controls, and for plugins you can act in, what their actions do. read_screen shows the same filters with counts, so this is rarely needed.",
@@ -181,6 +192,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 	},
 	{
 		name: "list_plugins",
+		listed: false,
 		title: "Installed plugins",
 		description:
 			"What's installed, enabled or not: each plugin's version, state, repository, release channel and any update. toolbelt_status is the one to start with.",
@@ -308,7 +320,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 
 /** tools/list's answer. */
 export function mcpTools() {
-	return AGENT_TOOLS.map((op) => ({
+	return AGENT_TOOLS.filter((op) => op.listed !== false).map((op) => ({
 		name: op.name,
 		title: op.title,
 		description: op.description,

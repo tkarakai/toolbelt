@@ -53,7 +53,7 @@ import type { HistoryEntry, HistoryRecord } from "../../shared/history";
 import { labelled, NameRefusal, resolveNames, type NamedView, type ViewNames } from "./names";
 import { cellText, changeText, effectNote, fieldText, findRow, maskSecrets, oneLine, recordWho, redact, rowText, searchText, stem, treeJson, treeText, when, type Declared, type Hidden, type SearchHit } from "./serialize";
 import { offerings } from "../../shared/actions";
-import { AGENT_TOOLS, BULK_ROWS, HISTORY_BY, type AgentTool } from "../../shared/agent-tools";
+import { AGENT_TOOLS, BULK_ROWS, CHANGE_TOOLS, HISTORY_BY, type AgentTool } from "../../shared/agent-tools";
 
 export { BULK_ROWS };
 
@@ -1713,7 +1713,7 @@ export class AgentCore {
 			body.push("", ...screenMap({ screen: { id: screen.screen, title: screen.title, default: screen.default }, tree: redact(tree), wide: redact(wide), declared, acting, dialogs, samples, told }));
 		}
 		const about = p.info.manifest.description ? ` ${oneLine(p.info.manifest.description)}` : "";
-		const rules = mapRules(acting, "change");
+		const rules = mapRules(acting, CHANGE_TOOLS);
 		const text = [`# Map of ${p.name} (plugin ${JSON.stringify(p.id)}) ${p.info.manifest.version}.${about}`, ...rules, ...body].join("\n");
 		const stamp = new Bun.CryptoHasher("sha1").update(text).digest("hex").slice(0, 8);
 		const stamped = text.replace(/^(# Map of [^\n]*)/, `$1\nMap ${stamp}: it stays right until this plugin's labels, settings or version change.`);
@@ -2869,8 +2869,8 @@ export class AgentCore {
 						`${app.name} ${app.version} (${app.channel}${app.developmentProfile ? `, plugin development profile ${app.developmentProfile}` : ""}${app.sandbox ? ", sandbox mode: plugins use fakes, not real software or services" : ""})${app.location ? `, answering from ${app.location} (process ${process.pid})` : ""}`,
 						update?.available ? `App update available: ${update.available}` : `No app update available${update?.lastChecked ? ` (checked ${when(update.lastChecked, this.now())})` : ""}`,
 						"",
-						"Plugins agents can read:",
-						...plugins.map((p) => `- ${p.name} (${p.id}) ${p.info.manifest.version}: ${p.info.state}${p.info.state !== "running" ? " (can't be read until the person restarts it)" : badgeOf(p.info) !== null ? `, badge ${badgeOf(p.info)}` : ""}${p.update ? `; update available: ${p.update}` : ""}. Screens: ${p.info.manifest.screens.map((s) => `${s.title} (${s.id})`).join(", ")}. Access: ${accessText(p)}`),
+						"Plugins (read_map lists what each is for, and maps one):",
+						...plugins.map((p) => `- ${p.name} (${p.id}) ${p.info.manifest.version}: ${p.info.state}${p.info.state !== "running" ? " (can't be read until the person restarts it)" : badgeOf(p.info) !== null ? `, badge ${badgeOf(p.info)}` : ""}${p.update ? `; update available: ${p.update}` : ""}. Access: ${accessText(p)}`),
 						...(plugins.length ? [] : ["- none"]),
 						...(waiting.length ? ["", "Lines (what these plugins say needs the person now: each plugin's own short list, not everything it has. Read its screen to list or count things, and to act):", ...waiting.map(({ plugin, line }) => `- [${line.urgency}] ${plugin.name}: ${line.title}${line.reason ? ` (${line.reason})` : ""}; row ${JSON.stringify(line.id)} on screen ${line.screen}`)] : []),
 						...(hidden > 0 ? ["", `${hidden} more plugin${hidden === 1 ? " is" : "s are"} not available to agents (the plugin doesn't allow it, or the person hasn't).`] : []),

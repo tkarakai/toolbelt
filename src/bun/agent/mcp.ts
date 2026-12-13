@@ -233,6 +233,11 @@ export class McpSession {
 		}
 	}
 
+	/** The instructions, ending with the plugins this agent may use now: what `read_map` gives without a plugin. */
+	private instructions() {
+		return `${INSTRUCTIONS}\n\nPlugins now:\n${this.core.pluginList()}`;
+	}
+
 	private async dispatch(method: string, params: Record<string, unknown>, era: Era, id: RequestId | undefined): Promise<unknown> {
 		// Resource not found: -32002 before 2026-07-28, Invalid Params since.
 		const notFound = era === "modern" ? -32602 : -32002;
@@ -245,14 +250,14 @@ export class McpSession {
 					protocolVersion: MCP_VERSIONS.includes(requested) ? requested : MCP_VERSIONS[0],
 					capabilities: MCP_CAPABILITIES,
 					serverInfo: this.serverInfo(),
-					instructions: INSTRUCTIONS,
+					instructions: this.instructions(),
 				};
 			}
 			case "server/discover":
 				return {
 					supportedVersions: [...MODERN_VERSIONS, ...MCP_VERSIONS],
 					capabilities: MCP_CAPABILITIES,
-					instructions: INSTRUCTIONS,
+					instructions: this.instructions(),
 				};
 			case "notifications/initialized":
 				this.initialized = true;
