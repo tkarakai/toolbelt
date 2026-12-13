@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.34.0 — 2026-12-13
 - A plugin with a window that floats over ToolBelt, such as the Assistant, can know which plugin and screen you have open under it, and hears when you switch. ToolBelt tells only plugins that ask for it in their manifest (`in-view`), and only which screen it is, never what the screen shows. With several screens open (the Mac's window, a paired phone) it is the one you used last. The Assistant needs an update to use it.
 
 ## 0.33.0 — 2026-12-13
