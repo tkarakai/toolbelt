@@ -542,7 +542,9 @@ model seconds:
   name: `{"Priority": "High"}` sets that tag in the row's tags field.
 - **Tags merge.** A tags field given an object sets those tags and keeps the others
   (`{"Priority": "High"}`; `null`, `false`, `""` or the text `null` removes one). A list or `Key:
-  value` text still replaces the field's tags. Values match by their closest name.
+  value` text still replaces the field's tags. Values match by their closest name: the same, in any
+  case, the one starting with or containing the words, else the one containing each word in any
+  order (`DNS switch` for `#12 Switch DNS to the new host`); several fits are refused with them.
 - **Clearing.** A date given `null`, `""`, `none` or `null` as text is cleared as the person's clear
   button does it (an empty value); a duration or repeat rule that names its "none" takes the same
   words.

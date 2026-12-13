@@ -25,13 +25,16 @@ const list = (names: string[]) => (names.length ? names.join(", ") : "none");
 
 /**
  * The names a wanted one fits, best fit first: the same, the same in any case, else those starting
- * with it, else those containing it. One result is a match; several are the candidates to choose from.
+ * with it, else those containing it, else those containing each of its words in any order ("DNS
+ * switch" for "#12 Switch DNS to the new host"), as a row goes by words from its title. One result
+ * is a match; several are the candidates to choose from.
  */
 export function pickNamed(names: string[], wanted: string): string[] {
 	const w = norm(wanted);
 	if (!w) return [];
 	if (names.includes(wanted)) return [wanted];
-	for (const fits of [(n: string) => norm(n) === w, (n: string) => norm(n).startsWith(w), (n: string) => norm(n).includes(w)]) {
+	const words = w.split(/\s+/).filter(Boolean);
+	for (const fits of [(n: string) => norm(n) === w, (n: string) => norm(n).startsWith(w), (n: string) => norm(n).includes(w), (n: string) => words.every((x) => norm(n).includes(x))]) {
 		const found = names.filter(fits);
 		if (found.length) return [...new Set(found)];
 	}
@@ -580,7 +583,7 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 		case "tags": {
 			const keyOf = (given: string) => tagKeyOf(field, given);
 			const noKey = (keyName: string) => ({ refused: `${name} has no tag ${JSON.stringify(keyName)}. Its tags: ${field.keys.map((k) => labelled(k.label, k.key)).join(", ")}.` });
-			/** A tag's value as the key knows it: exactly, in any case, or the one value starting with or containing it ("#6" for "#6 Renew passport"). */
+			/** A tag's value as the key knows it: exactly, in any case, or the one value starting with it, containing it ("#6" for "#6 Renew passport") or containing each of its words in any order. */
 			const valueOf = (key: (typeof field.keys)[number], value: string): { value: string } | { refused: string } => {
 				const known = pickNamed(key.values ?? [], value);
 				if (known.length === 1) return { value: known[0] };
