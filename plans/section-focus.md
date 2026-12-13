@@ -1,8 +1,10 @@
 # Section focus: work in a few groups and nothing else (proposal)
 
-A proposal, not a specification: names are a first draft to be settled while building.
-It describes what the person sees, what a plugin declares, what the host and SDK do, and the order
-to build it in.
+The proposal this feature was built from. The contract as built is in
+[docs/plugins.md](../docs/plugins.md#section-focus); where the two differ, that document is right.
+Known differences: the event is named `section-focus`, a focused section keeps its place in the
+section tree (the sections around it lose their headers instead of being removed), and a guest
+section shows on every screen of the person, because the selection that brings it is shared.
 
 ## The problem
 
@@ -74,7 +76,7 @@ nor set a focus (see Agents).
 A link from a menu bar line, a link in another row's details or an agent's `show_screen` can
 select a row whose section is hidden. That section joins the focus while the row is selected,
 drawn as a dashed chip, and leaves it when the selection moves on. The saved focus doesn't
-change, and other screens of the person don't show the guest section.
+change.
 
 ### Leaving
 
@@ -147,7 +149,7 @@ definePlugin({
   `onEvent`. `onView` hears about it first and may refuse, as with any view change.
 
   ```ts
-  { name: "focus", payload: { table: string; sections: string[] } } // []: leave
+  { name: "section-focus", payload: { table: string; sections: string[] } } // []: leave
   ```
 
 - The SDK writes the view's focus into the tree (`Table.focus?: string[]`), as it writes `sort`.

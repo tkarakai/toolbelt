@@ -49,7 +49,7 @@ import {
   type ViewState,
   type VoiceStopReason,
 } from "../shared/protocol";
-import { applyView, cleanView, resolveView, viewChange, viewProblem, type View } from "../shared/views";
+import { applyView, cleanView as cleanAnyView, resolveView, viewChange as changeAnyView, viewProblem, withoutFocus, type View } from "../shared/views";
 import { checkRecords, previewProblem, resultDataProblem } from "../shared/validation";
 import { summaryMarkdown } from "../shared/summary";
 import { offerings } from "../shared/actions";
@@ -144,7 +144,7 @@ export class InvalidInput extends Error {
     this.name = "InvalidInput";
   }
 }
-export { applyView, cleanView, resolveView, viewProblem, type View } from "../shared/views";
+export { applyView, cleanView, MAX_FOCUS, resolveView, viewProblem, withoutFocus, type View } from "../shared/views";
 export { leastUsedHue } from "../shared/hues";
 export { FIELD_EXPECT, sameFieldValue, type FieldExpect } from "../shared/expect";
 export { duration, relative } from "../shared/time";
@@ -330,7 +330,8 @@ export type Context = {
   readonly voice: Voice;
   /**
    * Reports what the event being handled changed, one row (and field) at a time, for the person's
-   * history (docs/plugins.md, "History"): `row`, `field` (its label as the person reads it), `from`
+   * history (docs/plugins.md, "History"): `row` (with `rowTitle`, what to call a row no screen
+   * names, such as "Upkeep settings"), `field` (its label as the person reads it), `from`
    * and `to` (display text, cut at `RECORD_LIMITS.text` characters), `kind` (`add` or `remove` for
    * a whole row) and, for actions declared `revertible: true`, `revert`: JSON `onRevert` gets back. The
    * SDK sends them with the event's result when it's handled (at most `RECORD_LIMITS.records`).
@@ -574,6 +575,9 @@ function shownField(tree: Node, payload: unknown): Field | null {
 /** Whether an instance belongs to the person or an agent. */
 const originOf = (instance: string): Origin => (instance === PERSON ? "person" : "agent");
 const hasView = (state: ViewState) => Object.keys(state).length > 0;
+/** Section focus (`ui.section-focus`) is the person's: an agent's instance never has one. */
+const cleanView = (declared: Parameters<typeof cleanAnyView>[0], view: unknown, instance: string): ViewState =>
+  instance === PERSON ? cleanAnyView(declared, view) : withoutFocus(cleanAnyView(declared, view));
 
 export function definePlugin(
   def: PluginDefinition,
@@ -669,7 +673,8 @@ export function definePlugin(
     const view = resolveView(declared, state, instance);
     let tree: Node;
     try {
-      tree = resolvePanes(applyView(await fn(ctx, view), view, declared), panes.get(`${surface}\n${instance}`), !capabilities.has("ui.lazy-panes"));
+      const focus = instance === PERSON && capabilities.has("ui.section-focus") ? { last: state.lastFocus } : undefined;
+      tree = resolvePanes(applyView(await fn(ctx, view), view, declared, focus), panes.get(`${surface}\n${instance}`), !capabilities.has("ui.lazy-panes"));
       // Catalogs only draw keys' values: one no key in this tree names (its drawers and dialogs
       // closed) isn't sent. Hosts without `ui.catalog-values` get keys' values listed.
       tree = withoutUnusedCatalogs(tree);
@@ -774,7 +779,7 @@ export function definePlugin(
       send({ type: "declarations", declarations: readDeclarations() });
       // Declared ids may have gone: each instance keeps only what is still declared.
       for (const [surface, of] of instances)
-        for (const [instance, state] of of) of.set(instance, cleanView(views()[surface], state));
+        for (const [instance, state] of of) of.set(instance, cleanView(views()[surface], state, instance));
       ctx.invalidate();
     },
   };
@@ -798,7 +803,7 @@ export function definePlugin(
     const declared = views()[surface];
     const problem = viewProblem(declared, requested);
     if (problem) return refuseView(surface, instance, problem);
-    const state = cleanView(declared, requested);
+    const state = cleanView(declared, requested, instance);
     if (def.onView?.(surface, resolveView(declared, state, instance), ctx) === false)
       return refuseView(surface, instance, "the plugin refused this view");
     of.set(instance, state);
@@ -855,7 +860,9 @@ export function definePlugin(
     const id = typeof msg.id === "string" ? msg.id : "";
     const declared = views()[msg.surface];
     const state = instances.get(msg.surface)?.get(instance);
-    const next = state ? viewChange(declared, state, msg.name, msg.payload) : null;
+    // A section focus is the person's to set, on a host that draws it.
+    const focusing = msg.name === "section-focus" && (instance !== PERSON || origin === "agent" || !capabilities.has("ui.section-focus"));
+    const next = state && !focusing ? changeAnyView(declared, state, msg.name, msg.payload) : null;
     if (next) {
       const refused = changeView(msg.surface, instance, next);
       return result(id, refused === null ? { handled: true } : { handled: false, error: `refused: ${refused}` });
@@ -1004,7 +1011,7 @@ export function definePlugin(
         if (!of) instances.set(msg.surface, (of = new Map()));
         // The person's saved view loses what's no longer declared or allowed; an agent's view is
         // refused instead when a value is outside the declared options.
-        const wanted = cleanView(declared, msg.view);
+        const wanted = cleanView(declared, msg.view, instance);
         of.set(instance, {});
         last.delete(`${msg.surface}\n${instance}`); // a new viewer needs the full tree
         open.add(msg.surface);

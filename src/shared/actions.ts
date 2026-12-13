@@ -499,6 +499,16 @@ function checkBuiltIn(found: Offered, name: string, p: Record<string, unknown>, 
 			const ids = new Set(filters.map((f) => f.id));
 			return p.order.length === ids.size && p.order.every((id) => ids.has(id)) ? ok("filters") : refuse("its order doesn't list this screen's filters");
 		}
+		case "section-focus": {
+			const bad = onlyKeys(p, ["table", "sections"]);
+			if (bad) return refuse(bad);
+			if (!strings(p.sections)) return refuse("its sections must be section ids");
+			const t = tableOf(found, p.table);
+			if (!t || t.node.focus === undefined || !declared?.focus || !Object.hasOwn(declared.focus, t.node.id)) return refuse(`table ${quote(String(p.table))} has no section focus`);
+			const known = new Set(flatSections(t.node.sections).map((s) => s.id));
+			const missing = p.sections.find((id) => !known.has(id));
+			return missing === undefined ? ok(`table ${quote(t.node.id)}`) : refuse(`section ${quote(missing)} isn't in table ${quote(t.node.id)}`);
+		}
 		case "sort": {
 			const bad = onlyKeys(p, ["table", "key", "desc"]);
 			if (bad) return refuse(bad);

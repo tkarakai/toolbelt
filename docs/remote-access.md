@@ -377,7 +377,11 @@ Plugin screens need no changes for any of this (see "Who is responsible" below).
 (`test/touch.test.ts`). They apply to touch input only; mouse and trackpad behavior is
 unchanged.
 
-- **Long press** (450 ms, within 8 px): on a table row it opens the row's actions menu. On a row
+- **Long press** (450 ms, within 8 px): on a section heading of a table with a section focus
+  ([plugins.md](plugins.md#section-focus)) it opens the heading's menu (Focus on, Add to focus…,
+  Collapse). While focused, the ☰ button, the edge swipe and the bottom tab bar are away, the
+  focus bar stays put while the header slides off on scroll, the picker is a bottom sheet, and
+  only **Leave** ends the focus (a toast then offers **Return**). On a table row it opens the row's actions menu. On a row
   that can be reordered it lifts the row instead; dragging then moves it, releasing in place
   opens the menu. A long press lifts a sidebar tool or an arranged filter to drag it. A press
   that moves first is a scroll, so swiping a list or toolbar never starts a drag. While lifted,

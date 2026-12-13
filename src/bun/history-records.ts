@@ -45,6 +45,8 @@ export type HistoryRecord = {
 	source: RecordSource;
 	/** The row's id (`""` for a form outside a row's drawer). */
 	row: string;
+	/** What the plugin calls the row where no screen names it (`RecordChange.rowTitle`). */
+	rowTitle?: string;
 	kind: "change" | "add" | "remove";
 	field?: string;
 	from?: string;
@@ -84,7 +86,8 @@ CREATE TABLE IF NOT EXISTS records (
 	revert TEXT,
 	revertible INTEGER NOT NULL,
 	reverted_by INTEGER,
-	reverts INTEGER
+	reverts INTEGER,
+	row_title TEXT
 );
 CREATE INDEX IF NOT EXISTS records_row ON records (row, id);
 CREATE INDEX IF NOT EXISTS records_at ON records (at);
@@ -109,6 +112,7 @@ type Row = {
 	revertible: number;
 	reverted_by: number | null;
 	reverts: number | null;
+	row_title: string | null;
 };
 
 const recordOf = (r: Row, withRevert: boolean): StoredRecord => ({
@@ -120,6 +124,7 @@ const recordOf = (r: Row, withRevert: boolean): StoredRecord => ({
 	name: r.name,
 	source: r.source as RecordSource,
 	row: r.row,
+	...(r.row_title !== null && r.row_title !== undefined ? { rowTitle: r.row_title } : {}),
 	kind: r.kind as HistoryRecord["kind"],
 	...(r.field !== null ? { field: r.field } : {}),
 	...(r.from !== null ? { from: r.from } : {}),
@@ -172,6 +177,8 @@ export class RecordStore {
 			const columns = new Set(db.query<{ name: string }, []>("PRAGMA table_info(records)").all().map((c) => c.name));
 			if (!columns.has("reverted_by")) db.exec("ALTER TABLE records ADD COLUMN reverted_by INTEGER");
 			if (!columns.has("reverts")) db.exec("ALTER TABLE records ADD COLUMN reverts INTEGER");
+			// …and before records could name a row no screen shows (`rowTitle`).
+			if (!columns.has("row_title")) db.exec("ALTER TABLE records ADD COLUMN row_title TEXT");
 		} catch (error) {
 			db.close();
 			throw error;
@@ -220,8 +227,8 @@ export class RecordStore {
 		if (!records.length) return [];
 		return this.guard("write", [] as number[], (db) => {
 			const add = db.query<{ id: number }, Record<string, string | number | null>>(
-				`INSERT INTO records (seq, at, actor, surface, name, source, row, kind, field, "from", "to", sensitive, revert, revertible, reverts)
-				 VALUES ($seq, $at, $actor, $surface, $name, $source, $row, $kind, $field, $from, $to, $sensitive, $revert, $revertible, $reverts) RETURNING id`,
+				`INSERT INTO records (seq, at, actor, surface, name, source, row, row_title, kind, field, "from", "to", sensitive, revert, revertible, reverts)
+				 VALUES ($seq, $at, $actor, $surface, $name, $source, $row, $rowTitle, $kind, $field, $from, $to, $sensitive, $revert, $revertible, $reverts) RETURNING id`,
 			);
 			const json = JSON.stringify(actor);
 			return db.transaction(() =>
@@ -235,6 +242,7 @@ export class RecordStore {
 							name: r.name,
 							source: r.source,
 							row: r.row,
+							rowTitle: r.rowTitle ?? null,
 							kind: r.kind,
 							field: r.field ?? null,
 							// Sensitive text is kept masked (empty stays empty): only the revert payload has the value.
@@ -331,16 +339,19 @@ export class RecordStore {
 						`SELECT seq, count(*) AS n, sum(revertible AND reverted_by IS NULL) AS r, sum(reverted_by IS NOT NULL) AS d FROM records WHERE seq IN (${chunk.map(() => "?").join(",")}) GROUP BY seq`,
 					)
 					.all(...chunk);
-				for (const row of rows) out.set(row.seq, { records: row.n, revertible: row.r ?? 0, reverted: row.d ?? 0, rows: [] });
-				// The rows each change's records name, in the order they were recorded.
+				for (const row of rows) out.set(row.seq, { records: row.n, revertible: row.r ?? 0, reverted: row.d ?? 0, rows: [], titles: {} });
+				// The rows each change's records name, in the order they were recorded, with what the
+				// plugin called a row no screen names (its newest `rowTitle` in the change).
 				const named = db
-					.query<{ seq: number; row: string }, number[]>(
-						`SELECT seq, row FROM records WHERE seq IN (${chunk.map(() => "?").join(",")}) AND row <> '' GROUP BY seq, row ORDER BY seq, min(id)`,
+					.query<{ seq: number; row: string; title: string | null }, number[]>(
+						`SELECT seq, row, (SELECT r2.row_title FROM records r2 WHERE r2.seq = records.seq AND r2.row = records.row AND r2.row_title IS NOT NULL ORDER BY r2.id DESC LIMIT 1) AS title FROM records WHERE seq IN (${chunk.map(() => "?").join(",")}) AND row <> '' GROUP BY seq, row ORDER BY seq, min(id)`,
 					)
 					.all(...chunk);
-				for (const { seq, row } of named) {
+				for (const { seq, row, title } of named) {
 					const s = out.get(seq);
-					if (s && s.rows.length < SUMMARY_ROWS) s.rows.push(row);
+					if (!s || s.rows.length >= SUMMARY_ROWS) continue;
+					s.rows.push(row);
+					if (title) s.titles[row] = title;
 				}
 			}
 			return out;
@@ -401,8 +412,8 @@ export class RecordStore {
 /** At most this many of a change's rows come with its summary. */
 const SUMMARY_ROWS = 200;
 
-/** How many records a change has, how many can still be reverted and have been, and the rows they name. */
-export type RecordSummary = { records: number; revertible: number; reverted: number; rows: string[] };
+/** How many records a change has, how many can still be reverted and have been, the rows they name, and the plugin's titles for rows (`rowTitle`). */
+export type RecordSummary = { records: number; revertible: number; reverted: number; rows: string[]; titles: Record<string, string> };
 
 /**
  * The records a journal entry gets from the events that made it (one, or several coalesced field
@@ -420,6 +431,7 @@ export function recordsOf(entry: Pick<JournalEntry, "name" | "effect" | "surface
 			name: entry.name,
 			source: "plugin",
 			row: r.row,
+			...(r.rowTitle !== undefined ? { rowTitle: r.rowTitle } : {}),
 			kind: r.kind ?? "change",
 			...(r.field !== undefined ? { field: r.field } : {}),
 			...(r.from !== undefined ? { from: r.from } : {}),

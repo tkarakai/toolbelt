@@ -2,6 +2,7 @@ import { SharedSelectionProvider, writeSharedSelection } from "./lib/shared-sele
 import { findSelectionTarget, settingsReturnHash, type NavigationSelection } from "../shared/navigation";
 import { SelectionHandoffContext, SelectionRequestContext } from "./lib/selection-handoff";
 import { PaneActionsContext } from "./lib/pane-actions";
+import { useFocusChrome } from "./renderer/section-focus";
 import { PaneAskContext, type PaneAsk } from "./lib/pane-ask";
 import { LinesSheet, useSheet } from "@/components/lines-sheet";
 import { resetLines } from "@/lib/lines";
@@ -200,8 +201,10 @@ export default function App() {
 	const [width, setWidth] = usePersisted("toolbelt.sidebarWidth", 240);
 	const [open, setOpen] = usePersisted("toolbelt.sidebarOpen", true);
 
+	// A page with a section focus (`ui.section-focus`) puts the sidebar away until the person leaves it.
+	const focusChrome = useFocusChrome();
 	return (
-		<SidebarProvider open={open} onOpenChange={setOpen} style={{ "--sidebar-width": `${width}px` } as CSSProperties}>
+		<SidebarProvider open={open && !focusChrome} onOpenChange={setOpen} style={{ "--sidebar-width": `${width}px` } as CSSProperties}>
 			<FloatingProvider plugins={all}>
 			{!inApp && windowButtons && <FakeTrafficLights />}
 			<MobileGestures />
@@ -236,13 +239,14 @@ export default function App() {
 /** Narrow screens: a swipe in from the left edge brings in the tools sheet. */
 function MobileGestures() {
 	const { isMobile, openMobile, setOpenMobile } = useSidebar();
+	const focusChrome = useFocusChrome();
 	// A tab's page goes back to its list first (`useEdgeBack`); the next swipe brings the sheet.
 	useEdgeSwipe(() => {
 		if (overlayOpen()) return;
 		const back = edgeBack();
 		if (back) back();
 		else setOpenMobile(true);
-	}, isMobile && !openMobile);
+	}, isMobile && !openMobile && !focusChrome);
 	return null;
 }
 
@@ -260,6 +264,7 @@ function FakeTrafficLights() {
 // ── sidebar ──────────────────────────────────────────────────────────────
 function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { plugins: PluginInfo[]; /** with floating plugins: all may have lines */ all: PluginInfo[]; current?: string; go: (p: string, s?: string) => void; width: number; onResize: (w: number) => void }) {
 	const { state, setOpen, isMobile, setOpenMobile } = useSidebar();
+	const focusChrome = useFocusChrome();
 	// In the narrow screen's sheet, rows are finger-sized and Settings has its name.
 	const row = isMobile ? "h-11 text-[15px] [&>svg]:size-5" : "h-9";
 	// On narrow screens the sidebar is a sheet over the page: choosing closes it.
@@ -275,7 +280,7 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 	const drag = usePluginDrag(plugins.map(p => p.manifest.id));
 	const development = useDevelopment();
 	return (
-		<Sidebar collapsible="icon" className="group-data-[side=left]:border-r-0" data-focus-region="sidebar" role="navigation" aria-label="Tools">
+		<Sidebar collapsible={focusChrome ? "offcanvas" : "icon"} inert={focusChrome || undefined} className="group-data-[side=left]:border-r-0" data-focus-region="sidebar" role="navigation" aria-label="Tools">
 			<SidebarCommands />
 			{/* Room for the traffic lights; the strip drags the window. Collapsed, it joins the pane
 			    header so the buttons sit on one continuous bar. */}
@@ -442,14 +447,16 @@ function PaneHeader({ manifest, plugin, back, children }: { manifest: Pick<Manif
 	// Narrow screens show the sidebar as a sheet, opened from here; without window buttons
 	// (remote and touch devices) nothing needs their room.
 	const collapsed = state === "collapsed" || isMobile;
-	const left = isMobile ? (windowButtons ? TRAFFIC_LIGHTS_END : 8) : collapsed ? TRAFFIC_LIGHTS_END - RAIL : 24;
+	// A section focus hides the sidebar whole, and the button that would bring it back.
+	const focusChrome = useFocusChrome();
+	const left = isMobile ? (windowButtons ? TRAFFIC_LIGHTS_END : focusChrome ? 16 : 8) : focusChrome ? (windowButtons ? TRAFFIC_LIGHTS_END : 24) : collapsed ? TRAFFIC_LIGHTS_END - RAIL : 24;
 	return (
 		<header data-focus-region="header" onDoubleClick={zoomOnDoubleClick} className={cn("electrobun-webkit-app-region-drag flex min-w-0 shrink-0 items-center overflow-hidden border-b", isMobile ? "box-content h-13 gap-2 pt-[env(safe-area-inset-top)] pr-[max(env(safe-area-inset-right),0.5rem)]" : "h-12 gap-3 pr-6")} style={{ paddingLeft: isMobile && !windowButtons ? `max(env(safe-area-inset-left), ${left}px)` : left }}>
 			{back && isMobile ? (
 				<Button variant="ghost" size="icon" className="electrobun-webkit-app-region-no-drag -mr-1 text-muted-foreground" onClick={back.onBack} aria-label={`Back to ${back.label}`}>
 					<ChevronLeft />
 				</Button>
-			) : collapsed && (
+			) : collapsed && !focusChrome && (
 				<div className={isMobile ? "" : "-ml-1"}>
 					<CollapseButton />
 				</div>
@@ -470,6 +477,8 @@ const screenKeys = (s: Manifest["screens"][number], i: number) => (s.shortcut ? 
 function PluginPane({ info, screen, chosen, go, handoff, onHandoffApplied }: { info: PluginInfo; screen: string; /** the route names the screen (else a phone shows the tab list) */ chosen: boolean; go: (p: string, s?: string) => void; handoff: { selection: NavigationSelection; token: number } | null; onHandoffApplied: () => void }) {
 	const m = info.manifest;
 	const { isMobile } = useSidebar();
+	// A focused screen (section focus) shows no tabs; ⌘ shortcuts still switch screens.
+	const focusChrome = useFocusChrome();
 	// `"tabs": "sidebar"`: a column of tabs beside the content; on a phone, a list of them that
 	// opens each as a page (components/tab-sidebar.tsx).
 	const sidebarTabs = m.tabs === "sidebar" && m.screens.length > 1;
@@ -492,7 +501,7 @@ function PluginPane({ info, screen, chosen, go, handoff, onHandoffApplied }: { i
 			<MobileBar edge="top" mobile={isMobile} hidden={barsHidden} onFocus={showBars}>
 			<PaneHeader manifest={paged && page ? { name: page.title, icon: page.icon ?? m.icon } : m} plugin={m.id} back={paged ? { label: m.name, onBack: () => go(m.id) } : undefined}>
                 {development && <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">DEV</Badge>}
-				{m.screens.length > 1 && !isMobile && !sidebarTabs && (
+				{m.screens.length > 1 && !isMobile && !sidebarTabs && !focusChrome && (
 					<Tabs value={screen} onValueChange={(s) => go(m.id, s)} className="electrobun-webkit-app-region-no-drag min-w-0 shrink overflow-hidden">
 						<TabsList>
 							{m.screens.map((s, i) => (
@@ -511,10 +520,10 @@ function PluginPane({ info, screen, chosen, go, handoff, onHandoffApplied }: { i
 			</PaneHeader>
 			</MobileBar>
 			<div className="flex min-h-0 flex-1">
-			{sidebarTabs && !isMobile && <TabSidebar label={`${m.name} tabs`} tabs={tabs} value={screen} onChange={(s) => go(m.id, s)} />}
+			{sidebarTabs && !isMobile && !focusChrome && <TabSidebar label={`${m.name} tabs`} tabs={tabs} value={screen} onChange={(s) => go(m.id, s)} />}
 			<div ref={pane} data-plugin-pane data-focus-region="content" tabIndex={0} role="region" aria-label={`${m.name} content`} className={cn("min-h-0 min-w-0 flex-1 focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring", listing && "settings-scroll", paged && "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-4 motion-safe:duration-200")}>{listing ? <TabList label={`${m.name} tabs`} tabs={tabs} onChange={(s) => go(m.id, s)} /> : info.state === "crashed" ? <Crashed info={info} go={go} /> : <PaneActionsContext.Provider value={actions}><Screen key={screen} plugin={m.id} surface={`screen:${screen}`} handoff={handoff} onHandoffApplied={onHandoffApplied} /></PaneActionsContext.Provider>}</div>
 			</div>
-			{isMobile && m.screens.length > 1 && !sidebarTabs && <SlideAway edge="bottom" hidden={barsHidden} onFocus={showBars}><MobileTabBar hidden={barsHidden} label={`${m.name} tabs`} value={screen} onChange={(s) => go(m.id, s)} tabs={m.screens.map((s) => ({ id: s.id, label: s.title, icon: <Icon name={s.icon ?? "circle"} /> }))} /></SlideAway>}
+			{isMobile && m.screens.length > 1 && !sidebarTabs && !focusChrome && <SlideAway edge="bottom" hidden={barsHidden} onFocus={showBars}><MobileTabBar hidden={barsHidden} label={`${m.name} tabs`} value={screen} onChange={(s) => go(m.id, s)} tabs={m.screens.map((s) => ({ id: s.id, label: s.title, icon: <Icon name={s.icon ?? "circle"} /> }))} /></SlideAway>}
 		</div>
 	);
 }

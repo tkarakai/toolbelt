@@ -300,6 +300,23 @@ describe("the History screen's entries", () => {
 		expect(entry.titles?.["13"]).toBeString();
 	});
 
+	test("a row no screen shows is named by its records' rowTitle; the screens' own titles win", async () => {
+		const t = await start();
+		await t.send("tidy", {});
+		const tidy = t.newest();
+		const entry = t.service.entries({ plugins: ["tasks"] }).entries.find((e) => e.seq === tidy.seq)!;
+		expect(entry.rows).toEqual(["settings", "12"]);
+		// Whitespace in the plugin's title is folded to one line.
+		expect(entry.titles?.settings).toBe("Task settings");
+		expect(entry.titles?.["12"]).toBe("Pay invoice #4411");
+		// The title is kept with each record (newest first).
+		const records = t.service.records("tasks", { seq: tidy.seq }).records;
+		expect(records.map((r) => r.rowTitle)).toEqual(["Not what the screen calls it", "Task settings"]);
+		// ToolBelt's own refusals name it the same way.
+		const settings = records.find((r) => r.row === "settings")!;
+		expect(await t.service.revert("tasks", tidy.seq, undefined, settings.id)).toMatchObject({ ok: false, failed: [{ error: expect.stringContaining(`"Task settings"'s Tidy up`) }] });
+	});
+
 	test("an event the plugin didn't handle isn't listed as a change", async () => {
 		const t = await start();
 		await t.send("snooze", { rowId: "13" });

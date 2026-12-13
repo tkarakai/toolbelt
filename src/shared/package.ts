@@ -2,14 +2,14 @@ import { isAbsolute } from "node:path";
 import { parseManifest, type Manifest } from "./protocol";
 
 export const PACKAGE_FORMAT = 1;
-export const SDK_VERSION = "0.21.0";
+export const SDK_VERSION = "0.23.0";
 /**
  * The ToolBelt version this SDK matches: the first app release that speaks its `PROTOCOL_VERSION`
  * and offers its `CAPABILITIES`. Plugin release tooling probes packages as this host version unless
  * a release config names another (docs/releases.md). A host change that adds to the protocol or the
  * capabilities sets it to the app version that will ship the change.
  */
-export const HOST_VERSION = "0.27.0";
+export const HOST_VERSION = "0.32.0";
 export const CAPABILITIES = [
   "ui.core",
   "ui.action-key",
@@ -71,6 +71,7 @@ export const CAPABILITIES = [
   "ui.lazy-panes",
   "ui.section-more",
   "ui.catalog-values",
+  "ui.section-focus",
   "agent.preview-summary",
   "agent.field-expect",
 ] as const;

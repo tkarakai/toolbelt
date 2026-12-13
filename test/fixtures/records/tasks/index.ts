@@ -11,6 +11,8 @@
 // - `retitle` (write): changes #12's title behind the drawer's back;
 // - `save` (write): a dialog's Save, with no row in its payload, reporting a record for #13;
 // - `noop` (write): never handled (the plugin changes nothing);
+// - `tidy` (write, not revertible): changes a setting that is no row of any screen (`settings`,
+//   named by its `rowTitle`), and #12, whose `rowTitle` the screen's own title overrides;
 // - `archive` (write): hides a task's drawer form, reporting nothing; `delete` (destructive): removes the task;
 // - `pin` (write, declared with the older `revert: true`): reports a revertible record whose revert
 //   `onRevert` always refuses.
@@ -68,6 +70,7 @@ definePlugin({
 		retitle: { effect: "write" },
 		save: { effect: "write" },
 		noop: { effect: "write" },
+		tidy: { effect: "write" },
 		archive: { effect: "write" },
 		delete: { effect: "destructive" },
 		pin: { effect: "write", revert: true },
@@ -76,7 +79,7 @@ definePlugin({
 	render: {
 		"screen:main": (ctx): Node => ({
 			type: "page",
-			actions: [{ id: "retitle", label: "Retitle" }, { id: "leak", label: "Leak" }, { id: "peek", label: "Peek" }, { id: "save", label: "Save" }, { id: "noop", label: "Nothing" }],
+			actions: [{ id: "retitle", label: "Retitle" }, { id: "leak", label: "Leak" }, { id: "peek", label: "Peek" }, { id: "save", label: "Save" }, { id: "noop", label: "Nothing" }, { id: "tidy", label: "Tidy" }],
 			children: [
 				{
 					type: "form",
@@ -147,6 +150,10 @@ definePlugin({
 		} else if (name === "peek") ctx.recorded({ row: "12", field: "Peeked", from: "No", to: "Yes" });
 		else if (name === "retitle") tasks.get("12")!.title = "Retitled elsewhere";
 		else if (name === "save") ctx.recorded({ row: "13", field: "Due", from: "", to: "Friday" });
+		else if (name === "tidy") {
+			ctx.recorded({ row: "settings", rowTitle: "Task  settings\n", field: "Tidy up", from: "Off", to: "On" });
+			ctx.recorded({ row: "12", rowTitle: "Not what the screen calls it", field: "Tidied", from: "No", to: "Yes" });
+		}
 		else if (name === "archive" && task) task.archived = true;
 		else if (name === "delete" && task) tasks.delete(task.id);
 		else if (name === "pin" && task) {

@@ -131,15 +131,18 @@ export class HistoryService {
 		return kept;
 	}
 
-	/** An entry with its action's or field's label and its rows' titles, where the screens name them. */
-	private named(e: HistoryEntry, names: Map<string, ScreenNames>): HistoryEntry {
+	/**
+	 * An entry with its action's or field's label and its rows' titles, where the screens name them,
+	 * else where its records do (`rowTitle`: rows no screen shows, such as a plugin's settings).
+	 */
+	private named(e: HistoryEntry, names: Map<string, ScreenNames>, recorded: Record<string, string> = {}): HistoryEntry {
 		let n = names.get(e.plugin);
 		if (!n) names.set(e.plugin, (n = this.namesOf(e.plugin)));
 		// ToolBelt's own changes (a revert's rows) get row titles, never a plugin's action names.
 		const own = e.name.startsWith("toolbelt:");
 		const label = own ? undefined : n.actions.get(e.name);
 		const field = label || own ? undefined : n.fields.get(e.name);
-		const titles = Object.fromEntries((e.rows ?? []).flatMap((id) => (n.rows.has(id) ? [[id, n.rows.get(id)!]] : [])));
+		const titles = Object.fromEntries((e.rows ?? []).flatMap((id) => (n.rows.has(id) ? [[id, n.rows.get(id)!]] : Object.hasOwn(recorded, id) ? [[id, recorded[id]!]] : [])));
 		return { ...e, ...(label ? { label } : {}), ...(field ? { field } : {}), ...(Object.keys(titles).length ? { titles } : {}) };
 	}
 
@@ -231,7 +234,7 @@ export class HistoryService {
 			// A change whose event names no row (a dialog's Save) is named by the rows its records changed.
 			if (!entry.rows?.length && c?.rows.length) entry.rows = c.rows;
 			return {
-				...this.named(entry, names),
+				...this.named(entry, names, c?.titles),
 				...(e.actor.kind === "agent" ? { event: e.event } : {}),
 				...(c?.records ? { records: c.records } : {}),
 				...(c?.revertible ? { revertible: c.revertible } : {}),
@@ -424,7 +427,8 @@ export class HistoryService {
 
 	/** Puts back one record, or says why it can't. */
 	private async revertOne(host: RevertHost, plugin: string, entry: JournalEntry, r: StoredRecord, actor: PersonActor, names: ScreenNames): Promise<Reverted> {
-		const rowName = r.row ? (names.rows.get(r.row) ? JSON.stringify(names.rows.get(r.row)) : `#${r.row}`) : "";
+		const title = r.row ? (names.rows.get(r.row) ?? r.rowTitle) : undefined;
+		const rowName = r.row ? (title ? JSON.stringify(title) : `#${r.row}`) : "";
 		const what = r.field ? (rowName ? `${rowName}'s ${r.field}` : r.field) : rowName || "It";
 		const refuse = (error: string, sent = false): Reverted => ({ record: r.id, ok: false, error, sent, rows: [r.row] });
 		if (entry.effect === "external") return refuse(`${what} reached outside the plugin and can't be reverted`);

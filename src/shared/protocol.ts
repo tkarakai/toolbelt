@@ -53,6 +53,14 @@ export type ViewState = {
 	controls?: Record<string, string>;
 	/** Filter arrangement (`Filter.group`): every filter id in order, and the grouping ones in level order. */
 	arrange?: { order: string[]; grouped: string[] };
+	/**
+	 * Capability `ui.section-focus`. Table id → the ids of the sections the person focuses on
+	 * (none: no focus). The host shows only those sections and hides the rest of the screen's
+	 * chrome; the plugin keeps rendering every section. Only the person's instance has one.
+	 */
+	focus?: Record<string, string[]>;
+	/** Table id → the focus the person last had, which the host's picker starts from. Set by the SDK. */
+	lastFocus?: Record<string, string[]>;
 };
 
 /**
@@ -70,6 +78,11 @@ export type ViewDeclaration = {
 	controls?: Record<string, string>;
 	/** The filters can be arranged and group rows, starting like this. */
 	arrange?: { order: string[]; grouped: string[] };
+	/**
+	 * Capability `ui.section-focus`. Table id → its starting focus (usually `[]`). Declaring a
+	 * table here lets the person focus on its declared sections.
+	 */
+	focus?: Record<string, string[]>;
 	/**
 	 * The values a filter or control may take. The SDK refuses a view change outside them (the
 	 * instance keeps its view) and drops them from a saved view. Without an entry, any value.
@@ -203,7 +216,7 @@ export type PreviewSummary = { verb: string; icon?: string; tone?: "add" | "chan
 
 /**
  * Per-record history's limits: records per result, characters in `row` and `field`, characters
- * of `from` and `to` (longer text is cut with …), and bytes of a `revert` payload's JSON.
+ * of `from`, `to` and `rowTitle` (longer text is cut with …), and bytes of a `revert` payload's JSON.
  */
 export const RECORD_LIMITS = { records: 200, id: 256, text: 500, revertBytes: 16 * 1024 } as const;
 
@@ -216,6 +229,12 @@ export const RECORD_LIMITS = { records: 200, id: 256, text: 500, revertBytes: 16
 export type RecordChange = {
 	/** The row's id, as the screen names it. */
 	row: string;
+	/**
+	 * What to call the row where no screen names it, such as settings that aren't a row of any
+	 * screen ("Upkeep settings"). History uses the screens' own title when they have one. At most
+	 * `RECORD_LIMITS.text` characters (cut with …), on one line. Hosts before it ignore it.
+	 */
+	rowTitle?: string;
 	/** Default `change`; `add` and `remove` are a whole row added or removed (usually without `field`). */
 	kind?: "change" | "add" | "remove";
 	/** The field's label, as the person reads it. */
@@ -298,7 +317,7 @@ export type Declarations = {
 };
 
 /** Built-in event names, which can't be action ids. */
-export const RESERVED_EVENTS = ["field", "search", "filter", "filter-arrange", "sort", "select", "reorder", "dialog-close"] as const;
+export const RESERVED_EVENTS = ["field", "search", "filter", "filter-arrange", "sort", "select", "reorder", "dialog-close", "section-focus"] as const;
 
 /** Who sent an event: the person (any of their screens) or an agent acting for them. */
 export type Origin = "person" | "agent";
@@ -1116,6 +1135,13 @@ export type Node =
 			/** The column it's sorted by (see `Column.sortable`). */
 			sort?: { key: string; desc: boolean };
 			/**
+			 * Capability `ui.section-focus`: the sections the person focuses on. The SDK fills it
+			 * from the view for tables declared in `views.focus` (`[]`: none, and the host offers
+			 * to focus); `lastFocus` is what the host's picker starts from.
+			 */
+			focus?: string[];
+			lastFocus?: string[];
+			/**
 			 * When the columns' minimum widths don't fit: `"hide"` (default) drops columns by
 			 * priority; `"scroll"` keeps them all and scrolls sideways.
 			 */
@@ -1592,6 +1618,11 @@ export type EventPayloads = {
 	 * grouping ones in level order.
 	 */
 	"filter-arrange": { order: string[]; grouped: string[] };
+	/**
+	 * The person focuses on these sections of a table (`ui.section-focus`), or on none (`[]`:
+	 * they left the focus). The SDK applies it for tables declared in `views.focus`.
+	 */
+	"section-focus": { table: string; sections: string[] };
 	/** The selection rested on a row (`selectEvents` tables); null when cleared. */
 	select: { table: string; rowId: string | null };
 	/**
