@@ -11,7 +11,7 @@ import type { History } from "./history";
 import type { Snapshot } from "./history-store";
 import { canonical, type ChangeJournal, type JournalEntry } from "./journal";
 import { offerings, screenNames, type ScreenNames } from "../shared/actions";
-import type { ActionDeclaration, Field, FormDeclaration, Node, RevertRecord, ViewState } from "../shared/protocol";
+import { isRevertible, type ActionDeclaration, type Field, type FormDeclaration, type Node, type RevertRecord, type ViewState } from "../shared/protocol";
 import { recordText, WINDOW, type Actor, type EventSettled, type PersonActor } from "./host";
 import { recordsOf, type FieldRevert, type NewRecord, type RecordSummary, type StoredRecord } from "./history-records";
 import { restoreMigration, type Installed, type PackageManager, type RestoreActor, type RestoreRecord } from "./packages";
@@ -432,7 +432,7 @@ export class HistoryService {
 		if (r.revertedBy !== undefined) return refuse(`${what} was already reverted`);
 		if (r.source === "field") return this.revertField(host, plugin, r, actor, what, refuse);
 		const declared = host.declarations(plugin)?.actions;
-		if (!declared || !Object.hasOwn(declared, r.name) || declared[r.name].revert !== true) return refuse(`${what} can't be reverted: the plugin no longer declares ${JSON.stringify(r.name)} revertible`);
+		if (!declared || !Object.hasOwn(declared, r.name) || !isRevertible(declared[r.name])) return refuse(`${what} can't be reverted: the plugin no longer declares ${JSON.stringify(r.name)} revertible`);
 		const record: RevertRecord = {
 			row: r.row,
 			kind: r.kind,

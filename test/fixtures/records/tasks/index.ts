@@ -1,18 +1,19 @@
 // Per-record history fixture (test/history-records.test.ts): tasks with a drawer form (`task`,
 // write: a text title, a select status, a sensitive token) and a page form (`prefs`, write: a
 // select theme and a Keychain secret). Actions:
-// - `snooze` (write, revert: true), on a row, and `snooze-all` (write, revert: true), bulk: report
+// - `snooze` (write, revertible), on a row, and `snooze-all` (write, revertible), bulk: report
 //   records with a `revert` payload; `onRevert` puts them back, refusing a task that isn't snoozed;
 // - `unsnooze` (write, not revertible): wakes a task, reporting a record without a `revert` payload;
 // - `label` (write, not revertible): reports a record with a `revert` payload anyway;
-// - `ping` (external, revert: true): reports a revertible-looking record;
+// - `ping` (external, revertible): reports a revertible-looking record;
 // - `leak` (write): reports one record for the secret field's label and one for the title;
 // - `peek` (view): reports a record that the host never keeps;
 // - `retitle` (write): changes #12's title behind the drawer's back;
 // - `save` (write): a dialog's Save, with no row in its payload, reporting a record for #13;
 // - `noop` (write): never handled (the plugin changes nothing);
 // - `archive` (write): hides a task's drawer form, reporting nothing; `delete` (destructive): removes the task;
-// - `pin` (write, revert: true): reports a revertible record whose revert `onRevert` always refuses.
+// - `pin` (write, declared with the older `revert: true`): reports a revertible record whose revert
+//   `onRevert` always refuses.
 // Each task's drawer ends with a `history` node (in a "History" card) where the host offers
 // `ui.history`. Tasks are kept in `tasks.json` in the data folder, so they survive restarts and
 // restores. It doubles as the browser preview's demo of per-record history: `demo.ts` beside it
@@ -57,11 +58,11 @@ const ROW_ACTIONS = [
 
 definePlugin({
 	actions: {
-		snooze: { effect: "write", revert: true },
-		"snooze-all": { effect: "write", revert: true },
+		snooze: { effect: "write", revertible: true },
+		"snooze-all": { effect: "write", revertible: true },
 		unsnooze: { effect: "write" },
 		label: { effect: "write" },
-		ping: { effect: "external", revert: true },
+		ping: { effect: "external", revertible: true },
 		leak: { effect: "write" },
 		peek: { effect: "view" },
 		retitle: { effect: "write" },

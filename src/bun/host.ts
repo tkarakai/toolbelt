@@ -28,6 +28,7 @@ import {
   type ViewState,
   type VoiceStopReason,
   type Line,
+  isRevertible,
 } from "../shared/protocol";
 import {
   LIMITS,
@@ -173,7 +174,7 @@ export type EventSettled = {
    * (`checkRecords`), without records for secret fields. Absent when it reported none.
    */
   records?: RecordChange[];
-  /** The action was declared `revert: true` when it settled: its records that carry `revert` can be reverted. */
+  /** The action was declared `revertible: true` when it settled: its records that carry `revert` can be reverted. */
   revertible?: boolean;
   /** A field event of a `write` form: the field and its value before and after, for the host's own record. */
   field?: FieldChange;
@@ -1267,7 +1268,7 @@ export class PluginProcess {
       ...rest,
       ...(event.change ? { change: event.change } : {}),
       ...(records?.length ? { records } : {}),
-      ...(declared?.revert === true ? { revertible: true } : {}),
+      ...(isRevertible(declared) ? { revertible: true } : {}),
       ...(event.field ? { field: event.field } : {}),
     };
     // A revert's waiter first: it reads the outcome before listeners see an event that changed nothing they journal.
@@ -1538,14 +1539,14 @@ export class PluginProcess {
   }
 
   /**
-   * Asks the plugin to put back one record of an action declared `revert: true` (`revert`,
+   * Asks the plugin to put back one record of an action declared `revertible: true` (`revert`,
    * answered by a `result`). Resolves once it settles: `ok` (put back, with its records),
    * `not-handled` (refused, `error` says why), `error` or `no-answer`. Never journaled itself.
    */
   revert(record: RevertRecord, actor: PersonActor): Promise<EventSettled> | { refused: string } {
     if (this.state !== "running") return { refused: `the plugin is ${this.state}` };
     const declared = Object.hasOwn(this.declaredActions, record.name) ? this.declaredActions[record.name] : undefined;
-    if (declared?.revert !== true) return { refused: `${JSON.stringify(record.name)} isn't declared revertible` };
+    if (!isRevertible(declared)) return { refused: `${JSON.stringify(record.name)} isn't declared revertible` };
     const id = crypto.randomUUID();
     return new Promise<EventSettled>((done) => {
       const sent: SentEvent = { surface: record.surface, name: record.name, actor, sentAt: Date.now(), done, settled: false, navigated: false };

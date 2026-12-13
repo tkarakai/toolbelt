@@ -748,7 +748,7 @@ kept like the plugin's data, deleted with it.
   `from`, `to`, `sensitive`, `revert` (JSON), `revertible`, `reverted_by` (the `toolbelt:revert`
   entry that put it back) and `reverts` (a revert's record: the entry it put back), indexed by row,
   time and seq. A record put back can't be reverted again: a whole entry reverts only the rest. A
-  plugin record is revertible when the action was declared `revert: true` when it settled, the
+  plugin record is revertible when the action was declared `revertible: true` (or the older `revert: true`; `isRevertible`) when it settled, the
   record carries `revert` and the change wasn't `external`; a host field record always is. Records
   a plugin reports for a field event aren't revertible (no action declares them). Sensitive text
   is stored masked. `History.prunePlugin` prunes records in the same runs as snapshots (after each
@@ -817,7 +817,7 @@ that isn't revertible, or whose entry reached outside (`external`), is refused w
   setting the raw `from`, as the person (`PluginHost.hostFieldEvent`, checked against that
   instance's tree, secret fields refused), and closes the instance. The event isn't journaled on
   its own; its `FieldChange` becomes the revert's record.
-- **An action's record:** the action must still be declared `revert: true`. The host sends
+- **An action's record:** the action must still be declared revertible. The host sends
   `{ type: "revert", id, record, origin: "person" }` (`RevertRecord`: what the plugin reported, with
   `at`, `seq`, `name` and `surface`; no `from`/`to` for sensitive records) and waits for the
   `result` like an event's (`PluginProcess.revert`, 10 s): handled is put back (its records are the

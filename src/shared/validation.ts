@@ -867,10 +867,17 @@ const historyDeclaration: Schema = object({
   }),
   snapshots: optional(literal(false)),
 });
+const actionDeclarationFields: Schema = object({ effect: enumeration("view", "write", "external", "destructive"), agent: optional(bool), describe: optional(shortText), preview: optional(bool), revertible: optional(bool), revert: optional(bool) });
+/** An action's declaration. `revert` is the older spelling of `revertible`: both may be given, but not differently. */
+const actionDeclaration: Schema = (v, p) => {
+  actionDeclarationFields(v, p);
+  const { revertible, revert } = v as { revertible?: boolean; revert?: boolean };
+  if (revertible !== undefined && revert !== undefined && revertible !== revert) fail(`${p}.revertible`);
+};
 const declarations: Schema = object({
   views: record(viewDeclaration),
   history: optional(historyDeclaration),
-  actions: ids(object({ effect: enumeration("view", "write", "external", "destructive"), agent: optional(bool), describe: optional(shortText), preview: optional(bool), revert: optional(bool) }), RESERVED_EVENTS),
+  actions: ids(actionDeclaration, RESERVED_EVENTS),
   forms: ids(object({ effect: enumeration("view", "write"), agent: optional(bool), fields: optional(ids(object({ agent: optional(bool), describe: optional(shortText) }))) })),
 });
 /** A plugin's declarations (`Declarations`), as its hello and `declarations` message carry them. */

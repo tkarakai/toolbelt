@@ -1,12 +1,13 @@
 // Per-record history in the SDK (docs/plugins.md, "History"), through the fake host: `ctx.recorded`
 // collects records while an event is handled and sends them with its result (only when handled,
-// checked as the host checks them), `revert: true` declarations, `onRevert` answering a host
+// checked as the host checks them), `revertible: true` declarations (and the older `revert: true`), `onRevert` answering a host
 // `revert` with a result (records for what it put back, `InvalidInput` refusing, other errors
 // failing), and the protocol's tolerance: hosts that don't know the new keys ignore them.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { InvalidInput, RECORD_LIMITS, type PluginDefinition, type RevertRecord } from "../src/sdk";
 import { fakeHost } from "../src/sdk/testing";
 import { checkRecords, validateDeclarations, validateMessage } from "../src/shared/validation";
+import { isRevertible } from "../src/shared/protocol";
 
 const hosts: ReturnType<typeof fakeHost>[] = [];
 afterEach(() => {
@@ -17,7 +18,7 @@ afterEach(() => {
 function plugin(extra: Partial<PluginDefinition> = {}) {
 	const state = { snoozed: false, reverts: [] as RevertRecord[] };
 	const def: PluginDefinition = {
-		actions: { snooze: { effect: "write", revert: true }, rename: { effect: "write" } },
+		actions: { snooze: { effect: "write", revertible: true }, rename: { effect: "write" } },
 		render: { "screen:main": () => ({ type: "table", id: "tasks", columns: [{ key: "title", title: "Task" }], actions: [{ id: "snooze", label: "Snooze" }], rows: [{ id: "12", cells: { title: "Buy milk" } }] }) },
 		onEvent(_s, name, payload, ctx) {
 			if (name === "snooze") {
@@ -103,7 +104,7 @@ describe("ctx.recorded", () => {
 		const errors = spyOn(console, "error").mockImplementation(() => {});
 		try {
 			const { host } = plugin({
-				actions: { snooze: { effect: "write", revert: true, preview: true } },
+				actions: { snooze: { effect: "write", revertible: true, preview: true } },
 				start(ctx) {
 					ctx.recorded({ row: "1" });
 					ctx.recorded({ row: "2" });
@@ -127,13 +128,31 @@ describe("ctx.recorded", () => {
 });
 
 describe("onRevert", () => {
-	test("revert: true rides in the declarations, as the host validates them", async () => {
+	test("revertible: true rides in the declarations as both spellings, as the host validates them", async () => {
 		const { host } = plugin();
 		await host.hello();
-		expect(host.declarations.actions.snooze).toEqual({ effect: "write", revert: true });
+		// Hosts that know only `revert` still offer reverting.
+		expect(host.declarations.actions.snooze).toEqual({ effect: "write", revertible: true, revert: true });
 		expect(host.revertible("snooze")).toBe(true);
 		expect(host.revertible("rename")).toBe(false);
+		expect(() => validateDeclarations({ views: {}, actions: { a: { effect: "write", revertible: "yes" } }, forms: {} })).toThrow("declarations.actions.a.revertible");
 		expect(() => validateDeclarations({ views: {}, actions: { a: { effect: "write", revert: "yes" } }, forms: {} })).toThrow("declarations.actions.a.revert");
+		// Both spellings may be given, but not differently.
+		expect(() => validateDeclarations({ views: {}, actions: { a: { effect: "write", revertible: true, revert: true } }, forms: {} })).not.toThrow();
+		expect(() => validateDeclarations({ views: {}, actions: { a: { effect: "write", revertible: false, revert: true } }, forms: {} })).toThrow("declarations.actions.a.revertible");
+	});
+
+	test("the older revert: true still declares an action revertible", async () => {
+		const { host } = plugin({ actions: { snooze: { effect: "write", revert: true }, rename: { effect: "write" } } });
+		await host.hello();
+		expect(host.declarations.actions.snooze).toEqual({ effect: "write", revertible: true, revert: true });
+		expect(host.revertible("snooze")).toBe(true);
+		// A host reading what an older SDK sent (only `revert`) treats it the same.
+		expect(isRevertible({ effect: "write", revert: true })).toBe(true);
+		expect(isRevertible({ effect: "write", revertible: true })).toBe(true);
+		expect(isRevertible({ effect: "write", revertible: false })).toBe(false);
+		expect(isRevertible({ effect: "write" })).toBe(false);
+		expect(isRevertible(undefined)).toBe(false);
 	});
 
 	test("puts a record back and reports what changed, with toasts tagged by the revert", async () => {
@@ -182,7 +201,7 @@ describe("the protocol's additions", () => {
 	test("keys a host doesn't know are ignored: an older host's schemas take results and declarations with them", () => {
 		// The validators ignore unknown keys, as protocol 3 hosts before per-record history did.
 		expect(() => validateMessage({ type: "result", id: "e1", handled: true, records: [{ row: "1" }], somethingNewer: { x: 1 } })).not.toThrow();
-		expect(() => validateDeclarations({ views: {}, actions: { a: { effect: "write", revert: true, newer: 1 } }, forms: {} })).not.toThrow();
+		expect(() => validateDeclarations({ views: {}, actions: { a: { effect: "write", revertible: true, revert: true, newer: 1 } }, forms: {} })).not.toThrow();
 	});
 
 	test("the host's revert message is validated JSON the SDK reads in order with events", async () => {
