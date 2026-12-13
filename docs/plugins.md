@@ -451,7 +451,8 @@ definePlugin({
 });
 ```
 
-- The SDK applies `search`, `filter`, `filter-arrange` (with `arrange` declared), `sort` and
+- The SDK applies `search`, `filter`, `filter-arrange` (with `arrange` declared), `sort`,
+  `section-focus` (with `focus` declared, see [Section focus](#section-focus)) and
   page-control `field` events (form and field are the control's id) for declared ids. They don't
   reach `onEvent`; `onView(surface, view, ctx)` says the view is about to change, before the
   render, and also fires when an instance opens with a view (a saved one, or an agent's). Events
@@ -1523,6 +1524,59 @@ like any other, so the keyboard moves through them in place. Give a context row 
 before it sends `reorder` with `before`: that row's id too, with the section the drop is in. While
 a row or one of its context rows is selected, the others are drawn with a soft version of the
 selection color, showing they're the same thing.
+
+### Section focus
+
+With `ui.section-focus`, the person can work in a few of a table's declared sections and nothing
+else. Declare the table in the view; the plugin writes no focus code and keeps rendering every
+section:
+
+```ts
+definePlugin({
+  views: { "screen:tasks": { search: true, focus: { tasks: [] } } }, // table id → starting focus
+  render: { "screen:tasks": (ctx, view) => tasksPage(view) },         // view.focus.tasks: string[]
+});
+```
+
+- **The view.** `focus` (table id → section ids) is part of the person's view like `sort`: the
+  SDK applies the `section-focus` event (`{ table, sections }`; `[]` leaves), which doesn't
+  reach `onEvent`, tells `onView` first (it may refuse), fills the table's `focus` in the tree,
+  and the host saves it and shows it on every screen of the person. The SDK also keeps
+  `lastFocus`, the focus last entered, which the host's picker starts from (`Table.lastFocus`).
+  One table per surface is focused at a time. Regrouping (`filter-arrange`) ends a focus and
+  forgets the last one: the section ids mean something else.
+- **What the host shows.** Only the focused sections, with everything nested in them, in declared
+  order and open. Sections around a focused one show no header, and neither does a single
+  focused section whose rows all sit in its sub-sections. The page's toolbar gives way to a
+  focus bar: a chip per section (× removes it), a button that opens the picker, a line naming
+  the filters that still apply, the page's actions and **Leave**. `/` and ⌘F bring the search
+  box into the bar. The sidebar and the screen's tabs are hidden (⌘ shortcuts still switch
+  screens, and the focus is there on return); the details drawer stays. The popover shows the
+  bar too and has no chrome to hide.
+- **Entering.** A button on a section's header (on hover, and on the selected header), `F` on a
+  selected header, or the header's menu (right click, or a long press on touch). ⌘-click or
+  ⇧-click the button, or `⇧F`, to gather several: a tray lists them, `↵` enters and Esc drops
+  it. `F` anywhere else, or the button at the right of the pane header, opens a picker of every
+  declared section, starting from the last focus. A selected row's action and a toolbar action
+  with the key `f` come first, as with other keys.
+- **Leaving.** **Leave**, removing the last chip, or Escape twice: Escape first closes what is
+  open and clears the selection as usual, then the bar says "Esc again to leave focus" for 1.5
+  seconds. The rest of the screen returns as it was (the unfocused table keeps its own scroll
+  position and folded groups) and the sections that were focused flash once. On touch only
+  **Leave** ends a focus, and a toast offers **Return**. A screen that didn't start a focus
+  shows a toast when one arrives.
+- **Rows from outside.** A row selected from outside the focus (a link, a line, an agent
+  showing it) brings its section along as a guest, drawn as a dashed chip, until the selection
+  moves on. The saved focus doesn't change.
+- **Empty and missing.** A focused section without rows keeps its header and `empty` text; with
+  no rows in any, the table says so and offers **Leave**. A focused id the table no longer
+  declares is left out; the focus doesn't end by itself. Keep declaring a focused section while
+  it is empty (`view.focus` names them).
+- **Agents.** A focus is the person's. An agent's instance has none (`view.focus` is empty and
+  its tables carry no `focus`), an agent can't send `section-focus`, reads and actions reach
+  every section, and a view an agent sets for the person keeps the person's focus.
+- A plugin may read `view.focus` for its own choices, such as where a new row lands. Older hosts
+  never send the event and get no `focus` in the tree; `section-focus` can't be an action id.
 
 ### Row dots, section pills and pane buttons
 

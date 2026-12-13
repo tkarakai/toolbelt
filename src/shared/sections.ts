@@ -63,3 +63,48 @@ export function rowSection(row: Row, sections?: Section[]): string {
 	const depth = sectionDepth(path, parents);
 	return depth ? groupKey(path[depth - 1]!) : "";
 }
+
+/** A table's rows and sections reduced to a section focus (`ui.section-focus`). */
+export type Focused = {
+	/** The focused sections the table has, outermost only, in declared order. */
+	shown: Section[];
+	/**
+	 * The table's sections without the branches outside the focus. Sections around a focused one
+	 * stay, so every section keeps its place in the tree (its group key, its rows' paths).
+	 */
+	sections: Section[];
+	/** Sections in `sections` whose headers aren't drawn: what they hold shows in their place. */
+	bare: string[];
+	rows: Row[];
+};
+
+/**
+ * What a table shows while the person focuses on some of its sections: those sections with
+ * everything nested in them, in declared order, and their rows. A focused id the table doesn't
+ * declare is left out, as is one inside another focused section. The sections around a focused
+ * one show no header, and neither does a single focused section whose rows all sit in its
+ * sub-sections: its header would only repeat the focus. Focused sections start open.
+ */
+export function focusSections(sections: Section[] | undefined, rows: Row[], focus: string[]): Focused {
+	const parents = sectionAncestors(sections);
+	const wanted = new Set(focus);
+	const shown = flatSections(sections).filter((s) => wanted.has(s.id) && !parents.get(s.id)!.some((a) => wanted.has(a.id)));
+	const top = new Set(shown.map((s) => s.id));
+	const kept = rows.filter((row) => {
+		const path = sectionGroup(row.group, parents);
+		return path.slice(0, sectionDepth(path, parents)).some((level) => top.has(groupKey(level)));
+	});
+	const bare: string[] = [];
+	const prune = (list: Section[]): Section[] =>
+		list.flatMap((s) => {
+			if (top.has(s.id)) return [s.collapsed ? { ...s, collapsed: false } : s];
+			const inner = prune(s.sections ?? []);
+			if (!inner.length) return [];
+			bare.push(s.id);
+			return [{ ...s, collapsed: false, sections: inner }];
+		});
+	const pruned = prune(sections ?? []);
+	const only = shown.length === 1 ? shown[0]! : undefined;
+	if (only?.sections?.length && !kept.some((row) => rowSection(row, sections) === only.id)) bare.push(only.id);
+	return { shown, sections: pruned, bare, rows: kept };
+}

@@ -30,7 +30,7 @@ import { mkdirSync } from "node:fs";
 import { createAgentInterface, declaredAccess } from "../src/bun/agent";
 import { ViewStore } from "../src/bun/views";
 import { KeychainBackend, MemorySecretBackend, SecretStore, profileKey } from "../src/bun/secrets";
-import { cleanView } from "../src/shared/views";
+import { cleanView, withoutFocus } from "../src/shared/views";
 import { actorFilters } from "../src/shared/history";
 import { PERSON } from "../src/shared/protocol";
 import { popoverSettings } from "../src/shared/lines";
@@ -184,7 +184,8 @@ const agents = createAgentInterface({
     navigate: (plugin, screen, selection) => broadcast("navigate", { plugin, screen, selection }),
     view: (plugin, surface) => host.personView(plugin, surface),
     setView: (plugin, surface, view) => {
-      const clean = cleanView(host.declaredView(plugin, surface) ?? undefined, view);
+      const { focus, lastFocus } = host.personView(plugin, surface) ?? {};
+      const clean = { ...withoutFocus(cleanView(host.declaredView(plugin, surface) ?? undefined, view)), ...(focus ? { focus } : {}), ...(lastFocus ? { lastFocus } : {}) };
       if ((host.snapshot(plugin, surface, PERSON)?.viewers ?? 0) > 0) host.setView(plugin, surface, PERSON, clean);
       else personViews.save(plugin, surface, clean);
     },

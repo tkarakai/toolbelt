@@ -71,6 +71,9 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RAIL_IN_SECTION, RAIL_PAD, RailContext, RailMarks, subFieldPlaces, type RailPlace } from "./Rail";
 import { relative as historyRelative, useNow } from "@/lib/time";
+import { toast } from "sonner";
+import { focusSections } from "../../shared/sections";
+import { FocusBar, FocusMark, FocusPicker, FocusTray, focusTable, LEAVE_WINDOW_MS, orderFocus, SectionFocus, sectionCounts, sectionsOfRow, sentence, useHideChrome, type FocusUI } from "./section-focus";
 
 // xterm.js is large and few surfaces show a terminal: Terminal.tsx is its own chunk, loaded on first use.
 const TerminalView = lazy(() => import("./Terminal").then((m) => ({ default: m.TerminalView })));
@@ -473,13 +476,15 @@ function Page({ node, emit }: { node: Extract<Node, { type: "page" }>; emit: Emi
 			emit("search", { query: q });
 		}, 120);
 	};
+	// A focused page (section focus) keeps its search box away until it's asked for.
+	const [searching, setSearching] = useState(false);
 	useWindowKeys((e) => {
-		const pane = input.current?.closest<HTMLElement>("[data-keyboard-pane]");
+		const pane = root.current?.closest<HTMLElement>("[data-keyboard-pane]");
 		if (e.defaultPrevented || (pane && pane.dataset.keyboardActive !== "true")) return;
 		if ((e.metaKey && e.key === "f") || (e.key === "/" && !ownsKey(e) && !overlayOpen())) {
 			e.preventDefault();
-			input.current?.focus();
-			input.current?.select();
+			setSearching(true);
+			requestAnimationFrame(() => (input.current?.focus(), input.current?.select()));
 		}
 	}, { enabled: !!node.search });
 
@@ -496,6 +501,125 @@ function Page({ node, emit }: { node: Extract<Node, { type: "page" }>; emit: Emi
 		const a = actionForEvent(keyed, e);
 		if (a) setTimeout(() => !e.defaultPrevented && runRef.current(a));
 	}, { enabled: keyed.length > 0 });
+
+	// ── section focus (`ui.section-focus`, section-focus.tsx) ──
+	const phone = usePhone();
+	const paneActions = useContext(PaneActionsContext);
+	const popover = document.documentElement.dataset.surface === "popover";
+	const focusable = useMemo(() => focusTable(node.children), [node.children]);
+	const focusKey = (focusable?.focus ?? []).join("\n");
+	const focus = useMemo(() => focusable?.focus ?? [], [focusKey]);
+	const focused = focus.length > 0;
+	const declared = useMemo(() => flatSections(focusable?.sections), [focusable?.sections]);
+	const labelOf = (id: string) => declared.find((sec) => sec.id === id)?.label ?? id;
+	const [focusSelected, setFocusSelected] = useCollectionSelection(`${focusable?.id ?? ""}:selected`, `table:${focusable?.id ?? ""}`);
+	// A row selected from outside the focus (a link, an agent showing it) brings its section
+	// along while it stays selected. A selection made before the focus doesn't count.
+	const before = useRef({ key: focusKey, selected: focusSelected });
+	if (before.current.key !== focusKey) before.current = { key: focusKey, selected: focusSelected };
+	else if (before.current.selected !== focusSelected) before.current.selected = null;
+	const outside = (item: string | null) => {
+		if (!focusable || !item) return null;
+		// A row, or the header of the section it brought along.
+		const parents = sectionAncestors(focusable.sections);
+		const header = item.startsWith(HEADER) ? declared.find((sec) => headerId(sectionKey(sec.id, parents.get(sec.id))) === item) : undefined;
+		const chain = header ? [...parents.get(header.id)!.map((a) => a.id), header.id] : sectionsOfRow(focusable, item);
+		return chain?.length && !chain.some((id) => focus.includes(id)) ? chain.at(-1)! : null;
+	};
+	const stale = focused ? outside(before.current.selected) : null;
+	const guest = focused && !stale ? outside(focusSelected) : null;
+	useEffect(() => {
+		if (stale) setFocusSelected(null);
+	}, [stale, setFocusSelected]);
+	const [tray, setTray] = useState<string[]>([]);
+	const [picking, setPicking] = useState(false);
+	const [armed, setArmed] = useState(false);
+	const [left, setLeft] = useState<string[]>([]);
+	const armTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	const leftTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	// Whether this screen sent the latest change of focus: another screen's arrives with a toast.
+	const mine = useRef(false);
+	const disarm = () => (clearTimeout(armTimer.current), setArmed(false));
+	const live = useRef({ focus, focusable });
+	live.current = { focus, focusable };
+	const enterFocus = useCallback((ids: string[]) => {
+		const { focusable } = live.current;
+		if (!focusable) return;
+		const sections = orderFocus(focusable.sections, ids);
+		mine.current = true;
+		setTray([]);
+		setPicking(false);
+		emit("section-focus", { table: focusable.id, sections });
+	}, [emit]);
+	const leaveFocus = useCallback(() => {
+		const { focus, focusable } = live.current;
+		if (!focusable || !focus.length) return;
+		mine.current = true;
+		setPicking(false);
+		setLeft(focus);
+		clearTimeout(leftTimer.current);
+		leftTimer.current = setTimeout(() => setLeft([]), 1200);
+		emit("section-focus", { table: focusable.id, sections: [] });
+		// Touch has no way back as quick as F ↵: offer one.
+		if (touchPrimary) toast("Left focus", { duration: 5000, action: { label: "Return", onClick: () => enterFocus(focus) } });
+	}, [emit, enterFocus]);
+	const gather = useCallback((id: string) => setTray((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id])), []);
+	const pick = useCallback(() => setPicking(true), []);
+	// Said to screen readers when a focus starts or ends (the region is always there).
+	const [announced, setAnnounced] = useState("");
+	const wasFocused = useRef(focused);
+	useEffect(() => {
+		disarm();
+		if (focused) setAnnounced(`Focused on ${sentence(focus.map(labelOf))}. ${touchPrimary ? "Leave ends it." : "Escape twice to leave."}`);
+		else if (wasFocused.current) setAnnounced("Left focus");
+		wasFocused.current = focused;
+		if (focused && !mine.current) toast(`Focus on ${sentence(focus.map(labelOf))}`, { duration: 5000, action: { label: "Leave", onClick: () => leaveFocus() } });
+		mine.current = false;
+	}, [focusKey]);
+	// A focus that arrived with the screen (a restart, coming back to it) needs no announcement.
+	const mounted = useRef(false);
+	useLayoutEffect(() => {
+		if (!mounted.current) mine.current = true;
+		mounted.current = true;
+	}, []);
+	useEffect(() => () => (clearTimeout(armTimer.current), clearTimeout(leftTimer.current)), []);
+	useHideChrome(focused && !popover);
+	const focusUI = useMemo<FocusUI | null>(
+		() => (focusable ? { table: focusable.id, focus, guest, tray, enter: enterFocus, leave: leaveFocus, gather, pick, left } : null),
+		[focusable?.id, focus, guest, tray, enterFocus, leaveFocus, gather, pick, left],
+	);
+	const onThisPage = () => {
+		if (!root.current?.getClientRects().length) return false;
+		const pane = root.current.closest<HTMLElement>("[data-keyboard-pane]");
+		return !pane || pane.dataset.keyboardActive === "true";
+	};
+	// The tray's keys come before the table's (↵ would fold the selected header).
+	useWindowKeys((e) => {
+		if (e.metaKey || e.ctrlKey || e.altKey || ownsKey(e) || overlayOpen() || !onThisPage()) return;
+		if (e.key === "Enter") (e.preventDefault(), enterFocus(tray));
+		else if (e.key === "Escape") (e.preventDefault(), setTray([]));
+	}, { capture: true, enabled: tray.length > 0 });
+	// F opens the picker (a selected header's F, a row's or a toolbar action's own F come first);
+	// Escape leaves a focus on its second press, after everything else it closes or clears.
+	useWindowKeys((e) => {
+		if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || ownsKey(e) || overlayOpen() || !onThisPage()) return;
+		if (e.key.toLowerCase() === "f" && !actionForEvent(keyed, e)) setTimeout(() => !e.defaultPrevented && setPicking(true));
+		if (e.key === "Escape" && focused && !(e.target as HTMLElement | null)?.closest?.("input, textarea, [contenteditable=true]"))
+			setTimeout(() => {
+				if (e.defaultPrevented) return;
+				if (armed) return leaveFocus();
+				setArmed(true);
+				clearTimeout(armTimer.current);
+				armTimer.current = setTimeout(() => setArmed(false), LEAVE_WINDOW_MS);
+			});
+	}, { enabled: !!focusable });
+	const filterNote = useMemo(() => {
+		const parts = (node.filters ?? []).filter((f) => f.selected.length && !atFilterDefault(f, f.selected)).map((f) => {
+			const names = f.selected.map((v) => f.options.find((o) => o.value === v)?.label ?? v);
+			return `${f.label} is ${names.length > 2 ? `${names.length} values` : names.join(" or ")}`;
+		});
+		return parts.join(" · ");
+	}, [node.filters]);
 
 	const words = (node.highlight ?? []).filter((w) => w.trim().length > 0);
 	const highlight = useMemo(() => (words.length ? new RegExp(`(${words.map(escape).sort((a, b) => b.length - a.length).join("|")})`, "ig") : null), [words.join("\n")]);
@@ -531,6 +655,7 @@ const stacked = compact && toolbarWidth < STACK_TOOLBAR && document.documentElem
 								placeholder={node.search.placeholder}
 								value={query}
 								onChange={(e) => onQuery(e.target.value)}
+								onBlur={() => setSearching(false)}
 								onKeyDown={(e) => {
 									// Esc clears, then leaves; ↓ and ↵ go on to the results. Leaving goes to
 									// the screen's table, else its content, never nowhere.
@@ -560,8 +685,25 @@ const stacked = compact && toolbarWidth < STACK_TOOLBAR && document.documentElem
 	return (
 		<HighlightContext.Provider value={highlight}>
 		<TagCatalogs.Provider value={node.tagCatalogs}>
-<div ref={root} className="@container/page flex h-full min-h-0 min-w-0 flex-col">
-			{hasToolbar && (
+<SectionFocus.Provider value={focusUI}>
+<div ref={root} className="@container/page relative flex h-full min-h-0 min-w-0 flex-col">
+			{focused && focusable && (
+				<FocusBar
+					chips={orderFocus(focusable.sections, focus).map((id) => ({ id, label: labelOf(id) }))}
+					guest={guest ? { id: guest, label: labelOf(guest) } : null}
+					note={filterNote}
+					armed={armed}
+					touch={touchPrimary}
+					compact={phone}
+					onRemove={(id) => (focus.length > 1 ? enterFocus(focus.filter((x) => x !== id)) : leaveFocus())}
+					onAdd={pick}
+					onLeave={leaveFocus}
+				>
+					{(searching || !!query) && searchBox}
+					{!!node.actions?.length && <ActionButtons actions={node.actions} onRun={(a) => run(a)} keys compact={phone} size={phone ? "default" : "sm"} />}
+				</FocusBar>
+			)}
+			{hasToolbar && !focused && (
 <div ref={toolbar} className={cn("flex w-full min-w-0 shrink-0 items-center", stacked ? "flex-wrap gap-x-2 gap-y-2 px-3 pt-3 pb-2" : "gap-3 px-6 pt-4 pb-3", narrow && "mx-auto max-w-4xl")}>
 						{stacked && searchBox}
 						{/* One row at any width: what doesn't fit scrolls sideways; the actions stay put. */}
@@ -600,7 +742,31 @@ const stacked = compact && toolbarWidth < STACK_TOOLBAR && document.documentElem
 			</div>
 			{confirm}
 			<PageDialog dialog={node.dialog} emit={emit} />
+			{focusable && <span role="status" aria-live="polite" className="sr-only">{announced}</span>}
+			{focusable && tray.length > 0 && <FocusTray labels={orderFocus(focusable.sections, tray).map(labelOf)} onEnter={() => enterFocus(tray)} onDrop={() => setTray([])} />}
+			{focusable && (
+				<FocusPicker
+					open={picking}
+					sections={focusable.sections ?? []}
+					counts={sectionCounts(focusable)}
+					start={orderFocus(focusable.sections, focused ? focus : tray.length ? tray : (focusable.lastFocus ?? []))}
+					focused={focused}
+					sheet={phone}
+					onClose={() => setPicking(false)}
+					onEnter={enterFocus}
+					onLeave={leaveFocus}
+				/>
+			)}
+			{focusable && !focused && !popover && paneActions && createPortal(
+				<ShortcutTooltip label="Focus on sections" keys="F">
+					<Button variant="ghost" size={phone ? "icon" : "icon-sm"} className="text-muted-foreground" aria-label="Focus on sections" aria-keyshortcuts="F" onClick={pick}>
+						<FocusMark />
+					</Button>
+				</ShortcutTooltip>,
+				paneActions,
+			)}
 		</div>
+		</SectionFocus.Provider>
 		</TagCatalogs.Provider>
 		</HighlightContext.Provider>
 	);
@@ -1570,14 +1736,44 @@ const TableRow = memo(
 	(a, b) => a.sig === b.sig && a.doc === b.doc && a.dragging === b.dragging && a.onDragStart === b.onDragStart && a.leaving === b.leaving && a.muted === b.muted && a.selected === b.selected && a.echo === b.echo && a.expanded === b.expanded && a.menuOpen === b.menuOpen && a.choosing === b.choosing && a.checked === b.checked && a.onCheck === b.onCheck && a.columns === b.columns && a.roomy === b.roomy && a.actions === b.actions && a.run === b.run,
 );
 
+/**
+ * A table, reduced to the sections the person focuses on while they do (`ui.section-focus`).
+ * The plugin keeps sending every section, so leaving shows the rest at once; the focused table
+ * keeps its own scroll position and folded groups, and gives the other one's back on leaving.
+ */
 function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emit: Emit }) {
+	const fx = useContext(SectionFocus);
+	const focus = fx?.table === node.id ? fx.focus : null;
+	const guest = focus?.length ? fx!.guest : null;
+	const reduced = useMemo(() => (focus?.length ? focusSections(node.sections, node.rows, guest ? [...focus, guest] : focus) : null), [node.sections, node.rows, focus, guest]);
+	if (!reduced) return <TableView key="all" node={node} emit={emit} />;
+	if (!reduced.rows.length) {
+		const labels = reduced.shown.map((sec) => sec.label);
+		const only = reduced.shown.length === 1 ? reduced.shown[0]!.empty : undefined;
+		return (
+			<div className="flex flex-1 flex-col items-center justify-center motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200">
+				<EmptyState icon="circle-dot" title={labels.length ? `Nothing in ${sentence(labels)}` : "These groups aren't in this view"} description={labels.length ? (only ?? "Rows show here as they arrive.") : "The sections you focused on are gone, or the grouping changed."} />
+				<Button variant="outline" size="sm" className="-mt-10" onClick={fx!.leave}>
+					Leave focus
+				</Button>
+			</div>
+		);
+	}
+	return <TableView key="focus" node={{ ...node, sections: reduced.sections, rows: reduced.rows }} emit={emit} stateKey=":focus" bare={reduced.bare} />;
+}
+
+const NO_SECTIONS: string[] = [];
+
+function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Extract<Node, { type: "table" }>; emit: Emit; /** keeps a focused table's scroll and folded groups apart */ stateKey?: string; /** sections whose headers aren't drawn (around a section focus) */ bare?: string[] }) {
 	const surface = useContext(SurfaceContext);
+	const fx = useContext(SectionFocus);
+	const focusing = fx?.table === node.id ? fx : null;
 	const doc = node.appearance === "document";
 	const [selected, setSelected, sharedTarget] = useCollectionSelection(`${node.id}:selected`, `table:${node.id}`);
 	// Expanded rows: the person's choices, on top of what the plugin opens (`row.open`).
 	const [overrides, setOverrides] = useUIState<Record<string, boolean>>(`${node.id}:expanded`, {});
 	// Collapsed group headers (by group key path).
-	const [collapsedGroups, setCollapsedGroups] = useUIState<Record<string, boolean>>(`${node.id}:collapsed`, {});
+	const [collapsedGroups, setCollapsedGroups] = useUIState<Record<string, boolean>>(`${node.id}${stateKey}:collapsed`, {});
 	const openIds = useMemo(() => {
 		const out = new Set<string>();
 		const walk = (rows: Row[]) => {
@@ -1643,7 +1839,9 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 	const declaredKeys = useMemo(() => new Map(flatSections(sections).map((sec) => [sec.id, sectionKey(sec.id, parents.get(sec.id))])), [sections, parents]);
 	const startsCollapsed = useMemo(() => new Set(flatSections(sections).filter((sec) => sec.collapsed).map((sec) => declaredKeys.get(sec.id)!)), [sections, declaredKeys]);
 	// A section can start collapsed; the person's choice wins once they make one.
-	const isCollapsed = useCallback((key: string) => owned(collapsedGroups, key) ?? startsCollapsed.has(key), [collapsedGroups, startsCollapsed]);
+	// A section without a header (`bare`) can't be folded: what it holds always shows.
+	const bareKeys = useMemo(() => new Set(bare.map((id) => declaredKeys.get(id)!)), [bare.join("\n"), declaredKeys]);
+	const isCollapsed = useCallback((key: string) => !bareKeys.has(key) && (owned(collapsedGroups, key) ?? startsCollapsed.has(key)), [collapsedGroups, startsCollapsed, bareKeys]);
 	const toggleGroup = useCallback((key: string) => setCollapsedGroups((c) => ({ ...c, [key]: !(owned(c, key) ?? startsCollapsed.has(key)) })), [setCollapsedGroups, startsCollapsed]);
 	/** The group keys of a section and every section around it: all must be open to see it. */
 	const openingKeys = useCallback((id: string) => {
@@ -1890,18 +2088,22 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 			for (const r of n.rows) placed.set(r.id, { group: n.key, hiddenBy: by });
 			for (const k of n.order) hide(k, by);
 		};
+		// A section without a header (`bare`) stands aside: what it holds sits where it would.
+		const headed = (n: GNode) => n.level >= 0 && !bareKeys.has(n.key);
+		const headedParent = (n: GNode): GNode | undefined => (!n.parent || headed(n.parent) ? n.parent : headedParent(n.parent));
 		const add = (n: GNode) => {
-			const collapsed = n.level >= 0 && isCollapsed(n.key);
+			const collapsed = headed(n) && isCollapsed(n.key);
 			if (collapsed) hide(n, headerId(n.key));
 			else for (const r of n.rows) placed.set(r.id, { group: n.key });
-			if (n.level >= 0) {
+			if (headed(n)) {
 				// A header's chevron starts where its parent's icon or title does: one step in.
 				const offset = n.parent?.chevron === undefined ? 0 : n.parent.chevron + INDENT;
 				n.chevron = offset;
 				const firstChild = n.rows[0]?.id ?? (n.order[0] ? headerId(n.order[0].key) : undefined);
-				out.push({ kind: "header", id: headerId(n.key), level: n.level, group: n.group, count: count(n), key: n.key, muted: n.muted, parent: n.parent && n.parent.level >= 0 ? headerId(n.parent.key) : undefined, collapsed, firstChild, section: n.section, offset });
+				const above = headedParent(n);
+				out.push({ kind: "header", id: headerId(n.key), level: n.level, group: n.group, count: count(n), key: n.key, muted: n.muted, parent: above && above.level >= 0 ? headerId(above.key) : undefined, collapsed, firstChild, section: n.section, offset });
 				if (collapsed) return;
-			}
+			} else if (n.level >= 0) n.chevron = n.parent?.chevron;
 			const groupId = n.level >= 0 ? headerId(n.key) : undefined;
 			const walk = (r: Row, depth: number, offset: number, parent?: string) => {
 				out.push({ kind: "row", id: r.id, v: { row: r, depth, parent, offset, group: groupId }, muted: n.muted });
@@ -1913,7 +2115,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 		add(root);
 		placement.current = placed;
 		return out;
-	}, [rows, sections, parents, expanded, isCollapsed, hasBulk, node.reorderOnto]);
+	}, [rows, sections, parents, expanded, isCollapsed, hasBulk, node.reorderOnto, bareKeys]);
 	// A row that moves into a collapsed group (archived onto a closed shelf, say) can't be seen
 	// arriving: that group's header flashes instead. Collapsing a group yourself doesn't count.
 	const [received, setReceived] = useState<Set<string>>(() => new Set());
@@ -2199,7 +2401,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 	const ready = useRef(false);
 	useLayoutEffect(() => {
 		if (ready.current || !items.length || !wrap.current) return;
-		const top = uiState.get<number>(surface, `${node.id}:scroll`);
+		const top = uiState.get<number>(surface, `${node.id}${stateKey}:scroll`);
 		if (top) wrap.current.scrollTop = top;
 		if (selected) rowElement(wrap.current, selected)?.scrollIntoView({ block: "nearest" });
 		requestAnimationFrame(() => (ready.current = true));
@@ -2315,6 +2517,13 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 					break;
 				}
 				default: {
+					// F focuses on the selected section, ⇧F gathers it with others (section focus).
+					if (e.key.toLowerCase() === "f" && !e.altKey && cur?.kind === "header" && cur.section && focusing && !focusing.focus.length) {
+						e.preventDefault();
+						if (e.shiftKey || focusing.tray.length) focusing.gather(cur.section.id);
+						else focusing.enter([cur.section.id]);
+						break;
+					}
 					// An action's own key ("j", "p"…) on the selected row.
 					if (cur?.kind !== "row" || e.key.length !== 1) break;
 					const a = actionForEvent(actionsFor(cur.v.row), e);
@@ -2324,7 +2533,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [items, selected, expanded, toggle, toggleGroup, select, actionsFor, trigger, setSelected, bulk, check, node.enter]);
+	}, [items, selected, expanded, toggle, toggleGroup, select, actionsFor, trigger, setSelected, bulk, check, node.enter, focusing]);
 
     const revealedTarget = useRef<string | null>(null);
     useLayoutEffect(() => {
@@ -2534,7 +2743,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
                         const id = current?.id;
                         if (id) select(id);
                     }}
-					onScroll={(e) => uiState.set(surface, `${node.id}:scroll`, e.currentTarget.scrollTop)}
+					onScroll={(e) => uiState.set(surface, `${node.id}${stateKey}:scroll`, e.currentTarget.scrollTop)}
 					onClickCapture={(e) => suppressRowClick.current && (e.stopPropagation(), e.preventDefault())}
 					className="min-h-0 min-w-0 flex-1 scroll-pt-9 overflow-auto outline-none"
 					style={doc ? { paddingInline: DOC_INSET } : undefined}
@@ -2612,7 +2821,7 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 						<tbody ref={body} role="rowgroup">
 							{shown.map((it) =>
 								it.kind === "header" ? (
-									<GroupHeader key={it.id} domPrefix={domPrefix} item={it} doc={doc} columns={columns} bulk={bulk.length > 0} selected={!it.leaving && it.id === selected} leaving={it.leaving} received={received.has(it.id)} onSelect={() => (select(it.id), tapLive.current.narrow && toggleGroup(it.key))} onToggle={() => !tapLive.current.narrow && toggleGroup(it.key)} />
+									<GroupHeader key={it.id} domPrefix={domPrefix} item={it} doc={doc} columns={columns} bulk={bulk.length > 0} selected={!it.leaving && it.id === selected} leaving={it.leaving} received={received.has(it.id) || (!!it.section && !!focusing?.left.includes(it.section.id))} focusing={it.section && !it.leaving ? focusing : null} onSelect={() => (select(it.id), tapLive.current.narrow && toggleGroup(it.key))} onToggle={() => !tapLive.current.narrow && toggleGroup(it.key)} />
 								) : (
 									<TableRow
 										key={it.v.row.id}
@@ -2739,15 +2948,40 @@ function DataTable({ node, emit }: { node: Extract<Node, { type: "table" }>; emi
 /** A group header: a section (level 0: where jobs run), a declared sub-section (drawn like a
  *  section, indented under it) or a group inside them (a folder). It can be selected (and moved
  *  through with the keyboard) and collapsed. */
-function GroupHeader({ domPrefix, item, doc, columns, bulk, selected, leaving, received, onSelect, onToggle }: { domPrefix: string; item: Extract<Item, { kind: "header" }>; doc?: boolean; columns: Column[]; bulk: boolean; selected: boolean; leaving?: boolean; received?: boolean; onSelect: () => void; onToggle: () => void }) {
+function GroupHeader({ domPrefix, item, doc, columns, bulk, selected, leaving, received, focusing, onSelect, onToggle }: { domPrefix: string; item: Extract<Item, { kind: "header" }>; doc?: boolean; columns: Column[]; bulk: boolean; selected: boolean; leaving?: boolean; received?: boolean; /** a declared section the person can focus on (`ui.section-focus`) */ focusing?: FocusUI | null; onSelect: () => void; onToggle: () => void }) {
 	const { group: g, level, count, muted, collapsed } = item;
+	// Section focus: a button on the header, and a menu from a right click or a long press.
+	const sectionId = item.section?.id ?? "";
+	const focused = !!focusing?.focus.length;
+	const gathered = !!focusing?.tray.includes(sectionId);
+	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+	const held = useRef(false);
 	const top = level === 0 || !!item.section;
 	const { index, labelSpan: colSpan } = groupSummaryLayout(columns, g.summary?.column, bulk);
 	// In a document, headers sit on the page like headings: no tint, no line under them.
 	const background = cn(selected ? "bg-selected text-selected-foreground" : doc ? "group-hover/row:bg-accent" : top ? "bg-muted/60 group-hover/row:bg-accent" : "bg-background group-hover/row:bg-accent", !doc && "border-b");
 	const summary = g.summary && <Tooltip><TooltipTrigger asChild><span tabIndex={-1} aria-label={`${g.summary.label}: ${g.summary.value}`} className="inline-block shrink-0 rounded font-mono text-xs text-muted-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring">{g.summary.value}</span></TooltipTrigger><TooltipContent className="max-w-xs"><div className="font-medium">{g.summary.label}</div>{g.summary.description && <p className="mt-1 leading-relaxed">{g.summary.description}</p>}</TooltipContent></Tooltip>;
 	return (
-		<tr id={itemDomId(domPrefix, item.id)} role="row" aria-selected={selected} aria-level={level + 1} aria-expanded={!collapsed} data-row-id={item.id} data-group-level={level} data-selected={selected} {...(leaving ? leavingProps : {})} onClick={(e) => (onSelect(), refocusTable(e.currentTarget))} onDoubleClick={onToggle} className={cn("group/row cursor-default", doc && DOC_ROW, leaving && LEAVING)}>
+		<tr id={itemDomId(domPrefix, item.id)} role="row" aria-selected={selected} aria-level={level + 1} aria-expanded={!collapsed} data-row-id={item.id} data-group-level={level} data-selected={selected} {...(leaving ? leavingProps : {})}
+			onClick={(e) => {
+				// A long press already opened the menu: not also a tap.
+				if (held.current) return void (held.current = false);
+				onSelect();
+				refocusTable(e.currentTarget);
+			}}
+			onDoubleClick={onToggle}
+			onPointerDown={(e) => {
+				if (!focusing || e.pointerType !== "touch") return;
+				held.current = false;
+				const at = { x: e.clientX, y: e.clientY };
+				watchHold(e, { onHold: () => ((held.current = true), setMenu(at)) });
+			}}
+			onContextMenu={(e) => {
+				if (!focusing) return;
+				e.preventDefault();
+				if ((e.nativeEvent as PointerEvent).pointerType !== "touch") setMenu({ x: e.clientX, y: e.clientY });
+			}}
+			className={cn("group/row cursor-default", doc && DOC_ROW, leaving && LEAVING)}>
 			<td
 				role="gridcell"
 				colSpan={colSpan}
@@ -2801,6 +3035,57 @@ function GroupHeader({ domPrefix, item, doc, columns, bulk, selected, leaving, r
 						</Badge>
 					)}
 					{count === 0 && item.section?.empty && <span className="truncate text-xs font-normal text-muted-foreground">{item.section.empty}</span>}
+					{focusing && !focused && !touchPrimary && (
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<button
+									tabIndex={-1}
+									aria-label={`Focus on ${g.label}`}
+									aria-keyshortcuts="F"
+									aria-pressed={gathered || undefined}
+									onClick={(e) => (e.stopPropagation(), e.metaKey || e.shiftKey || focusing.tray.length ? focusing.gather(sectionId) : focusing.enter([sectionId]))}
+									onDoubleClick={(e) => e.stopPropagation()}
+									className={cn(
+										"flex size-5 shrink-0 items-center justify-center rounded transition-opacity duration-200 focus-visible:opacity-100",
+										gathered ? "bg-group/15 text-group opacity-100" : selected ? "text-selected-foreground/80 opacity-100 hover:bg-selected-foreground/15" : "text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground",
+									)}
+								>
+									<FocusMark className="size-3.5" />
+								</button>
+							</TooltipTrigger>
+							<TooltipContent>
+								{gathered ? "Take out" : focusing.tray.length ? "Add to focus" : `Focus on ${g.label}`} <Kbd className="ml-1">{focusing.tray.length ? "⇧F" : "F"}</Kbd>
+								{!focusing.tray.length && <span className="ml-2 text-muted-foreground">⌘-click to combine</span>}
+							</TooltipContent>
+						</Tooltip>
+					)}
+					{focusing && (
+						<DropdownMenu open={!!menu} onOpenChange={(o) => !o && setMenu(null)}>
+							<DropdownMenuTrigger asChild>
+								<span aria-hidden className="pointer-events-none fixed size-0" style={{ left: menu?.x ?? 0, top: menu?.y ?? 0 }} />
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="start" onClick={(e) => e.stopPropagation()}>
+								{!focused && (
+									<DropdownMenuItem onSelect={() => focusing.enter([sectionId])}>
+										Focus on {g.label}
+										{!touchPrimary && <DropdownMenuShortcut>F</DropdownMenuShortcut>}
+									</DropdownMenuItem>
+								)}
+								{!focused && (
+									<DropdownMenuItem onSelect={() => (touchPrimary && !gathered ? (focusing.gather(sectionId), focusing.pick()) : focusing.gather(sectionId))}>
+										{gathered ? "Take out of focus" : touchPrimary ? "Add to focus…" : "Add to focus"}
+										{!touchPrimary && <DropdownMenuShortcut>⇧F</DropdownMenuShortcut>}
+									</DropdownMenuItem>
+								)}
+								{focused && focusing.focus.includes(sectionId) && (
+									<DropdownMenuItem onSelect={() => (focusing.focus.length > 1 ? focusing.enter(focusing.focus.filter((id) => id !== sectionId)) : focusing.leave())}>Remove from focus</DropdownMenuItem>
+								)}
+								{focused && <DropdownMenuItem onSelect={focusing.pick}>Change the focus…</DropdownMenuItem>}
+								<DropdownMenuSeparator />
+								<DropdownMenuItem onSelect={onToggle}>{collapsed ? "Expand" : "Collapse"}</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
+					)}
 					{item.section?.more && <MoreButton section={item.section} />}
 					<span aria-label={`${count} ${count === 1 ? "item" : "items"}`} className={cn("shrink-0 rounded-md px-1.5 py-0.5 text-[11px] leading-none font-medium tabular-nums", selected ? "bg-selected-foreground/15 text-selected-foreground" : "bg-muted text-muted-foreground")}>{count}</span>
                     {(g.summary?.column === undefined || index === 0) && <span className="ml-auto">{summary}</span>}

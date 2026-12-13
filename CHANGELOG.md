@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Focus on a few sections of a table and nothing else, in plugins that offer it. Press the ◎ button on a section's header (or `F` with the header selected) and only that section stays: the other sections, the filter row, the sidebar and the tabs are put away, and a bar at the top names what you focus on. ⌘-click several headers' buttons (or `⇧F`) and press `↵` to focus on them together, or press `F` anywhere to choose from a list that remembers your last focus. Filters and search still apply. Press Escape twice to leave (the first press says so), or **Leave**; everything returns as it was. The focus is yours on every device: on a phone, long press a heading or use the ◎ button in the header, and **Leave** ends it. Agents keep seeing and reaching every section.
 - Agents connected to ToolBelt, the Assistant included, are told to set everything in the call that creates or changes an item (labels, dates, relations, a description), such as a new task made as another task's subtask in one step, and to name the related task by words from its title instead of looking up its number first.
 - An agent can name a related task, or any other value picked from a list, by its words in any order: "DNS switch" finds "#12 Switch DNS to the new host", as it already does when naming a row. Before, the words had to appear exactly as written, so the change was refused and the agent had to look the task up first.
 

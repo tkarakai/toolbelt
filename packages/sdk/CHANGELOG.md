@@ -1,6 +1,7 @@
 # SDK changelog
 
 ## Unreleased
+- Add `ui.section-focus`: declare a table in `views[surface].focus` (table id → starting section ids, usually `[]`) and the person can focus on its declared sections. The focus is part of the view (`ViewState.focus`, `View.focus`, and `lastFocus`, the one last entered): the SDK applies the host's `section-focus` event (`{ table, sections }`), tells `onView`, fills `Table.focus` and `Table.lastFocus`, and clears both when the filters are regrouped. The host reduces the table and draws the focus bar; the plugin keeps rendering every section and may read `view.focus`. Only the person's instance has a focus: agents' views and trees carry none, and an agent's `section-focus` event isn't applied. `section-focus` is a reserved event name. Exports `withoutFocus` and `MAX_FOCUS`; `applyView` takes a fourth argument to write the focus. Hosts without the capability get no `focus` in the tree.
 
 ## 0.20.0 — 2026-12-12
 - Approval summaries: `PreviewSummary.item` names one subject ("task", for "The new task"), `SummaryChip.muted` and `SummaryRow.muted` mark a fact that says there is none, and a details row may carry `chips` drawn in place of its `value`. `SummaryRow` is exported. ToolBelt 0.28.0 or newer draws them; older hosts ignore them and show `value`.

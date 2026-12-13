@@ -15,10 +15,14 @@ export type View = {
   readonly sort: Readonly<Record<string, { key: string; desc: boolean } | null>>;
   readonly controls: Readonly<Record<string, string>>;
   readonly arrange: { order: string[]; grouped: string[] } | null;
+  /** Table id → the section ids the person focuses on (`ui.section-focus`; empty: no focus). */
+  readonly focus: Readonly<Record<string, string[]>>;
 };
 
 const MAX_TEXT = 1000;
 const MAX_VALUES = 200;
+/** The most sections one focus names. */
+export const MAX_FOCUS = 50;
 
 /**
  * A view state reduced to what the declaration has, with values of the right shapes: undeclared
@@ -52,6 +56,14 @@ export function cleanView(declared: ViewDeclaration | undefined, view: unknown):
     const order = a.order.filter(kept);
     out.arrange = { order, grouped: a.grouped.filter((g: string) => order.includes(g)) };
   }
+  for (const key of ["focus", "lastFocus"] as const)
+    for (const [id] of Object.entries(declared.focus ?? {})) {
+      const ids = v[key]?.[id];
+      if (!(Array.isArray(ids) && ids.length <= MAX_FOCUS && ids.every(str))) continue;
+      const kept = [...new Set<string>(ids)].filter(Boolean);
+      // An empty focus is only worth keeping when the table starts focused.
+      if (kept.length || (key === "focus" && declared.focus![id]!.length)) (out[key] ??= {})[id] = kept;
+    }
   return out;
 }
 
@@ -83,11 +95,21 @@ export function resolveView(declared: ViewDeclaration | undefined, state: ViewSt
     sort: { ...(declared?.sort ?? {}), ...(state.sort ?? {}) },
     controls: { ...(declared?.controls ?? {}), ...(state.controls ?? {}) },
     arrange: state.arrange ?? declared?.arrange ?? null,
+    focus: { ...(declared?.focus ?? {}), ...(state.focus ?? {}) },
   };
 }
 
-/** Writes the view into the tree's view controls: the search box, filters, sorted tables, controls. */
-export function applyView(tree: Node, view: View, declared: ViewDeclaration | undefined): Node {
+/** A view without its section focus: what an agent's instance keeps, and hosts without the capability get. */
+export function withoutFocus(state: ViewState): ViewState {
+  const { focus: _focus, lastFocus: _last, ...rest } = state;
+  return rest;
+}
+
+/**
+ * Writes the view into the tree's view controls: the search box, filters, sorted tables,
+ * controls, and with `focus` (the host has `ui.section-focus`) each declared table's focus.
+ */
+export function applyView(tree: Node, view: View, declared: ViewDeclaration | undefined, focus?: { last?: Record<string, string[]> }): Node {
   if (!declared || tree.type !== "page") return tree;
   const page = { ...tree };
   if (page.search && declared.search) page.search = { ...page.search, query: view.search };
@@ -102,10 +124,18 @@ export function applyView(tree: Node, view: View, declared: ViewDeclaration | un
   // Sorted tables anywhere the page shows them: its children, cards and stacks, and its dialog.
   const sortTables = (nodes: Node[]): Node[] =>
     nodes.map((n) => {
-      if (n.type === "table" && declared.sort && Object.hasOwn(declared.sort, n.id)) {
-        const s = view.sort[n.id];
-        const { sort: _old, ...rest } = n;
-        return (s ? { ...rest, sort: s } : rest) as Node;
+      if (n.type === "table") {
+        let t = n;
+        if (declared.sort && Object.hasOwn(declared.sort, t.id)) {
+          const s = view.sort[t.id];
+          const { sort: _old, ...rest } = t;
+          t = (s ? { ...rest, sort: s } : rest) as typeof t;
+        }
+        if (focus && declared.focus && Object.hasOwn(declared.focus, t.id)) {
+          const last = focus.last?.[t.id];
+          t = { ...t, focus: view.focus[t.id] ?? [], ...(last?.length ? { lastFocus: last } : {}) };
+        }
+        return t;
       }
       if (n.type === "stack" || n.type === "card") return { ...n, children: sortTables(n.children) };
       return n;
@@ -122,8 +152,18 @@ export function viewChange(declared: ViewDeclaration | undefined, state: ViewSta
   if (name === "search" && declared.search) return { ...state, search: String(p.query ?? "").slice(0, MAX_TEXT) };
   if (name === "filter" && declared.filters && Object.hasOwn(declared.filters, p.filter))
     return { ...state, filters: { ...state.filters, [p.filter]: Array.isArray(p.values) ? p.values.map(String) : [] } };
-  if (name === "filter-arrange" && declared.arrange)
-    return { ...state, arrange: { order: Array.isArray(p.order) ? p.order.map(String) : [], grouped: Array.isArray(p.grouped) ? p.grouped.map(String) : [] } };
+  if (name === "filter-arrange" && declared.arrange) {
+    // Regrouping changes what the section ids mean: a focus on them goes with it.
+    const { focus: _focus, lastFocus: _last, ...rest } = state;
+    const cleared = Object.fromEntries(Object.entries(declared.focus ?? {}).filter(([, ids]) => ids.length).map(([id]) => [id, [] as string[]]));
+    return { ...rest, ...(Object.keys(cleared).length ? { focus: cleared } : {}), arrange: { order: Array.isArray(p.order) ? p.order.map(String) : [], grouped: Array.isArray(p.grouped) ? p.grouped.map(String) : [] } };
+  }
+  if (name === "section-focus" && declared.focus && typeof p.table === "string" && Object.hasOwn(declared.focus, p.table)) {
+    const sections = [...new Set<string>(Array.isArray(p.sections) ? p.sections.map(String) : [])].filter(Boolean).slice(0, MAX_FOCUS);
+    // One focused table per surface: entering on one leaves the others.
+    const focus = Object.fromEntries(Object.keys(declared.focus).map((id) => [id, id === p.table ? sections : []]));
+    return { ...state, focus, ...(sections.length ? { lastFocus: { ...state.lastFocus, [p.table]: sections } } : {}) };
+  }
   if (name === "sort" && declared.sort && Object.hasOwn(declared.sort, p.table))
     return { ...state, sort: { ...state.sort, [p.table]: p.key === null ? null : { key: String(p.key), desc: p.desc === true } } };
   if (name === "field" && declared.controls && p.form === p.field && Object.hasOwn(declared.controls, p.field))
