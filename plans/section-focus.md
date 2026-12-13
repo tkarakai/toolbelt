@@ -159,8 +159,8 @@ The host prunes, not the plugin, for three reasons: a plugin opts in with one li
 instant because the other sections are already there, and the selection, drag targets and
 "moved to Settled" feedback keep working for rows that leave the focus.
 
-A row that moves to a section outside the focus leaves the table with the usual 200 ms fade, and
-the toast names where it went ("Moved to Settled").
+A row that moves to a section outside the focus leaves the table with the usual 200 ms fade.
+Saying where it went stays the plugin's, with the toast it already sends.
 
 ### State that stays in the renderer
 
