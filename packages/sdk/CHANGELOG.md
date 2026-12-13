@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.22.0 — 2026-12-13
 - `RecordChange.rowTitle` names a row that no screen shows, such as settings (`ctx.recorded({ row: "settings", rowTitle: "Upkeep settings", … })`). ToolBelt 0.31.0 or newer shows it in History, agents' `read_history` and revert messages where a screen doesn't name the row; a screen's own title wins. One line, cut at `RECORD_LIMITS.text` characters; empty text is refused. Older hosts ignore it and show the row's id.
 
 ## 0.21.0 — 2026-12-13
