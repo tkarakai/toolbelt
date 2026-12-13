@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.33.0 — 2026-12-13
 - Agents connected to ToolBelt, the Assistant included, learn a plugin from its map instead of reading its screens to find out what they offer. A map says, for every screen of a plugin, its filters, each action and which items offer it, the windows an action opens with their fields, and an item's fields with the values they take. ToolBelt makes the map from what the plugin declares and shows; a plugin needs no change. In tests with the local Qwen model, requests such as "create X as a subtask of Y" went from four or five steps to one or two.
 - Agents are told which plugins they can use, and what each is for, as soon as they connect, so they no longer ask ToolBelt for its status first.
 - Agents make every change with one tool, `change`, in place of `run_action`, `fill_form` and `run_batch`; the list of tools they get went from ten to seven (`read_map` is new; `list_screens` and `list_plugins` are no longer listed). An agent set up with the old tool names needs its instructions updated. The `toolbelt` command line keeps `act`, `fill` and `batch`, and gains `toolbelt map [plugin]`.
