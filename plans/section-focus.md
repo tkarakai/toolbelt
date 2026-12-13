@@ -25,7 +25,8 @@ Nothing in the contract lets a plugin do better. A section header has no button 
 - A plugin opts in with one declaration and writes no focus code.
 
 Not goals: named or saved focuses, showing focused sections side by side as columns, focusing a
-group that isn't a declared section (a folder level), and focus in an agent's view.
+group that isn't a declared section (a folder level), and anything for agents: they neither see
+nor set a focus (see Agents).
 
 ## What the person sees
 
@@ -170,10 +171,16 @@ timer is plain component state.
 
 ### Agents
 
-An agent's instance keeps a view of its own, and v1 drops `focus` from it: reads return every
-section. The person's focus never changes what an agent reads, and an agent can't set it. A
-later step could let an agent read with `focus` to get fewer rows, and show the person a focus
-through `show_screen`.
+Focus is for the person's eyes. Agents and the MCP server neither see it nor set it; they only
+have to keep working while the person is focused.
+
+- An agent's instance keeps a view of its own. `focus` isn't in the view schema agents get, and
+  the host drops it from a view an agent sends, without refusing the view.
+- Reads return every section and actions reach every row, whatever the person focuses on.
+- `show_screen` with a row outside the focus: the row's section joins the focus while that row is
+  selected, drawn as a dashed chip, and leaves it when the selection moves on. The saved focus
+  doesn't change.
+- An approval for an agent's change shows as it does today, also for a row outside the focus.
 
 ## Accessibility
 
