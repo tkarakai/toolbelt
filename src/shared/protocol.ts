@@ -102,10 +102,16 @@ export type ActionDeclaration = {
 	 * True: the person can revert this action's changes from their history, one record at a time.
 	 * The host sends a `revert` message with the record (its `revert` payload) and the plugin puts
 	 * it back (`onRevert`). Only records that carry `revert` can be reverted. Hosts without
-	 * per-record history ignore it.
+	 * per-record history ignore it. The SDK sends it as both `revertible` and `revert`, so hosts
+	 * that know only `revert` still offer reverting.
 	 */
+	revertible?: boolean;
+	/** @deprecated Spell it `revertible`. `revert: true` still works and means the same. */
 	revert?: boolean;
 };
+
+/** Whether an action's records can be reverted: it's declared `revertible: true` (or the older `revert: true`). */
+export const isRevertible = (declaration: ActionDeclaration | undefined): boolean => declaration?.revertible === true || declaration?.revert === true;
 
 /**
  * One field of a form, for agents: `agent: false` keeps it for the person (agents read it as
@@ -205,7 +211,7 @@ export const RECORD_LIMITS = { records: 200, id: 256, text: 500, revertBytes: 16
  * What one change did to one row, as a plugin reports it with an event's result (`ctx.recorded`,
  * docs/plugins.md, "History"): the row, the field's label as the person reads it, and the display
  * text before and after. `revert` is JSON the plugin gets back to put the change back (actions
- * declared `revert: true`). `sensitive`: `from` and `to` are kept and shown as •••••• only.
+ * declared `revertible: true`). `sensitive`: `from` and `to` are kept and shown as •••••• only.
  */
 export type RecordChange = {
 	/** The row's id, as the screen names it. */
@@ -1404,7 +1410,7 @@ export type HostMessage =
 	 */
 	| { type: "preview"; id: string; surface: string; instance: string; name: string; payload?: unknown; origin: "agent"; agent: string }
 	/**
-	 * Put back one record of an action declared `revert: true` (the person reverting it from their
+	 * Put back one record of an action declared `revertible: true` (the person reverting it from their
 	 * history). Answered by a `result` with the same `id`, like an event: handled when it was put
 	 * back (with records for what changed), not handled with `error` when the plugin refuses
 	 * (it changed again since), handled with `error` when it failed. Toasts and records sent while
