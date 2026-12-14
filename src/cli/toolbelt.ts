@@ -16,6 +16,7 @@ Usage:
   toolbelt status                       App version, updates, plugins and their screens
   toolbelt map [plugin]                 What a plugin's screens let you do: filters, actions, dialogs
                                         and fields (without a plugin: the plugins and what each is for)
+      --vocabulary   only the map's Vocabulary: the person's own words (labels and the like)
   toolbelt screens [plugin]             Screens agents can read, with their view controls
   toolbelt read <plugin> [screen]       A screen as text (the plugin's default screen if omitted)
       --max-rows N   rows per table (default 50)
@@ -105,6 +106,7 @@ const GLOBAL_FLAGS = ["socket", "autonomous", "json", "client", "help", "h"];
 const VIEW_FLAGS = ["search", "filter", "sort", "control"];
 const COMMAND_FLAGS: Record<string, string[]> = {
 	status: [],
+	map: ["plugin", "vocabulary"],
 	screens: ["plugin"],
 	read: ["max-rows", "table", "offset", "parent", "details", "no-details", "row", "person", "acting", ...VIEW_FLAGS],
 	show: ["row", "open-window", ...VIEW_FLAGS],
@@ -509,6 +511,10 @@ async function main() {
 		case "map":
 			tool = "read_map";
 			if (rest[0] ?? plugin) args = { plugin: rest[0] ?? plugin };
+			if (flags.get("vocabulary")) {
+				if (args.plugin === undefined) throw new UsageError("Usage: toolbelt map <plugin> --vocabulary");
+				args.part = "vocabulary";
+			}
 			break;
 		case "screens":
 			tool = "list_screens";

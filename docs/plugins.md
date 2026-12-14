@@ -278,6 +278,130 @@ dialog an action opens renders with only `view` steps until its main action, and
 (`test/agent-scenarios/`) and plugin development mode with `PREVIEW_AGENTS=1` show the
 approvals an agent's flow actually raises; count them for the plugin's main tasks.
 
+### Declaring the interaction map
+
+A plugin in **declared mode** says once what its screens offer and draws its screens from that
+(`declarePlugin`, capability `agent.declared-map`, required in the manifest; ToolBelt newer than
+0.34.1). ToolBelt computes
+the plugin's map for agents from the declaration alone (docs/agent-interface.md, "The interaction
+map"), and refuses a render that isn't what was declared, so the map can't say something the
+screens don't do. A plugin is in declared mode when its declarations have `surfaces`; it then
+declares every screen of its manifest. There is no mixing: a plugin declares everything agents
+may use, or nothing.
+
+```ts
+export const ui = declarePlugin({
+  purpose: "Tasks you manage yourself. A shopping list, a reminder or a note to self is a task.",
+  surfaces: {
+    "screen:tasks": {
+      purpose: "Every task, in a section per state; a task's drawer edits it.",
+      filters: { archived: { label: "Archive", options: [{ value: "yes", label: "Archived" }] } },
+      filtersFrom: "label-filters",
+      tables: {
+        tasks: {
+          row: "A task, titled by its number and name.",
+          facts: { state: { values: ["inbox", "todo", "working", "settled"] }, stalling: { describe: "It is stalled now." } },
+          forms: ["pane", "related"],
+        },
+      },
+    },
+  },
+  actions: {
+    "new-task": { effect: "view", label: "New task", on: "toolbar:tasks", opens: "task-new", primary: true },
+    accept: { effect: "write", label: "Accept", on: "rows:tasks", when: { state: "inbox" }, describe: "Moves it to To do." },
+    snooze: { effect: "view", label: "Schedule…", on: "rows:tasks", when: { state: ["todo", "working"] }, opens: "snooze", alternates: ["snooze:tomorrow"] },
+    "snooze:tomorrow": { effect: "write", label: "Tomorrow" },
+    delete: { effect: "destructive", label: "Delete", on: "rows:tasks", confirm: "Delete this task?" },
+    save: { effect: "write" },
+  },
+  dialogs: { snooze: { title: "Schedule {task}", forms: ["snooze"], submit: "save" } },
+  forms: {
+    snooze: { effect: "view", fields: { until: { label: "Until", type: "datetime" } } },
+    pane: { effect: "write", fields: { labels: { label: "Labels", type: "tags", keys: { vocabulary: "labels" } } } },
+  },
+  vocabularies: { labels: { describe: "The person's labels", entries: () => labels().map((l) => ({ id: l.key, label: l.name, values: l.values })) } },
+});
+
+definePlugin({ declared: ui, render: { "screen:tasks": () => page() }, onEvent });
+```
+
+What is declared:
+
+- **`purpose`**, for the plugin and for each screen: one line for agents, at most 200 characters.
+  The plugin's says what it holds and what else it is good for ("a shopping list is a task").
+- **Places.** An action is `on` one or more of `toolbar:<screen>`, `rows:<table>`,
+  `bulk:<table>`, `details:<table>` (a row's drawer and its parts), `page:<screen>` (cards,
+  sections, lists, composers on the page) and `dialog:<dialog>`. Table ids are unique in a plugin.
+  A list on a page whose id is declared as a table counts as that table's rows.
+- **Facts and rules.** A table, a dialog and a screen declare the facts their holder carries:
+  a fact with `values` takes one of them, one without is true or false. `when` on an action, a
+  form or a field names facts and the values that pass (`{ state: ["todo", "working"], archived:
+  false }`); every named fact must pass. There are no expressions: a rule that doesn't fit gets a
+  true-or-false fact of its own with a `describe` ("stalling: It is stalled now"). Rows send their
+  facts in `Row.facts`, dialogs in `Dialog.facts`, a page in its `facts`.
+- **Actions**: `label` (a template: `"Clear {count} done"`), `on`, `when`, `opens` (the dialog it
+  opens), `alternates` (the other ids on its split button: one level, each with a label), `text`
+  (it takes text: a composer's action, a button with `input`), `confirm` (it asks first, always),
+  next to `effect`, `agent`, `describe`, `preview` and `revertible` as before. Give one id one
+  meaning: an action that asks only sometimes is two ids.
+- **Dialogs**: `title` (a template), the `forms` it shows, `submit` (the action that finishes it;
+  its label may differ per dialog, so declare the action without one or with a template) and
+  `facts`. A dialog that differs by what it is for gets an id of its own (`task-new`, `task-edit`).
+  `agent: false` keeps a dialog for the person: it is then neither mapped nor checked.
+- **Forms and fields**: each field's `label`, `type` and what it takes: `options` (a list, or
+  `{ vocabulary }`), `freeform`, a tags field's `keys: { vocabulary }` and `values: { rows:
+  <table> }` when its values are other rows, `time: false`, `none`, and `when`. A table lists the
+  `forms` of its rows' drawers, a screen the forms on its page.
+- **Filters and controls**: a screen's `filters` and `controls` with their options;
+  `filtersFrom: <vocabulary>` for filters made from the person's data, one per entry.
+- **Vocabularies**: the person's own words (labels, kinds, rooms). The declaration names each with
+  a `describe`; `entries()` reads them now, each `{ id, label, values?, freeform?, flag?,
+  describe? }`. The SDK reads them before every render pass and sends them when they changed
+  (`vocabularies` message); the host keeps the last ones. Up to 32 vocabularies of 500 entries
+  (`DECLARED_LIMITS`).
+
+Two ways to make the same change are one too many for an agent: pick one and declare the other
+`agent: false`. Prefer a drawer's fields over an Edit dialog.
+
+Rendering from the declaration. The builders draw what was declared, so a screen can't drift
+from it: `ui.toolbar(screen, facts)`, `ui.rowActions(table)`, `ui.bulkActions(table)`,
+`ui.row(table, { id, cells, facts, … })` (it offers exactly the actions its facts call for),
+`ui.form(id, { values, facts, fields })` (the declared fields in order, those whose rule passes;
+`fields` adds what is only drawn, such as placeholders, and the whole field for one kept for the
+person), `ui.dialog(id, { values, facts, children, submit })`, `ui.filter(screen, id, extra)` and
+`ui.action(id, values, extra)` for a single button. How a button is drawn (`icon`, `tone`,
+`inline`, `primary`, `group`, `key`, `focus`, `input`) is written in the action's declaration and
+kept by the SDK; it isn't sent. `declarePlugin` throws when the declaration doesn't hold together
+(a place, table, dialog, form, fact, value or vocabulary it names isn't declared), so a mistake
+shows when the plugin loads. `declared` replaces `actions` and `forms` in `definePlugin`; `views`
+and `history` stay.
+
+What ToolBelt checks (`declarationProblem` and `renderProblem` in `src/shared/declared.ts`, the
+same code `fakeHost` runs):
+
+- When the declaration arrives: every screen of the manifest has a surface, and everything it
+  names exists. A plugin that fails this doesn't start (`Invalid declaration: …`).
+- Every render of a screen. Exactly as declared: a table's action lists, each row's facts and the
+  actions it offers (`row "7" of table "tasks" offers "accept", which its facts (state: "todo")
+  don't: declared when state is "inbox"`), the toolbar for the page's facts, bulk actions, a
+  dialog's title, facts, forms and submit action, each form's fields (type, label, options, a tags
+  field's keys against the vocabulary now), filters and controls, the forms on a page, and a row's
+  drawer when it is sent. One way only: actions in `details:` and `page:` places and alternates
+  may be absent, but none may appear that isn't declared there. Every action carries its declared
+  label, confirmation and text. Not checked: what is `agent: false`, fields agents can't fill
+  (secrets), and surfaces that aren't screens.
+- A render that fails is rejected like one with an undeclared id: the screen shows the error, the
+  log names it (`Rejected a render of screen:tasks: doesn't match the declaration: …`), and the
+  plugin keeps running.
+
+Test it with `fakeHost`: `host.rejected` lists the renders the host would refuse, `host.invalid`
+a declaration it would, and `host.vocabularies` what the plugin last sent. Open every screen and
+every dialog in a test, with rows in each state, and expect `host.rejected` to stay empty.
+
+Plugins that don't declare `surfaces` keep working: their map is generated from their screens as
+before. That path is temporary and goes when the bundled and first-party plugins are migrated;
+after that an undeclared plugin is read-only to agents.
+
 ### Events and results
 
 `onEvent(surface, name, payload, ctx, event)` gets `event` as `{ id, instance, origin, agent?,

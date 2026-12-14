@@ -825,7 +825,7 @@ export function rowText(tree: Node, id: string, options: ReadOptions = {}): stri
 	const path = top.group === undefined ? [] : typeof top.group === "string" ? [top.group] : top.group;
 	const declared = path.length ? sections.get(idOf(path[0])) : undefined;
 	const section = [...(declared?.labels ?? []), ...path.slice(declared ? 1 : 0).map((g) => sections.get(idOf(g))?.labels.at(-1) ?? labelOf(g))].filter((label, i, all) => label !== all[i - 1]);
-	const out: Out = { lines: [`Columns: ${table.columns.map((c) => c.title || c.key).join(" · ")}${section.length ? `. Section: ${section.join(" › ")}` : ""}${top !== row ? `. Under row {id: ${top.id}}` : ""}`], notes: [] };
+	const out: Out = { lines: [`Columns: ${table.columns.map((c) => c.title || c.key).join(" · ")}${section.length ? `. Section: ${section.join(" › ")}` : ""}${top !== row ? `. Under row {id: ${top.id}}` : ""}${row.facts && Object.keys(row.facts).length ? `. Facts: ${Object.entries(row.facts).map(([k, v]) => `${k} ${typeof v === "boolean" ? (v ? "yes" : "no") : v}`).join(", ")}` : ""}`], notes: [] };
 	const opts: WalkOptions = { maxRows: options.maxRows ?? DEFAULT_ROWS, budget: options.budget ?? TEXT_BUDGET, offset: 0, details: true, now: options.now ?? Date.now(), declared: options.declared, acting: options.acting, mapped: options.mapped, single: true };
 	rowLines(row, table.columns, 0, opts, out, { table: table.id, actions: table.actions, parentCells: [], sections: section });
 	const text = out.lines.flatMap((l) => l.split("\n")).join("\n");

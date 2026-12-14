@@ -50,6 +50,7 @@ import {
   type ViewState,
   type VoiceStopReason,
 } from "../shared/protocol";
+import type { DeclaredPlugin } from "./declare";
 import { applyView, cleanView as cleanAnyView, resolveView, viewChange as changeAnyView, viewProblem, withoutFocus, type View } from "../shared/views";
 import { checkRecords, previewProblem, resultDataProblem } from "../shared/validation";
 import { summaryMarkdown } from "../shared/summary";
@@ -133,8 +134,23 @@ export type {
   Line,
   LineAction,
   LineUrgency,
+  Facts,
+  FactValue,
+  FactDeclaration,
+  When,
+  Choice,
+  ChoiceSource,
+  FieldType,
+  TableDeclaration,
+  FilterDeclaration,
+  SurfaceDeclaration,
+  DialogDeclaration,
+  VocabularyEntry,
+  Vocabularies,
 } from "../shared/protocol";
-export { HISTORY_LIMITS, HUES, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS } from "../shared/protocol";
+export { declarePlugin, type ActionDefinition, type DeclaredPlugin, type DialogDefinition, type DialogOptions, type FactDefinition, type FieldDefinition, type FormDefinition, type FormOptions, type PluginDeclaration, type SurfaceDefinition, type TableDefinition, type VocabularyDefinition, type WhenDefinition } from "./declare";
+export { declarationProblem, fillTemplate, fitsTemplate, isDeclared, passes, renderProblem } from "../shared/declared";
+export { DECLARED_LIMITS, FIELD_TYPES, HUES, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS } from "../shared/protocol";
 
 /**
  * Thrown from `onRevert` to refuse a revert, with a message the person reads ("#12 moved again
@@ -415,6 +431,14 @@ export type PluginDefinition = {
   /** Form id → its `effect`, for every `form` node and every page control that isn't a view control. */
   forms?: Declared<FormDeclaration>;
   /**
+   * Declared mode (capability `agent.declared-map`): what `declarePlugin` returned. It gives
+   * `actions` and `forms` (don't pass them too), each screen's purpose, tables, facts and dialogs,
+   * and the vocabularies, which the SDK reads after `start` and before every render and sends when
+   * they changed. ToolBelt computes the plugin's map for agents from it and refuses a render that
+   * doesn't match it.
+   */
+  declared?: DeclaredPlugin;
+  /**
    * How ToolBelt snapshots the data folder after changes (docs/plugins.md, "History"):
    * `exclude` lists folders in it that are never snapshotted (caches, anything rebuilt), relative
    * and `/`-separated; `snapshots: false` turns snapshots (and restoring them) off. Sent with the
@@ -621,7 +645,29 @@ export function definePlugin(
   // `revertible` read (and later hosts read either).
   const wire = (actions: Record<string, ActionDeclaration>) =>
     Object.fromEntries(Object.entries(actions).map(([id, a]) => [id, isRevertible(a) ? { ...a, revertible: true, revert: true } : a]));
-  const readDeclarations = () => (declarations = { views: read(def.views), actions: wire(read(def.actions)), forms: read(def.forms), ...(def.history ? { history: def.history } : {}) });
+  if (def.declared && (def.actions || def.forms)) throw new Error("definePlugin: with `declared`, actions and forms come from the declaration: don't pass them too");
+  const readDeclarations = () =>
+    (declarations = def.declared
+      ? { views: read(def.views), ...def.declared.declarations, actions: wire(def.declared.declarations.actions), ...(def.history ? { history: def.history } : {}) }
+      : { views: read(def.views), actions: wire(read(def.actions)), forms: read(def.forms), ...(def.history ? { history: def.history } : {}) });
+  /** The vocabularies last sent, as JSON. */
+  let sentVocabularies: string | undefined;
+  /** Reads the vocabularies again and sends them when they changed: before the render that shows the change. */
+  const syncVocabularies = () => {
+    if (!def.declared || !capabilities.has("agent.declared-map")) return;
+    def.declared.refresh();
+    let vocabularies;
+    try {
+      vocabularies = def.declared.vocabularies();
+    } catch (e) {
+      console.error(`toolbelt sdk: reading the vocabularies failed: ${String((e as Error)?.message ?? e)}`);
+      return;
+    }
+    const json = JSON.stringify(vocabularies);
+    if (json === sentVocabularies) return;
+    sentVocabularies = json;
+    write(`{"type":"vocabularies","vocabularies":${json}}\n`);
+  };
   const views = () => declarations.views;
 
   // A preview running: effects called from its async context are ignored, each logged once.
@@ -721,6 +767,7 @@ export function definePlugin(
         ? [...open]
         : [...(pending ?? [])].filter((s) => open.has(s));
     pending = null;
+    if (which.length) syncVocabularies();
     for (const surface of which)
       for (const [instance, state] of [...(instances.get(surface) ?? [])])
         await renderInstance(surface, instance, state);
@@ -1010,6 +1057,8 @@ export function definePlugin(
         await def.start?.(ctx);
         // Declarations that come from data loaded in start: send them without a manual declare().
         if (JSON.stringify(readDeclarations()) !== greeted) send({ type: "declarations", declarations });
+        sentVocabularies = undefined;
+        syncVocabularies();
         send({ type: "ready" });
         break;
       }
@@ -1072,6 +1121,7 @@ export function definePlugin(
         for (const [table, ids] of Object.entries(msg.rows))
           if (Array.isArray(ids)) rows[table] = ids.filter((id): id is string => typeof id === "string");
         panes.set(`${msg.surface}\n${instance}`, rows);
+        syncVocabularies();
         await renderInstance(msg.surface, instance, state);
         break;
       }

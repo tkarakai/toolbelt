@@ -1,23 +1,24 @@
 // A plugin's interaction map: what its screens let an agent do, as text an agent reads once and
-// then acts from without reading a screen for its structure. It's made from what the plugin
-// declares (actions, forms, views) and from what its screens render: filters, toolbar actions and
-// the dialogs they open, each table's row actions by the section a row is in, a row's forms, and
-// the forms and actions on the page. It names no row and gives no row's values: reads do that.
-import type { Action, Field, GroupLabel, Node, Row, Section } from "../../shared/protocol";
-import { offerings } from "../../shared/actions";
-import { formForAgents, forAgents, openDialog } from "./act";
+// then acts from without reading a screen for its structure. `declaredMap` computes it from what
+// the plugin declares (`Declarations` in declared mode) and its vocabularies as they are now, and
+// from nothing else: no screen is rendered, probed or counted to make it. The host checks every
+// render against the same declaration (`renderProblem`), so what the map says is what the screens
+// do. It names no row and gives no row's values: reads do that.
+//
+// Plugins that haven't declared get the generated map (generated-map.ts, temporary), which shares
+// the rules and the way a field is written.
+import { entryChoices, isDeclared, placeOf } from "../../shared/declared";
+import type { ActionDeclaration, Choice, Declarations, FactDeclaration, Field, FormFieldDeclaration, Vocabularies, VocabularyEntry, When } from "../../shared/protocol";
 import { labelled } from "./names";
 import { effectNote, fieldDescribe, fieldKind, fillable, oneLine, personOnly, type Declared } from "./serialize";
 
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-const labelOf = (g: GroupLabel) => (typeof g === "string" ? g : g.label);
-const idOf = (g: GroupLabel) => (typeof g === "string" ? g : (g.id ?? g.label));
+export const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** Long field descriptions a map already gave, by text → the field that gave it: a repeat points back. */
 export type Told = Map<string, string>;
 
 /** Values listed for one tag or option list, at most. */
-const VALUES_SHOWN = 12;
+export const VALUES_SHOWN = 12;
 
 /**
  * What a field takes, as `fieldKind` says it, except tags: their values by name, never counted or
@@ -52,182 +53,6 @@ export function fieldSpec(f: Field, declared: Declared, form: string, told?: Tol
 	return `${name} (${kind})`;
 }
 
-/** The open dialog's fillable fields with what each takes, as the map lists them with the action that opens it. Null without a dialog. */
-export function dialogSpec(tree: Node, declared: Declared, told?: Told): string | null {
-	const dialog = openDialog(tree);
-	if (!dialog) return null;
-	const fields = offerings(tree)
-		.fields.filter((f): f is typeof f & { field: Field } => !f.control && f.dialog === dialog.id && formForAgents(declared, f.form))
-		.map((f) => fieldSpec(f.field, declared, f.form, told))
-		.filter((s): s is string => s !== null);
-	const unique = [...new Set(fields)];
-	return unique.length ? unique.join("; ") : "no fields";
-}
-
-/** Section ids → their label paths, as a table declares them. */
-function sectionLabels(sections: Section[] | undefined, parent: string[] = [], map = new Map<string, string[]>()) {
-	for (const s of sections ?? []) {
-		map.set(s.id, [...parent, s.label]);
-		sectionLabels(s.sections, [...parent, s.label], map);
-	}
-	return map;
-}
-
-/** The section a row is in, as reads head it ("Progressing › Working on"); "" without one. */
-function sectionOf(row: Row, declared: Map<string, string[]>): string {
-	const g = row.group;
-	if (g === undefined) return "";
-	const path = Array.isArray(g) ? g : [g];
-	if (!path.length) return "";
-	const first = declared.get(idOf(path[0]));
-	return [...(first ?? [labelOf(path[0])]), ...path.slice(1).map((x) => declared.get(idOf(x))?.at(-1) ?? labelOf(x))].join(" › ");
-}
-
-export type MapInput = {
-	screen: { id: string; title: string; default: boolean };
-	/** The screen as it starts, and with its search and filters cleared (the same tree when nothing hides rows). */
-	tree: Node;
-	wide: Node;
-	declared: Declared;
-	/** The plugin is at `act`: actions, dialogs and fillable fields are listed. */
-	acting: boolean;
-	/** The trees with the dialog each `view` action opened, by `<table or "">\n<action id>`. */
-	dialogs: Map<string, Node>;
-	/** Per table, a row whose drawer is in `wide`: its forms stand for every row's. */
-	samples: Map<string, string>;
-	/** Shared by a plugin's screens. */
-	told: Told;
-};
-
-/** An action's name in the map: its label, with its id where the label alone wouldn't do. */
-const actionName = (a: Action, shared: Set<string>) => (shared.has(a.label.toLowerCase()) ? `${a.label} [${a.id}]` : labelled(a.label, a.id));
-
-/** One action, a line: what it does, what it takes, whether it asks, and the fields of the dialog it opens. */
-function actionLine(a: Action, o: MapInput, table: string, shared: Set<string>): string {
-	const d = o.declared.actions[a.id];
-	const note = effectNote(d?.effect, a.confirm !== undefined);
-	const does = d?.describe ? clip(oneLine(d.describe).split(/(?<=[.!?])\s/)[0].replace(/\.$/, ""), 110) : "";
-	const opened = o.dialogs.get(`${table}\n${a.id}`);
-	const dialog = opened ? dialogSpec(opened, o.declared, o.told) : null;
-	const menu = (a.menu ?? []).filter((m) => forAgents(o.declared, m.id));
-	const parts = [
-		does,
-		a.input ? "Takes text" : "",
-		/asks/.test(note) ? "Asks the person every time" : "",
-		dialog ? `Opens a dialog; its values: ${dialog}` : "",
-		menu.length ? `Or one of: ${menu.map((m) => labelled(m.label, m.id)).join(", ")}` : "",
-	].filter(Boolean);
-	return `- ${actionName(a, shared)}${parts.length ? `: ${parts.join(". ")}.` : ""}`;
-}
-
-/** Labels two of these actions share: those are named with their ids. */
-function sharedLabels(actions: Action[]): Set<string> {
-	const seen = new Map<string, Set<string>>();
-	for (const a of actions) seen.set(a.label.toLowerCase(), (seen.get(a.label.toLowerCase()) ?? new Set()).add(a.id));
-	return new Set([...seen].filter(([, ids]) => ids.size > 1).map(([label]) => label));
-}
-
-function tableLines(node: Extract<Node, { type: "table" }>, o: MapInput): string[] {
-	const lines = [`Table ${node.id}: columns ${node.columns.map((c) => c.title || c.key).join(" · ")}.`];
-	if (!o.acting) return lines;
-	const all = (node.actions ?? []).filter((a) => forAgents(o.declared, a.id));
-	const shared = sharedLabels(all);
-	const declaredSections = sectionLabels(node.sections);
-	// How many rows of each section offer each action, and how many rows each section has.
-	const offered = new Map<string, Map<string, number>>();
-	const total = new Map<string, number>();
-	const visit = (r: Row) => {
-		const section = sectionOf(r, declaredSections);
-		total.set(section, (total.get(section) ?? 0) + 1);
-		for (const a of all)
-			if (!r.actions || r.actions.includes(a.id)) {
-				const m = offered.get(a.id) ?? new Map<string, number>();
-				offered.set(a.id, m.set(section, (m.get(section) ?? 0) + 1));
-			}
-		r.children?.forEach(visit);
-	};
-	node.rows.forEach(visit);
-	if (all.length) {
-		lines.push("Row actions (pass row):", ...all.map((a) => actionLine(a, o, node.id, shared)));
-		if (!total.size) lines.push("No rows now, so which of them a row offers isn't known.");
-		else {
-			const everywhere = all.filter((a) => [...total].every(([s, n]) => offered.get(a.id)?.get(s) === n));
-			const never = all.filter((a) => !offered.has(a.id));
-			const rest = all.filter((a) => !everywhere.includes(a) && !never.includes(a));
-			const parts: string[] = [];
-			if (everywhere.length) parts.push(`Every row: ${everywhere.map((a) => actionName(a, shared)).join(", ")}`);
-			for (const [s, n] of total) {
-				const here = rest.filter((a) => offered.get(a.id)?.has(s));
-				if (here.length) parts.push(`${s ? `In ${s}` : "Rows in no section"}: ${here.map((a) => `${actionName(a, shared)}${offered.get(a.id)!.get(s)! < n ? " (some rows)" : ""}`).join(", ")}`);
-			}
-			const empty = [...declaredSections.values()].map((p) => p.join(" › ")).filter((s) => !total.has(s));
-			if (never.length) parts.push(`No row now${empty.length ? ` (sections without rows now: ${empty.join(", ")})` : ""}: ${never.map((a) => actionName(a, shared)).join(", ")}`);
-			if (rest.length || never.length) lines.push(`Which rows offer them, by the section a row is in. ${parts.join(". ")}.`);
-		}
-	}
-	const bulk = (node.bulkActions ?? []).filter((a) => forAgents(o.declared, a.id));
-	if (bulk.length) lines.push(`On several rows at once (pass rows): ${bulk.map((a) => actionName(a, sharedLabels(bulk))).join(", ")}.`);
-	return lines;
-}
-
-/** One screen's part of the map. */
-export function screenMap(o: MapInput): string[] {
-	const { tree, wide, declared } = o;
-	const lines = [`## Screen ${JSON.stringify(o.screen.id)}: ${o.screen.title}${o.screen.default ? " (the default screen)" : ""}`];
-	if (tree.type !== "page") return [...lines, "Not a page of filters, tables and forms: read it to see what it shows."];
-	if (tree.search) lines.push("Search: view.search takes words.");
-	for (const f of tree.filters ?? []) {
-		const hidden = f.selected.length ? f.options.filter((x) => !f.selected.includes(x.value)).map((x) => x.label) : [];
-		const options = f.options.length > 2 * VALUES_SHOWN ? [...f.options.slice(0, VALUES_SHOWN).map((x) => labelled(x.label, x.value)), `${f.options.length - VALUES_SHOWN} more`] : f.options.map((x) => labelled(x.label, x.value));
-		lines.push(`Filter ${labelled(f.label, f.id)}: ${options.join(", ")}.${hidden.length ? ` It starts without ${hidden.join(", ")}: name them, or pass [] for all.` : ""}`);
-	}
-	for (const c of tree.controls ?? []) if ("options" in c && Array.isArray(c.options)) lines.push(`Control ${labelled(c.label ?? c.id, c.id)}: ${c.options.map((x) => labelled(x.label, x.value)).join(", ")}.`);
-	if (o.acting) {
-		const toolbar = (tree.actions ?? []).filter((a) => forAgents(declared, a.id));
-		if (toolbar.length) lines.push("Toolbar actions (no row):", ...toolbar.map((a) => actionLine(a, o, "", sharedLabels(toolbar))));
-	}
-	const found = offerings(wide);
-	const tables: Extract<Node, { type: "table" }>[] = [];
-	const collect = (n: unknown): void => {
-		if (!n || typeof n !== "object") return;
-		if (Array.isArray(n)) return n.forEach(collect);
-		const node = n as Node & Record<string, unknown>;
-		// A table's rows carry their drawers, with tables of their own: those aren't the screen's.
-		if (node.type === "table") return void tables.push(node as Extract<Node, { type: "table" }>);
-		for (const [k, v] of Object.entries(node)) if (k !== "dialog" && v && typeof v === "object") collect(v);
-	};
-	collect(wide.type === "page" ? wide.children : []);
-	for (const t of tables) {
-		lines.push(...tableLines(t, o));
-		if (!o.acting) continue;
-		const sample = o.samples.get(t.id);
-		const forms = new Map<string, string[]>();
-		for (const f of found.fields) {
-			if (f.control || f.dialog !== undefined || f.row === undefined || f.row !== sample || !formForAgents(declared, f.form)) continue;
-			const spec = fieldSpec(f.field as Field, declared, f.form, o.told);
-			if (spec) forms.set(f.form, [...(forms.get(f.form) ?? []), spec]);
-		}
-		for (const [form, fields] of forms) lines.push(`A row's fields, form ${form} (${declared.forms[form]?.effect === "write" ? "saves as it changes" : "a draft"}): ${[...new Set(fields)].join("; ")}.`);
-		// What a row's drawer offers besides its row actions (an update's actions, a composer).
-		const inner = [...new Map(found.actions.filter((a) => a.rows[0]?.id === sample && a.kind !== "row" && a.kind !== "bulk" && a.table === undefined && forAgents(declared, a.name)).map((a) => [a.name, a])).values()];
-		if (sample !== undefined && inner.length) lines.push(`In a row's details: ${inner.map((a) => `${labelled(a.action.label, a.name)}${a.text ? " (takes text)" : ""}`).join(", ")}.`);
-	}
-	if (o.acting) {
-		// Forms and actions on the page itself: settings, cards.
-		const forms = new Map<string, string[]>();
-		for (const f of found.fields) {
-			if (f.control || f.dialog !== undefined || f.row !== undefined || !formForAgents(declared, f.form)) continue;
-			const spec = fieldSpec(f.field as Field, declared, f.form, o.told);
-			if (spec) forms.set(f.form, [...(forms.get(f.form) ?? []), spec]);
-		}
-		for (const [form, fields] of forms) lines.push(`Form ${form} on the screen (no row; ${declared.forms[form]?.effect === "write" ? "saves as it changes" : "a draft"}): ${[...new Set(fields)].join("; ")}.`);
-		const onPage = [...new Map(found.actions.filter((a) => (a.kind === "card" || a.kind === "section") && !a.rows.length && a.table === undefined && a.dialog === undefined && forAgents(declared, a.name)).map((a) => [a.name, a])).values()];
-		if (onPage.length) lines.push("Other actions on the screen (no row):", ...onPage.map((a) => actionLine(a.action, o, "", new Set())));
-	}
-	if (lines.length === 1) lines.push("Text to read; nothing to filter or act on.");
-	return lines;
-}
-
 /** The rules every map starts with, by what the agent may do in the plugin and the tool changes go through. */
 export function mapRules(acting: boolean, change: string): string[] {
 	return [
@@ -241,3 +66,234 @@ export function mapRules(acting: boolean, change: string): string[] {
 			: ["Access is read only: say what the person can do in ToolBelt rather than claiming to have done it."]),
 	];
 }
+
+// ── The declared map ─────────────────────────────────────────────────────
+
+/** Values of one vocabulary entry, and choices of one fixed list, the map prints before it says how many more there are. */
+const WORDS_SHOWN = 30;
+const some = (items: string[]) => (items.length > WORDS_SHOWN ? `${items.slice(0, WORDS_SHOWN).join(", ")}, … ${items.length - WORDS_SHOWN} more` : items.join(", "));
+const choiceList = (choices: Choice[]) => some(choices.map((c) => labelled(c.label, c.value)));
+const hash = (text: string) => new Bun.CryptoHasher("sha1").update(text).digest("hex").slice(0, 8);
+const sentence = (s: string) => (/[.!?…]$/.test(s) ? s : `${s}.`);
+
+export type DeclaredMapInput = {
+	plugin: { id: string; name: string; version: string };
+	screens: { id: string; title: string; default: boolean }[];
+	declarations: Declarations;
+	vocabularies: Vocabularies;
+	/** The plugin is at `act`: actions, dialogs and fillable fields are listed. */
+	acting: boolean;
+	/** The tool changes go through, as the rules name it. */
+	change: string;
+};
+
+export type DeclaredMap = {
+	/** The whole map: its static part, then the vocabulary. */
+	text: string;
+	/** The id of everything but the vocabulary: it changes with the plugin's version or the agent's access. */
+	stamp: string;
+	/** The vocabulary alone (what `part: "vocabulary"` returns), and its id; null when the plugin declares none. */
+	vocabulary: { text: string; stamp: string } | null;
+};
+
+/** A rule in the map's words, by the facts' and values' labels: `state Inbox or To do; not archived`. */
+export function ruleText(when: When, facts: Record<string, FactDeclaration> | undefined): string {
+	return Object.entries(when)
+		.map(([id, values]) => {
+			const f = facts?.[id];
+			const name = f?.label ?? id;
+			if (!f?.values) return values.includes(true) && values.includes(false) ? "" : values.includes(true) ? name : `not ${name}`;
+			return `${name} ${values.map((v) => f.values!.find((c) => c.value === v)?.label ?? String(v)).join(" or ")}`;
+		})
+		.filter(Boolean)
+		.join("; ");
+}
+
+/** A holder's facts as the map lists them once: each with its values, and what a computed one means. */
+function factsLine(facts: Record<string, FactDeclaration> | undefined): string {
+	return Object.entries(facts ?? {})
+		.map(([id, f]) => `${labelled(f.label ?? id, id)}${f.values ? ` (${choiceList(f.values)})` : ""}${f.describe ? `: ${clip(oneLine(f.describe).replace(/\.$/, ""), 200)}` : ""}`)
+		.join("; ");
+}
+
+/** One vocabulary entry: its label and id, its values, whether it takes any text, and what it means. */
+function entryText(e: VocabularyEntry): string {
+	const values = entryChoices(e);
+	const takes = e.flag ? " (true or false)" : values.length ? ` (${choiceList(values)}${e.freeform ? ", or any" : ""})` : e.freeform ? " (any text)" : "";
+	return `${labelled(oneLine(e.label), e.id)}${takes}${e.describe ? `: ${clip(oneLine(e.describe).replace(/\.$/, ""), 200)}` : ""}`;
+}
+
+/** What a declared field takes, in the words reads use for a rendered one; vocabularies and rows are named, not listed. */
+function declaredKind(d: FormFieldDeclaration): string {
+	const inVocabulary = (name: string) => `the ${JSON.stringify(name)} in Vocabulary`;
+	const row = (table: string) => `a row of ${table}, by the person's words for it`;
+	switch (d.type) {
+		case "select":
+		case "combobox": {
+			const any = d.type === "combobox" && d.freeform ? "text or " : "";
+			const source = d.options!;
+			if (Array.isArray(source)) return `${any}one of: ${choiceList(source)}`;
+			return "rows" in source ? `${any}${row(source.rows)}` : `${any}one of ${inVocabulary(source.vocabulary)}`;
+		}
+		case "tags":
+			return `tags, set with {"<tag>": "<value>"}: ${inVocabulary(d.keys!.vocabulary)}${d.values ? `, each taking ${row(d.values.rows)}` : ""}`;
+		default:
+			// The same words a read gives a rendered field of this type.
+			return fieldKind({ type: d.type, id: "", label: "", value: null, ...(d.time === false ? { time: false } : {}), ...(d.none !== undefined ? { none: d.none } : {}) } as unknown as Field);
+	}
+}
+
+/**
+ * A plugin's map, from its declaration (in declared mode) and its vocabularies. Pure: the same
+ * inputs give the same text.
+ */
+export function declaredMap(o: DeclaredMapInput): DeclaredMap {
+	const d = o.declarations;
+	if (!isDeclared(d)) throw new Error("declaredMap needs a declaration in declared mode");
+	const told: Told = new Map();
+	const usable = (id: string) => Object.hasOwn(d.actions, id) && d.actions[id].agent !== false;
+	const on = (place: string) => Object.entries(d.actions).filter(([id, a]) => usable(id) && a.on?.includes(place));
+	const formUsable = (id: string) => Object.hasOwn(d.forms, id) && d.forms[id].agent !== false;
+
+	/** A declared field: its label and id, what it takes, what the plugin says of it, and when it shows. */
+	const field = (id: string, f: FormFieldDeclaration, facts: Record<string, FactDeclaration> | undefined): string | null => {
+		if (f.agent === false) {
+			const name = f.label !== undefined ? labelled(oneLine(f.label), id) : id;
+			return `${name} (person only${f.describe ? `: ${clip(oneLine(f.describe), 160)}` : ""})`;
+		}
+		if (f.type === undefined) return null;
+		const name = labelled(oneLine(f.label || id), id);
+		const said = f.describe ? oneLine(f.describe).trim().replace(/\.$/, "") : "";
+		const only = f.when ? `; only when ${ruleText(f.when, facts)}` : "";
+		const kind = `${said ? `${declaredKind(f)}. ${clip(said, FIELD_DESCRIBE)}` : declaredKind(f)}${only}`;
+		if (kind.length > 70) {
+			const before = told.get(kind);
+			if (before) return `${name} (as ${before} above)`;
+			told.set(kind, JSON.stringify(oneLine(f.label || id)));
+		}
+		return `${name} (${kind})`;
+	};
+	const formFields = (form: string, facts: Record<string, FactDeclaration> | undefined) =>
+		Object.entries(d.forms[form].fields ?? {})
+			.map(([id, f]) => field(id, f, facts))
+			.filter((x): x is string => x !== null);
+	/** The fields of the dialog an action opens, form by form; null when it opens none agents may fill. */
+	const dialogValues = (id: string): string | null => {
+		const dialog = d.dialogs?.[id];
+		if (!dialog || dialog.agent === false) return null;
+		const fields = (dialog.forms ?? []).filter(formUsable).flatMap((form) => formFields(form, dialog.facts));
+		return fields.length ? fields.join("; ") : "no fields";
+	};
+
+	/** Labels two actions of one list share: those are named with their ids. */
+	const shared = (list: [string, ActionDeclaration][]) => {
+		const seen = new Map<string, number>();
+		for (const [, a] of list) seen.set((a.label ?? "").toLowerCase(), (seen.get((a.label ?? "").toLowerCase()) ?? 0) + 1);
+		return new Set([...seen].filter(([, n]) => n > 1).map(([label]) => label));
+	};
+	const name = (id: string, a: ActionDeclaration, twice: Set<string>) => (a.label === undefined ? id : twice.has(a.label.toLowerCase()) || live(a) ? `${a.label} [${id}]` : labelled(a.label, id));
+	/** Its label holds a live value ("Clear {count} done"), so no fixed words name it. */
+	const live = (a: ActionDeclaration) => /\{\w+\}/.test(a.label ?? "");
+	const does = (a: ActionDeclaration) => (a.describe ? clip(oneLine(a.describe).split(/(?<=[.!?])\s/)[0].replace(/\.$/, ""), 110) : "");
+
+	/** One action, a line: what it does, what it takes, whether it asks, its dialog's fields, its alternates, and who offers it. */
+	const line = (id: string, a: ActionDeclaration, twice: Set<string>, facts: Record<string, FactDeclaration> | undefined, who: string): string => {
+		const dialog = a.opens !== undefined ? dialogValues(a.opens) : null;
+		const alternates = (a.alternates ?? []).filter(usable);
+		const parts = [
+			does(a),
+			live(a) ? "Its label holds a live value: name it by its id" : "",
+			a.text ? "Takes text" : "",
+			/asks/.test(effectNote(a.effect, !!a.confirm)) ? "Asks the person every time" : "",
+			dialog ? `Opens a dialog; its values: ${dialog}` : "",
+			alternates.length ? `Or one of: ${alternates.map((alt) => labelled(d.actions[alt].label ?? alt, alt)).join(", ")} (those that apply now)` : "",
+			a.when ? `${who}: ${ruleText(a.when, facts)}` : "",
+		].filter(Boolean);
+		return `- ${name(id, a, twice)}${parts.length ? `: ${parts.join(". ")}.` : ""}`;
+	};
+
+	const body: string[] = [];
+	for (const screen of o.screens) {
+		const surface = `screen:${screen.id}`;
+		const s = d.surfaces[surface];
+		if (!s) continue;
+		body.push("", `## Screen ${JSON.stringify(screen.id)}: ${screen.title}${screen.default ? " (the default screen)" : ""}. ${sentence(oneLine(s.purpose))}`);
+		const view = Object.hasOwn(d.views, surface) ? d.views[surface] : undefined;
+		if (view?.search) body.push("Search: view.search takes words.");
+		for (const [id, f] of Object.entries(s.filters ?? {})) {
+			const starts = view?.filters && Object.hasOwn(view.filters, id) ? view.filters[id] : [];
+			const fixed = Array.isArray(f.options) ? f.options : null;
+			const hidden = fixed && starts.length ? fixed.filter((x) => !starts.includes(x.value)).map((x) => x.label) : [];
+			body.push(`Filter ${labelled(f.label, id)}: ${fixed ? choiceList(fixed) : `one for each of the ${JSON.stringify((f.options as { vocabulary: string }).vocabulary)} in Vocabulary`}.${hidden.length ? ` It starts without ${hidden.join(", ")}: name them, or pass [] for all.` : ""}`);
+		}
+		if (s.filtersFrom !== undefined) body.push(`More filters: one for each of the ${JSON.stringify(s.filtersFrom)} in Vocabulary, taking its values.`);
+		for (const [id, c] of Object.entries(s.controls ?? {})) body.push(`Control ${labelled(c.label, id)}: ${Array.isArray(c.options) ? choiceList(c.options) : `one of the ${JSON.stringify(c.options.vocabulary)} in Vocabulary`}.`);
+		const start = body.length;
+		if (o.acting) {
+			const toolbar = on(`toolbar:${screen.id}`);
+			const other = on(`page:${screen.id}`);
+			if (s.facts && Object.keys(s.facts).length && [...toolbar, ...other].some(([, a]) => a.when)) body.push(`The page's facts: ${factsLine(s.facts)}.`);
+			if (toolbar.length) body.push("Toolbar actions (no row):", ...toolbar.map(([id, a]) => line(id, a, shared(toolbar), s.facts, "Only when")));
+		}
+		for (const [table, t] of Object.entries(s.tables ?? {})) {
+			body.push(`Table ${table}${t.row ? `: ${sentence(oneLine(t.row))}` : "."}`);
+			if (t.facts && Object.keys(t.facts).length) body.push(`A row's facts: ${factsLine(t.facts)}.`);
+			if (!o.acting) continue;
+			const rows = on(`rows:${table}`);
+			if (rows.length) body.push(`Row actions (pass row). ${rows.some(([, a]) => a.when) ? 'One without "Rows:" is on every row; "Rows:" names the facts of the rows that offer it.' : "Every row offers them."}`, ...rows.map(([id, a]) => line(id, a, shared(rows), t.facts, "Rows")));
+			const bulk = on(`bulk:${table}`);
+			if (bulk.length) body.push(`On several rows at once (pass rows): ${bulk.map(([id, a]) => name(id, a, shared(bulk))).join(", ")}.`);
+			for (const form of (t.forms ?? []).filter(formUsable)) {
+				const fields = formFields(form, t.facts);
+				const only = d.forms[form].when ? `, for rows: ${ruleText(d.forms[form].when!, t.facts)}` : "";
+				if (fields.length) body.push(`A row's fields, form ${form} (${d.forms[form].effect === "write" ? "saves as it changes" : "a draft"}${only}): ${fields.join("; ")}.`);
+			}
+			const inner = on(`details:${table}`);
+			if (inner.length)
+				body.push(
+					`In a row's details, on the parts it has (pass row): ${inner
+						.map(([id, a]) => {
+							const dialog = a.opens !== undefined ? dialogValues(a.opens) : null;
+							const notes = [a.text ? "takes text" : "", does(a), dialog ? `opens a dialog; its values: ${dialog}` : ""].filter(Boolean);
+							return `${name(id, a, shared(inner))}${notes.length ? ` (${notes.join("; ")})` : ""}`;
+						})
+						.join(", ")}.`,
+				);
+		}
+		if (o.acting) {
+			for (const form of (s.forms ?? []).filter(formUsable)) {
+				const fields = formFields(form, s.facts);
+				const only = d.forms[form].when ? `; only when ${ruleText(d.forms[form].when!, s.facts)}` : "";
+				if (fields.length) body.push(`Form ${form} on the screen (no row; ${d.forms[form].effect === "write" ? "saves as it changes" : "a draft"}${only}): ${fields.join("; ")}.`);
+			}
+			const other = on(`page:${screen.id}`);
+			if (other.length) body.push("Other actions on the screen, on the parts it has (no row):", ...other.map(([id, a]) => line(id, a, shared(other), s.facts, "Only when")));
+		}
+		if (body.length === start && !Object.keys(s.filters ?? {}).length && !view?.search) body.push("Text to read; nothing to filter or act on.");
+	}
+
+	const names = Object.keys(d.vocabularies ?? {});
+	const words = names.map((n) => {
+		const entries = o.vocabularies[n] ?? [];
+		const about = d.vocabularies![n].describe;
+		return `${n}${about ? ` (${clip(oneLine(about).replace(/\.$/, ""), 200)})` : ""}: ${entries.length ? `${entries.slice(0, WORDS_SHOWN).map(entryText).join("; ")}${entries.length > WORDS_SHOWN ? `; … ${entries.length - WORDS_SHOWN} more` : ""}` : "none now"}.`;
+	});
+	const about = ` ${sentence(oneLine(d.purpose ?? ""))}`.replace(/^ \.$/, "");
+	const title = `# Map of ${o.plugin.name} (plugin ${JSON.stringify(o.plugin.id)}) ${o.plugin.version}.${about}`;
+	const rules = mapRules(o.acting, o.change);
+	const stamp = hash([title, ...rules, ...body].join("\n"));
+	const wordsStamp = names.length ? hash(words.join("\n")) : "";
+	const ids = `Map ${stamp}: it stays right until this plugin is updated.${names.length ? ` Vocabulary ${wordsStamp}, at the end, is the person's own words (${names.join(", ")}) and changes as they edit them: read it alone with read_map {plugin: ${JSON.stringify(o.plugin.id)}, part: "vocabulary"}.` : ""}`;
+	const section = names.length ? [`## Vocabulary ${wordsStamp}: the person's own words, as fields and filters above name them`, ...words] : [];
+	return {
+		text: [title, ids, ...rules, ...body, ...(section.length ? ["", ...section] : [])].join("\n"),
+		stamp,
+		vocabulary: names.length ? { text: [`# Vocabulary of ${o.plugin.name} (plugin ${JSON.stringify(o.plugin.id)}): the person's own words, as its map's fields and filters name them.`, `Map ${stamp}. Vocabulary ${wordsStamp}.`, ...words].join("\n"), stamp: wordsStamp } : null,
+	};
+}
+
+/** Where an action is, in a refusal's words: the kind of place and what it names. */
+export const placeText = (place: string) => {
+	const at = placeOf(place);
+	return at ? `${at.kind === "rows" ? "rows of" : at.kind === "bulk" ? "several rows of" : at.kind === "details" ? "a row's details in" : at.kind === "dialog" ? "dialog" : at.kind === "toolbar" ? "the toolbar of" : "the page of"} ${at.id}` : place;
+};

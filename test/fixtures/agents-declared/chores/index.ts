@@ -1,0 +1,222 @@
+// Agent scenario fixture in declared mode (`declarePlugin`): a chore list whose map for agents
+// comes from its declaration alone, and whose screens are drawn from it. It has what the format
+// must hold: row actions by facts (a state and a computed true/false fact), a label with a live
+// value ("Clear {count} done") on a toolbar action the page's facts gate, alternates on one button
+// (Postpone… or a day, a week), a row-action dialog and a toolbar dialog whose field comes and
+// goes with a dialog fact, a field kept for the person, an action kept from agents, a fixed filter
+// next to filters made from data, vocabularies (rooms, tags, links to other rows), a drawer
+// composer, a bulk action, and a settings form that hides a field by a page fact. Setting
+// `TOOLBELT_TEST_CHORES_BREAK` makes it render against its own declaration, for the host's refusals:
+// `offer` (a done row offers Start), `field` (the drawer shows an undeclared field), `label` (a
+// toolbar label that isn't the declared one), `facts` (a row without its facts).
+import type { Node, TagValue } from "../../../../src/shared/protocol";
+import { declarePlugin, definePlugin, type View } from "../../../../src/sdk";
+
+type Chore = { id: string; name: string; state: "open" | "doing" | "done"; room: string; effort: string; tags: TagValue[]; every: string | null; notes: string[]; links: TagValue[]; assignee: string };
+let rooms = [
+	{ id: "kitchen", label: "Kitchen" },
+	{ id: "bath", label: "Bathroom" },
+	{ id: "yard", label: "Yard" },
+];
+const TAGS = [
+	{ id: "who", label: "Who", values: ["Ann", "Bob"], freeform: true },
+	{ id: "tool", label: "Tool", values: ["Mop", "Rake"] },
+	{ id: "weekly", label: "Weekly", flag: true },
+];
+const chore = (id: string, name: string, room: string, state: Chore["state"] = "open", every: string | null = null): Chore => ({ id, name, state, room, effort: "small", tags: [], every, notes: [], links: [], assignee: "" });
+let chores: Chore[] = [chore("c1", "Mop the kitchen floor", "kitchen"), chore("c2", "Rake the leaves", "yard", "doing"), chore("c3", "Clean the bathroom mirror", "bath", "done"), chore("c4", "Water the tomatoes", "yard", "open", "daily")];
+let next = 5;
+let prefs = { remind: false, before: 60 };
+const drafts = new Map<string, { kind: "new"; name: string; room: string; repeats: boolean; every: string } | { kind: "postpone"; id: string; until: string }>();
+const BREAK = process.env.TOOLBELT_TEST_CHORES_BREAK ?? "";
+
+const STATES = [
+	{ value: "open", label: "Open" },
+	{ value: "doing", label: "Doing" },
+	{ value: "done", label: "Done" },
+];
+
+export const ui = declarePlugin({
+	purpose: "Household chores by room, with who does them. Any recurring household job is a chore.",
+	surfaces: {
+		"screen:list": {
+			purpose: "Every chore, one row each; its drawer edits it.",
+			facts: { anyDone: { label: "some chores are done" } },
+			filters: { status: { label: "Status", options: STATES } },
+			filtersFrom: "tag-filters",
+			tables: {
+				chores: {
+					row: "A chore, titled by its name.",
+					facts: { state: { values: STATES }, recurring: { describe: "It repeats: it has a rule in Every." } },
+					forms: ["chore", "links"],
+				},
+			},
+		},
+		"screen:settings": { purpose: "Reminders, and the rooms chores are in.", facts: { remind: { label: "reminders are on" } }, forms: ["prefs"] },
+	},
+	actions: {
+		"new-chore": { effect: "view", label: "New chore", on: "toolbar:list", opens: "new-chore", primary: true, describe: "Adds a chore. It opens the New chore dialog, whose Add saves it." },
+		"clear-done": { effect: "destructive", label: "Clear {count} done", on: "toolbar:list", when: { anyDone: true }, confirm: "Remove every done chore?" },
+		start: { effect: "write", label: "Start", on: "rows:chores", when: { state: "open" }, inline: true },
+		finish: { effect: "write", label: "Finish", on: "rows:chores", when: { state: ["open", "doing"] }, describe: "Marks the chore done." },
+		reopen: { effect: "write", label: "Reopen", on: "rows:chores", when: { state: "done" } },
+		skip: { effect: "write", label: "Skip this time", on: "rows:chores", when: { state: ["open", "doing"], recurring: true } },
+		postpone: { effect: "view", label: "Postpone…", on: "rows:chores", when: { state: ["open", "doing"] }, opens: "postpone", alternates: ["postpone:day", "postpone:week"] },
+		"postpone:day": { effect: "write", label: "A day" },
+		"postpone:week": { effect: "write", label: "A week" },
+		remove: { effect: "destructive", label: "Remove", on: "rows:chores", confirm: "Remove this chore?", tone: "destructive" },
+		"reset-streak": { effect: "write", agent: false, label: "Reset streak", on: "rows:chores" },
+		"finish-all": { effect: "write", label: "Finish", on: "bulk:chores" },
+		"add-note": { effect: "write", label: "Add note", on: "details:chores", text: true },
+		"add-room": { effect: "write", label: "Add room", on: "page:settings", input: { placeholder: "Room name" } },
+		save: { effect: "write", label: "{label}" },
+	},
+	dialogs: {
+		"new-chore": { title: "New chore", forms: ["draft"], submit: "save", facts: { repeats: { label: "Repeats is on" } } },
+		postpone: { title: "Postpone {chore}", forms: ["postpone"], submit: "save" },
+	},
+	forms: {
+		draft: {
+			effect: "view",
+			fields: {
+				name: { label: "Name", type: "text" },
+				room: { label: "Room", type: "select", options: { vocabulary: "rooms" } },
+				repeats: { label: "Repeats", type: "switch" },
+				every: { label: "Every", type: "select", options: [{ value: "daily", label: "Day" }, { value: "weekly", label: "Week" }], when: { repeats: true } },
+			},
+		},
+		postpone: { effect: "view", fields: { until: { label: "Until", type: "datetime", time: false } } },
+		chore: {
+			effect: "write",
+			fields: {
+				name: { label: "Name", type: "text" },
+				room: { label: "Room", type: "select", options: { vocabulary: "rooms" } },
+				effort: { label: "Effort", type: "select", options: [{ value: "small", label: "Small" }, { value: "big", label: "Big" }] },
+				tags: { label: "Tags", type: "tags", keys: { vocabulary: "tags" }, describe: "who does it, tool what it needs." },
+				every: { label: "Every", type: "select", options: [{ value: "daily", label: "Day" }, { value: "weekly", label: "Week" }], when: { recurring: true } },
+				assignee: { agent: false, describe: "The person picks who is responsible." },
+			},
+		},
+		links: { effect: "write", fields: { links: { label: "Links", type: "tags", keys: { vocabulary: "links" }, values: { rows: "chores" }, describe: "after makes this chore wait for the other." } } },
+		prefs: { effect: "write", fields: { remind: { label: "Remind me", type: "switch" }, before: { label: "How long before", type: "duration", when: { remind: true } } } },
+	},
+	vocabularies: {
+		rooms: { describe: "The rooms the person has", entries: () => rooms },
+		tags: { describe: "Tags a chore takes, one value each", entries: () => TAGS },
+		"tag-filters": { describe: "Filters by tag", entries: () => TAGS.filter((t) => !t.flag).map((t) => ({ id: `tag:${t.id}`, label: t.label, values: t.values })) },
+		links: { describe: "How a chore relates to another", entries: () => [{ id: "after", label: "After" }, { id: "with", label: "Together with" }] },
+	},
+});
+
+const roomLabel = (id: string) => rooms.find((r) => r.id === id)?.label ?? id;
+
+function list(view: View): Node {
+	const status = view.filters.status ?? [];
+	const shown = chores.filter((c) => (!status.length || status.includes(c.state)) && (!view.search || c.name.toLowerCase().includes(view.search.toLowerCase())));
+	const done = chores.filter((c) => c.state === "done").length;
+	const facts = { anyDone: done > 0 };
+	const draft = drafts.get(view.instance);
+	const toolbar = ui.toolbar("list", facts).map((a) => (a.id === "clear-done" ? ui.action("clear-done", { count: done }) : a));
+	return {
+		type: "page",
+		facts,
+		search: { placeholder: "Search chores" },
+		filters: [
+			ui.filter("list", "status", { selected: status }),
+			...TAGS.filter((t) => !t.flag).map((t) => ({ id: `tag:${t.id}`, label: t.label, options: (t.values ?? []).map((v) => ({ value: v, label: v })), selected: view.filters[`tag:${t.id}`] ?? [] })),
+		],
+		actions: BREAK === "label" ? toolbar.map((a) => (a.id === "new-chore" ? { ...a, label: "Add a chore" } : a)) : toolbar,
+		children: [
+			{
+				type: "table",
+				id: "chores",
+				columns: [{ key: "name", title: "Chore" }, { key: "room", title: "Room" }],
+				actions: ui.rowActions("chores"),
+				bulkActions: ui.bulkActions("chores"),
+				rows: shown.map((c) => {
+					const rowFacts = { state: c.state, recurring: c.every !== null };
+					const row = ui.row("chores", {
+						id: c.id,
+						cells: { name: c.name, room: roomLabel(c.room) },
+						facts: rowFacts,
+						pane: [
+							ui.form("chore", {
+								appearance: "inline",
+								facts: rowFacts,
+								values: { name: c.name, room: c.room, effort: c.effort, tags: c.tags, every: c.every ?? "daily", assignee: c.assignee },
+								fields: { assignee: { type: "text", label: "Assignee" } },
+							}),
+							...(BREAK === "field" ? [{ type: "form" as const, id: "links", fields: [{ type: "text" as const, id: "extra", label: "Extra", value: "" }] }] : [ui.form("links", { appearance: "inline", facts: rowFacts, values: { links: c.links } })]),
+							{ type: "composer", id: "note", placeholder: "Add a note", action: ui.action("add-note") },
+							{ type: "text", text: c.notes.join("\n") || "No notes" },
+						],
+					});
+					if (BREAK === "offer" && c.state === "done") return { ...row, actions: [...(row.actions ?? []), "start"] };
+					if (BREAK === "facts" && c.id === "c1") return { ...row, facts: undefined };
+					return row;
+				}),
+			},
+		],
+		dialog:
+			draft?.kind === "new"
+				? ui.dialog("new-chore", {
+						facts: { repeats: draft.repeats },
+						submit: { label: "Add", disabled: !draft.name.trim() },
+						children: [ui.form("draft", { facts: { repeats: draft.repeats }, values: { name: draft.name, room: draft.room, repeats: draft.repeats, every: draft.every } })],
+					})
+				: draft?.kind === "postpone"
+					? ui.dialog("postpone", { values: { chore: chores.find((c) => c.id === draft.id)?.name ?? "" }, submit: { label: "Postpone" }, children: [ui.form("postpone", { values: { until: draft.until } })] })
+					: undefined,
+	};
+}
+
+const settings = (): Node => ({
+	type: "page",
+	facts: { remind: prefs.remind },
+	children: [
+		ui.form("prefs", { title: "Reminders", facts: { remind: prefs.remind }, values: { remind: prefs.remind, before: prefs.before } }),
+		{ type: "card", id: "rooms", title: "Rooms", actions: [ui.action("add-room")], children: [{ type: "text", text: rooms.map((r) => r.label).join(", ") }] },
+	],
+});
+
+definePlugin({
+	declared: ui,
+	views: { "screen:list": { search: true, filters: { status: ["open", "doing"], "tag:who": [], "tag:tool": [] } } },
+	render: { "screen:list": (_ctx, view) => list(view), "screen:settings": () => settings() },
+	onEvent(_surface, name, payload, ctx, { instance }) {
+		const find = (id: unknown) => chores.find((c) => c.id === id);
+		const c = find(payload?.rowId);
+		const draft = drafts.get(instance);
+		if (name === "new-chore") drafts.set(instance, { kind: "new", name: "", room: rooms[0].id, repeats: false, every: "daily" });
+		else if (name === "postpone" && c) drafts.set(instance, { kind: "postpone", id: c.id, until: "" });
+		else if (name === "dialog-close") drafts.delete(instance);
+		else if (name === "field" && (payload.form === "draft" || payload.form === "postpone")) {
+			if (draft) (draft as Record<string, unknown>)[payload.field] = payload.value;
+		} else if (name === "field" && payload.form === "chore" && c) (c as Record<string, unknown>)[payload.field] = payload.value;
+		else if (name === "field" && payload.form === "links" && c) c.links = payload.value;
+		else if (name === "field" && payload.form === "prefs") (prefs as Record<string, unknown>)[payload.field] = payload.value;
+		else if (name === "save" && draft?.kind === "new") {
+			const made = chore(`c${next++}`, draft.name, draft.room, "open", draft.repeats ? draft.every : null);
+			chores.push(made);
+			drafts.delete(instance);
+			ctx.invalidate();
+			return { data: { id: made.id } };
+		} else if (name === "save" && draft?.kind === "postpone") {
+			const target = find(draft.id);
+			if (target) target.notes.push(`Postponed until ${draft.until}`);
+			drafts.delete(instance);
+		} else if (name === "start" && c) c.state = "doing";
+		else if (name === "finish" && c) c.state = "done";
+		else if (name === "reopen" && c) c.state = "open";
+		else if (name === "skip" && c) c.notes.push("Skipped");
+		else if ((name === "postpone:day" || name === "postpone:week") && c) c.notes.push(name === "postpone:day" ? "Postponed a day" : "Postponed a week");
+		else if (name === "remove" && c) chores = chores.filter((x) => x !== c);
+		else if (name === "reset-streak" && c) c.notes = [];
+		else if (name === "finish-all") for (const id of payload.rowIds) find(id) && (find(id)!.state = "done");
+		else if (name === "clear-done") chores = chores.filter((x) => x.state !== "done");
+		else if (name === "add-note" && c && typeof payload.text === "string") c.notes.push(payload.text);
+		else if (name === "add-room" && typeof payload.text === "string") rooms = [...rooms, { id: payload.text.toLowerCase().replace(/\W+/g, "-"), label: payload.text }];
+		else return false;
+		ctx.invalidate();
+	},
+});

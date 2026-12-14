@@ -137,6 +137,8 @@ export type Scenario = {
 		person?: PersonAction[];
 		/** Adds the plugins agents may act on (test/fixtures/agents-act: errands). */
 		acting?: boolean;
+		/** Adds the plugin that declares its map (test/fixtures/agents-declared: chores). */
+		declared?: boolean;
 	};
 	steps: Step[];
 	/** Checks over the whole run: every output together, and the audit log. */

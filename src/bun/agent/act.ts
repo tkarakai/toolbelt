@@ -8,7 +8,8 @@ import { parseRecurrence, recurrenceProblem } from "../../shared/recurrence";
 import { createHash } from "node:crypto";
 import { fieldValueFits, offerings, type FieldOffering, type Offering } from "../../shared/actions";
 import { sameFieldValue, type FieldExpect } from "../../shared/expect";
-import { HUES, PREVIEW_LIMITS, type Cell, type Column, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
+import { whenText } from "../../shared/declared";
+import { HUES, PREVIEW_LIMITS, type Cell, type Column, type Facts, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
 import { LIMITS } from "../../shared/package";
 import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark } from "../../shared/agents";
 import { labelled, unbracket } from "./names";
@@ -62,6 +63,37 @@ export function rowIds(tree: unknown, ids = new Set<string>()): Set<string> {
 		for (const v of Object.values(o)) if (v && typeof v === "object") rowIds(v, ids);
 	}
 	return ids;
+}
+
+/** A row's facts (declared mode), wherever in the tree its table is; undefined without any. */
+export function factsOf(tree: unknown, id: string): Facts | undefined {
+	if (Array.isArray(tree)) {
+		for (const v of tree) {
+			const found = factsOf(v, id);
+			if (found) return found;
+		}
+		return undefined;
+	}
+	if (!tree || typeof tree !== "object") return undefined;
+	const o = tree as Record<string, unknown>;
+	if (o.type === "table" && Array.isArray(o.rows)) {
+		const find = (rows: Row[]): Facts | undefined => {
+			for (const r of rows) {
+				if ((r.id === id || r.context === id) && r.facts) return r.facts;
+				const nested = r.children ? find(r.children) : undefined;
+				if (nested) return nested;
+			}
+			return undefined;
+		};
+		const found = find(o.rows as Row[]);
+		if (found) return found;
+	}
+	for (const v of Object.values(o)) {
+		if (!v || typeof v !== "object") continue;
+		const found = factsOf(v, id);
+		if (found) return found;
+	}
+	return undefined;
 }
 
 /** The open dialog of a page tree, if any. */
@@ -188,7 +220,11 @@ export function pickAction(tree: Node, declared: Declared, input: ActionInput): 
 		if (!candidates.length) {
 			if (!present.has(input.row)) return { missingRow: input.row };
 			const mine = [...new Set(offered.filter((o) => !o.action.disabled && o.rows[0]?.id === input.row && o.kind !== "bulk").map((o) => labelled(o.action.label, o.name)))];
-			return { refused: `${what} isn't offered for row ${quote(input.row)}. Its actions: ${list(mine)}. Nothing was done.`, reason: "not offered for that row" };
+			// Declared mode: the row's facts and the action's rule say why, exactly.
+			const rule = Object.hasOwn(declared.actions, name) ? declared.actions[name].when : undefined;
+			const facts = rule ? factsOf(tree, input.row) : undefined;
+			const why = rule && facts ? ` It is for rows where ${whenText(rule)}; this row has ${Object.entries(facts).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(", ")}.` : "";
+			return { refused: `${what} isn't offered for row ${quote(input.row)}.${why} Its actions: ${list(mine)}. Nothing was done.`, reason: "not offered for that row" };
 		}
 	} else {
 		const loose = named.filter((o) => o.kind !== "bulk" && !o.rows.length);

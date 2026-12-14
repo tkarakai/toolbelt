@@ -1,0 +1,15 @@
+{
+  "id": "chores",
+  "name": "Chores",
+  "icon": "spray-can",
+  "version": "1.0.0",
+  "description": "A manifest description the declared purpose replaces for agents.",
+  "protocol": 3,
+  "entry": "index.ts",
+  "repo": "example/chores",
+  "agent": { "access": "act" },
+  "screens": [
+    { "id": "list", "title": "Chores", "default": true },
+    { "id": "settings", "title": "Settings" }
+  ]
+}

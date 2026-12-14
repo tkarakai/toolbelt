@@ -51,7 +51,18 @@ on the fields, rows, entries or items that change), `{ unavailable }` or `null`,
 change anything (the SDK ignores effects while it runs). `fakeHost().preview()` tests it and
 fails when the plugin sends anything while describing. A form's `fields.<id>.agent: false` (with
 `describe`) keeps that field for the person; `fields.<id>.describe` alone tells agents, in the plugin's
-map, what a field they may fill means (what each tag of a tags field does). See docs/plugins.md, "Approval previews". `Context.capabilities` contains negotiated
+map, what a field they may fill means (what each tag of a tags field does). See docs/plugins.md, "Approval previews".
+
+`declarePlugin({ purpose, surfaces, actions, forms, dialogs, vocabularies })` puts a plugin in
+declared mode (capability `agent.declared-map`; require it in the manifest): it declares what
+every screen offers (each action's label, places and the facts of the rows that offer it, dialogs
+with their forms and submit action, fields with what they take, filters, and vocabularies for the
+person's own words) and returns builders that draw the screens from it (`ui.toolbar`,
+`ui.rowActions`, `ui.row`, `ui.form`, `ui.dialog`, `ui.filter`, `ui.action`). Pass it as
+`definePlugin({ declared: ui, … })` in place of `actions` and `forms`. ToolBelt computes the
+plugin's map for agents from the declaration alone and rejects a render that doesn't match it;
+`fakeHost().rejected` lists such renders with the reason, and `renderProblem`/`declarationProblem`
+are exported for tests. See docs/plugins.md, "Declaring the interaction map". `Context.capabilities` contains negotiated
 host support. Declare used features required or implement an actual fallback when optional
 capabilities are absent. Keep stdout protocol-only; use stderr for diagnostics.
 

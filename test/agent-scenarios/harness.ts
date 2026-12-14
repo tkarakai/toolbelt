@@ -21,6 +21,8 @@ import { needsResources, validateScenario, type Approve, type Channel, type Expe
 export const FIXTURES = join(import.meta.dir, "../fixtures/agents");
 /** Plugins agents may act on: worlds with `setup.acting` add them. */
 export const ACT_FIXTURES = join(import.meta.dir, "../fixtures/agents-act");
+/** The plugin that declares its interaction map: worlds with `setup.declared` add it. */
+export const DECLARED_FIXTURES = join(import.meta.dir, "../fixtures/agents-declared");
 export const SCENARIOS = join(import.meta.dir, "scenarios");
 
 export function loadScenarios(dir = SCENARIOS): Scenario[] {
@@ -74,7 +76,7 @@ export async function createWorld(setup: Scenario["setup"] = {}, options: WorldO
 	// Per-record history for read_history: each journal entry's records (no snapshots: the host isn't attached).
 	const history = new History(join(dir, "history"), { data: join(dir, "data"), seq: (p) => journal.commit(p) });
 	journal.written = (entry, events) => history.keep(entry, events);
-	const host = new PluginHost({ dirs: options.dirs ?? (setup.acting ? [FIXTURES, ACT_FIXTURES] : [FIXTURES]), bun: process.execPath, host: { name: "ToolBelt", version: options.hostVersion ?? "0.3.24" }, data: join(dir, "data"), views, journal });
+	const host = new PluginHost({ dirs: options.dirs ?? [FIXTURES, ...(setup.acting ? [ACT_FIXTURES] : []), ...(setup.declared ? [DECLARED_FIXTURES] : [])], bun: process.execPath, host: { name: "ToolBelt", version: options.hostVersion ?? "0.3.24" }, data: join(dir, "data"), views, journal });
 	// The person's screens, as show_screen sees them: the Mac's window and paired devices.
 	const devices = { window: setup.devices?.window ?? true, paired: setup.devices?.paired ?? [] };
 	const navigated: string[] = [];

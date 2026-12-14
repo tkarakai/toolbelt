@@ -5,7 +5,7 @@
 // `resolve`. It maps event names and payloads (`EventPayloads` in protocol.ts) back onto the tree,
 // and `undeclared` finds action and form ids a tree uses without the plugin declaring them.
 import { isRecurrence } from "./recurrence";
-import { HUES, type Action, type Cell, type Dialog, type EventPayloads, type Field, type Node, type Row, type TagValue, type TimelineEntry, type ViewDeclaration } from "./protocol";
+import { HUES, type Action, type Cell, type Dialog, type EventPayloads, type Facts, type Field, type Node, type Row, type TagValue, type TimelineEntry, type ViewDeclaration } from "./protocol";
 import { flatSections, rowSection } from "./sections";
 import { viewChange } from "./views";
 
@@ -147,9 +147,16 @@ type Offer = {
 	table?: string;
 	list?: string;
 	dialog?: string;
+	holder: Holder;
 };
 
-type FieldSpot = { form: string; field: Field | Control; row?: string; place: string; dialog?: string; /** A `form` node's title; absent for page controls. */ title?: string; control: boolean };
+/**
+ * What holds an action or a form: the page itself, a row (its drawer, or its own actions) of a
+ * table, or the open dialog. With the holder's facts as rendered (declared mode).
+ */
+export type Holder = { kind: "page"; facts?: Facts } | { kind: "row"; table: string; row: string; facts?: Facts } | { kind: "dialog"; dialog: string; facts?: Facts };
+
+type FieldSpot = { form: string; field: Field | Control; row?: string; place: string; dialog?: string; /** A `form` node's title; absent for page controls. */ title?: string; control: boolean; holder: Holder };
 
 type Offered = {
 	offers: Offer[];
@@ -161,6 +168,10 @@ type Offered = {
 	/** Every form id (`form` nodes), and every control (`segmented`, `choice`) id, with a place. */
 	formIds: Map<string, string>;
 	controlIds: Map<string, string>;
+	/** Every `form` node, with what holds it (a form without fields has no field spot). */
+	forms: { id: string; holder: Holder; place: string }[];
+	/** Every row drawer the tree carries (a lazy one that wasn't sent isn't here). */
+	panes: { table: string; row: string; facts?: Facts }[];
 };
 
 const cellText = (cell: Cell | undefined): string =>
@@ -169,20 +180,22 @@ const quote = (s: string) => JSON.stringify(s.length > 64 ? `${s.slice(0, 63)}â€
 
 /** Everything a tree offers the person: actions, fields, tables and pages. */
 function offered(tree: Node): Offered {
-	const out: Offered = { offers: [], fields: [], tables: [], pages: [], actionIds: new Map(), formIds: new Map(), controlIds: new Map() };
+	const out: Offered = { offers: [], fields: [], tables: [], pages: [], actionIds: new Map(), formIds: new Map(), controlIds: new Map(), forms: [], panes: [] };
 	const uses = (ids: Map<string, string>, id: string, place: string) => void (ids.has(id) || ids.set(id, place));
 	const usesActions = (actions: Action[] | undefined, place: string) => withAlternatives(actions ?? []).forEach((a) => uses(out.actionIds, a.id, place));
-	type Ctx = { pane?: { row: string; title: string }; dialog?: Dialog };
+	type Ctx = { pane?: { row: string; title: string; table: string; facts?: Facts }; dialog?: Dialog; page?: Facts };
+	const holderOf = (ctx: Ctx): Holder =>
+		ctx.pane ? { kind: "row", table: ctx.pane.table, row: ctx.pane.row, ...(ctx.pane.facts ? { facts: ctx.pane.facts } : {}) } : ctx.dialog ? { kind: "dialog", dialog: ctx.dialog.id, ...(ctx.dialog.facts ? { facts: ctx.dialog.facts } : {}) } : { kind: "page", ...(ctx.page ? { facts: ctx.page } : {}) };
 	const inDrawer = (ctx: Ctx, place: string) => (ctx.pane ? `${place} in the drawer of ${quote(ctx.pane.title || ctx.pane.row)}` : place);
 	const paneRows = (ctx: Ctx) => (ctx.pane ? [{ id: ctx.pane.row, title: ctx.pane.title }] : []);
-	const offer = (ctx: Ctx, o: Omit<Offer, "base" | "rows" | "text" | "place"> & { base: Record<string, unknown>; place: string; text?: boolean; rows?: Offer["rows"] }) => {
+	const offer = (ctx: Ctx, o: Omit<Offer, "base" | "rows" | "text" | "place" | "holder"> & { base: Record<string, unknown>; place: string; text?: boolean; rows?: Offer["rows"]; holder?: Holder }) => {
 		uses(out.actionIds, o.name, inDrawer(ctx, o.place));
-		out.offers.push({ ...o, base: inPane(o.base, ctx.pane?.row), place: inDrawer(ctx, o.place), text: o.text ?? !!o.action.input, rows: o.rows ?? paneRows(ctx), ...(ctx.dialog ? { dialog: ctx.dialog.id } : {}) });
+		out.offers.push({ ...o, base: inPane(o.base, ctx.pane?.row), place: inDrawer(ctx, o.place), text: o.text ?? !!o.action.input, rows: o.rows ?? paneRows(ctx), ...(ctx.dialog ? { dialog: ctx.dialog.id } : {}), holder: o.holder ?? holderOf(ctx) });
 	};
 	const control = (c: Control, ctx: Ctx) => {
 		const place = inDrawer(ctx, `control ${quote(c.label ?? c.id)}`);
 		uses(out.controlIds, c.id, place);
-		out.fields.push({ form: c.id, field: c, row: ctx.pane?.row, place, control: true, ...(ctx.dialog ? { dialog: ctx.dialog.id } : {}) });
+		out.fields.push({ form: c.id, field: c, row: ctx.pane?.row, place, control: true, ...(ctx.dialog ? { dialog: ctx.dialog.id } : {}), holder: holderOf(ctx) });
 	};
 
 	const table = (node: Table, ctx: Ctx) => {
@@ -209,9 +222,12 @@ function offered(tree: Node): Offered {
 			for (const a of acts)
 				for (const x of [a, ...(a.menu ?? [])]) {
 					const targets = [...(r.targets?.[x.id] ?? []), ...(x !== a ? (r.targets?.[a.id] ?? []) : [])].map((t) => t.id);
-					offer(ctx, { name: x.id, kind: "row", action: x, place: `row ${quote(title || r.id)} in table ${quote(node.id)}`, base: { rowId: id }, targets, rows, table: node.id });
+					offer(ctx, { name: x.id, kind: "row", action: x, place: `row ${quote(title || r.id)} in table ${quote(node.id)}`, base: { rowId: id }, targets, rows, table: node.id, holder: { kind: "row", table: node.id, row: id, ...(r.facts ? { facts: r.facts } : {}) } });
 				}
-			if (r.pane) for (const n of r.pane) walk(n, { ...ctx, pane: { row: id, title } });
+			if (r.pane) {
+				out.panes.push({ table: node.id, row: id, ...(r.facts ? { facts: r.facts } : {}) });
+				for (const n of r.pane) walk(n, { ...ctx, pane: { row: id, title, table: node.id, ...(r.facts ? { facts: r.facts } : {}) } });
+			}
 			else
 				for (const d of r.details ?? [])
 					for (const a of d.actions ?? []) {
@@ -224,6 +240,7 @@ function offered(tree: Node): Offered {
 							base: { rowId: on, ...(d.target !== undefined ? { target: d.target } : {}) },
 							rows: [{ id: on, title: titles.get(d.actionRow ?? r.id) ?? "" }],
 							table: node.id,
+							holder: { kind: "row", table: node.id, row: id, ...(r.facts ? { facts: r.facts } : {}) },
 						});
 					}
 			r.children?.forEach(visit);
@@ -240,12 +257,13 @@ function offered(tree: Node): Offered {
 		switch (node.type) {
 			case "page":
 				out.pages.push(node);
+				if (node.facts) ctx = { ...ctx, page: node.facts };
 				for (const a of withAlternatives(node.actions ?? [])) offer(ctx, { name: a.id, kind: "toolbar", action: a, place: "toolbar", base: {} });
 				node.controls?.forEach((c) => control(c, ctx));
 				node.children.forEach((c) => walk(c, ctx));
 				if (node.dialog) {
 					const d = node.dialog;
-					const inDialog = { ...ctx, dialog: d };
+					const inDialog = { ...ctx, pane: undefined, dialog: d };
 					// Dialog buttons send directly: no confirmation or input step.
 					for (const a of withAlternatives(d.actions ?? [])) offer(inDialog, { name: a.id, kind: "dialog", action: a, place: `dialog ${quote(d.title)}`, base: { dialog: d.id }, text: false });
 					d.children.forEach((c) => walk(c, inDialog));
@@ -283,10 +301,11 @@ function offered(tree: Node): Offered {
 				return;
 			case "form":
 				uses(out.formIds, node.id, inDrawer(ctx, `form ${quote(node.id)}`));
+				out.forms.push({ id: node.id, holder: holderOf(ctx), place: inDrawer(ctx, `form ${quote(node.id)}`) });
 				for (const f of node.fields) {
 					if (f.type === "tags" && f.open) uses(out.actionIds, f.open.id, inDrawer(ctx, `field ${quote(f.label || f.id)} of form ${quote(node.id)}`));
 					if (f.type === "tags" && f.create) uses(out.actionIds, f.create.id, inDrawer(ctx, `field ${quote(f.label || f.id)} of form ${quote(node.id)}`));
-					out.fields.push({ form: node.id, field: f, row: ctx.pane?.row, place: inDrawer(ctx, `field ${quote(f.label || f.id)} of form ${quote(node.id)}`), control: false, ...(node.title ? { title: node.title } : {}), ...(ctx.dialog ? { dialog: ctx.dialog.id } : {}) });
+					out.fields.push({ form: node.id, field: f, row: ctx.pane?.row, place: inDrawer(ctx, `field ${quote(f.label || f.id)} of form ${quote(node.id)}`), control: false, ...(node.title ? { title: node.title } : {}), ...(ctx.dialog ? { dialog: ctx.dialog.id } : {}), holder: holderOf(ctx) });
 					if (f.type === "tags" && f.open)
 						for (const t of f.value)
 							offer(ctx, { name: f.open.id, kind: "tag", action: f.open, place: `field ${quote(f.label || f.id)} of form ${quote(node.id)}`, base: { form: node.id, field: f.id, key: t.key, value: t.value }, text: false });
@@ -559,6 +578,10 @@ export function resolve(tree: Node, address: Address, declared?: ViewDeclaration
 }
 
 export const isRefused = (r: Resolved | Refused): r is Refused => "refused" in r;
+
+/** Everything a tree offers, with what holds each part: what `renderProblem` (declared.ts) checks a render by. */
+export const treeParts = (tree: Node) => offered(tree);
+export type TreeParts = ReturnType<typeof treeParts>;
 
 /**
  * An action as a tree offers it, for agents choosing what to run (src/bun/agent): its id and

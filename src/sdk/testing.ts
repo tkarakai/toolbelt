@@ -1,7 +1,8 @@
 // A fake host for plugin tests (`@toolbelt/sdk/testing`): the production SDK over an in-memory
 // transport, with the host's checks. Every plugin message is validated as the host validates it,
 // and a render that uses an action or form id the plugin didn't declare is recorded in `rejected`,
-// as the host would reject it.
+// as the host would reject it. For a plugin in declared mode (`declarePlugin`), so is a render that
+// doesn't match its declaration, and a declaration that doesn't hold together is in `invalid`.
 //
 //   const host = fakeHost(plugin);
 //   await host.hello();
@@ -15,10 +16,11 @@
 //   const back = await host.revert({ row: "1", name: "done", revert: { status: "open" } });
 //   expect(back).toMatchObject({ handled: true });
 import { definePlugin, type PluginDefinition } from "./index";
-import { isRevertible, PERSON, PROTOCOL_VERSION, type Declarations, type HostMessage, type InView, type Line, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState } from "../shared/protocol";
+import { isRevertible, PERSON, PROTOCOL_VERSION, type Declarations, type HostMessage, type InView, type Line, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState, type Vocabularies } from "../shared/protocol";
 import { CAPABILITIES } from "../shared/package";
 import { checkLines, checkRecords, offeredLines, validateMessage } from "../shared/validation";
 import { undeclared } from "../shared/actions";
+import { declarationProblem, renderProblem } from "../shared/declared";
 import type { FieldExpect } from "../shared/expect";
 
 type Result = Extract<PluginMessage, { type: "result" }>;
@@ -63,6 +65,14 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 	const trees = new Map<string, Node>();
 	let sentLines: Line[] = [];
 	let declarations: Declarations = { views: {}, actions: {}, forms: {} };
+	/** Declared mode: the vocabularies the plugin last sent. */
+	let vocabularies: Vocabularies = {};
+	const declare = (d: Declarations, m: unknown) => {
+		declarations = d;
+		// As the host fails a plugin whose declaration doesn't hold together (its manifest's screens aren't known here).
+		const problem = d.surfaces ? declarationProblem(d, Object.keys(d.surfaces).filter((s) => s.startsWith("screen:")).map((s) => s.slice("screen:".length))) : null;
+		if (problem) invalid.push({ message: m, reason: `Invalid declaration: ${problem}` });
+	};
 	const waiting = new Map<string, (r: Result) => void>();
 	const previews = new Map<string, { resolve: (p: Preview) => void; reject: (reason: string) => void }>();
 	let ready = false;
@@ -96,11 +106,16 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 			for (const reason of checked.problems) invalid.push({ message: m, reason: `a line the host drops: ${reason}` });
 			sentLines = checked.lines;
 		}
-		if (m.type === "hello") declarations = m.declarations;
-		else if (m.type === "declarations") declarations = m.declarations;
+		if (m.type === "hello") declare(m.declarations, m);
+		else if (m.type === "declarations") declare(m.declarations, m);
+		else if (m.type === "vocabularies") vocabularies = m.vocabularies;
 		else if (m.type === "ready") ready = true;
 		else if (m.type === "render") {
-			const reason = undeclared(m.tree, { actions: declarations.actions, forms: declarations.forms, view: declarations.views[m.surface] });
+			const mismatch = () => {
+				const problem = renderProblem(m.tree, m.surface, declarations, vocabularies);
+				return problem ? `doesn't match the declaration: ${problem}` : null;
+			};
+			const reason = undeclared(m.tree, { actions: declarations.actions, forms: declarations.forms, view: declarations.views[m.surface] }) ?? mismatch();
 			if (reason) rejected.push({ surface: m.surface, instance: m.instance, reason });
 			else trees.set(key(m.surface, m.instance), m.tree);
 		} else if (m.type === "view" && m.refused !== undefined) refusals.push({ surface: m.surface, instance: m.instance, view: m.view, reason: m.refused });
@@ -154,6 +169,10 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 		/** The plugin's current declarations (hello, then `declarations` messages). */
 		get declarations() {
 			return declarations;
+		},
+		/** Declared mode: the vocabularies the plugin last sent (`vocabularies` message). */
+		get vocabularies() {
+			return vocabularies;
 		},
 		/** How the host would snapshot the plugin's data (`history` in its declarations; undefined: the defaults). */
 		get history() {

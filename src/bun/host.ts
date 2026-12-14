@@ -17,6 +17,7 @@ import {
   type PluginMessage,
   type ActionDeclaration,
   type Declarations,
+  type Vocabularies,
   type FormDeclaration,
   type HistoryDeclaration,
   type PreviewMark,
@@ -53,6 +54,7 @@ import type { History } from "./history";
 import type { HistoryActorFilter, RowHistoryPage } from "../shared/history";
 import { fillHistory, hasHistory, historyNodes, HISTORY_PAGE, nodeRecord, type RowRecords } from "./history-node";
 import { checkEvent, isRefused, offerings, screenNames, undeclared, type ScreenNames } from "../shared/actions";
+import { declarationProblem, isDeclared, renderProblem } from "../shared/declared";
 import { humanize } from "../shared/humanize";
 import { FIELD_EXPECT, sameFieldValue, type FieldExpect } from "../shared/expect";
 import { withCatalogValues } from "../shared/catalogs";
@@ -470,6 +472,13 @@ export class PluginProcess {
   declaredForms: Record<string, FormDeclaration> = {};
   /** How its data is snapshotted (`history` in its declarations), kept after it stops. */
   declaredHistory?: HistoryDeclaration;
+  /**
+   * Everything it declared. In declared mode (`surfaces`), its map for agents is computed from
+   * this alone and every render is checked against it (`renderProblem`).
+   */
+  declaredAll: Declarations = { views: {}, actions: {}, forms: {} };
+  /** Declared mode: its vocabularies as it last sent them, by declared name. */
+  vocabularies: Vocabularies = {};
   /** While above zero, events wait (`holdEvents`); `heldSends` sends them in order afterwards. */
   private holds = 0;
   private heldSends: (() => void)[] = [];
@@ -954,6 +963,14 @@ export class PluginProcess {
       this.declare(msg.declarations);
       return;
     }
+    // Vocabularies too: the renders that follow are checked against them.
+    if (msg.type === "vocabularies" && this.greeted) {
+      const names = this.declaredAll.vocabularies ?? {};
+      const undeclaredName = Object.keys(msg.vocabularies).find((name) => !Object.hasOwn(names, name));
+      if (undeclaredName !== undefined) this.log(`vocabulary ${JSON.stringify(undeclaredName.slice(0, 64))} ignored: it isn't declared in vocabularies`);
+      this.vocabularies = Object.fromEntries(Object.entries(msg.vocabularies).filter(([name]) => Object.hasOwn(names, name)));
+      return;
+    }
     if (msg.type === "ready") {
       if (!this.greeted || this.state !== "starting") {
         this.fail("Unexpected ready message");
@@ -1064,6 +1081,9 @@ export class PluginProcess {
           // Every action and form id must be declared: the host knows what each one does.
           const missing = undeclared(msg.tree, { actions: this.declaredActions, forms: this.declaredForms, view: this.declaredViews[msg.surface] });
           if (missing) throw new Error(missing);
+          // Declared mode: what is rendered is what was declared, so the map agents act from is true.
+          const mismatch = renderProblem(msg.tree, msg.surface, this.declaredAll, this.vocabularies);
+          if (mismatch) throw new Error(`doesn't match the declaration: ${mismatch}`);
         } catch (error) {
           this.rejectRender(msg.surface, protocolReason(error), msg.instance);
           return;
@@ -1189,6 +1209,13 @@ export class PluginProcess {
 
   /** Takes the plugin's declarations, keeping views only for surfaces the manifest has. */
   private declare(d: Declarations) {
+    // Declared mode: a declaration that doesn't hold together can't be the source of a map.
+    const problem = isDeclared(d) ? declarationProblem(d, this.manifest.screens.map((s) => s.id)) : null;
+    if (problem) {
+      this.fail(`Invalid declaration: ${problem}`);
+      return;
+    }
+    this.declaredAll = d;
     this.declaredViews = Object.fromEntries(Object.entries(d.views).filter(([surface]) => this.declared(surface)));
     this.declaredActions = d.actions;
     this.declaredForms = d.forms;
@@ -2033,9 +2060,14 @@ export class PluginHost {
   }
 
   /** What a plugin declares its actions and forms do (empty until its hello). */
-  declarations(plugin: string): { actions: Record<string, ActionDeclaration>; forms: Record<string, FormDeclaration> } | null {
+  declarations(plugin: string): Declarations | null {
     const p = this.plugins.get(plugin);
-    return p ? { actions: p.declaredActions, forms: p.declaredForms } : null;
+    return p ? { ...p.declaredAll, actions: p.declaredActions, forms: p.declaredForms } : null;
+  }
+
+  /** A declared-mode plugin's vocabularies as it last sent them (empty for others). */
+  vocabularies(plugin: string): Vocabularies {
+    return this.plugins.get(plugin)?.vocabularies ?? {};
   }
 
   async restart(plugin: string) {

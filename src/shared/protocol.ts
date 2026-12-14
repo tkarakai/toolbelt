@@ -121,7 +121,96 @@ export type ActionDeclaration = {
 	revertible?: boolean;
 	/** @deprecated Spell it `revertible`. `revert: true` still works and means the same. */
 	revert?: boolean;
+	/**
+	 * Declared mode (capability `agent.declared-map`, docs/plugins.md "Declaring the interaction
+	 * map"). How the map and the button name it; `{placeholders}` are filled when it is drawn.
+	 */
+	label?: string;
+	/** Where it appears: `toolbar:<screen>`, `rows:<table>`, `bulk:<table>`, `details:<table>`, `page:<screen>` or `dialog:<dialog>`. */
+	on?: string[];
+	/** Which holders (rows, pages, dialogs) offer it, by their facts: every listed fact must be one of its values. Without it: every one. */
+	when?: When;
+	/** The dialog it opens (an id of `dialogs`). */
+	opens?: string;
+	/** The action ids on its split button's menu. */
+	alternates?: string[];
+	/** It takes text (`input`, a composer, a timeline's edit). */
+	text?: boolean;
+	/** It asks the person first, every time. */
+	confirm?: boolean;
 };
+
+/** A fact's value on a holder: one of the fact's declared values, or true/false for a fact that declares none. */
+export type FactValue = string | boolean;
+
+/** A holder's facts as it is rendered (`Row.facts`, `Dialog.facts`, a page's `facts`). */
+export type Facts = Record<string, FactValue>;
+
+/** A rule: fact id → the values that pass. Every listed fact must pass. */
+export type When = Record<string, FactValue[]>;
+
+/** A choice with the word people use for it. */
+export type Choice = { value: string; label: string };
+
+/**
+ * A fact a holder declares: its `values` (each with a label where the id isn't the word people
+ * use), or none for a true/false fact. `label` names it in the map where its id doesn't read well;
+ * `describe` says what a computed one means.
+ */
+export type FactDeclaration = { values?: Choice[]; label?: string; describe?: string };
+
+/** The types a declared form field may have: a `Field`'s `type`. */
+export const FIELD_TYPES = ["text", "textarea", "select", "combobox", "switch", "datetime", "duration", "recurrence", "tags", "options", "color", "environment"] as const;
+export type FieldType = (typeof FIELD_TYPES)[number];
+
+/** Where a field's choices come from: fixed ones, a vocabulary's entries, or a table's rows (named by the person's words; never listed). */
+export type ChoiceSource = Choice[] | { vocabulary: string } | { rows: string };
+
+/** A declared table: what a row is, the facts its rows carry, and the forms in a row's drawer. */
+export type TableDeclaration = { row?: string; facts?: Record<string, FactDeclaration>; forms?: string[] };
+
+/** A declared filter or page control: its label and fixed options, or the entries of a vocabulary as options. */
+export type FilterDeclaration = { label: string; options: Choice[] | { vocabulary: string } };
+
+/**
+ * A declared surface (`screen:<id>`): what it holds, in one line for agents (`purpose`, at most
+ * `DECLARED_LIMITS.purpose` characters), its page's facts, its fixed filters and controls, the
+ * vocabulary whose entries are each one more filter (`filtersFrom`), its tables and its page forms.
+ */
+export type SurfaceDeclaration = {
+	purpose: string;
+	facts?: Record<string, FactDeclaration>;
+	filters?: Record<string, FilterDeclaration>;
+	filtersFrom?: string;
+	controls?: Record<string, FilterDeclaration>;
+	tables?: Record<string, TableDeclaration>;
+	forms?: string[];
+};
+
+/**
+ * A declared dialog: its title (a template), the forms it holds, the action that finishes it
+ * (`submit`) and its facts. `agent: false`: the person's alone, outside the map and the checks.
+ */
+export type DialogDeclaration = { title?: string; forms?: string[]; submit?: string; facts?: Record<string, FactDeclaration>; agent?: boolean; describe?: string };
+
+/** One of the person's own words in a vocabulary: a label with its values, a relation type, a saved recipe. */
+export type VocabularyEntry = {
+	id: string;
+	label: string;
+	/** The values it takes (a tag key's values, a filter's options). */
+	values?: (string | Choice)[];
+	/** It takes any text beside its values. */
+	freeform?: boolean;
+	/** It is on or off and takes no value. */
+	flag?: boolean;
+	describe?: string;
+};
+
+/** The vocabularies as they are now, by name (the `vocabularies` message). */
+export type Vocabularies = Record<string, VocabularyEntry[]>;
+
+/** Limits of the declared map's parts: a purpose's characters, vocabularies, entries of one, values of an entry, characters of a word. */
+export const DECLARED_LIMITS = { purpose: 200, vocabularies: 32, entries: 500, values: 1000, text: 200 } as const;
 
 /** Whether an action's records can be reverted: it's declared `revertible: true` (or the older `revert: true`). */
 export const isRevertible = (declaration: ActionDeclaration | undefined): boolean => declaration?.revertible === true || declaration?.revert === true;
@@ -135,13 +224,33 @@ export const isRevertible = (declaration: ActionDeclaration | undefined): boolea
  * ids, which stay when the person renames what they name. Hosts without per-field access ignore
  * the declaration.
  */
-export type FormFieldDeclaration = { agent?: boolean; describe?: string };
+export type FormFieldDeclaration = {
+	agent?: boolean;
+	describe?: string;
+	/** Declared mode: the field's label (a template) and type, required for a field agents may fill. */
+	label?: string;
+	type?: FieldType;
+	/** `select` and `combobox`: its choices. */
+	options?: ChoiceSource;
+	/** `combobox`, and a tags field's values: any text is taken too. */
+	freeform?: boolean;
+	/** `tags`: the vocabulary whose entries are its keys. */
+	keys?: { vocabulary: string };
+	/** `tags`: every key's value is a row of this table, named by the person's words. */
+	values?: { rows: string };
+	/** `datetime`: false for a date without a time. */
+	time?: boolean;
+	/** `duration`, `recurrence`: the label of "none", when the value may be null. */
+	none?: string;
+	/** Shown only while its holder's facts pass. */
+	when?: When;
+};
 
 /**
  * A form id's declaration (`definePlugin({ forms })`). `view`: edits a draft or this instance only
  * (a dialog before Save). `write`: saves as it changes (a row pane, settings).
  */
-export type FormDeclaration = { effect: "view" | "write"; agent?: boolean; /** Field id → what agents may do with it. */ fields?: Record<string, FormFieldDeclaration> };
+export type FormDeclaration = { effect: "view" | "write"; agent?: boolean; /** Field id → what agents may do with it. */ fields?: Record<string, FormFieldDeclaration>; /** Declared mode: shown only while its holder's facts pass. */ when?: When };
 
 /** The most an approval preview's prose may hold (characters), its marks, and each mark's text. */
 export const PREVIEW_LIMITS = { text: 2000, marks: 50, value: 200 } as const;
@@ -318,6 +427,16 @@ export type Declarations = {
 	actions: Record<string, ActionDeclaration>;
 	forms: Record<string, FormDeclaration>;
 	history?: HistoryDeclaration;
+	/**
+	 * Declared mode (capability `agent.declared-map`): with `surfaces`, the plugin's interaction map
+	 * comes from these declarations alone and every render is checked against them. `purpose`: what
+	 * the plugin holds and what else it is good for, one line for agents. `vocabularies` names the
+	 * live lists the `vocabularies` message fills.
+	 */
+	purpose?: string;
+	surfaces?: Record<string, SurfaceDeclaration>;
+	dialogs?: Record<string, DialogDeclaration>;
+	vocabularies?: Record<string, { describe?: string }>;
 };
 
 /** Built-in event names, which can't be action ids. */
@@ -697,6 +816,11 @@ export type Row = {
 	 * `pane` when asked, for a `pane` made with `lazyPane`.
 	 */
 	lazyPane?: boolean;
+	/**
+	 * Declared mode: the row's facts, one value for each fact its table declares. The host checks
+	 * that the row offers exactly the actions whose `when` they pass. `ui.row` sets them.
+	 */
+	facts?: Facts;
 };
 
 /**
@@ -1034,6 +1158,8 @@ export type Dialog = {
 	wide?: boolean;
 	/** The person can resize it (drag its edges) and maximize it to the window; remembered. */
 	resizable?: boolean;
+	/** Declared mode: the dialog's facts, one value for each fact its declaration has. */
+	facts?: Facts;
 };
 
 /** A message in a `conversation`. */
@@ -1122,6 +1248,8 @@ export type Node =
 			 * the page (row panes and the dialog included) use through `TagKey.catalog`.
 			 */
 			tagCatalogs?: Record<string, TagCatalog>;
+			/** Declared mode: the page's facts, one value for each fact its surface declares. */
+			facts?: Facts;
 	  }
 	| {
 			type: "table";
@@ -1499,6 +1627,12 @@ export type PluginMessage =
 	| { type: "view"; surface: string; instance: string; view: ViewState; refused?: string }
 	/** The declarations changed (`ctx.declare()`, or after `start`), replacing the hello's. */
 	| { type: "declarations"; declarations: Declarations }
+	/**
+	 * Declared mode: the vocabularies as they are now (every declared one; a missing name is
+	 * empty). The SDK sends it after `start` and whenever they changed, before the render that
+	 * shows the change. Hosts without `agent.declared-map` ignore it.
+	 */
+	| { type: "vocabularies"; vocabularies: Vocabularies }
 	/**
 	 * The answer to an event, once its handler settled. `handled` false: the plugin didn't act on it
 	 * (`error` may say why, such as a refused view change). `handled` with `error`: handling failed.
