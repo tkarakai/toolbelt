@@ -339,8 +339,10 @@ relations (<describe>): Parent, Child [~parent], …
 ## Stages
 
 1. **Done here:** the format, SDK rendering, host checks, the declared map, vocabularies; OnTrack
-   migrated on a draft branch against a local SDK.
-2. Release the SDK and the app with it; pin it in OnTrack and merge OnTrack's migration.
+   migrated on a draft branch against a local SDK (both screens; the label editor, the Edit,
+   Relate and Updates dialogs kept for the person).
+2. Release the SDK and the app with it; pin it in OnTrack and merge OnTrack's migration. Give
+   the label editor's asking Save an id of its own and declare the editor.
 3. Upkeep and OnDisk declare (row kinds, "Update {count} ready", Keep / Stop keeping, data-made
    filter options).
 4. SDK Explorer declares its screens and gains a page for the format.
@@ -377,6 +379,40 @@ relations (<describe>): Parent, Child [~parent], …
 - **No map cache** for declared plugins: nothing is rendered to make one.
 - **`opens` isn't checked on renders** (a render doesn't say what opened its dialog); an agent's
   run of the action reports a dialog other than the declared one.
+
+## What building it changed
+
+Building the host and SDK, and then migrating OnTrack (2,313 lines of render code, 55 actions,
+14 forms, 8 dialogs), kept the format and added these rules:
+
+- **A true-or-false fact left out is false.** A row carries its valued facts and only the
+  true-or-false ones that are true. A thousand OnTrack rows with thirteen facts each went past
+  the size margins its tests keep under a render's limits; with only the true ones they fit.
+- **A field drawn without a label keeps its declared one.** OnTrack's description sits under the
+  name without a label, and its Add relationship button is a field with none; the map still names
+  them Description and Related.
+- **A label that holds a live value is named by its id in the map.** A field's label can be a
+  template like an action's (`{due}` for "Due" or "Overdue"; the Watch dialog's check-in date has
+  three labels). The map can't print a placeholder as a name, so it gives the id.
+- **A dialog's fields are filled in rounds.** A declared field that shows only once another is
+  set ("Every, only when Repeats is on") is filled in the same `change` call: first the fields
+  shown, then the rest against the dialog as it is then.
+- **Choices that are almost fixed are a vocabulary.** OnTrack's Appears field offers six fixed
+  lead times plus any other a series already has; declared as a vocabulary it is exact.
+- **What didn't fit one id.** The label editor's Save asks only when values would come off tasks.
+  `confirm` is declared per action, so that Save needs a second id; until OnTrack has one, the
+  label editor is kept for the person (`agent: false`), and agents can't create or edit labels.
+- **Derived facts stand in for an OR.** Accept is offered in the Inbox, and in Scheduled or
+  Settled when the task wasn't accepted. With `accepted` defined as never true in the Inbox, one
+  AND rule says it. OnTrack's test checks the rules against its state machine: from every state
+  they reach exactly the states it allows, one action each.
+
+What the migration did to OnTrack: `declarations.ts` (144 lines of ids and effects) became
+`declared.ts` (402 lines: everything, with how buttons are drawn), and `ui.ts` went from 2,313 to
+2,119 lines (401 removed, 207 added). The code that derived a row's actions from the state
+machine, the hand-built action lists and seven hand-built forms are gone; what remains in
+`ui.ts` for those is how fields are drawn (placeholders, presets, descriptions). Its 242 tests
+pass with four expectations changed, all about the declaration's shape.
 
 ## Appendix: what was tested
 
