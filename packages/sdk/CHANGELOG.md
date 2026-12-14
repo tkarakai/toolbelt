@@ -1,6 +1,7 @@
 # SDK changelog
 
 ## Unreleased
+- `forms.<id>.fields.<id>.describe` on a field agents may fill (no `agent: false`) is given to agents in the plugin's map, after what the field takes (ToolBelt newer than 0.34.0; older hosts ignore it). Use it for what a label doesn't say, such as what each tag of a tags field means, naming tags by their ids. The type is unchanged.
 
 ## 0.24.0 — 2026-12-13
 - `HOST_VERSION` is 0.34.0, the ToolBelt release that ships `in-view`: plugin release tooling probes packages as it by default.

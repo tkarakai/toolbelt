@@ -283,7 +283,12 @@ they offer; and, where the agent can act, how a change is passed and how tags ar
 Field kinds are written as reads write them (`fieldSpec`): options by label, tags by key with
 their values, a tag with more than 12 values as "one of many: name it by its words". A kind that
 repeats is written once and referred to (`as "Labels" above`). Fields declared person only are
-named as such, with the plugin's reason. Actions declared `agent: false` are left out.
+named as such, with the plugin's reason. A field agents may fill whose declaration has a
+`describe` (`forms.<id>.fields.<id>.describe`, without `agent: false`) gives it after what the
+field takes, on one line and clipped at 400 characters (`fieldDescribe`): the plugin's own words
+for what a label doesn't say, such as which relation makes a task a subtask. It is part of the
+field's kind, so two forms with the same field and the same `describe` are still written once.
+Actions declared `agent: false` are left out.
 
 How it is made. For each screen ToolBelt renders the default view and a view with every filter
 option, in instances of its own, and reads from them what is offered. To learn a dialog it runs

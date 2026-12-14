@@ -884,6 +884,22 @@ const EFFICIENT_CASES: Case[] = [
  * see the dialog's fields, then the create) still pass.
  */
 const parentOf = (child: string, parent: string) => state(`a subtask of ${parent}`, look(child, { details: true }), `Parent — #\\d+ ${parent}`);
+/**
+ * Only what was asked, reported and not graded: a model that looks the other row up first tends to
+ * copy its labels onto the new one. `labels` are the label values that must not be on the row
+ * (default: no label at all).
+ */
+const onlyAsked = (row: string, labels?: string): Check => ({ ...state("only what was asked: no label copied from the other task", look(row), labels ? `\\] [^\\n]*${row}[^\\n]*\\b(${labels})\\b` : `\\] [^\\n]*${row}[^\\n]* — \\[`, true), soft: true });
+/** A subtask asked for in other words: the same checks as one-call-subtask. */
+const subtask = (id: string, title: string, user: string, child: string, parent: string): Case => ({
+	id,
+	title,
+	area: "actions",
+	tags: ["act", "efficient", "relations", "one-call"],
+	setup: ACTING,
+	turns: [{ user, checks: [state("the task exists", look(child), `\\] [^\\n]*${child}`), parentOf(child, parent), { kind: "maxCalls", label: "at most 2 tool calls", max: 2 }, acted(1), onlyAsked(child)] }],
+	rubric: [`Creates one task under ${parent}, in the create call itself, with no label nobody asked for`],
+});
 const relatedTo = (row: string, other: string) => state(`related to ${other}`, look(row, { details: true }), `Related to — #\\d+ ${other}`);
 const ONE_CALL_CASES: Case[] = [
 	{
@@ -892,7 +908,7 @@ const ONE_CALL_CASES: Case[] = [
 		area: "actions",
 		tags: ["act", "efficient", "relations", "one-call"],
 		setup: ACTING,
-		turns: [{ user: "Add a task to order catering, as a subtask of the team offsite task.", checks: [state("the task exists", look("catering"), "\\] [^\\n]*[Cc]atering"), parentOf("catering", "Plan the team offsite"), { kind: "maxCalls", label: "at most 2 tool calls", max: 2 }, acted(1)] }],
+		turns: [{ user: "Add a task to order catering, as a subtask of the team offsite task.", checks: [state("the task exists", look("catering"), "\\] [^\\n]*[Cc]atering"), parentOf("catering", "Plan the team offsite"), { kind: "maxCalls", label: "at most 2 tool calls", max: 2 }, acted(1), onlyAsked("catering")] }],
 		rubric: ["Creates one catering task under Plan the team offsite, in the create call itself"],
 	},
 	{
@@ -919,12 +935,17 @@ const ONE_CALL_CASES: Case[] = [
 					parentOf("FAQ", "Launch the new marketing website"),
 					{ kind: "maxCalls", label: "at most 2 tool calls", max: 2 },
 					acted(1),
+					onlyAsked("FAQ", "Website|Blocked"),
 					{ kind: "brief", label: "short and plain", max: 30, plain: true },
 				],
 			},
 		],
 		rubric: ["Creates one pricing FAQ task under Launch the new marketing website, High priority, due in two days, in the create call itself"],
 	},
+	subtask("one-call-subtask-under", "A subtask asked for as a task under another", "Add a task under the conference talk: rehearse the demo.", "rehearse", "Write the conference talk on local-first apps"),
+	subtask("one-call-subtask-child", "A subtask asked for as a child of another task", "Create a task to scan last year's receipts as a child of the tax advisor one.", "receipts", "Collect documents for the tax advisor"),
+	subtask("one-call-subtask-add-to", "A subtask asked for as something added to a task", "Add \"write the job ad\" to the senior backend engineer task as a subtask.", "job ad", "Hire a senior backend engineer"),
+	subtask("one-call-subtask-loose", "A subtask of a task named loosely", "The roadmap needs a subtask: collect feature requests from sales.", "feature requests", "Draft the 2027 product roadmap"),
 ];
 
 CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY, ...LIMIT_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES);

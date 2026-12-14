@@ -60,6 +60,14 @@ export function personOnly(declared: Declared | undefined, form: string, field: 
 	return d?.agent === false ? { ...(d.describe ? { describe: d.describe } : {}) } : null;
 }
 
+/** What the plugin says to agents about a form field they may fill (`fields.<id>.describe` without `agent: false`), else "". */
+export function fieldDescribe(declared: Declared | undefined, form: string, field: string): string {
+	if (!declared || !Object.hasOwn(declared.forms, form)) return "";
+	const fields = declared.forms[form].fields;
+	const d = fields && Object.hasOwn(fields, field) ? fields[field] : undefined;
+	return d && d.agent !== false && d.describe ? oneLine(d.describe).trim() : "";
+}
+
 /** Whether agents may fill a field: never secret (Keychain) or sensitive ones. */
 export const fillable = (f: Field) => !((f.type === "text" && (f.secret !== undefined || f.sensitive)) || (f.type === "environment" && f.secretPrefix !== undefined));
 

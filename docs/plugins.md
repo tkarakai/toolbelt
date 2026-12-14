@@ -189,7 +189,14 @@ definePlugin({
   anything is sent, with the `describe`), and `list_screens` names it as not fillable. The person's
   own edits are unchanged. Use it for a field whose change agents should make through an action,
   such as a workflow state that opens a dialog for some values.
-- Both are additive: hosts without them ignore the keys (a field stays open to agents there).
+- `fields.<id>.describe` without `agent: false` says to agents what a field they may fill means,
+  where its label and values don't: which tag of a tags field makes a row a subtask of another,
+  that a value which is another row is named in the person's words for it. The plugin's map gives
+  it after what the field takes (`Related (tags, …: Parent (…), Child [~parent] (…). parent makes
+  this task a subtask of it, …)`), one line, at most 400 characters; reads and the person's screens
+  don't show it. Name tags and options by their ids, which the map prints next to a label that
+  differs and which stay when the person renames them. Hosts up to 0.34.0 ignore it.
+- All of these are additive: hosts without them ignore the keys (a field stays open to agents there).
 - **Which ids.** Every action wherever a tree carries one: page toolbar, table row and bulk
   actions, split-button `menu` alternatives, cards, detail items, dialog buttons, list items and
   `list.open`, a `tags` field's `open`, timeline `edit` and entry actions, composers, floating

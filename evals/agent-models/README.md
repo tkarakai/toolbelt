@@ -159,6 +159,11 @@ route: a `state` check reads the screen after the turn (`look("passport")` searc
 and matches what ToolBelt shows. Soft checks count the tool calls (`acted(3)`) and refusals
 (`noErrors`), since each call is seconds on a local model. `spoken` cases send the question as
 voice does (`spoken: true`) and add a `brief` check: at most so many words, no Markdown.
+The `one-call` cases ask for a new task related to another (a subtask, said five ways and once with the
+parent named loosely; a plain relation): the create call should name the other task in the
+person's words, with no read to find it first. Their soft checks say whether it took one call
+and whether the new task got only what was asked (`only what was asked`: a model that looks the
+other task up tends to copy its labels). `bun src/calls.ts <run>` shows the calls.
 `workday` (slow) is one 20-turn conversation that mixes questions, changes and things said
 earlier, long enough for a summary to happen in the middle.
 

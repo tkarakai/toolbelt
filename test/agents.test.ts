@@ -9,6 +9,7 @@ import { parseManifest, type Manifest, type Node, type ViewDeclaration, type Vie
 import type { AgentSettings } from "../src/shared/agents";
 import type { PluginInfo } from "../src/shared/plugin-state";
 import { MASK, maskSecrets, redact, treeJson, treeText } from "../src/bun/agent/serialize";
+import { fieldSpec } from "../src/bun/agent/map";
 import { AgentCore, type AgentHost, type PersonDevice } from "../src/bun/agent/core";
 import type { NavigationSelection } from "../src/shared/navigation";
 import { AgentServer } from "../src/bun/agent/server";
@@ -693,6 +694,38 @@ function makeCore(host: AgentHost, access: Record<string, "none" | "read" | "act
 	});
 	return { core, dir, settings: () => settings };
 }
+
+describe("a field in a plugin's map", () => {
+	const tags = { type: "tags" as const, id: "related", label: "Related", value: [], keys: [{ key: "parent", label: "Parent", values: ["#1 A", "#2 B"] }, { key: "~parent", label: "Child", values: ["#1 A", "#2 B"] }] };
+	const kind = 'tags, set with {"<tag>": "<value>"}: Parent (#1 A, #2 B), Child [~parent] (#1 A, #2 B)';
+	const declared = (fields?: Record<string, { agent?: boolean; describe?: string }>) => ({ actions: {}, forms: { draft: { effect: "view" as const, ...(fields && { fields }) } } });
+
+	test("says what the plugin's declaration says about it, after what it takes", () => {
+		expect(fieldSpec(tags, declared(), "draft")).toBe(`Related (${kind})`);
+		expect(fieldSpec(tags, declared({ related: { describe: "parent makes this row a child of it.\n~parent is the other way round." } }), "draft")).toBe(`Related (${kind}. parent makes this row a child of it. ⏎ ~parent is the other way round)`);
+		// Another form's declaration, or another field's, says nothing about this one.
+		expect(fieldSpec(tags, { actions: {}, forms: { draft: { effect: "view" }, other: { effect: "view", fields: { related: { describe: "x" } } } } }, "draft")).toBe(`Related (${kind})`);
+		expect(fieldSpec(tags, declared({ name: { describe: "x" } }), "draft")).toBe(`Related (${kind})`);
+	});
+
+	test("gives at most 400 characters of it", () => {
+		const spec = fieldSpec({ type: "text", id: "name", label: "Name", value: "" }, declared({ name: { describe: "a".repeat(500) } }), "draft")!;
+		expect(spec).toBe(`Name (text. ${"a".repeat(399)}…)`);
+	});
+
+	test("a field kept for the person reads as person only, with its describe", () => {
+		expect(fieldSpec(tags, declared({ related: { agent: false, describe: "Use Relate." } }), "draft")).toBe("Related (person only: Use Relate.)");
+	});
+
+	test("a described field that repeats is written once and referred to", () => {
+		const d = { actions: {}, forms: { draft: { effect: "view" as const, fields: { related: { describe: "parent makes this row a child of it" } } }, row: { effect: "write" as const, fields: { related: { describe: "parent makes this row a child of it" } } }, bare: { effect: "write" as const } } };
+		const told = new Map<string, string>();
+		expect(fieldSpec(tags, d, "draft", told)).toBe(`Related (${kind}. parent makes this row a child of it)`);
+		expect(fieldSpec(tags, d, "row", told)).toBe('Related (as "Related" above)');
+		// Without the describe it isn't the same field any more: it is written out.
+		expect(fieldSpec(tags, d, "bare", told)).toBe(`Related (${kind})`);
+	});
+});
 
 describe("agent core", () => {
 	test("hides plugins that opt out and refuses them like unknown ones", async () => {

@@ -127,9 +127,13 @@ export type ActionDeclaration = {
 export const isRevertible = (declaration: ActionDeclaration | undefined): boolean => declaration?.revertible === true || declaration?.revert === true;
 
 /**
- * One field of a form, for agents: `agent: false` keeps it for the person (agents read it as
- * "person only" with `describe`, and can't fill it); `describe` says what to do instead. Hosts
- * without per-field access ignore it.
+ * One field of a form, for agents. `agent: false` keeps it for the person (agents read it as
+ * "person only" with `describe`, and can't fill it); `describe` then says what to do instead.
+ * On a field agents may fill, `describe` says what its label and values don't: what each tag of a
+ * tags field means ("parent makes this task a subtask of the task named"). The plugin's map gives
+ * it after what the field takes (at most 400 characters; ToolBelt newer than 0.34.0). Write it by
+ * ids, which stay when the person renames what they name. Hosts without per-field access ignore
+ * the declaration.
  */
 export type FormFieldDeclaration = { agent?: boolean; describe?: string };
 
