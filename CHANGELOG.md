@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.35.0 — 2026-12-14
 - A plugin can now declare everything its screens offer to agents, and ToolBelt makes the plugin's map for agents from that declaration alone instead of working it out from what the screens happened to show. The map then says exactly which items offer each action (by facts such as an item's state), the fields of every window, and what a plugin and each screen is for. ToolBelt checks every screen such a plugin shows against its declaration and refuses one that differs, so a map can't promise something the screen doesn't do. Plugins that haven't been updated work as before; OnTrack, Upkeep, OnDisk and the SDK Explorer will follow.
 - A declared map keeps the person's own words (label names and values, kinds) in a part of its own, the vocabulary. An agent reads it alone when those may have changed (`read_map` with `part: "vocabulary"`, `toolbelt map <plugin> --vocabulary`) and keeps the rest of the map until the plugin is updated.
 - In a plugin that declares its map, an agent that names an action an item doesn't offer is told why ("It is for rows where state is open; this row has state: done"), also for the actions in an item's details, and a window whose field appears only once another is set, or that is made of several forms, is filled in one step.
