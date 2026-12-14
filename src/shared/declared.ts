@@ -26,8 +26,14 @@ export function fitsTemplate(template: string, text: string): boolean {
 	return new RegExp(`^${pattern}$`).test(text);
 }
 
-/** Whether a holder's facts pass a rule: every listed fact is one of its values. No rule passes. */
-export const passes = (when: When | undefined, facts: Facts | undefined): boolean => !when || Object.entries(when).every(([fact, values]) => facts !== undefined && Object.hasOwn(facts, fact) && values.includes(facts[fact]));
+/** A fact's value on a holder; a true-or-false fact (its rule lists only those) left out is false. */
+const factOf = (facts: Facts | undefined, fact: string, values: readonly unknown[]) => (facts && Object.hasOwn(facts, fact) ? facts[fact] : values.every((v) => typeof v === "boolean") ? false : undefined);
+
+/**
+ * Whether a holder's facts pass a rule: every listed fact is one of its values. No rule passes. A
+ * true-or-false fact a holder leaves out is false, so long lists carry only what is true.
+ */
+export const passes = (when: When | undefined, facts: Facts | undefined): boolean => !when || Object.entries(when).every(([fact, values]) => (values as unknown[]).includes(factOf(facts, fact, values)));
 
 /** A rule in words, with facts and values by id: `state is "inbox" or "todo", archived is false`. */
 export const whenText = (when: When) =>
@@ -185,7 +191,11 @@ export function declarationProblem(d: Declarations, screens: string[]): string |
 function factsProblem(facts: Facts | undefined, declared: Record<string, FactDeclaration> | undefined): string | null {
 	const given = facts ?? {};
 	for (const [id, f] of Object.entries(declared ?? {})) {
-		if (!Object.hasOwn(given, id)) return `carries no fact ${quote(id)}`;
+		// A true-or-false fact left out is false.
+		if (!Object.hasOwn(given, id)) {
+			if (f.values) return `carries no fact ${quote(id)}`;
+			continue;
+		}
 		const v = given[id];
 		if (f.values ? typeof v !== "string" || !f.values.some((c) => c.value === v) : typeof v !== "boolean") return `has fact ${quote(id)} = ${JSON.stringify(v)}, which it doesn't take (${f.values ? f.values.map((c) => c.value).join(", ") : "true or false"})`;
 	}
@@ -218,7 +228,8 @@ const fillable = (f: Field) => !((f.type === "text" && (f.secret !== undefined |
 /** Why a rendered field isn't what its declaration says; null when it is. */
 function fieldProblem(f: Field, decl: FormFieldDeclaration, vocabularies: Vocabularies): string | null {
 	if (f.type !== decl.type) return `is a ${f.type} field, declared ${decl.type}`;
-	if (decl.label !== undefined && !fitsTemplate(decl.label, f.label)) return `is labelled ${quote(f.label)}, declared ${quote(decl.label)}`;
+	// A field drawn without a label (set in under another, a lone button) keeps its declared one for the map.
+	if (decl.label !== undefined && f.label !== "" && !fitsTemplate(decl.label, f.label)) return `is labelled ${quote(f.label)}, declared ${quote(decl.label)}`;
 	if (f.type === "select" || f.type === "combobox") {
 		const source = decl.options!;
 		if (f.type === "combobox" && !!f.freeform !== !!decl.freeform) return `${f.freeform ? "takes" : "doesn't take"} any text, declared otherwise (freeform)`;

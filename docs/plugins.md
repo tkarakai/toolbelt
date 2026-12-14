@@ -338,7 +338,9 @@ What is declared:
   form or a field names facts and the values that pass (`{ state: ["todo", "working"], archived:
   false }`); every named fact must pass. There are no expressions: a rule that doesn't fit gets a
   true-or-false fact of its own with a `describe` ("stalling: It is stalled now"). Rows send their
-  facts in `Row.facts`, dialogs in `Dialog.facts`, a page in its `facts`.
+  facts in `Row.facts`, dialogs in `Dialog.facts`, a page in its `facts`. A true-or-false fact
+  left out is false, so a long table sends only the ones that are true (facts count toward a
+  render's size limits).
 - **Actions**: `label` (a template: `"Clear {count} done"`), `on`, `when`, `opens` (the dialog it
   opens), `alternates` (the other ids on its split button: one level, each with a label), `text`
   (it takes text: a composer's action, a button with `input`), `confirm` (it asks first, always),
@@ -348,7 +350,8 @@ What is declared:
   its label may differ per dialog, so declare the action without one or with a template) and
   `facts`. A dialog that differs by what it is for gets an id of its own (`task-new`, `task-edit`).
   `agent: false` keeps a dialog for the person: it is then neither mapped nor checked.
-- **Forms and fields**: each field's `label`, `type` and what it takes: `options` (a list, or
+- **Forms and fields**: each field's `label` (a template; the map names a field whose label holds
+  a live value by its id), `type` and what it takes: `options` (a list, or
   `{ vocabulary }`), `freeform`, a tags field's `keys: { vocabulary }` and `values: { rows:
   <table> }` when its values are other rows, `time: false`, `none`, and `when`. A table lists the
   `forms` of its rows' drawers, a screen the forms on its page.
@@ -385,8 +388,8 @@ same code `fakeHost` runs):
   actions it offers (`row "7" of table "tasks" offers "accept", which its facts (state: "todo")
   don't: declared when state is "inbox"`), the toolbar for the page's facts, bulk actions, a
   dialog's title, facts, forms and submit action, each form's fields (type, label, options, a tags
-  field's keys against the vocabulary now), filters and controls, the forms on a page, and a row's
-  drawer when it is sent. One way only: actions in `details:` and `page:` places and alternates
+  field's keys against the vocabulary now; a field drawn with an empty label keeps its declared
+  one), filters and controls, the forms on a page, and a row's drawer when it is sent. One way only: actions in `details:` and `page:` places and alternates
   may be absent, but none may appear that isn't declared there. Every action carries its declared
   label, confirmation and text. Not checked: what is `agent: false`, fields agents can't fill
   (secrets), and surfaces that aren't screens.

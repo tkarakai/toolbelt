@@ -149,6 +149,10 @@ describe("declarePlugin", () => {
 		expect(passes({ state: ["open", "doing"], recurring: [true] }, { state: "doing", recurring: true })).toBe(true);
 		expect(passes({ state: ["open"] }, { state: "done" })).toBe(false);
 		expect(passes({ state: ["open"] }, undefined)).toBe(false);
+		// A true-or-false fact left out is false.
+		expect(passes({ recurring: [false] }, { state: "open" })).toBe(true);
+		expect(passes({ recurring: [true] }, { state: "open" })).toBe(false);
+		expect(passes({ recurring: [false] }, undefined)).toBe(true);
 	});
 });
 
@@ -197,6 +201,8 @@ describe("a render is checked against the declaration", () => {
 		expect(problem((p) => void (table(p).rows[0].actions = ["later", "remove"]))).toBe(`row "a" of table "chores" doesn't offer "finish", which its facts (state: "open", recurring: false) call for: declared when state is "open"`);
 		expect(problem((p) => void (table(p).rows[0].actions = ["finish", "later"]))).toBe(`row "a" of table "chores" doesn't offer "remove", which its facts (state: "open", recurring: false) call for: declared for every row`);
 		expect(problem((p) => void delete table(p).rows[0].facts)).toBe(`row "a" of table "chores" carries no fact "state"`);
+		expect(problem((p) => void (table(p).rows[0].facts = { state: "open" }))).toBeNull();
+		expect(problem((p) => void (table(p).rows[1].facts = { state: "done" }))).toBeNull();
 		expect(problem((p) => void (table(p).rows[0].facts = { state: "late", recurring: false }))).toBe(`row "a" of table "chores" has fact "state" = "late", which it doesn't take (open, done)`);
 		expect(problem((p) => void (table(p).rows[0].facts = { state: "open", recurring: false, extra: true }))).toBe(`row "a" of table "chores" carries fact "extra", which isn't declared`);
 		// An action kept from agents is the plugin's own business.
@@ -217,7 +223,8 @@ describe("a render is checked against the declaration", () => {
 	});
 
 	test("the page: facts, filters and forms", () => {
-		expect(problem((p) => void delete p.facts)).toBe(`the page carries no fact "anyDone"`);
+		expect(problem((p) => void delete p.facts)).toBeNull();
+		expect(problem((p) => void (p.facts = { anyDone: "yes" }))).toBe(`the page has fact "anyDone" = "yes", which it doesn't take (true or false)`);
 		expect(problem((p) => void (p.filters = []))).toBe(`the page's filters: it lacks filter "status", which the declaration has there`);
 		expect(problem((p) => void p.filters![0].options.pop())).toBe(`filter "status" lacks "done", which the declaration has there`);
 		expect(problem((p) => void (p.filters![0].options[0].label = "Todo"))).toBe(`filter "status" labels "open" "Todo", declared "Open"`);
@@ -227,7 +234,8 @@ describe("a render is checked against the declaration", () => {
 	test("dialogs and their fields", () => {
 		expect(problem((p) => void (p.dialog!.id = "other"), "new")).toBe(`dialog "other" isn't declared in dialogs`);
 		expect(problem((p) => void (p.dialog!.title = "Add"), "new")).toBe(`dialog "new" is titled "Add", declared "New chore"`);
-		expect(problem((p) => void delete p.dialog!.facts, "new")).toBe(`dialog "new" carries no fact "repeats"`);
+		expect(problem((p) => void delete p.dialog!.facts, "new")).toBeNull();
+		expect(problem((p) => void (p.dialog!.facts = { repeats: false, more: true }), "new")).toBe(`dialog "new" carries fact "more", which isn't declared`);
 		expect(problem((p) => void (p.dialog!.actions = []), "new")).toBe(`dialog "new" lacks its submit action "save"`);
 		expect(problem((p) => void (p.dialog!.children = []), "new")).toBe(`dialog "new" lacks form "draft", which the declaration has there`);
 		const fields = (p: Extract<Node, { type: "page" }>) => (p.dialog!.children[0] as Extract<Node, { type: "form" }>).fields;
@@ -235,6 +243,7 @@ describe("a render is checked against the declaration", () => {
 		expect(problem((p) => void fields(p).push({ type: "text", id: "more", label: "More", value: "" }), "new")).toContain(`shows field "more", which isn't declared`);
 		expect(problem((p) => void fields(p).push({ type: "select", id: "every", label: "Every", value: "daily", options: [{ value: "daily", label: "Day" }] }), "new")).toContain(`shows field "every" though its holder's facts (repeats: false) don't pass its rule: repeats is true`);
 		expect(problem((p) => void (fields(p)[0].label = "Title"), "new")).toContain(`is labelled "Title", declared "Name"`);
+		expect(problem((p) => void (fields(p)[0].label = ""), "new")).toBeNull();
 		expect(problem((p) => void (fields(p)[0] = { type: "switch", id: "name", label: "Name", value: false }), "new")).toContain(`is a switch field, declared text`);
 		expect(problem((p) => void (fields(p)[1] as Extract<Field, { type: "select" }>).options.pop(), "new")).toContain(`lacks "yard", which the declaration has there (vocabulary "rooms" now)`);
 	});

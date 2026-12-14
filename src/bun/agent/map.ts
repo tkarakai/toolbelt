@@ -162,14 +162,16 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 			return `${name} (person only${f.describe ? `: ${clip(oneLine(f.describe), 160)}` : ""})`;
 		}
 		if (f.type === undefined) return null;
-		const name = labelled(oneLine(f.label || id), id);
+		// A label that holds a live value ("{due}": Due, or Overdue) names nothing fixed: the field goes by its id.
+		const fixed = f.label !== undefined && !/\{\w+\}/.test(f.label) ? f.label : id;
+		const name = labelled(oneLine(fixed), id);
 		const said = f.describe ? oneLine(f.describe).trim().replace(/\.$/, "") : "";
 		const only = f.when ? `; only when ${ruleText(f.when, facts)}` : "";
 		const kind = `${said ? `${declaredKind(f)}. ${clip(said, FIELD_DESCRIBE)}` : declaredKind(f)}${only}`;
 		if (kind.length > 70) {
 			const before = told.get(kind);
 			if (before) return `${name} (as ${before} above)`;
-			told.set(kind, JSON.stringify(oneLine(f.label || id)));
+			told.set(kind, JSON.stringify(oneLine(fixed)));
 		}
 		return `${name} (${kind})`;
 	};
