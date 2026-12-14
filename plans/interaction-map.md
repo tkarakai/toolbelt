@@ -357,6 +357,27 @@ relations (<describe>): Parent, Child [~parent], …
 - `one-call-subtask`, `one-call-related` and `one-call-subtask-labels` pass in one call each.
 - No case that passes today fails.
 
+Measured on the migrated OnTrack (Qwen3.8-27B-4bit, 28 cases, 3 runs each; the generated-map
+numbers are OnTrack 0.26.0, the declared ones the migration of 0.33.1):
+
+| | Generated map | Declared map |
+| --- | --- | --- |
+| Map in the system prompt | 81/84, 132 calls, 10 refused, 6.7 s | 81/84, 134 calls, 15 refused, 8.2 s |
+| Map read with `read_map` | 81/84, 224 calls, 17 refused, 16.9 s | 78/84, 229 calls, 14 refused, 21.0 s |
+
+- Preloaded, the same case fails in both (`eff-create-now`, an answer over its 30 words). The
+  declared map takes one call fewer for a schedule and a loosely named subtask, and one more
+  (a search or a read first) for a note, a due date and a spoken settle.
+- Read with `read_map`, `one-call-subtask-labels` fails its 30-word limit on all three runs (34
+  words). The task is right, and closer to what was asked: the generated map's run also put it
+  in To do and copied the parent's Project label, neither asked for; the declared map's run
+  leaves it in the Inbox and says so, which is the extra sentence. The unmigrated 0.33.1 passes
+  the case, so the difference is the map's.
+- The plugin's purpose is read before any map and steers a small model. A purpose that listed
+  what else counts as a task ("a shopping list, a reminder…") made it read screens before the
+  map in `eff-bulk-settle` (2 of 3 runs over the call limit, 76/84); with the manifest's
+  description as the purpose that case passes again.
+
 ## Decisions made while writing
 
 - **Places** are six strings (`toolbar:`, `rows:`, `bulk:`, `details:`, `page:`, `dialog:`), and
@@ -408,7 +429,7 @@ Building the host and SDK, and then migrating OnTrack (2,313 lines of render cod
   they reach exactly the states it allows, one action each.
 
 What the migration did to OnTrack: `declarations.ts` (144 lines of ids and effects) became
-`declared.ts` (402 lines: everything, with how buttons are drawn), and `ui.ts` went from 2,313 to
+`declared.ts` (405 lines: everything, with how buttons are drawn), and `ui.ts` went from 2,313 to
 2,119 lines (401 removed, 207 added). The code that derived a row's actions from the state
 machine, the hand-built action lists and seven hand-built forms are gone; what remains in
 `ui.ts` for those is how fields are drawn (placeholders, presets, descriptions). Its 242 tests
