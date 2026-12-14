@@ -35,12 +35,12 @@
 					"## Screen \"list\": Chores (the default screen). Every chore, one row each; its drawer edits it.",
 					"Filter Status: Open, Doing, Done. It starts without Done: name them, or pass [] for all.",
 					"More filters: one for each of the \"tag-filters\" in Vocabulary, taking its values.",
-					"- New chore [new-chore]: Adds a chore. Opens a dialog; its values: Name (text); Room (one of the \"rooms\" in Vocabulary); Repeats (on or off); Every (one of: Day [daily], Week [weekly]; only when Repeats is on).",
+					"- New chore [new-chore]: Adds a chore. Opens a dialog; its values: Name (text); Room (one of the \"rooms\" in Vocabulary); Repeats (on or off); Every (one of: Day [daily], Week [weekly]; only when Repeats is on). Finishing it asks the person first when a chore has that name already.",
 					"- Clear {count} done [clear-done]: Its label holds a live value: name it by its id. Asks the person every time. Only when: some chores are done.",
-					"A row's facts: state (Open, Doing, Done); recurring: It repeats: it has a rule in Every.",
+					"A row's facts: state (Open, Doing, Done); recurring: It repeats: it has a rule in Every; has notes [noted].",
 					"- Start: Rows: state Open.",
-					"- Skip this time [skip]: Rows: state Open or Doing; recurring.",
-					"- Postpone… [postpone]: Opens a dialog; its values: Until (date YYYY-MM-DD, or null to clear). Or one of: A day [postpone:day], A week [postpone:week] (those that apply now). Rows: state Open or Doing.",
+					"- Skip this time [skip]: Rows: any state but Done; recurring.",
+					"- Postpone… [postpone]: Opens a dialog; its values: Until (date YYYY-MM-DD, or null to clear). Or one of: A day [postpone:day], A week [postpone:week] (those that apply now). Rows: any state but Done.",
 					"- Remove: Asks the person every time.",
 					"On several rows at once (pass rows): Finish [finish-all].",
 					"assignee (person only: The person picks who is responsible.)",
@@ -48,7 +48,8 @@
 					"Form prefs on the screen (no row; saves as it changes): Remind me [remind] (on or off); How long before [before] (minutes; only when reminders are on).",
 					"- Add room [add-room]: Takes text.",
 					"rooms (The rooms the person has): Kitchen; Bathroom [bath]; Yard.",
-					"tags (Tags a chore takes, one value each): Who (Ann, Bob, or any); Tool (Mop, Rake); Weekly (true or false)."
+					"tags (Tags a chore takes, one value each): Who (Ann, Bob, or any); Tool (Mop, Rake); Weekly (true or false).",
+					"In a row's details (pass row; \"rows:\" names the facts of the rows whose details offer it): Add note [add-note] (takes text), Clear notes [clear-notes] (rows: has notes)."
 				],
 				"absent": [
 					"Reset streak",
@@ -120,8 +121,74 @@
 			"expect": {
 				"refused": true,
 				"contains": [
-					"Start isn't offered for row \"c3\". It is for rows where state is \"open\"; this row has state: \"done\", recurring: false.",
+					"Start isn't offered for row \"c3\". Start is for rows where state is \"open\"; this row has state: \"done\".",
 					"Its actions: Reopen, Remove"
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Clear notes",
+				"row": "mop"
+			},
+			"expect": {
+				"refused": true,
+				"contains": [
+					"\"Clear notes\" isn't offered for row \"c1\". Clear notes [clear-notes] is for rows where noted is true; this row has noted: false.",
+					"Nothing was done."
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Add note",
+				"row": "mop",
+				"text": "Use the new mop"
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"Add note"
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Clear notes",
+				"row": "mop"
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"ran \"Clear notes\""
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "New chore",
+				"values": {
+					"Name": "Water the tomatoes",
+					"Room": "Yard"
+				}
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"Done: \"New chore\" filled and ran \"Add\" in dialog \"New chore\"",
+					"+ added: Water the tomatoes · Yard"
 				]
 			}
 		},

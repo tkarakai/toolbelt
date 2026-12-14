@@ -23,7 +23,7 @@ const declaration = (): PluginDeclaration => ({
 			purpose: "Every chore.",
 			facts: { anyDone: { label: "some are done" } },
 			filters: { status: { label: "Status", options: STATES } },
-			tables: { chores: { row: "A chore.", facts: { state: { values: STATES }, recurring: { describe: "It repeats." } }, forms: ["chore"] } },
+			tables: { chores: { row: "A chore.", facts: { state: { values: STATES }, recurring: { describe: "It repeats." }, noted: { label: "has notes" } }, forms: ["chore"] } },
 		},
 	},
 	actions: {
@@ -38,9 +38,11 @@ const declaration = (): PluginDeclaration => ({
 		secret: { effect: "write", agent: false, label: "Secret", on: "rows:chores" },
 		"finish-all": { effect: "write", label: "Finish", on: "bulk:chores" },
 		note: { effect: "write", label: "Add note", on: "details:chores", text: true },
-		save: { effect: "write", label: "{label}" },
+		wipe: { effect: "write", label: "Clear notes", on: "details:chores", when: { noted: true } },
+		save: { effect: "write", label: "{label}", when: { taken: false } },
+		"save-anyway": { effect: "write", label: "{label}", when: { taken: true }, confirm: "A chore has this name. Add another?" },
 	},
-	dialogs: { new: { title: "New chore", forms: ["draft"], submit: "save", facts: { repeats: { label: "Repeats is on" } } } },
+	dialogs: { new: { title: "New chore", forms: ["draft"], submit: ["save", "save-anyway"], facts: { repeats: { label: "Repeats is on" }, taken: { label: "a chore has that name" } } } },
 	forms: {
 		draft: {
 			effect: "view",
@@ -72,6 +74,10 @@ describe("declarePlugin", () => {
 		expect(bad((d) => void (d.actions.later.alternates = ["gone"]))).toThrow(`has the alternate "gone", which isn't declared in actions`);
 		expect(bad((d) => void delete d.actions.finish.label)).toThrow(`action "finish" needs a label`);
 		expect(bad((d) => void (d.dialogs!.new.submit = undefined))).toThrow(`dialog "new" has forms and needs submit`);
+		expect(bad((d) => void delete d.actions.save.when)).toThrow(`dialog "new" has several submit actions, so each needs a rule (when) over the dialog's facts: "save" has none`);
+		expect(bad((d) => void (d.actions.save.when = { anyDone: false }))).toThrow(`action "save"'s rule names fact "anyDone", which its holder doesn't declare (it submits dialog "new")`);
+		expect(bad((d) => void (d.dialogs!.new.submit = ["save", "gone"]))).toThrow(`dialog "new" is submitted by "gone", which isn't declared in actions`);
+		expect(bad((d) => void (d.actions.wipe.when = { taken: true }))).toThrow(`action "wipe"'s rule names fact "taken", which its holder doesn't declare (details:chores)`);
 		expect(bad((d) => void (d.dialogs!.new.forms = ["nope"]))).toThrow(`dialog "new" lists form "nope", which isn't declared in forms`);
 		expect(bad((d) => void (d.forms!.draft.fields!.room.options = { vocabulary: "places" }))).toThrow(`field "room" of form "draft" names vocabulary "places", which isn't declared`);
 		expect(bad((d) => void delete d.forms!.draft.fields!.name.type)).toThrow(`field "name" of form "draft" needs a label and a type (or agent: false)`);
@@ -92,7 +98,10 @@ describe("declarePlugin", () => {
 		const ui = declarePlugin(declaration());
 		expect(ui.declarations.actions.add).toEqual({ effect: "view", label: "New chore", on: ["toolbar:list"], opens: "new" });
 		expect(ui.declarations.actions.clear).toEqual({ effect: "destructive", label: "Clear {count} done", on: ["toolbar:list"], when: { anyDone: [true] }, confirm: true });
-		expect(ui.declarations.surfaces!["screen:list"].tables!.chores.facts).toEqual({ state: { values: STATES }, recurring: { describe: "It repeats." } });
+		expect(ui.declarations.surfaces!["screen:list"].tables!.chores.facts).toEqual({ state: { values: STATES }, recurring: { describe: "It repeats." }, noted: { label: "has notes" } });
+		expect(ui.declarations.actions.wipe).toEqual({ effect: "write", label: "Clear notes", on: ["details:chores"], when: { noted: [true] } });
+		expect(ui.declarations.dialogs!.new.submit).toEqual(["save", "save-anyway"]);
+		expect(ui.declarations.actions["save-anyway"]).toEqual({ effect: "write", label: "{label}", when: { taken: [true] }, confirm: true });
 		expect(ui.declarations.vocabularies).toEqual({ rooms: { describe: "The rooms" } });
 		expect(() => validateMessage({ type: "declarations", declarations: { views: {}, ...ui.declarations } })).not.toThrow();
 		expect(() => validateMessage({ type: "vocabularies", vocabularies: ui.vocabularies() })).not.toThrow();
@@ -105,6 +114,11 @@ describe("declarePlugin", () => {
 		expect(sent({ dialogs: { new: { title: 3 } } })).toThrow();
 		expect(sent({ forms: { draft: { effect: "view", fields: { name: { type: "slider" } } } } })).toThrow();
 		expect(() => validateMessage({ type: "vocabularies", vocabularies: { rooms: [{ id: "kitchen" }] } })).toThrow();
+		// The person's own words are as long as they wrote them; what the author writes is bounded.
+		const long = "A room under the eaves ".repeat(20);
+		expect(() => validateMessage({ type: "vocabularies", vocabularies: { rooms: [{ id: long, label: long, values: [long, { value: long, label: long }] }] } })).not.toThrow();
+		expect(sent({ actions: { finish: { effect: "write", label: long } } })).toThrow();
+		expect(sent({ dialogs: { new: { title: "New", submit: "save" } } })).toThrow();
 		const row = (facts: unknown) => () => validateMessage({ type: "render", surface: "screen:list", instance: "person", tree: { type: "table", id: "t", columns: [], rows: [{ id: "a", cells: {}, facts }] } });
 		expect(row({ state: "open", recurring: true })).not.toThrow();
 		expect(row({ state: 3 })).toThrow();
@@ -134,6 +148,8 @@ describe("declarePlugin", () => {
 		expect(() => ui.form("chore", { fields: { extra: {} } })).toThrow(`field "extra" isn't declared in form "chore"`);
 		expect(() => ui.form("draft", { fields: { name: { type: "switch" } } })).toThrow("is declared text, drawn switch");
 		expect(ui.dialog("new", { facts: { repeats: false }, submit: { label: "Add" }, children: [] })).toEqual({ id: "new", title: "New chore", children: [], actions: [{ id: "save", label: "Add", primary: true }], facts: { repeats: false } });
+		// Of several submit actions, the one the dialog's facts call for.
+		expect(ui.dialog("new", { facts: { taken: true }, submit: { label: "Add" }, children: [] }).actions).toEqual([{ id: "save-anyway", label: "Add", confirm: "A chore has this name. Add another?", primary: true }]);
 		expect(ui.filter("list", "status", { selected: ["open"], options: { done: { count: 2 } } })).toEqual({ id: "status", label: "Status", options: [{ value: "open", label: "Open" }, { value: "done", label: "Done", count: 2 }], selected: ["open"] });
 		for (const call of [() => ui.action("nope"), () => ui.rowActions("nope"), () => ui.form("nope"), () => ui.dialog("nope", { children: [] }), () => ui.filter("list", "nope")]) expect(call).toThrow("isn't declared");
 	});
@@ -236,7 +252,12 @@ describe("a render is checked against the declaration", () => {
 		expect(problem((p) => void (p.dialog!.title = "Add"), "new")).toBe(`dialog "new" is titled "Add", declared "New chore"`);
 		expect(problem((p) => void delete p.dialog!.facts, "new")).toBeNull();
 		expect(problem((p) => void (p.dialog!.facts = { repeats: false, more: true }), "new")).toBe(`dialog "new" carries fact "more", which isn't declared`);
-		expect(problem((p) => void (p.dialog!.actions = []), "new")).toBe(`dialog "new" lacks its submit action "save"`);
+		expect(problem((p) => void (p.dialog!.actions = []), "new")).toBe(`dialog "new" lacks its submit action "save", which its facts (repeats: false) call for: declared when taken is false`);
+		// Of two submit actions, exactly the one the dialog's facts call for.
+		expect(problem((p) => void (p.dialog!.facts = { repeats: false, taken: true }), "new")).toBe(`dialog "new" shows its submit action "save", which its facts (repeats: false, taken: true) don't call for: declared when taken is false`);
+		expect(problem((p) => void ((p.dialog!.facts = { repeats: false, taken: true }), (p.dialog!.actions = [])), "new")).toBe(`dialog "new" lacks its submit action "save-anyway", which its facts (repeats: false, taken: true) call for: declared when taken is true`);
+		expect(problem((p) => void p.dialog!.actions!.push(ui.action("save-anyway", { label: "Add" })), "new")).toBe(`dialog "new" shows its submit action "save-anyway", which its facts (repeats: false) don't call for: declared when taken is true`);
+		expect(problem((p) => void ((p.dialog!.facts = { repeats: false, taken: true }), (p.dialog!.actions = [ui.action("save-anyway", { label: "Add" })])), "new")).toBeNull();
 		expect(problem((p) => void (p.dialog!.children = []), "new")).toBe(`dialog "new" lacks form "draft", which the declaration has there`);
 		const fields = (p: Extract<Node, { type: "page" }>) => (p.dialog!.children[0] as Extract<Node, { type: "form" }>).fields;
 		expect(problem((p) => void fields(p).pop(), "new")).toContain(`lacks field "repeats", which its declaration has (facts: repeats: false)`);
@@ -246,6 +267,16 @@ describe("a render is checked against the declaration", () => {
 		expect(problem((p) => void (fields(p)[0].label = ""), "new")).toBeNull();
 		expect(problem((p) => void (fields(p)[0] = { type: "switch", id: "name", label: "Name", value: false }), "new")).toContain(`is a switch field, declared text`);
 		expect(problem((p) => void (fields(p)[1] as Extract<Field, { type: "select" }>).options.pop(), "new")).toContain(`lacks "yard", which the declaration has there (vocabulary "rooms" now)`);
+	});
+
+	test("a row's drawer offers exactly the actions its row's facts call for", () => {
+		const notes = (p: Extract<Node, { type: "page" }>, actions: boolean) => void table(p).rows[0].pane!.push({ type: "card", id: "notes", title: "Notes", ...(actions ? { actions: [ui.action("wipe")] } : {}), children: [] });
+		expect(problem((p) => notes(p, true))).toBe(`action "wipe" (section "Notes" in the drawer of "Mop") is offered though its row's facts (state: "open", recurring: false) don't pass its rule: noted is true`);
+		expect(problem((p) => void (table(p).rows[0].facts = { state: "open", noted: true }))).toBe(`the drawer of row "a" of table "chores" doesn't offer "wipe", which its facts (state: "open", noted: true) call for: declared when noted is true`);
+		expect(problem((p) => void ((table(p).rows[0].facts = { state: "open", noted: true }), notes(p, true)))).toBeNull();
+		expect(problem((p) => void table(p).rows[0].pane!.pop())).toBe(`the drawer of row "a" of table "chores" doesn't offer "note", which its facts (state: "open", recurring: false) call for: declared for every row's drawer`);
+		// A row whose drawer wasn't sent isn't checked for it.
+		expect(problem((p) => void (table(p).rows[1].facts = { state: "done", noted: true }))).toBeNull();
 	});
 
 	test("a row's drawer shows exactly its table's forms", () => {

@@ -138,10 +138,18 @@ export function declarationProblem(d: Declarations, screens: string[]): string |
 			if (!has(d.forms, form)) return `dialog ${quote(id)} lists form ${quote(form)}, which isn't declared in forms`;
 			holds(form, `dialog ${quote(id)}`, dialog.facts);
 		}
-		if (dialog.submit !== undefined && !has(d.actions, dialog.submit)) return `dialog ${quote(id)} is submitted by ${quote(dialog.submit)}, which isn't declared in actions`;
-		if (dialog.submit === undefined && dialog.forms?.length) return `dialog ${quote(id)} has forms and needs submit: the action that finishes it`;
+		for (const submit of dialog.submit ?? []) {
+			if (!has(d.actions, submit)) return `dialog ${quote(id)} is submitted by ${quote(submit)}, which isn't declared in actions`;
+			const rule = d.actions[submit].when;
+			// Several ways to finish it: each says when it is the one, by the dialog's facts.
+			if (dialog.submit!.length > 1 && !rule) return `dialog ${quote(id)} has several submit actions, so each needs a rule (when) over the dialog's facts: ${quote(submit)} has none`;
+			const problem = whenProblem(rule, dialog.facts ?? {});
+			if (problem) return `action ${quote(submit)}'s rule ${problem} (it submits dialog ${quote(id)})`;
+		}
+		if (!dialog.submit?.length && dialog.forms?.length) return `dialog ${quote(id)} has forms and needs submit: the action that finishes it`;
 	}
 	const alternates = new Set(Object.values(d.actions).flatMap((a) => a.alternates ?? []));
+	const submits = new Set(Object.values(d.dialogs ?? {}).flatMap((dialog) => (dialog.agent === false ? [] : (dialog.submit ?? []))));
 	for (const [id, a] of Object.entries(d.actions)) {
 		const what = `action ${quote(id)}`;
 		for (const place of a.on ?? []) {
@@ -150,7 +158,7 @@ export function declarationProblem(d: Declarations, screens: string[]): string |
 			const problem = whenProblem(a.when, facts);
 			if (problem) return `${what}'s rule ${problem} (${place})`;
 		}
-		if (a.when && !a.on?.length && !alternates.has(id)) return `${what} has a rule (when) but no place (on)`;
+		if (a.when && !a.on?.length && !alternates.has(id) && !submits.has(id)) return `${what} has a rule (when) but no place (on)`;
 		if (a.opens !== undefined && !has(d.dialogs, a.opens)) return `${what} opens dialog ${quote(a.opens)}, which isn't declared in dialogs`;
 		for (const alt of a.alternates ?? []) {
 			if (!has(d.actions, alt)) return `${what} has the alternate ${quote(alt)}, which isn't declared in actions`;
@@ -267,7 +275,8 @@ const formsOf = (d: Declared, listed: string[] | undefined, facts: Facts | undef
  * Why a tree of a plugin in declared mode can't be shown (null: it can): what it renders isn't
  * what the plugin declared. Rows carry their table's facts and offer exactly the actions whose
  * rule they pass; toolbars, bulk actions, dialogs, forms, fields, filters and controls are the
- * declared ones; every action is at a declared place with its declared label. What is `agent:
+ * declared ones; every action is at a declared place with its declared label; a row's drawer, when
+ * it is sent, offers exactly the `details:` actions its row's facts call for. What is `agent:
  * false`, and fields agents can't fill, aren't checked. Surfaces that aren't screens aren't either.
  */
 export function renderProblem(tree: Node, surface: string, d: Declarations, vocabularies: Vocabularies = {}): string | null {
@@ -295,7 +304,15 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 			const shown = [...new Set(parts.forms.filter((f) => f.holder.kind === "dialog" && forAgents(d.forms[f.id])).map((f) => f.id))];
 			const wanted = formsOf(d, dialogDecl.forms, dialog.facts);
 			if (!sameSet(shown, wanted)) return `dialog ${quote(dialog.id)} ${difference(shown, wanted).replace(/"([^"]*)"/g, 'form "$1"')}`;
-			if (dialogDecl.submit !== undefined && !(dialog.actions ?? []).some((a) => a.id === dialogDecl.submit)) return `dialog ${quote(dialog.id)} lacks its submit action ${quote(dialogDecl.submit)}`;
+			// The submit actions its facts call for, and no other of them.
+			for (const submit of dialogDecl.submit ?? []) {
+				const rule = action(submit)?.when;
+				const should = passes(rule, dialog.facts);
+				if (should !== (dialog.actions ?? []).some((a) => a.id === submit))
+					return should
+						? `dialog ${quote(dialog.id)} lacks its submit action ${quote(submit)}${rule ? `, which its facts (${factsText(dialog.facts)}) call for: declared when ${whenText(rule)}` : ""}`
+						: `dialog ${quote(dialog.id)} shows its submit action ${quote(submit)}, which its facts (${factsText(dialog.facts)}) don't call for: declared when ${whenText(rule!)}`;
+			}
 		}
 	}
 
@@ -320,13 +337,15 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 									: (o.kind === "item" || o.kind === "open") && o.list !== undefined && hereTable(o.list)
 										? `rows:${o.list}`
 										: `page:${screen}`;
-		const submit = o.holder.kind === "dialog" && o.kind === "dialog" && dialogDecl?.submit === o.name;
+		const submit = o.holder.kind === "dialog" && o.kind === "dialog" && !!dialogDecl?.submit?.includes(o.name);
 		if (!a.on?.includes(place) && !alternateAt(o.name, place) && !submit) return `action ${quote(o.name)} (${o.place}) isn't declared on ${place}`;
 		if (a.label !== undefined && !fitsTemplate(a.label, o.action.label)) return `action ${quote(o.name)} (${o.place}) is labelled ${quote(o.action.label)}, declared ${quote(a.label)}`;
 		if ((o.action.confirm !== undefined) !== !!a.confirm) return `action ${quote(o.name)} (${o.place}) ${o.action.confirm !== undefined ? "asks first (confirm), which isn't declared" : "is declared to ask first (confirm) and doesn't"}`;
 		if (o.kind !== "tag" && o.text !== !!a.text) return `action ${quote(o.name)} (${o.place}) ${o.text ? "takes text, which isn't declared (text: true)" : "is declared to take text and doesn't"}`;
 		for (const m of o.action.menu ?? []) if (usable(m.id) && !a.alternates?.includes(m.id)) return `action ${quote(o.name)} (${o.place}) has ${quote(m.id)} on its menu, which isn't one of its declared alternates`;
-		if (o.holder.kind === "dialog" && !passes(a.when, o.holder.facts) && !submit) return `action ${quote(o.name)} (${o.place}) is offered though the dialog's facts (${factsText(o.holder.facts)}) don't pass its rule: ${whenText(a.when!)}`;
+		// Where its holder's facts decide it (a dialog's buttons, a row's drawer, the page's parts), they pass its rule.
+		const ruled = o.holder.kind === "dialog" ? "the dialog's" : place.startsWith("details:") ? "its row's" : place.startsWith("page:") ? "the page's" : null;
+		if (ruled && !passes(a.when, o.holder.facts)) return `action ${quote(o.name)} (${o.place}) is offered though ${ruled} facts (${factsText(o.holder.facts)}) don't pass its rule: ${whenText(a.when!)}`;
 	}
 
 	// Pages: facts, toolbar, filters and controls.
@@ -433,12 +452,17 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 		}
 	}
 
-	// A row's drawer, when it is sent: exactly its table's forms.
+	// A row's drawer, when it is sent: exactly its table's forms, and exactly the drawer actions its facts call for.
 	for (const pane of parts.panes) {
 		if (!hereTable(pane.table)) continue;
+		const what = `the drawer of row ${quote(pane.row)} of table ${quote(pane.table)}`;
 		const shown = [...new Set(parts.forms.filter((f) => f.holder.kind === "row" && f.holder.table === pane.table && f.holder.row === pane.row && forAgents(d.forms[f.id])).map((f) => f.id))];
 		const wanted = formsOf(d, s.tables![pane.table].forms, pane.facts);
-		if (!sameSet(shown, wanted)) return `the drawer of row ${quote(pane.row)} of table ${quote(pane.table)} ${difference(shown, wanted).replace(/"([^"]*)"/g, 'form "$1"')}`;
+		if (!sameSet(shown, wanted)) return `${what} ${difference(shown, wanted).replace(/"([^"]*)"/g, 'form "$1"')}`;
+		const inside = new Set(parts.offers.filter((o) => o.kind !== "row" && o.kind !== "bulk" && o.holder.kind === "row" && o.holder.table === pane.table && o.holder.row === pane.row).map((o) => o.name));
+		// One it shows against its rule was refused above, where it is offered.
+		for (const [aid, a] of declaredOn(`details:${pane.table}`))
+			if (passes(a.when, pane.facts) && !inside.has(aid)) return `${what} doesn't offer ${quote(aid)}, which its facts (${factsText(pane.facts)}) call for${a.when ? `: declared when ${whenText(a.when)}` : ": declared for every row's drawer"}`;
 	}
 	return null;
 }

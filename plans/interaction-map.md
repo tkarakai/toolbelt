@@ -199,7 +199,8 @@ export const ui = declarePlugin({
   `bulk:<table>`, `details:<table>` (inside a row's drawer: a composer, a card's button, an
   update's or a relation's own actions), `page:<screen>` (cards and sections of the page, no row),
   `dialog:<dialog>`. Table ids are unique in a plugin.
-- `when`: which holders offer it, by their facts (below). Without it: every one.
+- `when`: which holders offer it, by their facts (below). Without it: every one. In a
+  `details:` place the holder is the row whose drawer it is.
 - `opens`: the dialog it opens. `alternates`: the action ids on its split button's menu.
   `text: true`: it takes text. `confirm`: the question it asks first (the map says it asks).
 - How it is drawn, used only by the SDK and not sent: `icon`, `key`, `inline`, `primary`,
@@ -270,7 +271,8 @@ the instance shows the render error and the plugin's log has the reason, as for 
 | A row | Carries exactly its table's facts, with declared values. The actions it offers are exactly those whose `when` its facts pass |
 | A table's `actions`, `bulkActions`, a page's toolbar | Exactly the actions declared there (toolbar: those the page's facts pass) |
 | An action anywhere | Declared `on` that place; its label fits the template; `confirm` and text-taking as declared; its menu holds only declared alternates |
-| A dialog | Declared; title fits; its facts; exactly its forms; its submit action present |
+| A dialog | Declared; title fits; its facts; exactly its forms; its submit action present (of several, exactly those whose `when` its facts pass) |
+| A row's drawer | With a `when`, a `details:` action is offered exactly when the row's facts pass it |
 | A form | Declared for the holder it is in; exactly its fields whose `when` passes, each of the declared type; fixed options equal; vocabulary keys and options equal the vocabulary now |
 | Filters and controls | The declared ones with their options, plus one filter per entry of `filtersFrom` |
 
@@ -279,15 +281,16 @@ facts (state: "todo") don't: declared when state is "working"`; `form "watch" in
 shows field "note", which isn't declared`; `action "save-as" (toolbar) isn't declared on
 toolbar:tasks`.
 
-Weaker by design, and said so in the map: actions `on` `details:` and `page:` sit on parts a row
-or page may not have now (an update, a relation, a card), and an alternate may be left off a menu
-when it doesn't apply now; for both only "nothing undeclared" is checked. A row's drawer is
+Weaker by design: a `details:` action without a rule and a `page:` action sit on parts a row or
+page may not have now (a card), and an alternate may be left off a menu when it doesn't apply
+now; for those only "nothing undeclared" is checked. A drawer part that comes and goes (updates,
+relations) gets a fact, and its actions a rule over it, which is checked both ways. A row's drawer is
 checked when it is sent (drawers are lazy). Whatever is `agent: false`, and fields agents can't
 fill (secret, sensitive), aren't checked.
 
 An agent's call is still resolved against the screen its acting copy shows. Because that screen
-passed the checks it agrees with the map; a row action its row doesn't offer is refused with the
-row's facts and the action's rule.
+passed the checks it agrees with the map; an action its row or the row's drawer doesn't offer is
+refused with the action's rule and the row's facts the rule reads.
 
 ## The map
 
@@ -339,10 +342,9 @@ relations (<describe>): Parent, Child [~parent], …
 ## Stages
 
 1. **Done here:** the format, SDK rendering, host checks, the declared map, vocabularies; OnTrack
-   migrated on a draft branch against a local SDK (both screens; the label editor, the Edit,
-   Relate and Updates dialogs kept for the person).
-2. Release the SDK and the app with it; pin it in OnTrack and merge OnTrack's migration. Give
-   the label editor's asking Save an id of its own and declare the editor.
+   migrated against a local SDK (both screens, the label editor included; the Edit, Relate and
+   Updates dialogs kept for the person).
+2. Release the SDK and the app with it; pin it in OnTrack and merge OnTrack's migration.
 3. Upkeep and OnDisk declare (row kinds, "Update {count} ready", Keep / Stop keeping, data-made
    filter options).
 4. SDK Explorer declares its screens and gains a page for the format.
@@ -387,11 +389,21 @@ numbers are OnTrack 0.26.0, the declared ones the migration of 0.33.1):
   settings that hide fields.
 - **Dialogs that differ by purpose are separate dialogs**; facts cover fields that come and go.
 - **Dialog buttons.** A dialog declares only its `submit`; a dialog-only action needs no label,
-  since agents pass `values` with the action that opens it.
+  since agents pass `values` with the action that opens it. `submit` may be several actions, each
+  with a rule over the dialog's facts: the way a Save that asks only sometimes is two ids. The
+  map says when finishing the dialog asks, and an agent's `change` submits with the one shown.
 - **`confirm` is declared** (the question), and a rendered confirmation that isn't declared is
   refused; an action that asks only sometimes becomes two ids.
-- **`details:` and `page:` actions and alternates are checked one way** (nothing undeclared).
-  Modelling the parts inside a row (updates, relations) is left out of this stage.
+- **`details:` actions carry the same rule as row actions**, over the row's facts, checked both
+  ways and printed (`rows: has updates`). The parts inside a row (which update, which relation)
+  aren't modelled: a fact says the row has some. `page:` actions and alternates are checked one
+  way (nothing undeclared).
+- **The person's words have no length limit.** A vocabulary word of any length is accepted, so a
+  long label can't fail a screen; the map clips each at 80 characters. A vocabulary still holds
+  at most 500 entries of 1,000 values, and a plugin that sends more fails as for any invalid
+  message.
+- **The map lists the facts its rules read**, and the valued ones; a fact that only decides what
+  the person's screen draws isn't explained to agents.
 - **Vocabulary entries** share one shape for tag keys, options and data-made filters; values a
   key takes that are rows are declared `values: { rows }` and never listed.
 - **Which rows** is written per action (`Rows: …`), not as a per-section summary: it is exact
@@ -418,11 +430,13 @@ Building the host and SDK, and then migrating OnTrack (2,313 lines of render cod
 - **A dialog's fields are filled in rounds.** A declared field that shows only once another is
   set ("Every, only when Repeats is on") is filled in the same `change` call: first the fields
   shown, then the rest against the dialog as it is then.
+- **A dialog's values go to the form that has each field.** OnTrack's label editor is three
+  forms; the map lists a dialog's fields as one list, so `change` spreads the values over them.
 - **Choices that are almost fixed are a vocabulary.** OnTrack's Appears field offers six fixed
   lead times plus any other a series already has; declared as a vocabulary it is exact.
 - **What didn't fit one id.** The label editor's Save asks only when values would come off tasks.
-  `confirm` is declared per action, so that Save needs a second id; until OnTrack has one, the
-  label editor is kept for the person (`agent: false`), and agents can't create or edit labels.
+  `confirm` is declared per action, so that Save is two ids (`save-label`, `save-label-losing`),
+  both the dialog's `submit`, chosen by its fact `loses`; OnTrack runs each only in its own case.
 - **Derived facts stand in for an OR.** Accept is offered in the Inbox, and in Scheduled or
   Settled when the task wasn't accepted. With `accepted` defined as never true in the Inbox, one
   AND rule says it. OnTrack's test checks the rules against its state machine: from every state

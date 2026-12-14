@@ -59,7 +59,8 @@ export type FieldDefinition = Omit<FormFieldDeclaration, "when"> & { when?: When
 export type FormDefinition = Omit<FormDeclaration, "fields" | "when"> & { fields?: Record<string, FieldDefinition>; when?: WhenDefinition };
 export type TableDefinition = Omit<TableDeclaration, "facts"> & { facts?: Record<string, FactDefinition> };
 export type SurfaceDefinition = Omit<SurfaceDeclaration, "facts" | "tables"> & { facts?: Record<string, FactDefinition>; tables?: Record<string, TableDefinition> };
-export type DialogDefinition = Omit<DialogDeclaration, "facts"> & { facts?: Record<string, FactDefinition> };
+/** A dialog as an author declares it; `submit` is the action that finishes it, or several that each have a rule over its facts. */
+export type DialogDefinition = Omit<DialogDeclaration, "facts" | "submit"> & { facts?: Record<string, FactDefinition>; submit?: string | readonly string[] };
 /** A vocabulary: what it is, and how to read it from the plugin's data now. */
 export type VocabularyDefinition = { describe?: string; entries: () => VocabularyEntry[] };
 
@@ -98,7 +99,7 @@ export type DialogOptions = {
   values?: Record<string, string | number>;
   facts?: Facts;
   children: Node[];
-  /** Changes to the submit button as it is drawn now (`label`, `disabled`, `icon`). */
+  /** Changes to the submit button as it is drawn now (`label`, `disabled`, `icon`, the question a `confirm` one asks). */
   submit?: Partial<Action>;
   /** Buttons before the submit button. */
   actions?: Action[];
@@ -176,7 +177,9 @@ export function declarePlugin(declaration: PluginDeclaration): DeclaredPlugin {
       return [id, { ...rest, ...wireFacts(facts), ...(tables ? { tables: Object.fromEntries(Object.entries(tables).map(([tid, t]) => [tid, (({ facts: f, ...r }) => ({ ...r, ...wireFacts(f) }))(t)])) } : {}) }];
     }),
   );
-  const dialogs: Record<string, DialogDeclaration> = Object.fromEntries(Object.entries(declaration.dialogs ?? {}).map(([id, d]) => [id, (({ facts, ...rest }) => ({ ...rest, ...wireFacts(facts) }))(d)]));
+  const dialogs: Record<string, DialogDeclaration> = Object.fromEntries(
+    Object.entries(declaration.dialogs ?? {}).map(([id, d]) => [id, (({ facts, submit, ...rest }) => ({ ...rest, ...(submit !== undefined ? { submit: list(submit) } : {}), ...wireFacts(facts) }))(d)]),
+  );
   const declarations: DeclaredPlugin["declarations"] = {
     purpose: declaration.purpose,
     surfaces,
@@ -303,7 +306,10 @@ export function declarePlugin(declaration: PluginDeclaration): DeclaredPlugin {
     dialog: (id, o) => {
       const d = declaration.dialogs?.[id];
       if (!d || !Object.hasOwn(declaration.dialogs!, id)) throw new Error(`dialog ${JSON.stringify(id)} isn't declared`);
-      const submit = d.submit !== undefined ? [{ ...action(d.submit), primary: true, ...o.submit }] : [];
+      // The submit action the dialog's facts call for (one of several has a rule each).
+      const submit = list(d.submit)
+        .filter((s) => passes(actions[s]?.when, o.facts))
+        .map((s) => ({ ...action(s), primary: true, ...o.submit }));
       return {
         id,
         title: fillTemplate(d.title ?? id, o.values),

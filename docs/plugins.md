@@ -345,10 +345,15 @@ What is declared:
   opens), `alternates` (the other ids on its split button: one level, each with a label), `text`
   (it takes text: a composer's action, a button with `input`), `confirm` (it asks first, always),
   next to `effect`, `agent`, `describe`, `preview` and `revertible` as before. Give one id one
-  meaning: an action that asks only sometimes is two ids.
+  meaning: an action that asks only sometimes is two ids. `when` works in every place: on
+  `rows:<table>` and `details:<table>` it reads the row's facts (a drawer's Clear notes only where
+  `noted` is true), on `toolbar:` and `page:` the page's, on `dialog:` the dialog's.
 - **Dialogs**: `title` (a template), the `forms` it shows, `submit` (the action that finishes it;
   its label may differ per dialog, so declare the action without one or with a template) and
-  `facts`. A dialog that differs by what it is for gets an id of its own (`task-new`, `task-edit`).
+  `facts`. `submit` may list several actions, each with a `when` over the dialog's facts, of which
+  the dialog shows the ones that pass: a Save that asks first only when something would be lost is
+  two actions, `save` (`when: { loses: false }`) and `save-losing` (`when: { loses: true },
+  confirm: …`), and the map says when finishing the dialog asks. A dialog that differs by what it is for gets an id of its own (`task-new`, `task-edit`).
   `agent: false` keeps a dialog for the person: it is then neither mapped nor checked.
 - **Forms and fields**: each field's `label` (a template; the map names a field whose label holds
   a live value by its id), `type` and what it takes: `options` (a list, or
@@ -361,7 +366,9 @@ What is declared:
   a `describe`; `entries()` reads them now, each `{ id, label, values?, freeform?, flag?,
   describe? }`. The SDK reads them before every render pass and sends them when they changed
   (`vocabularies` message); the host keeps the last ones. Up to 32 vocabularies of 500 entries
-  (`DECLARED_LIMITS`).
+  with 1,000 values each (`DECLARED_LIMITS`). The words themselves may be any length: a screen
+  that shows a long one is still accepted, and the map clips each at 80 characters
+  (`DECLARED_LIMITS.word`), which an agent's words for it still match.
 
 Two ways to make the same change are one too many for an agent: pick one and declare the other
 `agent: false`. Prefer a drawer's fields over an Edit dialog.
@@ -371,7 +378,8 @@ from it: `ui.toolbar(screen, facts)`, `ui.rowActions(table)`, `ui.bulkActions(ta
 `ui.row(table, { id, cells, facts, … })` (it offers exactly the actions its facts call for),
 `ui.form(id, { values, facts, fields })` (the declared fields in order, those whose rule passes;
 `fields` adds what is only drawn, such as placeholders, and the whole field for one kept for the
-person), `ui.dialog(id, { values, facts, children, submit })`, `ui.filter(screen, id, extra)` and
+person), `ui.dialog(id, { values, facts, children, submit })` (it draws the submit actions its facts call
+for), `ui.filter(screen, id, extra)` and
 `ui.action(id, values, extra)` for a single button. How a button is drawn (`icon`, `tone`,
 `inline`, `primary`, `group`, `key`, `focus`, `input`) is written in the action's declaration and
 kept by the SDK; it isn't sent. `declarePlugin` throws when the declaration doesn't hold together
@@ -387,15 +395,18 @@ same code `fakeHost` runs):
 - Every render of a screen. Exactly as declared: a table's action lists, each row's facts and the
   actions it offers (`row "7" of table "tasks" offers "accept", which its facts (state: "todo")
   don't: declared when state is "inbox"`), the toolbar for the page's facts, bulk actions, a
-  dialog's title, facts, forms and submit action, each form's fields (type, label, options, a tags
+  dialog's title, facts, forms and submit actions (exactly those whose rule passes its facts), each form's fields (type, label, options, a tags
   field's keys against the vocabulary now; a field drawn with an empty label keeps its declared
-  one), filters and controls, the forms on a page, and a row's drawer when it is sent. One way only: actions in `details:` and `page:` places and alternates
+  one), filters and controls, the forms on a page, and a row's drawer when it is sent: with a
+  rule, a drawer offers its action exactly when the row's facts pass it (`the drawer of row "c1"
+  of table "chores" doesn't offer "clear-notes", which its facts (noted: true) call for`). One way
+  only otherwise: actions in `details:` and `page:` places without a rule, and alternates,
   may be absent, but none may appear that isn't declared there. Every action carries its declared
   label, confirmation and text. Not checked: what is `agent: false`, fields agents can't fill
   (secrets), and surfaces that aren't screens.
 - A render that fails is rejected like one with an undeclared id: the screen shows the error, the
-  log names it (`Rejected a render of screen:tasks: doesn't match the declaration: …`), and the
-  plugin keeps running.
+  log names it in full (`Rejected a render of screen:tasks: doesn't match the declaration: …`;
+  the screen's own message is cut at 200 characters), and the plugin keeps running.
 
 Test it with `fakeHost`: `host.rejected` lists the renders the host would refuse, `host.invalid`
 a declaration it would, and `host.vocabularies` what the plugin last sent. Open every screen and

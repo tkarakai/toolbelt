@@ -8,8 +8,8 @@ import { parseRecurrence, recurrenceProblem } from "../../shared/recurrence";
 import { createHash } from "node:crypto";
 import { fieldValueFits, offerings, type FieldOffering, type Offering } from "../../shared/actions";
 import { sameFieldValue, type FieldExpect } from "../../shared/expect";
-import { whenText } from "../../shared/declared";
-import { HUES, PREVIEW_LIMITS, type Cell, type Column, type Facts, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
+import { isDeclared, passes, whenText } from "../../shared/declared";
+import { HUES, PREVIEW_LIMITS, type Cell, type Column, type Declarations, type Facts, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
 import { LIMITS } from "../../shared/package";
 import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark } from "../../shared/agents";
 import { labelled, unbracket } from "./names";
@@ -65,35 +65,55 @@ export function rowIds(tree: unknown, ids = new Set<string>()): Set<string> {
 	return ids;
 }
 
-/** A row's facts (declared mode), wherever in the tree its table is; undefined without any. */
-export function factsOf(tree: unknown, id: string): Facts | undefined {
+/** A row's table and its facts (declared mode), wherever in the tree the table is; undefined when no table has the row. */
+export function rowIn(tree: unknown, id: string): { table: string; facts?: Facts } | undefined {
 	if (Array.isArray(tree)) {
 		for (const v of tree) {
-			const found = factsOf(v, id);
+			const found = rowIn(v, id);
 			if (found) return found;
 		}
 		return undefined;
 	}
 	if (!tree || typeof tree !== "object") return undefined;
 	const o = tree as Record<string, unknown>;
-	if (o.type === "table" && Array.isArray(o.rows)) {
-		const find = (rows: Row[]): Facts | undefined => {
+	if (o.type === "table" && typeof o.id === "string" && Array.isArray(o.rows)) {
+		const find = (rows: Row[]): Row | undefined => {
 			for (const r of rows) {
-				if ((r.id === id || r.context === id) && r.facts) return r.facts;
+				if (r.id === id || r.context === id) return r;
 				const nested = r.children ? find(r.children) : undefined;
 				if (nested) return nested;
 			}
 			return undefined;
 		};
 		const found = find(o.rows as Row[]);
-		if (found) return found;
+		if (found) return { table: o.id, ...(found.facts ? { facts: found.facts } : {}) };
 	}
 	for (const v of Object.values(o)) {
 		if (!v || typeof v !== "object") continue;
-		const found = factsOf(v, id);
+		const found = rowIn(v, id);
 		if (found) return found;
 	}
 	return undefined;
+}
+
+/**
+ * Declared mode: why a row doesn't offer an action its table declares, in the rule's own words and
+ * the row's facts the rule names (a true-or-false fact the row leaves out is false). The action is
+ * one of the row's own (`rows:`) or of its drawer (`details:`). Empty when the declaration has no
+ * such action with a rule, or the row's facts pass it.
+ */
+function ruleRefusal(tree: Node, declared: Declared, wanted: string, row: string): string {
+	if (!isDeclared(declared as Declarations)) return "";
+	const at = rowIn(tree, row);
+	if (!at) return "";
+	const places = [`rows:${at.table}`, `details:${at.table}`];
+	return Object.entries(declared.actions)
+		.filter(([id, a]) => a.agent !== false && a.when && a.on?.some((place) => places.includes(place)) && (id === wanted || norm(id) === norm(wanted) || norm(a.label ?? "") === norm(wanted)) && !passes(a.when, at.facts))
+		.map(([id, a]) => {
+			const has = Object.entries(a.when!).map(([fact, values]) => `${fact}: ${JSON.stringify(at.facts && Object.hasOwn(at.facts, fact) ? at.facts[fact] : values.every((v) => typeof v === "boolean") ? false : null)}`);
+			return ` ${labelled(a.label ?? id, id)} is for rows where ${whenText(a.when!)}; this row has ${has.join(", ")}.`;
+		})
+		.join("");
 }
 
 /** The open dialog of a page tree, if any. */
@@ -182,6 +202,9 @@ export function pickAction(tree: Node, declared: Declared, input: ActionInput): 
 				return d ? ` (${oneLine(d).split(/(?<=[.!?])\s/)[0].replace(/\.$/, "").slice(0, 100)})` : "";
 			};
 			const names = [...new Set((onRow.length ? onRow : usable).map((o) => `${labelled(o.action.label, o.name)}${does(o.name)}`))];
+			// Declared mode: an action of this table that this row's facts don't call for (one in its drawer is in no tree then).
+			const why = input.row !== undefined ? ruleRefusal(tree, declared, wanted, input.row) : "";
+			if (why) return { refused: `${quote(wanted)} isn't offered for row ${quote(input.row!)}.${why} Its actions: ${list(names.slice(0, 30))}. Nothing was done.`, reason: "not offered for that row" };
 			return { refused: `${onRow.length ? `Row ${quote(input.row!)}` : "This screen"} offers no action ${quote(wanted)}${input.row && !onRow.length ? ` (or not for row ${quote(input.row)})` : ""}. Nothing was done. Actions ${onRow.length ? "on this row" : "here"}: ${list(names.slice(0, 30))}.`, reason: "unknown action" };
 		}
 		name = ids[0];
@@ -221,9 +244,7 @@ export function pickAction(tree: Node, declared: Declared, input: ActionInput): 
 			if (!present.has(input.row)) return { missingRow: input.row };
 			const mine = [...new Set(offered.filter((o) => !o.action.disabled && o.rows[0]?.id === input.row && o.kind !== "bulk").map((o) => labelled(o.action.label, o.name)))];
 			// Declared mode: the row's facts and the action's rule say why, exactly.
-			const rule = Object.hasOwn(declared.actions, name) ? declared.actions[name].when : undefined;
-			const facts = rule ? factsOf(tree, input.row) : undefined;
-			const why = rule && facts ? ` It is for rows where ${whenText(rule)}; this row has ${Object.entries(facts).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(", ")}.` : "";
+			const why = ruleRefusal(tree, declared, name, input.row);
 			return { refused: `${what} isn't offered for row ${quote(input.row)}.${why} Its actions: ${list(mine)}. Nothing was done.`, reason: "not offered for that row" };
 		}
 	} else {

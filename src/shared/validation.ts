@@ -947,7 +947,7 @@ const surfaceDeclaration: Schema = object({
   tables: optional(ids(object({ row: optional(shortText), facts: factDeclarations, forms: optional(array(word)) }))),
   forms: optional(array(word)),
 });
-const dialogDeclaration: Schema = object({ title: optional(word), forms: optional(array(word)), submit: optional(word), facts: factDeclarations, agent: optional(bool), describe: optional(shortText) });
+const dialogDeclaration: Schema = object({ title: optional(word), forms: optional(array(word)), submit: optional(array(word)), facts: factDeclarations, agent: optional(bool), describe: optional(shortText) });
 const declarations: Schema = object({
   views: record(viewDeclaration),
   history: optional(historyDeclaration),
@@ -961,8 +961,9 @@ const declarations: Schema = object({
     if (Object.keys(v as object).length > DECLARED_LIMITS.vocabularies) fail(p);
   }),
 });
+// The person's own words: as long as they wrote them (a render's limits bound the message).
 const vocabularyEntry: Schema = (v, p) => {
-  object({ id: word, label: word, values: optional(array(union(word, choiceOf))), freeform: optional(bool), flag: optional(bool), describe: optional(shortText) })(v, p);
+  object({ id: text, label: text, values: optional(array(union(text, object({ value: text, label: text })))), freeform: optional(bool), flag: optional(bool), describe: optional(shortText) })(v, p);
   if (((v as { values?: unknown[] }).values?.length ?? 0) > DECLARED_LIMITS.values) fail(`${p}.values`);
 };
 /** The `vocabularies` message's lists, within `DECLARED_LIMITS`. */

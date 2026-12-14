@@ -58,9 +58,21 @@ describe("a plugin in declared mode", () => {
 		host!.event("chores", "screen:list", "new-chore", {});
 		const fields = () => JSON.stringify(host!.snapshot("chores", "screen:list")?.tree ?? null);
 		await until(() => fields().includes('"title":"New chore"'));
-		expect(fields()).not.toContain('"id":"every","label":"Every","type":"select","value":"daily","options":[{"value":"daily","label":"Day"},{"value":"weekly","label":"Week"}]}],"id":"draft"');
-		host!.event("chores", "screen:list", "field", { form: "draft", field: "repeats", value: true });
-		await until(() => fields().includes('"facts":{"repeats":true}'));
+		expect(fields()).not.toContain('"id":"every","label":"Every","type":"select","value":"daily","options":[{"value":"daily","label":"Day"},{"value":"weekly","label":"Week"}]}],"id":"repeat"');
+		host!.event("chores", "screen:list", "field", { form: "repeat", field: "repeats", value: true });
+		await until(() => fields().includes('"facts":{"repeats":true,"duplicate":false}'));
+		expect(host!.snapshot("chores", "screen:list")?.error).toBeUndefined();
+		// Its Add, and the Add that asks first once the name is one a chore has: the submit action its facts call for.
+		expect(fields()).toContain('{"id":"add","label":"Add","primary":true,"disabled":true}');
+		host!.event("chores", "screen:list", "field", { form: "draft", field: "name", value: "Mop the kitchen floor" });
+		await until(() => fields().includes('"duplicate":true'));
+		expect(fields()).toContain('{"id":"add-again","label":"Add","confirm":"A chore has this name already. Add another?","primary":true,"disabled":false}');
+		expect(fields()).not.toContain('"id":"add",');
+		expect(host!.snapshot("chores", "screen:list")?.error).toBeUndefined();
+		host!.event("chores", "screen:list", "dialog-close", {});
+		// A drawer action only rows with notes offer shows once the row has one.
+		host!.event("chores", "screen:list", "add-note", { rowId: "c1", composer: "note", text: "Use the new mop" });
+		await until(() => fields().includes('"id":"clear-notes"'));
 		expect(host!.snapshot("chores", "screen:list")?.error).toBeUndefined();
 
 		// The map: its static part keeps its stamp while the person's words change.
@@ -78,10 +90,19 @@ describe("a plugin in declared mode", () => {
 		const reading = declaredMap({ plugin: { id: "chores", name: "Chores", version: "1.0.0" }, screens: [{ id: "list", title: "Chores", default: true }], declarations: host!.declarations("chores")!, vocabularies: host!.vocabularies("chores"), acting: false, change: "change" });
 		expect(reading.text).toContain("Filter Status: Open, Doing, Done.");
 		expect(reading.text).not.toContain("New chore");
+		// Where the agent acts, the map explains the facts its rules read; one that only the person's
+		// screen uses (here: once no agent action reads it) is left to the reads.
+		const says = structuredClone(host!.declarations("chores")!);
+		says.actions["clear-notes"].agent = false;
+		const without = declaredMap({ plugin: { id: "chores", name: "Chores", version: "1.0.0" }, screens: [{ id: "list", title: "Chores", default: true }], declarations: says, vocabularies: host!.vocabularies("chores"), acting: true, change: "change" });
+		expect(map().text).toContain("A row's facts: state (Open, Doing, Done); recurring: It repeats: it has a rule in Every; has notes [noted].");
+		expect(without.text).toContain("A row's facts: state (Open, Doing, Done); recurring: It repeats: it has a rule in Every.");
+		expect(reading.text).toContain("has notes [noted]");
 	});
 
 	const refused: [string, string][] = [
-		["offer", `doesn't match the declaration: row "c3" of table "chores" offers "start", which its facts (state: "done", recurring: false) don't: declared when state is "open"`],
+		["offer", `doesn't match the declaration: row "c3" of table "chores" offers "start", which its facts (state: "done", recurring: false, noted: false) don't: declared when state is "open"`],
+		["drawer", `doesn't match the declaration: action "clear-notes" (section "Notes" in the drawer of "Mop the kitchen floor") is offered though its row's facts (state: "open", recurring: false, noted: false) don't pass its rule: noted is true`],
 		["label", `doesn't match the declaration: action "new-chore" (toolbar) is labelled "Add a chore", declared "New chore"`],
 		["facts", `doesn't match the declaration: row "c1" of table "chores" carries no fact "state"`],
 	];
@@ -92,7 +113,11 @@ describe("a plugin in declared mode", () => {
 			// An instance of the test's own, so its view shows the done row too.
 			host!.open("chores", "screen:list", "test:all", { filters: { status: [] } });
 			await until(() => host!.snapshot("chores", "screen:list", "test:all")?.error);
-			expect(host!.snapshot("chores", "screen:list", "test:all")).toMatchObject({ tree: null, error });
+			// The screen shows the start of a long reason; the log has all of it.
+			const shot = host!.snapshot("chores", "screen:list", "test:all")!;
+			expect(shot.tree).toBeNull();
+			expect(error.startsWith(shot.error!.replace(/…$/, ""))).toBe(true);
+			expect(logs.some((l) => l.includes(error))).toBe(true);
 			expect(logs.some((l) => l.startsWith("Rejected a render of screen:list"))).toBe(true);
 			// The plugin keeps running, and its other screen is shown.
 			expect(host!.list()[0].state).toBe("running");
@@ -106,6 +131,35 @@ describe("a plugin in declared mode", () => {
 		host!.open("chores", "screen:list");
 		const error = await until(() => host!.snapshot("chores", "screen:list")?.error);
 		expect(error).toContain(`shows field "extra", which isn't declared`);
+	});
+
+	test("a drawer that lacks an action its row's facts call for is refused", async () => {
+		const logs = start("agents-declared", "chores", "drawer-missing");
+		await running();
+		host!.open("chores", "screen:list");
+		await until(() => host!.snapshot("chores", "screen:list")?.tree);
+		host!.event("chores", "screen:list", "add-note", { rowId: "c1", composer: "note", text: "Use the new mop" });
+		await until(() => host!.snapshot("chores", "screen:list")?.error);
+		expect(logs.some((l) => l.includes(`doesn't match the declaration: the drawer of row "c1" of table "chores" doesn't offer "clear-notes", which its facts (state: "open", recurring: false, noted: true) call for: declared when noted is true`))).toBe(true);
+	});
+
+	test("a word of the person's that is very long breaks no screen, and the map clips it", async () => {
+		start("agents-declared", "chores", "long");
+		await running();
+		const attic = host!.vocabularies("chores").rooms.find((r) => r.id === "attic")!;
+		expect(attic.label.length).toBeGreaterThan(300);
+		for (const screen of ["list", "settings"]) {
+			host!.open("chores", `screen:${screen}`);
+			await until(() => host!.snapshot("chores", `screen:${screen}`)?.tree);
+			expect(host!.snapshot("chores", `screen:${screen}`)?.error).toBeUndefined();
+		}
+		// The dialog whose Room field lists it.
+		host!.event("chores", "screen:list", "new-chore", {});
+		await until(() => JSON.stringify(host!.snapshot("chores", "screen:list")?.tree ?? null).includes(attic.label));
+		expect(host!.snapshot("chores", "screen:list")?.error).toBeUndefined();
+		expect(host!.list()[0].state).toBe("running");
+		const map = declaredMap({ plugin: { id: "chores", name: "Chores", version: "1.0.0" }, screens: [{ id: "list", title: "Chores", default: true }], declarations: host!.declarations("chores")!, vocabularies: host!.vocabularies("chores"), acting: true, change: "change" });
+		expect(map.vocabulary!.text).toContain(`Yard; ${attic.label.slice(0, 79)}… [attic].`);
 	});
 
 	test("a declaration that leaves out a screen of the manifest fails the plugin", async () => {

@@ -921,11 +921,11 @@ export class PluginProcess {
   }
 
   /** Shows the host's error in place of an instance's invalid tree, and logs why. */
-  private rejectRender(surface: string, reason: string, instance: string = PERSON) {
+  private rejectRender(surface: string, reason: string, instance: string = PERSON, logged: string = reason) {
     if (this.state !== "running") return;
     const key = instanceKey(surface, instance);
     if (instance !== PERSON && !this.viewers.get(key)) return; // a closed agent instance
-    this.log(`Rejected a render of ${surface}${instance === PERSON ? "" : ` (${instance})`}: ${reason}`);
+    this.log(`Rejected a render of ${surface}${instance === PERSON ? "" : ` (${instance})`}: ${logged}`);
     const previous = this.renderErrors.get(key);
     this.renderErrors.set(key, reason);
     const tree: Node = {
@@ -1083,7 +1083,12 @@ export class PluginProcess {
           if (missing) throw new Error(missing);
           // Declared mode: what is rendered is what was declared, so the map agents act from is true.
           const mismatch = renderProblem(msg.tree, msg.surface, this.declaredAll, this.vocabularies);
-          if (mismatch) throw new Error(`doesn't match the declaration: ${mismatch}`);
+          if (mismatch) {
+            // The screen shows the start of the reason; the log has all of it (a rule and a row's facts run long).
+            const reason = `doesn't match the declaration: ${mismatch}`;
+            this.rejectRender(msg.surface, protocolReason(new Error(reason)), msg.instance, reason.slice(0, 1000));
+            return;
+          }
         } catch (error) {
           this.rejectRender(msg.surface, protocolReason(error), msg.instance);
           return;

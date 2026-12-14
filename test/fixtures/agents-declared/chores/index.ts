@@ -5,10 +5,14 @@
 // (Postpone… or a day, a week), a row-action dialog and a toolbar dialog whose field comes and
 // goes with a dialog fact, a field kept for the person, an action kept from agents, a fixed filter
 // next to filters made from data, vocabularies (rooms, tags, links to other rows), a drawer
-// composer, a bulk action, and a settings form that hides a field by a page fact. Setting
+// composer, a drawer action only rows with notes offer, a dialog whose Add asks first once the
+// name is one a chore already has (a second submit action), a bulk action, and a settings form
+// that hides a field by a page fact. Setting
 // `TOOLBELT_TEST_CHORES_BREAK` makes it render against its own declaration, for the host's refusals:
 // `offer` (a done row offers Start), `field` (the drawer shows an undeclared field), `label` (a
-// toolbar label that isn't the declared one), `facts` (a row without its facts).
+// toolbar label that isn't the declared one), `facts` (a row without its facts), `drawer` (a
+// drawer without notes offers Clear notes), `drawer-missing` (one with notes doesn't), `long` (a
+// room whose name is 300 characters: nothing breaks).
 import type { Node, TagValue } from "../../../../src/shared/protocol";
 import { declarePlugin, definePlugin, type View } from "../../../../src/sdk";
 
@@ -17,6 +21,8 @@ let rooms = [
 	{ id: "kitchen", label: "Kitchen" },
 	{ id: "bath", label: "Bathroom" },
 	{ id: "yard", label: "Yard" },
+	// A word the person wrote at length: screens keep rendering, and the map clips it.
+	...(process.env.TOOLBELT_TEST_CHORES_BREAK === "long" ? [{ id: "attic", label: `Attic ${"under the eaves ".repeat(20)}`.trim() }] : []),
 ];
 const TAGS = [
 	{ id: "who", label: "Who", values: ["Ann", "Bob"], freeform: true },
@@ -47,7 +53,7 @@ export const ui = declarePlugin({
 			tables: {
 				chores: {
 					row: "A chore, titled by its name.",
-					facts: { state: { values: STATES }, recurring: { describe: "It repeats: it has a rule in Every." } },
+					facts: { state: { values: STATES }, recurring: { describe: "It repeats: it has a rule in Every." }, noted: { label: "has notes" } },
 					forms: ["chore", "links"],
 				},
 			},
@@ -68,11 +74,15 @@ export const ui = declarePlugin({
 		"reset-streak": { effect: "write", agent: false, label: "Reset streak", on: "rows:chores" },
 		"finish-all": { effect: "write", label: "Finish", on: "bulk:chores" },
 		"add-note": { effect: "write", label: "Add note", on: "details:chores", text: true },
+		"clear-notes": { effect: "write", label: "Clear notes", on: "details:chores", when: { noted: true } },
 		"add-room": { effect: "write", label: "Add room", on: "page:settings", input: { placeholder: "Room name" } },
 		save: { effect: "write", label: "{label}" },
+		// New chore's two ways to finish: Add, and the Add that asks first.
+		add: { effect: "write", when: { duplicate: false } },
+		"add-again": { effect: "write", when: { duplicate: true }, confirm: "A chore has this name already. Add another?" },
 	},
 	dialogs: {
-		"new-chore": { title: "New chore", forms: ["draft"], submit: "save", facts: { repeats: { label: "Repeats is on" } } },
+		"new-chore": { title: "New chore", forms: ["draft", "repeat"], submit: ["add", "add-again"], facts: { repeats: { label: "Repeats is on" }, duplicate: { label: "a chore has that name already" } } },
 		postpone: { title: "Postpone {chore}", forms: ["postpone"], submit: "save" },
 	},
 	forms: {
@@ -81,6 +91,12 @@ export const ui = declarePlugin({
 			fields: {
 				name: { label: "Name", type: "text" },
 				room: { label: "Room", type: "select", options: { vocabulary: "rooms" } },
+			},
+		},
+		// A second form of the same dialog: an agent's values go to the form that has each field.
+		repeat: {
+			effect: "view",
+			fields: {
 				repeats: { label: "Repeats", type: "switch" },
 				every: { label: "Every", type: "select", options: [{ value: "daily", label: "Day" }, { value: "weekly", label: "Week" }], when: { repeats: true } },
 			},
@@ -108,6 +124,7 @@ export const ui = declarePlugin({
 	},
 });
 
+const taken = (name: string) => chores.some((c) => c.name.toLowerCase() === name.trim().toLowerCase());
 const roomLabel = (id: string) => rooms.find((r) => r.id === id)?.label ?? id;
 
 function list(view: View): Node {
@@ -134,7 +151,8 @@ function list(view: View): Node {
 				actions: ui.rowActions("chores"),
 				bulkActions: ui.bulkActions("chores"),
 				rows: shown.map((c) => {
-					const rowFacts = { state: c.state, recurring: c.every !== null };
+					const rowFacts = { state: c.state, recurring: c.every !== null, noted: c.notes.length > 0 };
+					const clears = BREAK === "drawer" ? c.notes.length === 0 : BREAK === "drawer-missing" ? false : c.notes.length > 0;
 					const row = ui.row("chores", {
 						id: c.id,
 						cells: { name: c.name, room: roomLabel(c.room) },
@@ -148,7 +166,7 @@ function list(view: View): Node {
 							}),
 							...(BREAK === "field" ? [{ type: "form" as const, id: "links", fields: [{ type: "text" as const, id: "extra", label: "Extra", value: "" }] }] : [ui.form("links", { appearance: "inline", facts: rowFacts, values: { links: c.links } })]),
 							{ type: "composer", id: "note", placeholder: "Add a note", action: ui.action("add-note") },
-							{ type: "text", text: c.notes.join("\n") || "No notes" },
+							{ type: "card", id: "notes", title: "Notes", ...(clears ? { actions: [ui.action("clear-notes")] } : {}), children: [{ type: "text", text: c.notes.join("\n") || "No notes" }] },
 						],
 					});
 					if (BREAK === "offer" && c.state === "done") return { ...row, actions: [...(row.actions ?? []), "start"] };
@@ -160,9 +178,12 @@ function list(view: View): Node {
 		dialog:
 			draft?.kind === "new"
 				? ui.dialog("new-chore", {
-						facts: { repeats: draft.repeats },
+						facts: { repeats: draft.repeats, duplicate: taken(draft.name) },
 						submit: { label: "Add", disabled: !draft.name.trim() },
-						children: [ui.form("draft", { facts: { repeats: draft.repeats }, values: { name: draft.name, room: draft.room, repeats: draft.repeats, every: draft.every } })],
+						children: [
+							ui.form("draft", { values: { name: draft.name, room: draft.room } }),
+							ui.form("repeat", { facts: { repeats: draft.repeats, duplicate: taken(draft.name) }, values: { repeats: draft.repeats, every: draft.every } }),
+						],
 					})
 				: draft?.kind === "postpone"
 					? ui.dialog("postpone", { values: { chore: chores.find((c) => c.id === draft.id)?.name ?? "" }, submit: { label: "Postpone" }, children: [ui.form("postpone", { values: { until: draft.until } })] })
@@ -190,12 +211,12 @@ definePlugin({
 		if (name === "new-chore") drafts.set(instance, { kind: "new", name: "", room: rooms[0].id, repeats: false, every: "daily" });
 		else if (name === "postpone" && c) drafts.set(instance, { kind: "postpone", id: c.id, until: "" });
 		else if (name === "dialog-close") drafts.delete(instance);
-		else if (name === "field" && (payload.form === "draft" || payload.form === "postpone")) {
+		else if (name === "field" && (payload.form === "draft" || payload.form === "repeat" || payload.form === "postpone")) {
 			if (draft) (draft as Record<string, unknown>)[payload.field] = payload.value;
 		} else if (name === "field" && payload.form === "chore" && c) (c as Record<string, unknown>)[payload.field] = payload.value;
 		else if (name === "field" && payload.form === "links" && c) c.links = payload.value;
 		else if (name === "field" && payload.form === "prefs") (prefs as Record<string, unknown>)[payload.field] = payload.value;
-		else if (name === "save" && draft?.kind === "new") {
+		else if ((name === "add" || name === "add-again") && draft?.kind === "new") {
 			const made = chore(`c${next++}`, draft.name, draft.room, "open", draft.repeats ? draft.every : null);
 			chores.push(made);
 			drafts.delete(instance);
@@ -215,6 +236,7 @@ definePlugin({
 		else if (name === "finish-all") for (const id of payload.rowIds) find(id) && (find(id)!.state = "done");
 		else if (name === "clear-done") chores = chores.filter((x) => x.state !== "done");
 		else if (name === "add-note" && c && typeof payload.text === "string") c.notes.push(payload.text);
+		else if (name === "clear-notes" && c) c.notes = [];
 		else if (name === "add-room" && typeof payload.text === "string") rooms = [...rooms, { id: payload.text.toLowerCase().replace(/\W+/g, "-"), label: payload.text }];
 		else return false;
 		ctx.invalidate();

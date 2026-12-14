@@ -128,7 +128,11 @@ export type ActionDeclaration = {
 	label?: string;
 	/** Where it appears: `toolbar:<screen>`, `rows:<table>`, `bulk:<table>`, `details:<table>`, `page:<screen>` or `dialog:<dialog>`. */
 	on?: string[];
-	/** Which holders (rows, pages, dialogs) offer it, by their facts: every listed fact must be one of its values. Without it: every one. */
+	/**
+	 * Which holders offer it, by their facts: every listed fact must be one of its values. Without
+	 * it: every one. A row's facts decide its own actions (`rows:`) and those in its drawer
+	 * (`details:`), a page's its toolbar, a dialog's its buttons.
+	 */
 	when?: When;
 	/** The dialog it opens (an id of `dialogs`). */
 	opens?: string;
@@ -189,9 +193,11 @@ export type SurfaceDeclaration = {
 
 /**
  * A declared dialog: its title (a template), the forms it holds, the action that finishes it
- * (`submit`) and its facts. `agent: false`: the person's alone, outside the map and the checks.
+ * (`submit`) and its facts. Several submit actions each carry a rule over the dialog's facts, so
+ * one finishes it at a time (a Save that asks first once the draft would lose something).
+ * `agent: false`: the person's alone, outside the map and the checks.
  */
-export type DialogDeclaration = { title?: string; forms?: string[]; submit?: string; facts?: Record<string, FactDeclaration>; agent?: boolean; describe?: string };
+export type DialogDeclaration = { title?: string; forms?: string[]; submit?: string[]; facts?: Record<string, FactDeclaration>; agent?: boolean; describe?: string };
 
 /** One of the person's own words in a vocabulary: a label with its values, a relation type, a saved recipe. */
 export type VocabularyEntry = {
@@ -209,8 +215,13 @@ export type VocabularyEntry = {
 /** The vocabularies as they are now, by name (the `vocabularies` message). */
 export type Vocabularies = Record<string, VocabularyEntry[]>;
 
-/** Limits of the declared map's parts: a purpose's characters, vocabularies, entries of one, values of an entry, characters of a word. */
-export const DECLARED_LIMITS = { purpose: 200, vocabularies: 32, entries: 500, values: 1000, text: 200 } as const;
+/**
+ * Limits of the declared map's parts: a purpose's characters, vocabularies, entries of one, values
+ * of an entry, and the characters of a word the plugin's author writes (`text`: a label, an id, a
+ * value of the declaration). The person's own words in a vocabulary have no limit of their own:
+ * whatever a screen may show, its vocabulary may hold, and the map clips a long one (`word`).
+ */
+export const DECLARED_LIMITS = { purpose: 200, vocabularies: 32, entries: 500, values: 1000, text: 200, word: 80 } as const;
 
 /** Whether an action's records can be reverted: it's declared `revertible: true` (or the older `revert: true`). */
 export const isRevertible = (declaration: ActionDeclaration | undefined): boolean => declaration?.revertible === true || declaration?.revert === true;

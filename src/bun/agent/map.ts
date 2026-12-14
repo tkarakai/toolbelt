@@ -8,7 +8,7 @@
 // Plugins that haven't declared get the generated map (generated-map.ts, temporary), which shares
 // the rules and the way a field is written.
 import { entryChoices, isDeclared, placeOf } from "../../shared/declared";
-import type { ActionDeclaration, Choice, Declarations, FactDeclaration, Field, FormFieldDeclaration, Vocabularies, VocabularyEntry, When } from "../../shared/protocol";
+import { DECLARED_LIMITS, type ActionDeclaration, type Choice, type Declarations, type FactDeclaration, type Field, type FormFieldDeclaration, type Vocabularies, type VocabularyEntry, type When } from "../../shared/protocol";
 import { labelled } from "./names";
 import { effectNote, fieldDescribe, fieldKind, fillable, oneLine, personOnly, type Declared } from "./serialize";
 
@@ -96,17 +96,29 @@ export type DeclaredMap = {
 	vocabulary: { text: string; stamp: string } | null;
 };
 
-/** A rule in the map's words, by the facts' and values' labels: `state Inbox or To do; not archived`. */
+const orList = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words.at(-1)}` : (words[0] ?? ""));
+
+/**
+ * A rule in the map's words, by the facts' and values' labels, valued facts first: `state Inbox or
+ * To do; not archived`. A rule that takes all but one or two of a fact's values names those
+ * instead: `any state but Settled`.
+ */
 export function ruleText(when: When, facts: Record<string, FactDeclaration> | undefined): string {
-	return Object.entries(when)
-		.map(([id, values]) => {
-			const f = facts?.[id];
-			const name = f?.label ?? id;
-			if (!f?.values) return values.includes(true) && values.includes(false) ? "" : values.includes(true) ? name : `not ${name}`;
-			return `${name} ${values.map((v) => f.values!.find((c) => c.value === v)?.label ?? String(v)).join(" or ")}`;
-		})
-		.filter(Boolean)
-		.join("; ");
+	const valued: string[] = [];
+	const flags: string[] = [];
+	for (const [id, values] of Object.entries(when)) {
+		const f = facts?.[id];
+		const name = f?.label ?? id;
+		if (!f?.values) {
+			if (!(values.includes(true) && values.includes(false))) flags.push(values.includes(true) ? name : `not ${name}`);
+			continue;
+		}
+		const label = (v: unknown) => f.values!.find((c) => c.value === v)?.label ?? String(v);
+		const others = f.values.filter((c) => !values.includes(c.value));
+		if (!others.length) continue;
+		valued.push(others.length <= 2 && values.length > others.length ? `any ${name} but ${orList(others.map((c) => c.label))}` : `${name} ${orList(values.map(label))}`);
+	}
+	return [...valued, ...flags].join("; ");
 }
 
 /** A holder's facts as the map lists them once: each with its values, and what a computed one means. */
@@ -118,9 +130,11 @@ function factsLine(facts: Record<string, FactDeclaration> | undefined): string {
 
 /** One vocabulary entry: its label and id, its values, whether it takes any text, and what it means. */
 function entryText(e: VocabularyEntry): string {
-	const values = entryChoices(e);
+	// The person's words can be any length: a long one is clipped here, and an agent names it by the words it starts with.
+	const word = (s: string) => clip(oneLine(s), DECLARED_LIMITS.word);
+	const values = entryChoices(e).map((c) => ({ value: word(c.value), label: word(c.label) }));
 	const takes = e.flag ? " (true or false)" : values.length ? ` (${choiceList(values)}${e.freeform ? ", or any" : ""})` : e.freeform ? " (any text)" : "";
-	return `${labelled(oneLine(e.label), e.id)}${takes}${e.describe ? `: ${clip(oneLine(e.describe).replace(/\.$/, ""), 200)}` : ""}`;
+	return `${labelled(word(e.label), word(e.id))}${takes}${e.describe ? `: ${clip(oneLine(e.describe).replace(/\.$/, ""), 200)}` : ""}`;
 }
 
 /** What a declared field takes, in the words reads use for a rendered one; vocabularies and rows are named, not listed. */
@@ -187,6 +201,16 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 		return fields.length ? fields.join("; ") : "no fields";
 	};
 
+	/** When finishing a dialog asks the person first: one of its submit actions asks (`confirm`), by its rule over the dialog's facts. */
+	const dialogAsks = (id: string): string => {
+		const dialog = d.dialogs?.[id];
+		if (!dialog || dialog.agent === false) return "";
+		const asking = (dialog.submit ?? []).filter((s) => Object.hasOwn(d.actions, s) && d.actions[s].confirm);
+		if (!asking.length) return "";
+		const rules = asking.map((s) => (d.actions[s].when ? ruleText(d.actions[s].when!, dialog.facts) : "")).filter(Boolean);
+		return rules.length === asking.length ? `Finishing it asks the person first when ${rules.join(", or when ")}` : "Finishing it asks the person every time";
+	};
+
 	/** Labels two actions of one list share: those are named with their ids. */
 	const shared = (list: [string, ActionDeclaration][]) => {
 		const seen = new Map<string, number>();
@@ -208,6 +232,7 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 			a.text ? "Takes text" : "",
 			/asks/.test(effectNote(a.effect, !!a.confirm)) ? "Asks the person every time" : "",
 			dialog ? `Opens a dialog; its values: ${dialog}` : "",
+			dialog ? dialogAsks(a.opens!) : "",
 			alternates.length ? `Or one of: ${alternates.map((alt) => labelled(d.actions[alt].label ?? alt, alt)).join(", ")} (those that apply now)` : "",
 			a.when ? `${who}: ${ruleText(a.when, facts)}` : "",
 		].filter(Boolean);
@@ -239,7 +264,16 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 		}
 		for (const [table, t] of Object.entries(s.tables ?? {})) {
 			body.push(`Table ${table}${t.row ? `: ${sentence(oneLine(t.row))}` : "."}`);
-			if (t.facts && Object.keys(t.facts).length) body.push(`A row's facts: ${factsLine(t.facts)}.`);
+			// Where the agent acts: the facts a rule below reads, and the valued ones (a row's state). One
+			// that only decides what the person's screen draws needs no words here. A reader gets them all.
+			const ruled = new Set(
+				[
+					...[...on(`rows:${table}`), ...on(`details:${table}`)].map(([, a]) => a.when),
+					...(t.forms ?? []).filter(formUsable).flatMap((form) => [d.forms[form].when, ...Object.values(d.forms[form].fields ?? {}).filter((f) => f.agent !== false).map((f) => f.when)]),
+				].flatMap((when) => Object.keys(when ?? {})),
+			);
+			const facts = Object.fromEntries(Object.entries(t.facts ?? {}).filter(([id, f]) => !o.acting || f.values || ruled.has(id)));
+			if (Object.keys(facts).length) body.push(`A row's facts: ${factsLine(facts)}.`);
 			if (!o.acting) continue;
 			const rows = on(`rows:${table}`);
 			if (rows.length) body.push(`Row actions (pass row). ${rows.some(([, a]) => a.when) ? 'One without "Rows:" is on every row; "Rows:" names the facts of the rows that offer it.' : "Every row offers them."}`, ...rows.map(([id, a]) => line(id, a, shared(rows), t.facts, "Rows")));
@@ -253,10 +287,10 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 			const inner = on(`details:${table}`);
 			if (inner.length)
 				body.push(
-					`In a row's details, on the parts it has (pass row): ${inner
+					`In a row's details (pass row${inner.some(([, a]) => a.when) ? '; "rows:" names the facts of the rows whose details offer it' : ""}): ${inner
 						.map(([id, a]) => {
 							const dialog = a.opens !== undefined ? dialogValues(a.opens) : null;
-							const notes = [a.text ? "takes text" : "", does(a), dialog ? `opens a dialog; its values: ${dialog}` : ""].filter(Boolean);
+							const notes = [a.text ? "takes text" : "", does(a), /asks/.test(effectNote(a.effect, !!a.confirm)) ? "asks the person every time" : "", dialog ? `opens a dialog; its values: ${dialog}` : "", a.when ? `rows: ${ruleText(a.when, t.facts)}` : ""].filter(Boolean);
 							return `${name(id, a, shared(inner))}${notes.length ? ` (${notes.join("; ")})` : ""}`;
 						})
 						.join(", ")}.`,

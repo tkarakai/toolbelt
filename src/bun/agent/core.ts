@@ -2403,34 +2403,43 @@ export class AgentCore {
 		// facts), so the values go in rounds: those whose fields are shown now, then the rest against
 		// the dialog as it is then. A round that finds none of its fields fills all that is left, for
 		// the refusal that names what the dialog takes.
-		const shown = (key: string) => {
+		// A dialog may hold several forms, and the map lists their fields as the dialog's: each
+		// value goes to the form that shows its field.
+		const formOf = (key: string) => {
 			const t = this.o.host.snapshot(p.id, surface, instance)?.tree;
 			const k = key.trim().toLowerCase();
-			return !!t && offerings(t).fields.some((f) => f.dialog !== undefined && (f.field.id.toLowerCase() === k || (f.field.label ?? "").trim().toLowerCase() === k));
+			return t ? offerings(t).fields.find((f) => f.dialog !== undefined && (f.field.id.toLowerCase() === k || (f.field.label ?? "").trim().toLowerCase() === k))?.form : undefined;
 		};
 		let left = Object.entries(values);
 		const sets: string[] = [];
 		let filled: CallResult = { text: "" };
 		while (left.length) {
-			const now = isDeclared(says) ? left.filter(([k]) => shown(k)) : left;
+			const now = isDeclared(says) ? left.filter(([k]) => formOf(k) !== undefined) : left;
 			const round = now.length ? now : left;
 			left = left.filter((e) => !round.includes(e));
-			try {
-				filled = await this.fillForm(session, { ...base, values: Object.fromEntries(round) }, hooks, audit);
-			} catch (error) {
-				if (!(error instanceof AgentRefusal)) throw error;
-				throw new ActRefusal(`${error.message} Dialog "${dialog.title}" is open in your acting copy${sets.length ? ` with ${sets.length === 1 ? "its first values" : "some values"} set` : ""} and nothing was changed: call change again with the same action and corrected values.`, error instanceof ActRefusal ? error.reason : "refused");
+			const byForm = new Map<string | undefined, [string, unknown][]>();
+			for (const entry of round) {
+				const form = isDeclared(says) && now.length ? formOf(entry[0]) : undefined;
+				byForm.set(form, [...(byForm.get(form) ?? []), entry]);
 			}
-			if (filled.isError) return filled;
-			sets.push(filled.text.split("\n")[0]);
+			for (const [form, part] of byForm) {
+				try {
+					filled = await this.fillForm(session, { ...base, ...(form !== undefined && byForm.size > 1 ? { form } : {}), values: Object.fromEntries(part) }, hooks, audit);
+				} catch (error) {
+					if (!(error instanceof AgentRefusal)) throw error;
+					throw new ActRefusal(`${error.message} Dialog "${dialog.title}" is open in your acting copy${sets.length ? ` with ${sets.length === 1 ? "its first values" : "some values"} set` : ""} and nothing was changed: call change again with the same action and corrected values.`, error instanceof ActRefusal ? error.reason : "refused");
+				}
+				if (filled.isError) return filled;
+				sets.push(filled.text.split("\n")[0]);
+			}
 		}
 		const declared = this.o.host.declarations?.(p.id) ?? NO_DECLARATIONS;
 		const now = this.o.host.snapshot(p.id, surface, instance)?.tree ?? tree;
 		const open = openDialog(now);
 		const buttons = open ? offerings(now).actions.filter((o) => o.dialog === open.id && !o.rows.length && o.kind !== "bulk" && forAgents(declared, o.name) && !o.action.disabled) : [];
-		// Declared mode: the dialog's declared submit; otherwise its one button that changes something.
+		// Declared mode: the dialog's declared submit (the one its facts call for now); otherwise its one button that changes something.
 		const submit = isDeclared(declared) && open && Object.hasOwn(declared.dialogs ?? {}, open.id) ? declared.dialogs![open.id].submit : undefined;
-		const changing = [...new Map(buttons.filter((o) => (submit !== undefined ? o.name === submit : (declared.actions[o.name]?.effect ?? "view") !== "view")).map((o) => [o.name, o])).values()];
+		const changing = [...new Map(buttons.filter((o) => (submit?.length ? submit.includes(o.name) : (declared.actions[o.name]?.effect ?? "view") !== "view")).map((o) => [o.name, o])).values()];
 		const set = sets.map((line, i) => (i ? line.replace(/^Done: set/, "Then") : line)).join(" ");
 		if (!open || changing.length !== 1)
 			return {

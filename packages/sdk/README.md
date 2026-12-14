@@ -56,7 +56,7 @@ map, what a field they may fill means (what each tag of a tags field does). See 
 `declarePlugin({ purpose, surfaces, actions, forms, dialogs, vocabularies })` puts a plugin in
 declared mode (capability `agent.declared-map`; require it in the manifest): it declares what
 every screen offers (each action's label, places and the facts of the rows that offer it, dialogs
-with their forms and submit action, fields with what they take, filters, and vocabularies for the
+with their forms and submit actions (several where finishing asks the person only sometimes), fields with what they take, filters, and vocabularies for the
 person's own words) and returns builders that draw the screens from it (`ui.toolbar`,
 `ui.rowActions`, `ui.row`, `ui.form`, `ui.dialog`, `ui.filter`, `ui.action`). Pass it as
 `definePlugin({ declared: ui, … })` in place of `actions` and `forms`. ToolBelt computes the

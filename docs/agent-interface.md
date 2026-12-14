@@ -286,11 +286,17 @@ After the title line with the plugin's `purpose`, each screen has a section with
 - toolbar actions, one per line: what the plugin's `describe` says, whether it takes text, asks
   the person every time, or opens a dialog, with the dialog's fields and what each takes, and
   `Only when: …` for a rule over the page's facts;
-- for each table what a row is, a row's facts with their values, and its row actions the same way.
-  An action without `Rows:` is on every row; `Rows: state To do or Working on; not archived` names
-  the facts of the rows that offer it, in the plugin's labels. Alternates follow their action (`Or
-  one of: Tomorrow, Next week (those that apply now)`). Then bulk actions, a row's fields (the
-  forms of its drawer, a field's rule as `only when …`) and the actions in a row's details;
+- for each table what a row is, a row's facts (where the agent acts: those with values, and those
+  a rule below reads)
+  and its row actions the same way. An action without `Rows:` is on every row; `Rows: state To do
+  or Working on; not archived` names the facts of the rows that offer it, in the plugin's labels,
+  valued facts first (`ruleText`). A rule that takes all but one or two of a fact's values names
+  those: `any state but Settled`. Alternates follow their action (`Or one of: Tomorrow, Next week
+  (those that apply now)`). Then bulk actions, a row's fields (the forms of its drawer, a field's
+  rule as `only when …`) and the actions in a row's details, each with its rule (`Clear notes
+  [clear-notes] (rows: has notes)`);
+- a dialog whose finishing asks the person only sometimes says when (`Finishing it asks the person
+  first when the name is taken`): it has several `submit` actions, of which one asks;
 - page forms and the actions of cards, sections and lists.
 
 A label with a live value (`Clear {count} done`) is shown as declared and named by its id.
@@ -308,15 +314,21 @@ The map has two parts with a stamp each (8 hex of the text), both on its second 
   `read_map {plugin, part: "vocabulary"}`, `toolbelt map <plugin> --vocabulary`. That read gives
   both stamps, so an agent sees whether the map it holds is still the plugin's. `part` on a
   plugin that hasn't declared its map is refused with what to call instead. Values that are other
-  rows are never listed: a row goes by the person's words for it.
+  rows are never listed: a row goes by the person's words for it. A word longer than 80
+  characters (`DECLARED_LIMITS.word`) is clipped in the map.
 
 A declared map isn't cached: computing it reads no screen.
 
 What the declaration adds to acting. `change` with `values` on an action that `opens` a dialog
-refuses when another dialog opened than the declared one, fills fields in rounds where a field
+refuses when another dialog opened than the declared one, gives each value to the form of the
+dialog that shows its field (a dialog may hold several forms; the map lists their fields as the
+dialog's), fills fields in rounds where a field
 shows only once another is set (`only when Repeats is on`), and submits with the dialog's declared
-`submit`. An action refused for a row says the rule and the row's facts (`It is for rows where
-state is "open"; this row has state: "done"`), and one row's read gives its facts.
+`submit`: of several, the one the dialog offers now, so one that asks the person is asked for like
+any confirmed action. An action refused for a row, in its row menu or its drawer, says the rule
+and the facts of the row that the rule reads (`"Clear notes" isn't offered for row "c1". Clear
+notes [clear-notes] is for rows where noted is true; this row has noted: false.`, `ruleRefusal`
+in `act.ts`), and one row's read gives its facts.
 
 ### A generated map
 
