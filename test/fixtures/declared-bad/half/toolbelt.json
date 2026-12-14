@@ -1,0 +1,15 @@
+{
+  "id": "half",
+  "name": "Half",
+  "icon": "circle-dashed",
+  "version": "1.0.0",
+  "description": "Declares one of its two screens.",
+  "protocol": 3,
+  "entry": "index.ts",
+  "repo": "example/half",
+  "agent": { "access": "read" },
+  "screens": [
+    { "id": "main", "title": "Main", "default": true },
+    { "id": "more", "title": "More" }
+  ]
+}

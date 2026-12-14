@@ -7,7 +7,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sheetLines } from "../../shared/lines";
 import { summaryLines } from "../../shared/summary";
-import { defaultScreen, PERSON, type Action, type Cell, type Field, type Manifest, type Node, type PreviewSummary, type Row, type ViewDeclaration, type ViewState } from "../../shared/protocol";
+import { defaultScreen, PERSON, type Action, type Cell, type Declarations, type Field, type Manifest, type Node, type PreviewSummary, type Row, type ViewDeclaration, type ViewState, type Vocabularies } from "../../shared/protocol";
 import type { PluginInfo } from "../../shared/plugin-state";
 import { cleanView as cleanAnyView, viewProblem, withoutFocus } from "../../shared/views";
 
@@ -16,7 +16,9 @@ import type { EventSettled, EventTag, PreviewAnswer } from "../host";
 import { checkEvent, isRefused } from "../../shared/actions";
 import { LIMITS } from "../../shared/package";
 import type { FieldExpect } from "../../shared/expect";
-import { mapRules, screenMap } from "./map";
+import { declaredMap, mapRules } from "./map";
+import { screenMap } from "./generated-map";
+import { isDeclared } from "../../shared/declared";
 import { bareWord, changes, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, keepDetails, openDialog, placeMarks, rowIds as rowIdSet, rowTitles, targetFinder, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	atLeast,
@@ -81,7 +83,9 @@ export type AgentHost = {
 		viewRefused?(plugin: string, surface: string, instance: string, reason: string, view: ViewState): void;
 	}): () => void;
 	/** What a plugin declares its actions and forms do (acting needs it). */
-	declarations?(plugin: string): Declared | null;
+	declarations?(plugin: string): Declarations | null;
+	/** A declared-mode plugin's vocabularies as it last sent them. */
+	vocabularies?(plugin: string): Vocabularies;
 	/** Sets an open agent instance's view (an acting instance's `view`). */
 	setView?(plugin: string, surface: string, instance: string, view: ViewState): void;
 	/** Asks an open instance for these rows' `lazyPane` drawers (table id → row ids), as `source`; null drops the ask. */
@@ -311,6 +315,9 @@ const NO_ANSWER_S = LIMITS.resultMs / 1000;
  * now) or another error.
  */
 export type CallResult = { text: string; data?: unknown; isError?: boolean; kind?: "refused" | "invalid" | "unavailable" | "error" };
+/** What a plugin that hasn't said hello declares: nothing. */
+const NO_DECLARATIONS: Declarations = { views: {}, actions: {}, forms: {} };
+
 /** An agent tool (its definition is shared with the stdio shim) and what it does. */
 export type Operation = AgentTool & {
 	run(session: AgentSession, params: Record<string, unknown>, hooks?: CallHooks): Promise<CallResult>;
@@ -865,7 +872,7 @@ export class AgentCore {
 	 * forms agents may fill. Actions declared `agent: false` are left out.
 	 */
 	private screenActions(plugin: string, surface: string) {
-		const declared = this.o.host.declarations?.(plugin) ?? { actions: {}, forms: {} };
+		const declared = this.o.host.declarations?.(plugin) ?? NO_DECLARATIONS;
 		const tree = this.schemaTree(plugin, surface);
 		const used = tree ? usedIds(tree) : null;
 		const labels = new Map<string, string>();
@@ -1559,10 +1566,11 @@ export class AgentCore {
 		return { instance, surface, tree: snap.tree, view: a.view, notes };
 	}
 
-	/** What a probe for a map opened: the tree with its dialog, by plugin, surface, table and action. */
+	/** TEMPORARY, with `probeDialog`. What a probe for a map opened: the tree with its dialog, by plugin, surface, table and action. */
 	private probed = new Map<string, Node>();
 	/** Probes in flight, so concurrent reads share one. */
 	/**
+	 * TEMPORARY (the generated map's; delete with generated-map.ts once the last plugin declares).
 	 * Runs one toolbar action declared `view` in a fresh hidden instance of its own (never the
 	 * person's, nor a session's acting copy), reads the dialog it opened, and closes the instance.
 	 * A `view` action changes nothing, so it isn't journaled; what it says (a toast) stays with the
@@ -1615,7 +1623,9 @@ export class AgentCore {
 		const hidden = this.o.host.list().length - plugins.length;
 		return [
 			...plugins.map((p) => {
-				const about = p.info.manifest.description ? `: ${oneLine(p.info.manifest.description).slice(0, 200)}` : "";
+				// A plugin in declared mode says what it is for, for agents; others give their manifest's description.
+				const purpose = this.o.host.declarations?.(p.id)?.purpose ?? p.info.manifest.description;
+				const about = purpose ? `: ${oneLine(purpose).slice(0, 200)}` : "";
 				const screens = p.info.manifest.screens.map((s, i) => `${s.id}${(s.default ?? (i === 0 && !p.info.manifest.screens.some((x) => x.default))) ? " (default)" : ""}`).join(", ");
 				return `- ${p.id} (${p.name})${about}${about && !/[.!?]$/.test(about) ? "." : about ? "" : "."} ${p.effective === "act" ? "You can read and act" : p.ceiling === "act" ? "Read only (the person allows only reading)" : "Read only"}${p.info.state !== "running" ? `; ${p.info.state} now` : ""}. Screens: ${screens}.`;
 			}),
@@ -1625,17 +1635,46 @@ export class AgentCore {
 	}
 
 	/**
-	 * A plugin's interaction map (`map.ts`): every screen as it starts and with its search and
-	 * filters cleared, the dialogs its `view` actions open (each opened once in a hidden instance,
-	 * as `probeDialog` does), and one row's drawer per table for its forms. Kept for `MAP_MS`.
+	 * A plugin's interaction map. In declared mode it is computed from the plugin's declaration and
+	 * its vocabularies as they are now (`declaredMap` in map.ts): nothing is rendered or probed, so
+	 * nothing is cached either. `part: "vocabulary"` gives the vocabulary alone. A plugin that hasn't
+	 * declared gets the generated map (`generatedMap`, temporary).
 	 */
-	async pluginMap(pluginId: unknown): Promise<{ text: string; stamp: string; plugin: string }> {
+	async pluginMap(pluginId: unknown, part?: unknown): Promise<{ text: string; stamp: string; plugin: string; vocabulary?: string }> {
 		const p = this.plugin(pluginId);
+		if (part !== undefined && part !== "vocabulary") throw new AgentRefusal(`read_map's part is "vocabulary" (the person's own words alone) or left out (the whole map), not ${JSON.stringify(part)}.`);
 		if (p.info.state !== "running") throw new AgentUnavailable(`${p.name} is ${p.info.state}${p.info.error ? `: ${p.info.error.split("\n")[0]}` : ""}. The person can restart it in ToolBelt.`);
+		const declarations = this.o.host.declarations?.(p.id);
+		if (isDeclared(declarations)) {
+			const map = declaredMap({
+				plugin: { id: p.id, name: p.name, version: p.info.manifest.version },
+				screens: this.screens().filter((s) => s.plugin === p.id).map((s) => ({ id: s.screen, title: s.title, default: s.default })),
+				declarations,
+				vocabularies: this.o.host.vocabularies?.(p.id) ?? {},
+				acting: p.effective === "act",
+				change: CHANGE_TOOLS,
+			});
+			if (part === "vocabulary") {
+				if (!map.vocabulary) throw new AgentRefusal(`${p.name} declares no vocabulary: its map has everything. Read it with read_map {plugin: ${JSON.stringify(p.id)}}.`);
+				return { text: map.vocabulary.text, stamp: map.stamp, plugin: p.id, vocabulary: map.vocabulary.stamp };
+			}
+			return { text: map.text, stamp: map.stamp, plugin: p.id, ...(map.vocabulary ? { vocabulary: map.vocabulary.stamp } : {}) };
+		}
+		if (part === "vocabulary") throw new AgentRefusal(`${p.name} hasn't declared its map, so its words come only with the whole map: read_map {plugin: ${JSON.stringify(p.id)}}.`);
+		return this.generatedMap(p);
+	}
+
+	/**
+	 * TEMPORARY (delete with generated-map.ts once the last plugin declares): the map of a plugin
+	 * that hasn't declared, generated from every screen as it starts and with its search and filters
+	 * cleared, the dialogs its `view` actions open (each opened once in a hidden instance, as
+	 * `probeDialog` does), and one row's drawer per table for its forms. Kept for `MAP_MS`.
+	 */
+	private async generatedMap(p: AgentPlugin & { info: PluginInfo }): Promise<{ text: string; stamp: string; plugin: string }> {
 		const key = `${p.id}@${p.info.manifest.version}@${p.effective}`;
 		const kept = this.maps.get(key);
 		if (kept && this.now() - kept.at < MAP_MS) return { text: kept.text, stamp: kept.stamp, plugin: p.id };
-		const declared: Declared = this.o.host.declarations?.(p.id) ?? { actions: {}, forms: {} };
+		const declared: Declared = this.o.host.declarations?.(p.id) ?? NO_DECLARATIONS;
 		const acting = p.effective === "act";
 		const body: string[] = [];
 		const told = new Map<string, string>();
@@ -2150,7 +2189,7 @@ export class AgentCore {
 		}
 		// The rows' drawers, when the plugin sends them only when asked (`ui.lazy-panes`): what the action may be in, and what the approval shows.
 		a = await this.actingPanes(p.id, a, input.row !== undefined ? [input.row] : (input.rows ?? []));
-		const declared = this.o.host.declarations?.(p.id) ?? { actions: {}, forms: {} };
+		const declared = this.o.host.declarations?.(p.id) ?? NO_DECLARATIONS;
 		const pick = pickAction(a.tree, declared, input);
 		// Several rows and an action that takes one: it runs on each row in turn, stopping at the first that fails.
 		if (input.rows && input.rows.length > 1 && "refused" in pick && pick.reason === "not a bulk action") {
@@ -2309,7 +2348,7 @@ export class AgentCore {
 		const names = [...a.notes, ...(read.length ? [`Names read as: ${read.join("; ")}.`] : [])];
 		const shown = previewing?.shown;
 		// An action that opened a dialog, with the values for it: fill the dialog and run its one button.
-		if (values !== undefined && s.outcome === "ok") return this.fillAndRun(session, p, screen, params, values as Record<string, unknown>, hooks, audit, { label, names });
+		if (values !== undefined && s.outcome === "ok") return this.fillAndRun(session, p, screen, params, values as Record<string, unknown>, hooks, audit, { id: name, label, names });
 		const lines = [head, this.approvalText(approval, p, session, effect), ...(shown ? previewText(p.name, shown) : []), ...names, ...this.sideEffects(p, [sent.record], [s.data]), ...this.changeLines(before, after, picked.rows.map((r) => r.id)), ...this.dialogLines(before, after.tree, declared, picked.offering.action.label)];
 		const diff = after.tree ? changes(before, after.tree, this.now()) : { lines: [], more: 0 };
 		const at = Date.now();
@@ -2343,27 +2382,65 @@ export class AgentCore {
 	 * the values and run the dialog's one button that changes something, which asks the person as
 	 * any change does. Values that don't fit leave the dialog open and say what its fields take.
 	 */
-	private async fillAndRun(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, params: Record<string, unknown>, values: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit, opened: { label: string; names: string[] }): Promise<CallResult> {
+	private async fillAndRun(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, params: Record<string, unknown>, values: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit, opened: { id: string; label: string; names: string[] }): Promise<CallResult> {
 		const surface = `screen:${screen.id}`;
 		const instance = this.actingId(session, screen.id);
 		const tree = this.o.host.snapshot(p.id, surface, instance)?.tree ?? null;
 		const dialog = tree ? openDialog(tree) : null;
 		if (!tree || !dialog) return { text: `"${opened.label}" ran, but it opened no dialog to fill with values, so nothing was changed. Read the screen (read_screen with acting: true) to see what it did.`, isError: true, kind: "error" };
 		const base = { plugin: p.id, screen: screen.id, ...(params.open_window === true ? { open_window: true } : {}) };
-		let filled: CallResult;
-		try {
-			filled = await this.fillForm(session, { ...base, values }, hooks, audit);
-		} catch (error) {
-			if (!(error instanceof AgentRefusal)) throw error;
-			throw new ActRefusal(`${error.message} Dialog "${dialog.title}" is open in your acting copy and nothing was changed: call change again with the same action and corrected values.`, error instanceof ActRefusal ? error.reason : "refused");
+		// Declared mode: the action says which dialog it opens. Another one means the plugin and its
+		// declaration disagree where no render check can see it, so nothing is filled.
+		const says = this.o.host.declarations?.(p.id);
+		const declaredDialog = isDeclared(says) && Object.hasOwn(says.actions, opened.id) ? says.actions[opened.id].opens : undefined;
+		if (isDeclared(says) && declaredDialog !== dialog.id)
+			return {
+				text: `"${opened.label}" opened dialog "${dialog.title}", which ${p.name} ${declaredDialog === undefined ? "doesn't declare it opens" : `declares as another one (${JSON.stringify(declaredDialog)})`}: the map is wrong about this action, so nothing was filled or changed. Tell the person; the dialog is open in your acting copy.`,
+				isError: true,
+				kind: "error",
+			};
+		// A declared dialog's field may show only once another is set (its `when` over the dialog's
+		// facts), so the values go in rounds: those whose fields are shown now, then the rest against
+		// the dialog as it is then. A round that finds none of its fields fills all that is left, for
+		// the refusal that names what the dialog takes.
+		// A dialog may hold several forms, and the map lists their fields as the dialog's: each
+		// value goes to the form that shows its field.
+		const formOf = (key: string) => {
+			const t = this.o.host.snapshot(p.id, surface, instance)?.tree;
+			const k = key.trim().toLowerCase();
+			return t ? offerings(t).fields.find((f) => f.dialog !== undefined && (f.field.id.toLowerCase() === k || (f.field.label ?? "").trim().toLowerCase() === k))?.form : undefined;
+		};
+		let left = Object.entries(values);
+		const sets: string[] = [];
+		let filled: CallResult = { text: "" };
+		while (left.length) {
+			const now = isDeclared(says) ? left.filter(([k]) => formOf(k) !== undefined) : left;
+			const round = now.length ? now : left;
+			left = left.filter((e) => !round.includes(e));
+			const byForm = new Map<string | undefined, [string, unknown][]>();
+			for (const entry of round) {
+				const form = isDeclared(says) && now.length ? formOf(entry[0]) : undefined;
+				byForm.set(form, [...(byForm.get(form) ?? []), entry]);
+			}
+			for (const [form, part] of byForm) {
+				try {
+					filled = await this.fillForm(session, { ...base, ...(form !== undefined && byForm.size > 1 ? { form } : {}), values: Object.fromEntries(part) }, hooks, audit);
+				} catch (error) {
+					if (!(error instanceof AgentRefusal)) throw error;
+					throw new ActRefusal(`${error.message} Dialog "${dialog.title}" is open in your acting copy${sets.length ? ` with ${sets.length === 1 ? "its first values" : "some values"} set` : ""} and nothing was changed: call change again with the same action and corrected values.`, error instanceof ActRefusal ? error.reason : "refused");
+				}
+				if (filled.isError) return filled;
+				sets.push(filled.text.split("\n")[0]);
+			}
 		}
-		if (filled.isError) return filled;
-		const declared = this.o.host.declarations?.(p.id) ?? { actions: {}, forms: {} };
+		const declared = this.o.host.declarations?.(p.id) ?? NO_DECLARATIONS;
 		const now = this.o.host.snapshot(p.id, surface, instance)?.tree ?? tree;
 		const open = openDialog(now);
 		const buttons = open ? offerings(now).actions.filter((o) => o.dialog === open.id && !o.rows.length && o.kind !== "bulk" && forAgents(declared, o.name) && !o.action.disabled) : [];
-		const changing = [...new Map(buttons.filter((o) => (declared.actions[o.name]?.effect ?? "view") !== "view").map((o) => [o.name, o])).values()];
-		const set = filled.text.split("\n")[0];
+		// Declared mode: the dialog's declared submit (the one its facts call for now); otherwise its one button that changes something.
+		const submit = isDeclared(declared) && open && Object.hasOwn(declared.dialogs ?? {}, open.id) ? declared.dialogs![open.id].submit : undefined;
+		const changing = [...new Map(buttons.filter((o) => (submit?.length ? submit.includes(o.name) : (declared.actions[o.name]?.effect ?? "view") !== "view")).map((o) => [o.name, o])).values()];
+		const set = sets.map((line, i) => (i ? line.replace(/^Done: set/, "Then") : line)).join(" ");
 		if (!open || changing.length !== 1)
 			return {
 				text: [`${set}`, `Dialog "${dialog.title}" is filled but not submitted: ${changing.length ? `it has ${changing.length} buttons that change something (${changing.map((o) => labelled(o.action.label, o.name)).join(", ")}); run the one meant by its label` : "it has no button that changes something"}.`, ...opened.names].join("\n"),
@@ -2572,7 +2649,7 @@ export class AgentCore {
 			rowNotes.push(...r.notes);
 			a = await this.actingPanes(p.id, a, [r.id]);
 		}
-		const declared = this.o.host.declarations?.(p.id) ?? { actions: {}, forms: {} };
+		const declared = this.o.host.declarations?.(p.id) ?? NO_DECLARATIONS;
 		const picked = await this.picked<PickedForm>(p, screen, a, pickForm(a.tree, declared, input, this.now()), "fill_form");
 		const effect: ActionEffect = declared.forms[picked.form]?.effect === "write" ? "write" : "view";
 		audit.form = picked.form;
@@ -2869,7 +2946,7 @@ export class AgentCore {
 				...tool("read_map"),
 				run: async (_s, params) => {
 					if (params.plugin === undefined) return { text: `Plugins:\n${this.pluginList()}\nread_map with a plugin gives its map: its screens, filters, actions, dialogs and fields.`, data: { plugins: this.visible().map((p) => ({ id: p.id, name: p.name, access: p.effective })) } };
-					const map = await this.pluginMap(params.plugin);
+					const map = await this.pluginMap(params.plugin, params.part);
 					return { text: map.text, data: map };
 				},
 			},

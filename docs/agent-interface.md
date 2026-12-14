@@ -167,7 +167,7 @@ Capabilities, in both eras: `tools` with `listChanged: false` (the tool list nev
 | Tool | What it returns |
 | --- | --- |
 | `toolbelt_status` | The runtime view: app name, version, channel and development profile, the app bundle answering and its process id (two builds of one version on one profile are otherwise indistinguishable; the second can't serve the socket and says so in Settings → Agent Access), app update availability, visible plugins with state, badge (only while running; the description says a badge is the plugin's own attention signal, not a total), screens, available update and lines (what the plugin says needs the person now, as the menu bar popover shows them: id, title, reason, urgency now, time, tag, note, facts, screen and button labels; read-only, since an agent acts on the line's row through the plugin's screen), what the agent may do with it (`Access: you can read`, `you can read and act`, or that it supports acting but the person allows only reading; JSON `access` and `ceiling`), and the count of hidden plugins |
-| `read_map` | Without `plugin`, the plugins the agent may use, each with what it is for (the manifest's `description`), whether the agent can act in it, and its screens: the same list that ends the server instructions. With `plugin`, that plugin's interaction map (see The interaction map) |
+| `read_map` | Without `plugin`, the plugins the agent may use, each with what it is for (the plugin's declared `purpose`, else the manifest's `description`), whether the agent can act in it, and its screens: the same list that ends the server instructions. With `plugin`, that plugin's interaction map (see The interaction map); with `part: "vocabulary"` too, only the person's own words of a plugin that declares its map |
 | `read_screen` | One screen as text (default) or redacted JSON, with `max_rows`, `table` and `offset` paging and `details` (rows' inspector content, off by default), read through the agent's own instance with an optional `view`, or `view: "person"` for the person's |
 | `show_screen` | Shows the person a screen, optionally with a view and a row selected with its details open, on every person's screen that is open, after the person allows it; reports devices that don't show it (see Showing the person a screen) |
 | `search_screens` | Content lines containing every query word, across readable screens or one plugin, grouped by row (a row's line with up to 2 matching details, each shortened; at most 20 rows and 6,000 characters); when no line has every word, the closest lines; rows the screens' default filters hide; and the screens that couldn't be read |
@@ -261,11 +261,78 @@ plugins or access sends `notifications/resources/list_changed` to initialized le
 ## The interaction map
 
 `read_map` with a plugin says what the plugin's screens let an agent do, so the agent reads it
-once and then acts without reading a screen to learn what it offers (`pluginMap` in `core.ts`,
-the text in `map.ts`). ToolBelt generates it; a plugin writes nothing for it beyond the
-declarations it already has (`actions`, `forms`, `views`, the manifest's `description`).
+once and then acts without reading a screen to learn what it offers (`pluginMap` in `core.ts`).
+The map comes from one of two sources, never both:
 
-For each screen the map gives:
+- **Declared** (`declaredMap` in `map.ts`): the plugin declares what its screens offer
+  (docs/plugins.md, "Declaring the interaction map") and the map is computed from that alone. No
+  screen is rendered or opened to make it. ToolBelt checks every render against the declaration,
+  so what the map says is what the screens do.
+- **Generated** (`generatedMap` in `core.ts`, the text in `generated-map.ts`): for a plugin that
+  declares no `surfaces`, ToolBelt renders its screens and reads what they show. This is the older
+  path, kept only until the bundled and first-party plugins declare their maps, and marked
+  TEMPORARY in the code. Nothing is added to it.
+
+Both start with the same rules (`mapRules`): a row goes by the person's own words for it or by
+its id, so no read is needed to find one; screens are read for what rows hold, never for what
+they offer; and, where the agent can act, how a change is passed and how tags are set.
+
+### A declared map
+
+After the title line with the plugin's `purpose`, each screen has a section with its own purpose:
+
+- its search, filters (labels, ids where they differ, the options a filter starts without),
+  filters made from a vocabulary, page controls and the page's facts;
+- toolbar actions, one per line: what the plugin's `describe` says, whether it takes text, asks
+  the person every time, or opens a dialog, with the dialog's fields and what each takes, and
+  `Only when: …` for a rule over the page's facts;
+- for each table what a row is, a row's facts (where the agent acts: those with values, and those
+  a rule below reads)
+  and its row actions the same way. An action without `Rows:` is on every row; `Rows: state To do
+  or Working on; not archived` names the facts of the rows that offer it, in the plugin's labels,
+  valued facts first (`ruleText`). A rule that takes all but one or two of a fact's values names
+  those: `any state but Settled`. Alternates follow their action (`Or one of: Tomorrow, Next week
+  (those that apply now)`). Then bulk actions, a row's fields (the forms of its drawer, a field's
+  rule as `only when …`) and the actions in a row's details, each with its rule (`Clear notes
+  [clear-notes] (rows: has notes)`);
+- a dialog whose finishing asks the person only sometimes says when (`Finishing it asks the person
+  first when the name is taken`): it has several `submit` actions, of which one asks;
+- page forms and the actions of cards, sections and lists.
+
+A label with a live value (`Clear {count} done`) is shown as declared and named by its id.
+Fields kept for the person are named as such with the plugin's reason; actions, forms and
+dialogs declared `agent: false` are left out. A plugin the agent can only read gets its screens,
+filters and facts without actions, dialogs or fields to fill.
+
+The map has two parts with a stamp each (8 hex of the text), both on its second line:
+
+- **The map** proper is computed from the declaration, so it changes only when the plugin is
+  updated. An agent keeps it.
+- **The vocabulary**, at the end, is the person's own words as the plugin last sent them: label
+  names and values, kinds, relation types. Fields and filters above refer to it by name (`one of
+  the "rooms" in Vocabulary`). It changes when the person edits those, and it can be read alone:
+  `read_map {plugin, part: "vocabulary"}`, `toolbelt map <plugin> --vocabulary`. That read gives
+  both stamps, so an agent sees whether the map it holds is still the plugin's. `part` on a
+  plugin that hasn't declared its map is refused with what to call instead. Values that are other
+  rows are never listed: a row goes by the person's words for it. A word longer than 80
+  characters (`DECLARED_LIMITS.word`) is clipped in the map.
+
+A declared map isn't cached: computing it reads no screen.
+
+What the declaration adds to acting. `change` with `values` on an action that `opens` a dialog
+refuses when another dialog opened than the declared one, gives each value to the form of the
+dialog that shows its field (a dialog may hold several forms; the map lists their fields as the
+dialog's), fills fields in rounds where a field
+shows only once another is set (`only when Repeats is on`), and submits with the dialog's declared
+`submit`: of several, the one the dialog offers now, so one that asks the person is asked for like
+any confirmed action. An action refused for a row, in its row menu or its drawer, says the rule
+and the facts of the row that the rule reads (`"Clear notes" isn't offered for row "c1". Clear
+notes [clear-notes] is for rows where noted is true; this row has noted: false.`, `ruleRefusal`
+in `act.ts`), and one row's read gives its facts.
+
+### A generated map
+
+For each screen the generated map gives:
 
 - its search, filters (labels, ids where they differ, the options a filter starts without) and
   page controls;
@@ -275,10 +342,6 @@ For each screen the map gives:
   the section a row is in (`Every row: … In Stalled: … (some rows)`), bulk actions, a row's
   fields (the forms in its details) and the actions in a row's details;
 - page forms and the actions of cards and sections.
-
-The map starts with its rules (`mapRules`): a row goes by the person's own words for it or by
-its id, so no read is needed to find one; screens are read for what rows hold, never for what
-they offer; and, where the agent can act, how a change is passed and how tags are set.
 
 Field kinds are written as reads write them (`fieldSpec`): options by label, tags by key with
 their values, a tag with more than 12 values as "one of many: name it by its words". A kind that
@@ -300,15 +363,17 @@ might write, never are. A probe isn't audited or journaled, its toasts, clipboar
 stay with it, and one that shows no dialog within 1.5 s leaves the action without fields. One
 sample row per table is opened for its forms.
 
-What it can't say. The map is what the screens showed when it was made: an action no row offered
-then isn't tied to a section, a section without rows has no evidence (the map names those
-sections), and a dialog whose fields depend on the row is shown as it was for the sample row. A
-plugin whose screens differ by state the map can't see works as before the map: the agent reads
-the row, whose read names the actions it offers now.
+What it can't say. A generated map is what the screens showed when it was made: an action no row
+offered then isn't tied to a section, a section without rows has no evidence (the map names those
+sections), and a dialog whose fields depend on the row is shown as it was for the sample row.
+These gaps are why maps are declared.
 
-The map's second line carries an 8-hex id of its text. It changes when the plugin's labels,
-settings or version change what the map says. Maps are cached for 30 s per plugin. A map of a
-plugin the agent can only read lists what it shows and says access is read only.
+A generated map's second line carries an 8-hex id of its text. It changes when the plugin's
+labels, settings or version change what the map says. Generated maps are cached for 30 s per
+plugin. A map of a plugin the agent can only read lists what it shows and says access is read
+only.
+
+### Reads and the map
 
 Reads lean on the map. Where the agent can act, `read_screen` leaves out the toolbar and row
 action lists, and one row's read (`row`) gives the actions that row offers now on one line and
@@ -580,7 +645,7 @@ calls them by these names:
 The CLI keeps a command for each: `toolbelt act` (`--set FIELD=VALUE` for a dialog's values),
 `toolbelt fill <plugin> <screen> [form]` (with `--old FIELD=VALUE` for `old_values`), and
 `toolbelt batch <plugin> --steps JSON` (`--steps -` reads the list from stdin). `toolbelt map
-[plugin]` is `read_map`.
+[plugin]` is `read_map`, and `toolbelt map <plugin> --vocabulary` its `part: "vocabulary"`.
 
 A change takes one call where it can (`act.ts`, `core.ts`), because each call costs a small
 model seconds:
@@ -1043,6 +1108,9 @@ A scenario (`test/agent-scenarios/format.ts`, one JSON file per case in
   after the dialog appears and before the answer (to change the screen under a pending approval).
   `as` makes the call from another agent with its own session (MCP only).
 - `setup.acting` adds the plugins agents may act on (`test/fixtures/agents-act`).
+- `setup.declared` adds the plugin that declares its interaction map
+  (`test/fixtures/agents-declared`: chores), for the declared map, its vocabulary and what the
+  declaration adds to acting (scenario `37-declared-map`).
 - `setup.devices`: whether the Mac's window is open (default yes) and paired devices with whether
   each has ToolBelt open, as `show_screen` sees them.
 - `expect` on a step: `contains` (facts), `absent` (secrets, hidden plugin ids), `refused`,

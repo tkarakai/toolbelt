@@ -447,6 +447,15 @@ there, so the renderer and the host can't drift:
   entries, a `tags` field's `open` without pills), and names the first action id not in the
   plugin's `actions`, form not in its `forms`, or control that is neither a view control of the
   surface nor a declared form. The host rejects such a render; the SDK's `fakeHost` reports it.
+- `treeParts(tree)` is the same walk for the declared interaction map: every offer and field with
+  its holder (the page, a row of a table, the dialog) and the holder's facts, plus the forms,
+  tables and drawers found. `renderProblem(tree, surface, declarations, vocabularies)`
+  (`src/shared/declared.ts`) checks a plugin in declared mode against it: the host rejects a
+  render that isn't what the plugin declared, after `undeclared`, and `declarationProblem` fails a
+  plugin whose declaration doesn't hold together or leaves out a screen of its manifest. A new
+  place a node can offer an action or hold a field goes into this one walk, so the event check,
+  the agents' resolver and the declared check can't disagree. See
+  [plugins.md](plugins.md#declaring-the-interaction-map).
 - `resolve(tree, address)` is the same check for an address (`{ kind: "action", action, row, … }`)
   instead of a payload: it builds the payload with `payloadFor`, refuses an action offered in
   several places unless `table`, `list` or `dialog` narrows it, and returns the action, its place
@@ -914,6 +923,11 @@ its stdio shim. Access is the lower of the manifest's required `agent.access` an
 choice. `show_screen` changes the person's view and navigates their
 open screens, optionally selecting a row with its details open (the same renderer selection a
 plugin's `navigate` carries), after the person grants it on those screens for a time they choose.
+A plugin's map for agents (`read_map`) is computed from its declaration when it declares
+`surfaces` (`declaredMap` in `src/bun/agent/map.ts`, with the vocabularies the plugin last sent,
+kept per plugin by the host). For plugins that don't, `src/bun/agent/generated-map.ts` and
+`generatedMap`/`probeDialog` in `core.ts` render and probe their screens: that path is marked
+TEMPORARY, takes no new behavior, and is deleted once the bundled and first-party plugins declare.
 `run_action` and `fill_form` act in a private instance per session and screen
 (`agent:<session>:<screen>`): the core resolves the agent's names against that instance's tree
 (`src/bun/agent/act.ts` over the resolver's `offerings`), asks the person on ToolBelt's own screens

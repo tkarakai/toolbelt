@@ -118,9 +118,9 @@ export const AGENT_TOOLS: AgentTool[] = [
 		name: "read_map",
 		title: "Read a plugin's map",
 		description:
-			"What a plugin's screens let you do, read once: its screens and filters, each action and which rows offer it, the dialogs actions open and their fields, and a row's fields with the values they take. Without a plugin it lists the plugins you can use and what each is for.",
+			"What a plugin's screens let you do, read once: its screens and filters, each action and which rows offer it, the dialogs actions open and their fields, and a row's fields with the values they take. Without a plugin it lists the plugins you can use and what each is for. The person's own words (their labels and the like) end the map as its Vocabulary, which changes as they edit them: part \"vocabulary\" reads that alone.",
 		risk: "read",
-		params: { type: "object", properties: { plugin: str("Plugin id. Omit to list the plugins."), format }, additionalProperties: false },
+		params: { type: "object", properties: { plugin: str("Plugin id. Omit to list the plugins."), part: { type: "string", enum: ["vocabulary"], description: "With plugin: \"vocabulary\" returns only the map's Vocabulary section (the person's own words), for a map you already have." }, format }, additionalProperties: false },
 	},
 	{
 		name: "list_screens",

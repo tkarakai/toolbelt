@@ -1,6 +1,6 @@
 import { isLocalDate, recurrenceProblem } from "./recurrence";
 import { LIMITS, SECRET_NAME } from "./package";
-import { HISTORY_LIMITS, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS, type Declarations, type Line, type LineAction, type Node, type PluginMessage, type RecordChange } from "./protocol";
+import { DECLARED_LIMITS, FIELD_TYPES, HISTORY_LIMITS, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS, type Declarations, type Line, type LineAction, type Node, type PluginMessage, type RecordChange } from "./protocol";
 
 type Schema = (value: unknown, path: string) => void;
 const fail = (path: string): never => {
@@ -239,6 +239,11 @@ const group = union(
     icon: optional(text),
   }),
 );
+/** A holder's facts: text or true/false values, by fact id. */
+const facts: Schema = (v, p) => {
+  record(union(text, bool))(v, p);
+  if (Object.keys(v as object).length > 64) fail(p);
+};
 const row: Schema = (v, p) =>
   object({
     id: text,
@@ -255,6 +260,7 @@ const row: Schema = (v, p) =>
     unread: optional(bool),
     pane: optional(array(node)),
     lazyPane: optional(bool),
+    facts: optional(facts),
   })(v, p);
 const pixels: Schema = (v, p) => {
   number(v, p);
@@ -546,6 +552,7 @@ const dialog: Schema = (v, p) =>
     actions,
     wide: optional(bool),
     resizable: optional(bool),
+    facts: optional(facts),
   })(v, p);
 const segmented = object({
   type: literal("segmented"), id: text, value: text, label: optional(text),
@@ -577,6 +584,7 @@ const node: Schema = (v, p) => {
     }),
     page: object({
       ...base,
+      facts: optional(facts),
       search: optional(object({ placeholder: text, query: optional(text) })),
       controls: optional(array(union(segmented, choice))),
       actions,
@@ -872,19 +880,100 @@ const historyDeclaration: Schema = object({
   }),
   snapshots: optional(literal(false)),
 });
-const actionDeclarationFields: Schema = object({ effect: enumeration("view", "write", "external", "destructive"), agent: optional(bool), describe: optional(shortText), preview: optional(bool), revertible: optional(bool), revert: optional(bool) });
+/** A word of the declared map: a label, a value, an id. */
+const word: Schema = (v, p) => {
+  text(v, p);
+  if ((v as string).length > DECLARED_LIMITS.text) fail(p);
+};
+const choiceOf: Schema = object({ value: word, label: word });
+const when: Schema = record((v, p) => {
+  array(union(word, bool))(v, p);
+  if (!(v as unknown[]).length) fail(p);
+});
+const factDeclarations = optional(ids(object({ values: optional(array(choiceOf)), label: optional(word), describe: optional(shortText) })));
+const purpose: Schema = (v, p) => {
+  text(v, p);
+  if (!(v as string).trim() || (v as string).length > DECLARED_LIMITS.purpose) fail(p);
+};
+const vocabularyRef: Schema = (v, p) => {
+  object({ vocabulary: word })(v, p);
+  if (!(v as { vocabulary: string }).vocabulary) fail(`${p}.vocabulary`);
+};
+const rowsRef: Schema = (v, p) => {
+  object({ rows: word })(v, p);
+  if (!(v as { rows: string }).rows) fail(`${p}.rows`);
+};
+const actionDeclarationFields: Schema = object({
+  effect: enumeration("view", "write", "external", "destructive"),
+  agent: optional(bool),
+  describe: optional(shortText),
+  preview: optional(bool),
+  revertible: optional(bool),
+  revert: optional(bool),
+  label: optional(word),
+  on: optional(array(word)),
+  when: optional(when),
+  opens: optional(word),
+  alternates: optional(array(word)),
+  text: optional(bool),
+  confirm: optional(bool),
+});
 /** An action's declaration. `revert` is the older spelling of `revertible`: both may be given, but not differently. */
 const actionDeclaration: Schema = (v, p) => {
   actionDeclarationFields(v, p);
   const { revertible, revert } = v as { revertible?: boolean; revert?: boolean };
   if (revertible !== undefined && revert !== undefined && revertible !== revert) fail(`${p}.revertible`);
 };
+const formField: Schema = object({
+  agent: optional(bool),
+  describe: optional(shortText),
+  label: optional(word),
+  type: optional(enumeration(...FIELD_TYPES)),
+  options: optional(union(array(choiceOf), vocabularyRef, rowsRef)),
+  freeform: optional(bool),
+  keys: optional(vocabularyRef),
+  values: optional(rowsRef),
+  time: optional(bool),
+  none: optional(word),
+  when: optional(when),
+});
+const filterDeclaration: Schema = object({ label: word, options: union(array(choiceOf), vocabularyRef) });
+const surfaceDeclaration: Schema = object({
+  purpose,
+  facts: factDeclarations,
+  filters: optional(ids(filterDeclaration)),
+  filtersFrom: optional(word),
+  controls: optional(ids(filterDeclaration)),
+  tables: optional(ids(object({ row: optional(shortText), facts: factDeclarations, forms: optional(array(word)) }))),
+  forms: optional(array(word)),
+});
+const dialogDeclaration: Schema = object({ title: optional(word), forms: optional(array(word)), submit: optional(array(word)), facts: factDeclarations, agent: optional(bool), describe: optional(shortText) });
 const declarations: Schema = object({
   views: record(viewDeclaration),
   history: optional(historyDeclaration),
   actions: ids(actionDeclaration, RESERVED_EVENTS),
-  forms: ids(object({ effect: enumeration("view", "write"), agent: optional(bool), fields: optional(ids(object({ agent: optional(bool), describe: optional(shortText) }))) })),
+  forms: ids(object({ effect: enumeration("view", "write"), agent: optional(bool), fields: optional(ids(formField)), when: optional(when) })),
+  purpose: optional(purpose),
+  surfaces: optional(record(surfaceDeclaration)),
+  dialogs: optional(ids(dialogDeclaration)),
+  vocabularies: optional((v, p) => {
+    ids(object({ describe: optional(shortText) }))(v, p);
+    if (Object.keys(v as object).length > DECLARED_LIMITS.vocabularies) fail(p);
+  }),
 });
+// The person's own words: as long as they wrote them (a render's limits bound the message).
+const vocabularyEntry: Schema = (v, p) => {
+  object({ id: text, label: text, values: optional(array(union(text, object({ value: text, label: text })))), freeform: optional(bool), flag: optional(bool), describe: optional(shortText) })(v, p);
+  if (((v as { values?: unknown[] }).values?.length ?? 0) > DECLARED_LIMITS.values) fail(`${p}.values`);
+};
+/** The `vocabularies` message's lists, within `DECLARED_LIMITS`. */
+const vocabularies: Schema = (v, p) => {
+  record((list, at) => {
+    array(vocabularyEntry)(list, at);
+    if ((list as unknown[]).length > DECLARED_LIMITS.entries) fail(at);
+  })(v, p);
+  if (Object.keys(v as object).length > DECLARED_LIMITS.vocabularies) fail(p);
+};
 /** A plugin's declarations (`Declarations`), as its hello and `declarations` message carry them. */
 export function validateDeclarations(value: unknown): asserts value is Declarations {
   bounded(value);
@@ -1182,6 +1271,7 @@ export function validateMessage(
     render: object({ type: literal("render"), surface: text, instance: text, tree: node }),
     view: object({ type: literal("view"), surface: text, instance: text, view: viewState, refused: optional(text) }),
     declarations: object({ type: literal("declarations"), declarations }),
+    vocabularies: object({ type: literal("vocabularies"), vocabularies }),
     result: (v, p) => {
       // `records` are checked on their own (`checkRecords`): records that don't fit are dropped, never the result.
       object({ type: literal("result"), id: eventId, handled: bool, error: optional(text), data: any, records: any, conflict: optional(object({ value: any })) })(v, p);

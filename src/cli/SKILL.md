@@ -20,6 +20,8 @@ toolbelt status                      # app version, plugins, what needs the pers
 toolbelt map                         # the plugins you can use and what each is for
 toolbelt map <plugin>                # what its screens let you do: filters, actions and which rows
                                      # offer them, dialogs and their fields. Read it once, then act.
+toolbelt map <plugin> --vocabulary   # only the person's own words (labels, kinds), where the map
+                                     # names a Vocabulary: read it again when they may have changed
 toolbelt screens [plugin]            # screen ids for `read`, with each screen's view controls
 toolbelt read <plugin> [screen]      # one screen as text (default screen if omitted)
 toolbelt read <plugin> <screen> --filter status=done --sort tasks=-due --search budget
