@@ -50,7 +50,8 @@ An action declared `preview: true` can describe an agent's run of it before the 
 on the fields, rows, entries or items that change), `{ unavailable }` or `null`, and must not
 change anything (the SDK ignores effects while it runs). `fakeHost().preview()` tests it and
 fails when the plugin sends anything while describing. A form's `fields.<id>.agent: false` (with
-`describe`) keeps that field for the person. See docs/plugins.md, "Approval previews". `Context.capabilities` contains negotiated
+`describe`) keeps that field for the person; `fields.<id>.describe` alone tells agents, in the plugin's
+map, what a field they may fill means (what each tag of a tags field does). See docs/plugins.md, "Approval previews". `Context.capabilities` contains negotiated
 host support. Declare used features required or implement an actual fallback when optional
 capabilities are absent. Keep stdout protocol-only; use stderr for diagnostics.
 

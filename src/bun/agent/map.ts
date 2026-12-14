@@ -7,7 +7,7 @@ import type { Action, Field, GroupLabel, Node, Row, Section } from "../../shared
 import { offerings } from "../../shared/actions";
 import { formForAgents, forAgents, openDialog } from "./act";
 import { labelled } from "./names";
-import { effectNote, fieldKind, fillable, oneLine, personOnly, type Declared } from "./serialize";
+import { effectNote, fieldDescribe, fieldKind, fillable, oneLine, personOnly, type Declared } from "./serialize";
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const labelOf = (g: GroupLabel) => (typeof g === "string" ? g : g.label);
@@ -29,13 +29,21 @@ function kindOf(f: Field): string {
 	return `tags, set with {"<tag>": "<value>"}: ${keys.join(", ")}`;
 }
 
-/** A field as the map lists it: its label (its id where they differ) and what it takes. */
+/** The most of a field's `describe` a map gives (characters). */
+const FIELD_DESCRIBE = 400;
+
+/**
+ * A field as the map lists it: its label (its id where they differ) and what it takes, then what
+ * the plugin's declaration says to agents about it (`fields.<id>.describe`): what its values
+ * mean, which a label alone doesn't say (a tag "Parent" makes the row a subtask).
+ */
 export function fieldSpec(f: Field, declared: Declared, form: string, told?: Told): string | null {
 	const name = labelled(oneLine(f.label || f.id), f.id);
 	const kept = personOnly(declared, form, f.id);
 	if (kept) return `${name} (person only${kept.describe ? `: ${clip(oneLine(kept.describe), 160)}` : ""})`;
 	if (!fillable(f)) return null;
-	const kind = kindOf(f);
+	const said = fieldDescribe(declared, form, f.id).replace(/\.$/, "");
+	const kind = said ? `${kindOf(f)}. ${clip(said, FIELD_DESCRIBE)}` : kindOf(f);
 	if (told && kind.length > 70) {
 		const before = told.get(kind);
 		if (before) return `${name} (as ${before} above)`;

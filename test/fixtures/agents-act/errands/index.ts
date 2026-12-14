@@ -7,7 +7,8 @@
 // a note (an addition), Remove the errand (a removal), the bulk Mark done adds a mark nothing on
 // screen shows (unmatched), Pay declines with a reason, Add errand has no preview for its payload
 // (null), and Open map answers too late (a timeout). The drawer's Store field is the person's
-// (`fields.store.agent: false`); its Labels tags field takes agents' changes with old values. The fixture-only `debug` screen
+// (`fields.store.agent: false`); its Labels tags field takes agents' changes with old values, and says what its
+// tags mean (`fields.labels.describe`, which the map gives). The fixture-only `debug` screen
 // shows its state as JSON for the harness's `expect.state`: how many times each event ran, the
 // errands, what was removed and paid, and the open drafts.
 import type { Node, TagValue } from "../../../../src/shared/protocol";
@@ -145,7 +146,7 @@ definePlugin({
 		"show-debug": { effect: "view" },
 		"reset-code": { effect: "write", agent: false },
 	},
-	forms: { draft: { effect: "view" }, details: { effect: "write", fields: { store: { agent: false, describe: "Ask the person to move an errand to another store." } } } },
+	forms: { draft: { effect: "view" }, details: { effect: "write", fields: { store: { agent: false, describe: "Ask the person to move an errand to another store." }, labels: { describe: "assignee is who runs the errand, area where it is run." } } } },
 	render: {
 		"screen:list": (_ctx, view) => list(view),
 		"screen:debug": () => ({ type: "page", children: [{ type: "text", text: JSON.stringify(state()) }] }),

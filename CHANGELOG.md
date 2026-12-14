@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A plugin can tell agents what a field's choices mean where their names don't say it, such as which relation makes a task a subtask of another, and agents read it in the plugin's map. With it, an agent asked for a subtask more often creates it in one step instead of looking the other task up first.
 - An agent that names a task the way you said it gets it right more often, without looking it up first. "Daniel's 1:1 notes" finds "Prepare 1:1 notes for Daniel", several items go by their words in one change (as one item already did), and a plugin's map now tells agents that no read is needed to find an item. When the words fit no item, the refusal lists the items that come closest, so the agent can ask you which one you meant right away.
 - A new item's relation given among its labels by mistake (a parent task listed under Labels) is set as the relation it is, instead of the change being refused and sent again.
 
