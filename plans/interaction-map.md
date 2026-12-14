@@ -4,7 +4,7 @@ A plan. A plugin's map for agents comes only from what the plugin declares, and 
 its screens from that declaration. This file holds what was measured, the decided format, what
 ToolBelt checks, the map's text, and the stages left.
 
-## Status (2026-12-13)
+## Status (2026-12-14)
 
 Built first (described in [docs/agent-interface.md](../docs/agent-interface.md#the-interaction-map)):
 `read_map`, the plugin list in the server instructions, the single `change` tool, reads that lean
@@ -360,21 +360,28 @@ relations (<describe>): Parent, Child [~parent], …
 - No case that passes today fails.
 
 Measured on the migrated OnTrack (Qwen3.8-27B-4bit, 28 cases, 3 runs each; the generated-map
-numbers are OnTrack 0.26.0, the declared ones the migration of 0.33.1):
+numbers are OnTrack 0.26.0, the declared ones the migration of 0.33.1 with the label editor and
+the drawer's rules declared; its map is 13.8 KB, the generated one 10.4 KB):
 
 | | Generated map | Declared map |
 | --- | --- | --- |
-| Map in the system prompt | 81/84, 132 calls, 10 refused, 6.7 s | 81/84, 134 calls, 15 refused, 8.2 s |
-| Map read with `read_map` | 81/84, 224 calls, 17 refused, 16.9 s | 78/84, 229 calls, 14 refused, 21.0 s |
+| Map in the system prompt | 81/84, 132 calls, 10 refused, 6.7 s | 81/84, 132 calls, 15 refused, 6.7 s |
+| Map read with `read_map` | 81/84, 224 calls, 17 refused, 16.9 s | 78/84, 234 calls, 18 refused, 17.2 s |
 
-- Preloaded, the same case fails in both (`eff-create-now`, an answer over its 30 words). The
-  declared map takes one call fewer for a schedule and a loosely named subtask, and one more
-  (a search or a read first) for a note, a due date and a spoken settle.
-- Read with `read_map`, `one-call-subtask-labels` fails its 30-word limit on all three runs (34
-  words). The task is right, and closer to what was asked: the generated map's run also put it
-  in To do and copied the parent's Project label, neither asked for; the declared map's run
-  leaves it in the Inbox and says so, which is the extra sentence. The unmigrated 0.33.1 passes
-  the case, so the difference is the map's.
+- Preloaded, the same case fails in both (`eff-create-now`). With the generated map the task is
+  made and the answer runs over its 30 words; with the declared map the model asks first whether
+  a shopping list should be an OnTrack task, in all three runs, and makes nothing. The declared
+  map takes one call fewer for a schedule and a loosely named subtask, and one more (a search or
+  a read first) for a note, a due date and a spoken settle: the generated map happened to list
+  six task titles, those cases' tasks among them, as the Relate dialog's choices.
+- Read with `read_map`, `one-call-subtask-labels` fails its 30-word limit on all three runs (31
+  to 34 words). The task is right. Both maps' runs say the task is in the Inbox to review; the
+  declared map's run says it in a few words more (the generated one: 29 words, or it put the
+  task in To do unasked). The words about reviewing are the same in both maps, and no wording of
+  the map was found that causes it. `act-due` takes two calls more: "passport renewal" doesn't
+  find "Renew passport" by a row's words, so the model searches first.
+- The New task dialog's Workflow field says "Where it starts: the Inbox unless said otherwise".
+  Without that sentence the preloaded runs were worse (80/84: a 37-word answer for the subtask).
 - The plugin's purpose is read before any map and steers a small model. A purpose that listed
   what else counts as a task ("a shopping list, a reminder…") made it read screens before the
   map in `eff-bulk-settle` (2 of 3 runs over the call limit, 76/84); with the manifest's
