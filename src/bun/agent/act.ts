@@ -23,17 +23,20 @@ const norm = (s: string) => s.trim().toLowerCase();
 const quote = (s: string) => JSON.stringify(s.length > 64 ? `${s.slice(0, 63)}…` : s);
 const list = (names: string[]) => (names.length ? names.join(", ") : "none");
 
+/** A word without a possessive ending, so "Daniel's" fits a title that says "Daniel". */
+export const bareWord = (word: string) => word.replace(/['’]s?$/, "");
+
 /**
  * The names a wanted one fits, best fit first: the same, the same in any case, else those starting
  * with it, else those containing it, else those containing each of its words in any order ("DNS
- * switch" for "#12 Switch DNS to the new host"), as a row goes by words from its title. One result
- * is a match; several are the candidates to choose from.
+ * switch" for "#12 Switch DNS to the new host"; a possessive goes without its ending), as a row
+ * goes by words from its title. One result is a match; several are the candidates to choose from.
  */
 export function pickNamed(names: string[], wanted: string): string[] {
 	const w = norm(wanted);
 	if (!w) return [];
 	if (names.includes(wanted)) return [wanted];
-	const words = w.split(/\s+/).filter(Boolean);
+	const words = w.split(/\s+/).map(bareWord).filter(Boolean);
 	for (const fits of [(n: string) => norm(n) === w, (n: string) => norm(n).startsWith(w), (n: string) => norm(n).includes(w), (n: string) => words.every((x) => norm(n).includes(x))]) {
 		const found = names.filter(fits);
 		if (found.length) return [...new Set(found)];
@@ -823,10 +826,40 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 	const entries: PickedForm["entries"] = [];
 	const keys = Object.keys(input.values);
 	if (!keys.length) return { refused: "values is empty: give at least one field and its value. Nothing was done.", reason: "no values" };
+	// A tag given inside another tags field ({"Labels": {"Parent": …}}, where Parent is a tag of Related) is
+	// set on the one field of the form that has it: beside that field's own tags when the call names
+	// it too, else as a tag named like a field. A name no other field has stays, to be refused there.
+	const given: Record<string, unknown> = { ...input.values };
+	const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+	const spotOf = (key: string) => {
+		const found = spotsFor(own, key);
+		return found.fields.length === 1 && !found.tag ? found.fields[0] : undefined;
+	};
+	for (const key of keys) {
+		const spot = spotOf(key);
+		const raw = given[key];
+		if (!spot || spot.field.type !== "tags" || !plain(raw)) continue;
+		const kept: Record<string, unknown> = { ...raw };
+		for (const tag of Object.keys(raw)) {
+			if (tagKeyOf(spot.field, tag)) continue;
+			const homes = spotsFor(own.filter((f) => f !== spot), tag);
+			const home = homes.tag && homes.fields.length === 1 ? homes.fields[0] : undefined;
+			if (!home || home.field.type !== "tags" || Object.hasOwn(given, tag)) continue;
+			const named = Object.keys(given).find((k) => spotOf(k) === home);
+			const there = named === undefined ? undefined : given[named];
+			if (named !== undefined && (!plain(there) || Object.keys(there).some((k) => tagKeyOf(home.field as TagsField, k) === tagKeyOf(home.field as TagsField, tag)))) continue;
+			if (named !== undefined) given[named] = { ...(there as Record<string, unknown>), [tag]: raw[tag] };
+			else given[tag] = raw[tag];
+			delete kept[tag];
+			notes.push(`tag ${quote(tag)} of field ${quote(home.field.id)}, not of ${quote(spot.field.id)}`);
+		}
+		if (Object.keys(kept).length) given[key] = kept;
+		else delete given[key];
+	}
 	// Tags named as fields ("Priority": "High") are set together on their tags field, keeping its other tags.
 	const tagSets = new Map<string, Record<string, unknown>>();
 	const values: [string, unknown, Spot][] = [];
-	for (const key of keys) {
+	for (const key of Object.keys(given)) {
 		const found = spotsFor(own, key);
 		if (found.fields.length > 1) return { refused: `${quote(key)} names more than one field: ${found.fields.map((f) => labelled(f.field.label || f.field.id, f.field.id)).join(", ")}. Pass the id in brackets. Nothing was done.`, reason: "ambiguous field" };
 		const spot = found.fields[0];
@@ -835,13 +868,13 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 			if (values.some(([, , f]) => f === spot)) return { refused: `Two keys name the field ${quote(spot.field.id)}; pass it once. Nothing was done.`, reason: "field named twice" };
 			const set = tagSets.get(spot.field.id) ?? {};
 			if (!tagSets.has(spot.field.id)) notes.push(`field ${quote(spot.field.id)} for its tag ${quote(key)}`);
-			set[key] = input.values[key];
+			set[key] = given[key];
 			tagSets.set(spot.field.id, set);
 			continue;
 		}
 		if (norm(spot.field.id) !== norm(key)) notes.push(`field ${quote(spot.field.id)} for ${quote(key)}`);
 		if (tagSets.has(spot.field.id) || values.some(([, , f]) => f === spot)) return { refused: `Two keys name the field ${quote(spot.field.id)}; pass it once. Nothing was done.`, reason: "field named twice" };
-		values.push([key, input.values[key], spot]);
+		values.push([key, given[key], spot]);
 	}
 	for (const [id, set] of tagSets) values.push([id, set, own.find((f) => f.field.id === id)!]);
 	// What old_values says each field (or tag) held: per field id, the whole value or its tags' by tag key.

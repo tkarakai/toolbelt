@@ -233,7 +233,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 				screen: str("Screen id; omit for the plugin's default screen."),
 				action: str("The action's label or id, as the map names it. Omit to set a row's fields with values."),
 				row: str("The row: its id, or words from its title."),
-				rows: { type: "array", items: { type: "string" }, minItems: 1, maxItems: BULK_ROWS, description: "Several rows: the action runs on each." },
+				rows: { type: "array", items: { type: "string" }, minItems: 1, maxItems: BULK_ROWS, description: "Several rows, each by its id or by words from its title: the action runs on each." },
 				values: { type: "object", minProperties: 1, additionalProperties: FIELD_VALUE, description: 'With action: the fields of the dialog it opens, {"<field>": value}. Without: the row\'s fields to set. A date as YYYY-MM-DD, an option by its label, true or false for a switch, a tag as {"<tag>": "<value>"} (null removes it).' },
 				text: str("The text for an action that takes text."),
 				old_values: { ...OLD_VALUES, description: 'Only when values change a row\'s tags (labels, relations): each tag you change → its value as the row\'s read shows it, null for none: {"Assignee": null}. Leave it out for other fields. If a tag no longer holds it, nothing is changed.' },

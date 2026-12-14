@@ -119,6 +119,30 @@ describe("which form and values", () => {
 		expect(pickForm(tree(), declared, { form: "pane", row: "t7", values: { status: "done" } }, 0)).toEqual({ missingRow: "t7" });
 		expect(pickForm(tree(true), declared, { form: "draft", values: {} }, 0)).toMatchObject({ reason: "no values" });
 	});
+	test("a tag given in another tags field of the form is set on the field that has it", () => {
+		const two = (): Node => ({
+			type: "form",
+			id: "draft",
+			fields: [
+				{ type: "text", id: "title", label: "Title", value: "" },
+				{ type: "tags", id: "labels", label: "Labels", value: [], keys: [{ key: "priority", label: "Priority", values: ["High", "Low"] }] },
+				{ type: "tags", id: "related", label: "Related", value: [], keys: [{ key: "parent", label: "Parent", values: ["#10 Launch the website", "#12 Switch DNS"] }, { key: "blocks", label: "Blocks", values: ["#10 Launch the website", "#12 Switch DNS"], multiple: true }] },
+			],
+		});
+		const entry = (picked: unknown, field: string) => (picked as { entries: { payload: { field: string; value: unknown } }[] }).entries.find((e) => e.payload.field === field)?.payload.value;
+		// Parent is Related's tag: it goes there, and Labels keeps its own.
+		const moved = pickForm(two(), declared, { values: { Title: "FAQ", Labels: { Priority: "High", Parent: "website launch" } } }, 0);
+		expect(entry(moved, "labels")).toEqual([{ key: "priority", value: "High" }]);
+		expect(entry(moved, "related")).toEqual([{ key: "parent", value: "#10 Launch the website" }]);
+		expect((moved as { notes: string[] }).notes).toContain('tag "Parent" of field "related", not of "labels"');
+		// Beside the tags the call gives Related itself; a field left with no tag of its own isn't set.
+		const beside = pickForm(two(), declared, { values: { Labels: { Parent: "launch" }, Related: { Blocks: "DNS" } } }, 0);
+		expect(entry(beside, "labels")).toBeUndefined();
+		expect(entry(beside, "related")).toEqual([{ key: "blocks", value: "#12 Switch DNS" }, { key: "parent", value: "#10 Launch the website" }]);
+		// A tag no field has, and one the call sets in its own field too, are refused as before.
+		expect(pickForm(two(), declared, { values: { Labels: { Colour: "red" } } }, 0)).toMatchObject({ refused: expect.stringContaining('Labels has no tag "Colour". Its tags: Priority.'), reason: "value doesn't fit" });
+		expect(pickForm(two(), declared, { values: { Labels: { Parent: "launch" }, Related: { Parent: "DNS" } } }, 0)).toMatchObject({ refused: expect.stringContaining('Labels has no tag "Parent"') });
+	});
 	test("coerce: switches, durations, tags, colors", () => {
 		const tags: Field = { type: "tags", id: "labels", label: "Labels", value: [], keys: [{ key: "area", label: "Area", values: ["Home", "Work"] }, { key: "flag", label: "Flagged", flag: true }] };
 		expect(coerce(tags, "area: work, Flagged")).toEqual({ value: [{ key: "area", value: "Work" }, { key: "flag" }] });
@@ -187,6 +211,13 @@ describe("names the agent gives", () => {
 		// Several rows with every word are candidates, not a match.
 		expect(pickNamed(names, "new the")).toHaveLength(2);
 		expect(pickNamed(names, "website renewal")).toEqual([]);
+	});
+
+	test("pickNamed: a possessive word fits the name without it", () => {
+		const names = ["Prepare 1:1 notes for Daniel", "Run the sprint retrospective"];
+		expect(pickNamed(names, "notes for Daniel's 1:1")).toEqual(["Prepare 1:1 notes for Daniel"]);
+		expect(pickNamed(names, "Daniel’s notes")).toEqual(["Prepare 1:1 notes for Daniel"]);
+		expect(pickNamed(names, "Dana's notes")).toEqual([]);
 	});
 });
 

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- An agent that names a task the way you said it gets it right more often, without looking it up first. "Daniel's 1:1 notes" finds "Prepare 1:1 notes for Daniel", several items go by their words in one change (as one item already did), and a plugin's map now tells agents that no read is needed to find an item. When the words fit no item, the refusal lists the items that come closest, so the agent can ask you which one you meant right away.
+- A new item's relation given among its labels by mistake (a parent task listed under Labels) is set as the relation it is, instead of the change being refused and sent again.
 
 ## 0.34.0 — 2026-12-13
 - A plugin with a window that floats over ToolBelt, such as the Assistant, can know which plugin and screen you have open under it, and hears when you switch. ToolBelt tells only plugins that ask for it in their manifest (`in-view`), and only which screen it is, never what the screen shows. With several screens open (the Mac's window, a paired phone) it is the one you used last. The Assistant needs an update to use it.

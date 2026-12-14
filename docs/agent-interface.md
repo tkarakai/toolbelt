@@ -276,6 +276,10 @@ For each screen the map gives:
   fields (the forms in its details) and the actions in a row's details;
 - page forms and the actions of cards and sections.
 
+The map starts with its rules (`mapRules`): a row goes by the person's own words for it or by
+its id, so no read is needed to find one; screens are read for what rows hold, never for what
+they offer; and, where the agent can act, how a change is passed and how tags are set.
+
 Field kinds are written as reads write them (`fieldSpec`): options by label, tags by key with
 their values, a tag with more than 12 values as "one of many: name it by its words". A kind that
 repeats is written once and referred to (`as "Labels" above`). Fields declared person only are
@@ -577,9 +581,13 @@ A change takes one call where it can (`act.ts`, `core.ts`), because each call co
 model seconds:
 
 - **A row by its title.** `row` (and each of `rows`) is an id, a number as the screen shows it
-  (`#12`) or words from the row's title. Words fitting several rows are refused with the
-  candidates and nothing is done. A row the acting copy's search or filters hide is found with
-  them cleared, and the acting copy then shows everything.
+  (`#12`) or words from the row's title, in any order and as people say them (`Daniel's notes`
+  fits "Prepare 1:1 notes for Daniel"). Words fitting several rows are refused with the
+  candidates and nothing is done. Words fitting no row are refused with the rows that have the
+  most of them, at most five (`budget task`: the rows that say "budget"), so the agent can pass
+  an id or ask the person without a read; such a row is never acted on by itself. A row the
+  acting copy's search or filters hide is found with them cleared, and the acting copy then
+  shows everything.
 - **A dialog in one call.** `run_action` with `values` on an action that opens a dialog (`New
   task…`, `Watch…`) opens it, fills its form and runs its one changing button, asking the person
   once. `values` on an action that opens no dialog is refused. A dialog with several changing
@@ -601,6 +609,10 @@ model seconds:
   value` text still replaces the field's tags. Values match by their closest name: the same, in any
   case, the one starting with or containing the words, else the one containing each word in any
   order (`DNS switch` for `#12 Switch DNS to the new host`); several fits are refused with them.
+- **A tag in the wrong tags field.** A tag given inside another tags field of the same form
+  (`{"Labels": {"Parent": "website launch"}}`, where Parent is a tag of Related) is set on the one
+  field that has it, beside whatever the call gives that field. A name no other field has, or
+  one the call sets in its own field too, is refused with the field's tags as before.
 - **Clearing.** A date given `null`, `""`, `none` or `null` as text is cleared as the person's clear
   button does it (an empty value); a duration or repeat rule that names its "none" takes the same
   words.
