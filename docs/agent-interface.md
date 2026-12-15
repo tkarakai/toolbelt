@@ -891,7 +891,8 @@ other agents' and the person's screens never show them.
   so the Mac sounds once. The chime is one setting for every device, `chime` in the agent settings
   (`{ enabled, sound }`, on with Glass by default; `setChime`), shown in Settings → Agent Access →
   Approvals. `src/ui/lib/chime.ts` synthesizes the sounds with Web Audio (no sound files): FM and
-  additive voices, each note a detuned pair whose brightness fades as it rings, a little stereo
+  additive voices, with filtered-noise breath and clicks, pitch glides, vibrato and tremolo where
+  a voice has them, each note a detuned pair whose brightness fades as it rings, a little stereo
   spread, a generated room and a gentle compressor. A view chimes once per approval id: a window
   opened for the approval may load after the message, so `ViewApprovalDialog` chimes by itself
   when both the page and the approval are under `OPENED_MS` (4 s) old. The Mac's web views may
@@ -1176,7 +1177,8 @@ Settings → Agent Access has three sub-tabs (`src/ui/Agents.tsx`), the chosen o
   and failures (counted by an audit query from midnight, up to 1,000), and the last activity.
   The sessions, requests and last-activity tiles open Activity. Under it, **Approvals**: the
   approval chime's switch and **Sound** (`CHIMES` in `src/ui/lib/chime.ts`: Glass, the default,
-  Bell, Ding-dong, Arpeggio, Marimba, Bloom and Ping), then the action sound's switch and
+  Bell, Ding-dong, Arpeggio, Marimba, Bloom, Ping, Kalimba, Whistle, Steel drum, Music box,
+  Droplets, Cuckoo, Harp and Vibes), then the action sound's switch and
   **Sound** (`ROBOTS` in `src/ui/lib/action-sound.ts`: Blip, the default, Beep-boop, Chirp,
   Bloop, Pixel, Servo and Trill) with a button that plays it three times quickly, as a run. Each
   sound plays when chosen or with its play button; all are saved by the app for every device

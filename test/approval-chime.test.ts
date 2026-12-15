@@ -52,6 +52,7 @@ describe("the sounds", () => {
 		createStereoPanner = node;
 		createDynamicsCompressor = node;
 		createConvolver = node;
+		createBufferSource = node;
 		createBuffer = (channels: number, length: number) => {
 			const data = Array.from({ length: channels }, () => new Float32Array(length));
 			return { getChannelData: (i: number) => data[i]! };

@@ -92,7 +92,7 @@ export type AgentSettings = {
 };
 
 /** The approval sounds, by id, the first the default (`CHIMES` in `src/ui/lib/chime.ts` plays them). */
-export const CHIME_SOUNDS = ["glass", "bell", "ding-dong", "arpeggio", "marimba", "bloom", "ping"] as const;
+export const CHIME_SOUNDS = ["glass", "bell", "ding-dong", "arpeggio", "marimba", "bloom", "ping", "kalimba", "whistle", "steel-drum", "music-box", "droplets", "cuckoo", "harp", "vibes"] as const;
 export type ChimeSound = (typeof CHIME_SOUNDS)[number];
 export type ApprovalChime = { enabled: boolean; sound: ChimeSound };
 export const CHIME_DEFAULTS: ApprovalChime = { enabled: true, sound: "glass" };
