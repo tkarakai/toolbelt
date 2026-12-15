@@ -89,6 +89,8 @@ export type AgentSettings = {
 	chime: ApprovalChime;
 	/** The sound every connected screen plays as an approved change runs (`src/ui/lib/action-sound.ts`). */
 	actionSound: ActionSound;
+	/** Notifications as an approval appears, for when no ToolBelt screen is in front of the person (`src/bun/approval-notify.ts`). */
+	notify: ApprovalNotify;
 };
 
 /** The approval sounds, by id, in the order Settings lists them (`CHIMES` in `src/ui/lib/chime.ts` plays them). */
@@ -101,7 +103,10 @@ export const ACTION_SOUNDS = ["blip", "beep-boop", "chirp", "bloop", "pixel", "s
 export type ActionSoundId = (typeof ACTION_SOUNDS)[number];
 export type ActionSound = { enabled: boolean; sound: ActionSoundId };
 export const ACTION_SOUND_DEFAULTS: ActionSound = { enabled: true, sound: "servo" };
-export const AGENT_DEFAULTS: AgentSettings = { enabled: false, access: {}, grants: [], writeGrants: [], chime: CHIME_DEFAULTS, actionSound: ACTION_SOUND_DEFAULTS };
+/** Where an approval also notifies: a macOS notification on the Mac, a push notification on paired devices that turned them on. */
+export type ApprovalNotify = { mac: boolean; devices: boolean };
+export const NOTIFY_DEFAULTS: ApprovalNotify = { mac: false, devices: false };
+export const AGENT_DEFAULTS: AgentSettings = { enabled: false, access: {}, grants: [], writeGrants: [], chime: CHIME_DEFAULTS, actionSound: ACTION_SOUND_DEFAULTS, notify: NOTIFY_DEFAULTS };
 
 /** Saved agent settings, each field checked; anything malformed takes its default. */
 export function agentSettings(saved: unknown): AgentSettings {
@@ -125,7 +130,9 @@ export function agentSettings(saved: unknown): AgentSettings {
 	const chime: ApprovalChime = { enabled: c.enabled !== false, sound: CHIME_SOUNDS.includes(c.sound as ChimeSound) ? (c.sound as ChimeSound) : CHIME_DEFAULTS.sound };
 	const a = s.actionSound && typeof s.actionSound === "object" ? (s.actionSound as Record<string, unknown>) : {};
 	const actionSound: ActionSound = { enabled: a.enabled !== false, sound: ACTION_SOUNDS.includes(a.sound as ActionSoundId) ? (a.sound as ActionSoundId) : ACTION_SOUND_DEFAULTS.sound };
-	return { enabled: s.enabled === true, access, grants, writeGrants, chime, actionSound };
+	const n = s.notify && typeof s.notify === "object" ? (s.notify as Record<string, unknown>) : {};
+	const notify: ApprovalNotify = { mac: n.mac === true, devices: n.devices === true };
+	return { enabled: s.enabled === true, access, grants, writeGrants, chime, actionSound, notify };
 }
 
 /** `interactive`: a person is talking to the agent. `autonomous`: nobody is assumed present. */
@@ -400,7 +407,15 @@ export type AgentsState = {
 	chime: ApprovalChime;
 	/** Whether, and with which sound, every connected screen sounds as an approved change runs. */
 	actionSound: ActionSound;
+	/**
+	 * Where approvals notify, with whether remote access is on (devices are notified only then) and
+	 * the paired devices that turned push notifications on, each with its last delivery error.
+	 */
+	notify: ApprovalNotify & { remote: boolean; subscribed: NotifyDevice[] };
 };
+
+/** A paired device that turned push notifications on. */
+export type NotifyDevice = { id: string; name: string; error: string | null };
 
 export type AgentsRequest =
 	| { operation: "read" }
@@ -410,6 +425,8 @@ export type AgentsRequest =
 	| { operation: "setChime"; enabled?: boolean; sound?: ChimeSound }
 	/** The sound of an agent's approved change running, for every device: on or off, and its sound. */
 	| { operation: "setActionSound"; enabled?: boolean; sound?: ActionSoundId }
+	/** Where approvals notify, for every device: on this Mac, on paired devices. */
+	| { operation: "setNotify"; mac?: boolean; devices?: boolean }
 	/**
 	 * The person's answer to a request. For a change, `scope` says how: `once` (default) or `grant`
 	 * (allow changes in that plugin for `duration`, offered only when the request is grantable).

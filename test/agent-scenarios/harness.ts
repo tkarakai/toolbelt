@@ -13,7 +13,7 @@ import { ViewStore } from "../../src/bun/views";
 import { PERSON } from "../../src/shared/protocol";
 import { cleanView } from "../../src/shared/views";
 import { createAgentInterface } from "../../src/bun/agent";
-import { ACTION_SOUND_DEFAULTS, CHIME_DEFAULTS, declaredAccess, type AgentSettings } from "../../src/shared/agents";
+import { ACTION_SOUND_DEFAULTS, NOTIFY_DEFAULTS, CHIME_DEFAULTS, declaredAccess, type AgentSettings } from "../../src/shared/agents";
 import { HOUR, NOW } from "../fixtures/agents/clock";
 import { adapter, uriOf, type ChannelAdapter, type Outcome } from "./adapters";
 import { needsResources, validateScenario, type Approve, type Channel, type Expect, type PersonAction, type Scenario, type Step } from "./format";
@@ -88,7 +88,7 @@ export async function createWorld(setup: Scenario["setup"] = {}, options: WorldO
 	host.subscribe({ plugins: () => {}, tree: (plugin, surface) => void trees.push({ plugin, surface, at: Date.now() }), toast: () => {}, settled: (e) => void settled.add(e.id) });
 	host.start();
 	await until(() => host.list().every((p) => p.state === "running"), 10_000, "fixture plugins to start");
-	let settings: AgentSettings = { enabled: setup.agents ?? true, access: { ...(setup.access ?? {}) }, grants: [], writeGrants: [], chime: CHIME_DEFAULTS, actionSound: ACTION_SOUND_DEFAULTS };
+	let settings: AgentSettings = { enabled: setup.agents ?? true, access: { ...(setup.access ?? {}) }, grants: [], writeGrants: [], chime: CHIME_DEFAULTS, actionSound: ACTION_SOUND_DEFAULTS, notify: NOTIFY_DEFAULTS };
 	const historyService = new HistoryService({ history, journal, packages: { registry: () => ({ plugins: {} }) } as unknown as PackageManager, cap: () => 1024 ** 3, setCap: () => {}, names: (p) => host.screenNames(p) });
 	const agents = createAgentInterface({
 		host,

@@ -26,7 +26,7 @@ JSON-lines and do not inject browser JavaScript, HTML or React components.
 | Main window, popover, manager and renderer | `src/ui/App.tsx`, `Popover.tsx`, `PluginManager.tsx`, `renderer/` |
 | Plugin development mode | `src/bun/development.ts`, `src/shared/development.ts`, `src/ui/Development.tsx` |
 | Agent interface (MCP server, `toolbelt` CLI, Settings → Agent Access) | `src/bun/agent/`, `src/shared/agents.ts`, `src/shared/agent-tools.ts`, `src/cli/`, `src/ui/Agents.tsx`, `src/ui/AgentActivity.tsx`; see [agent-interface.md](agent-interface.md) |
-| Remote access (phone/tablet over Tailscale) | `src/bun/remote-access.ts`, `remote-server.ts`, `peer-owner.ts`, `pairing.ts`, `tailscale.ts`, `src/shared/remote.ts`, `src/ui/RemoteAccess.tsx`, `remote-client.tsx`, `lib/connection.ts`; see [remote-access.md](remote-access.md) |
+| Remote access (phone/tablet over Tailscale) | `src/bun/remote-access.ts`, `remote-server.ts`, `peer-owner.ts`, `pairing.ts`, `tailscale.ts`, `web-push.ts`, `src/shared/remote.ts`, `src/ui/RemoteAccess.tsx`, `remote-client.tsx`, `lib/connection.ts`; see [remote-access.md](remote-access.md) |
 
 Processes, Upkeep and SDK Explorer own their implementation, dependencies, UI definitions,
 assets, data schemas and behavior tests in their respective repositories. The host has no
@@ -920,7 +920,9 @@ surfaces while the page is hidden; remote and touch devices get the main window 
 key hints until a physical keyboard is used. Narrow windows get a phone layout (bottom tab bar,
 details and dialogs as bottom sheets, stacked toolbars) and touch input gets gestures (long
 press, edge swipe, swipe to dismiss), all in the host renderer: see
-[remote-access.md](remote-access.md), "Renderer adaptation" and "Touch".
+[remote-access.md](remote-access.md), "Renderer adaptation" and "Touch". A paired device that
+turned push notifications on gets one as an agent asks for approval while it isn't showing
+ToolBelt (`src/bun/approval-notify.ts`, `web-push.ts`; remote-access.md, "Push notifications").
 
 ## Agent interface
 

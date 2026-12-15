@@ -35,6 +35,8 @@ export type PairedDevice = {
 	pairedAt: number;
 	/** When it last connected or disconnected. */
 	lastSeen: number;
+	/** Whether it turned on push notifications (docs/remote-access.md, "Push notifications"). */
+	push: boolean;
 	/** Its live connection while it has ToolBelt open, else null. */
 	live: RemoteConnection | null;
 };

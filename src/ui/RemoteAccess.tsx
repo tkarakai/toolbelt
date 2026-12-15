@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import qrcode from "qrcode-generator";
-import { AlertTriangle, Check, ChevronDown, ChevronLeft, CircleHelp, Copy, ExternalLink, KeyRound, Laptop, Loader2, MoreHorizontal, RefreshCw, Smartphone, Tablet, Trash2, Unplug } from "lucide-react";
+import { AlertTriangle, BellRing, Check, ChevronDown, ChevronLeft, CircleHelp, Copy, ExternalLink, KeyRound, Laptop, Loader2, MoreHorizontal, RefreshCw, Smartphone, Tablet, Trash2, Unplug } from "lucide-react";
 import { Switch } from "./components/ui/switch";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -239,6 +239,12 @@ function DeviceRow({ device, me, revoke }: { device: PairedDevice; me: boolean; 
 					<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 						<span className="min-w-0 text-sm font-medium break-words">{device.name}</span>
 						{me && <span className={cn("rounded-full px-2 py-0.5 text-xs", pillClass("default"))}>This device</span>}
+						{device.push && (
+							<span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title="Gets approval notifications">
+								<BellRing className="size-3" aria-hidden="true" />
+								Notifications
+							</span>
+						)}
 					</div>
 					{live ? (
 						<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -681,7 +687,7 @@ function BadgeGroup({ state }: { state: RemoteAccessState }) {
 		void run({ operation: "setBadgePlugins", plugins: [...next] });
 	};
 	return (
-		<SettingsGroup title="Home-screen badge" description="When ToolBelt is installed on a phone’s home screen, its icon shows the total of these plugins’ badges. It updates while the app is open; there are no notifications.">
+		<SettingsGroup title="Home-screen badge" description="When ToolBelt is installed on a phone’s home screen, its icon shows the total of these plugins’ badges. It updates while the app is open.">
 			{plugins.length ? (
 				<div className="grid gap-x-6 gap-y-2 p-5 sm:grid-cols-2">
 					{plugins.map((p) => (
@@ -695,7 +701,7 @@ function BadgeGroup({ state }: { state: RemoteAccessState }) {
 				<div className="px-5 py-4 text-sm text-muted-foreground">No plugins installed.</div>
 			)}
 			{badgeSupported() && permission !== "granted" && permission !== "unsupported" && (
-				<SettingsRow title="This device" description={permission === "denied" ? "Badges are blocked for ToolBelt in this device’s settings." : "iOS shows badges only for apps allowed to notify. ToolBelt never sends notifications."}>
+				<SettingsRow title="This device" description={permission === "denied" ? "Badges are blocked for ToolBelt in this device’s settings." : "iOS shows badges only for apps allowed to send notifications. Allowing that doesn’t turn notifications on."}>
 					{permission === "default" && (
 						<Button size="sm" variant="outline" onClick={() => void Notification.requestPermission().then(setPermission)}>
 							Allow badge on this device

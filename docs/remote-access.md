@@ -11,8 +11,9 @@ and every host action keeps its Mac meaning (clipboard, revealing files, opening
 file icons). The remote device is another screen, keyboard and pointer, with the limits of a
 small touch screen.
 
-Non-goals: a native iPhone app, running plugins on the phone, cloud relays, push
-notifications, mobile-specific plugin screens.
+Non-goals: a native iPhone app, running plugins on the phone, cloud relays, plugin-sent
+notifications, mobile-specific plugin screens. The one notification is ToolBelt's own, as an
+agent asks for approval (see Push notifications).
 
 | Area | Implementation |
 | --- | --- |
@@ -21,6 +22,8 @@ notifications, mobile-specific plugin screens.
 | HTTP/WebSocket server, request checks, outgoing queue | `src/bun/remote-server.ts` |
 | Which local user is behind a loopback connection | `src/bun/peer-owner.ts` |
 | Paired devices, pairing codes, the devices file | `src/bun/pairing.ts` |
+| Push: VAPID key, payload encryption, delivery | `src/bun/web-push.ts`, `src/bun/approval-notify.ts` |
+| This device's push subscription | `src/ui/lib/push.ts` |
 | Server lifecycle, owner, rule, reachability, devices | `src/bun/remote-access.ts` |
 | App wiring: remote views, allowed methods, navigation | `src/bun/index.ts` (remote access section) |
 | Browser connection: reconnects, heartbeat, visibility | `src/ui/lib/connection.ts`, `src/ui/lib/store.ts` |
@@ -122,9 +125,10 @@ Agents (turning agents on or off and each plugin's access) and the Remote Contro
 `popoverLayout` (the native popover's geometry) and `development`: plugin development mode
 approves execution of local archives and stays on the Mac. `setShortcut` and `pauseShortcut`
 also stay: the global shortcut is the Mac's, and a connection lost while recording would leave
-it paused, so the Keyboard tab hides the shortcut recorder remotely. Unknown methods fail closed. Of the
-web view messages, remote connections may send only `selectionChanged` and `quit`; window
-commands (close, zoom, show, hide) are the Mac's.
+it paused, so the Keyboard tab hides the shortcut recorder remotely. `push` works only for a
+paired device's connection. Unknown methods fail closed. Of the web view messages, remote
+connections may send `selectionChanged`, `quit`, `inView`, `viewHidden` and the voice messages;
+window commands (close, zoom, show, hide) are the Mac's.
 
 ## Pairing
 
@@ -165,7 +169,7 @@ replacement.
   Requests made meanwhile wait, and the page carries on once paired.
 - **Tokens.** A paired device gets a random 256-bit token, kept in its local storage (in memory
   only if storage is refused, so it lasts until the page closes). ToolBelt stores only SHA-256
-  hashes, with the name, pairing time and last use, in `remote-devices.json` beside
+  hashes, with the name, pairing time, last use and push subscription, in `remote-devices.json` beside
   `settings.json`, written atomically with mode 0600. An unreadable file counts as no devices:
   everything pairs again rather than anything getting in.
 - **Names.** The device's Tailscale name plus how ToolBelt runs there, e.g.
@@ -450,7 +454,7 @@ columns hide first), concise toolbar `summary` text, and a row `pane` or `detail
 needs room. Text that names keys ("Press ↵ …") reads oddly on a phone; describe the action
 instead.
 
-## Web app: manifest and service worker, no push
+## Web app: manifest and service worker
 
 **Manifest.** `manifest.webmanifest` (standalone display; 192 and 512 px icons, the 512 also
 maskable) and the iOS meta tags in `index.html` (a 180 px `apple-touch-icon`) make ToolBelt
@@ -493,24 +497,59 @@ permission when the Mac has chosen badge plugins (iOS only asks from an installe
   explains the Mac can't be reached) or, with nothing cached, a static "Can't reach your Mac"
   page. Gateway errors count as unreachable: Serve answers 502/504 while nothing listens
   behind it, and ToolBelt 503 while it can't read the owner;
-- `/rpc` and `/.well-known/` are never intercepted.
+- `/rpc` and `/.well-known/` are never intercepted;
+- a push shows its notification, and tapping one focuses an open ToolBelt or opens it.
 
 **Version safety.** The build ID is the main script's hashed file name. After each connection
 the client asks the server for its build (`buildId`); on a mismatch it updates the service
 worker and reloads once per build. The server sends `index.html`, `sw.js` and the manifest with
 `no-cache` and `/assets/` as immutable.
 
-**Push notifications: no.** ToolBelt has no notifications (plugins send badges and in-window
-toasts, mostly replies to the person's own actions). Push would need a protocol message for
-plugins to mark interruptions, contradicting plugins not needing to care, and would be the only
-traffic leaving the tailnet (through Apple's push service).
+## Push notifications
+
+The one notification ToolBelt sends a device is its own: an agent asks for approval
+([agent-interface.md](agent-interface.md), "Notifications"). Plugins can't send any (they send badges
+and in-window toasts, mostly replies to the person's own actions), so the protocol has no
+interruption message. iOS freezes a Home Screen app soon after it leaves the screen, which ends its
+connection, so the chime reaches only a device showing ToolBelt; a push reaches the others.
+
+- **Off by default, twice.** Settings → Agent Access → Notifications → **On your devices** is one
+  switch for every device (`notify.devices`); each device also turns push on for itself with
+  **Turn on for this device**, which asks for the browser's permission (in a tap: browsers ask only
+  then) and makes a push subscription. iOS and iPadOS offer push only to the Home Screen app (16.4
+  or later), not Safari's tabs, so the card says to open it from there.
+- **Subscription.** The device asks the Mac for its VAPID public key (`push` `key`), subscribes
+  its service worker with it (`userVisibleOnly`), and sends the subscription (`subscribe`). The Mac
+  keeps it with the device in `remote-devices.json` (one device per subscription endpoint), so
+  removing a device stops its notifications, and accepts only an `https` endpoint of Apple's,
+  Google's, Mozilla's or Microsoft's push service with well-formed keys, so a device can't make the
+  Mac post elsewhere. Every connection sends the subscription again: a renewed one, or one made with
+  a key the Mac no longer has, catches up (the device subscribes again). **Turn off for this device**
+  forgets it on the Mac (`unsubscribe`) and unsubscribes.
+- **Sending.** Each new approval goes to every subscribed device that isn't showing ToolBelt
+  (`viewHidden`: the page tells the Mac when it hides or shows, and a closed page has no
+  connection), while remote access is on. The payload (`{ title, body, tag, url }`, the approval's
+  id as the tag) is encrypted for the device (RFC 8291 `aes128gcm`), signed with the Mac's VAPID
+  key (RFC 8292, ES256, a `mailto:` subject at a reserved domain, so the push service learns nothing
+  about the owner), with `Urgency: high` and a time to live of the agent's remaining wait. A 404 or
+  410 means the subscription ended: the Mac forgets it. Other failures show under the device in
+  Settings until a delivery works.
+- **The VAPID key** is made once, in `remote-push.json` beside `settings.json` (mode 0600).
+- **What leaves the tailnet.** Push is the only traffic that does: the Mac posts the encrypted
+  payload to the browser's push service (Apple's for an iPhone), which can't read it, and the
+  device fetches it from there. No ToolBelt server is involved. The service still learns that a notification
+  went to that device, and when; the card in Settings says so beside its switch.
+- **On the device.** `sw.js` shows every push as a notification (browsers end subscriptions that
+  get pushes without one); tapping it focuses ToolBelt or opens it, where the approval waits. When
+  the app gets the agents state, it closes notifications of approvals already answered or ended.
+  iOS plays its own notification sound; web pages can't choose another.
 
 **Home-screen badge.** `BadgeSync` sets the icon's badge with the Badging API from the chosen
 plugins: the sum of their numeric badges (digit strings count), a plain dot when they only have
 text badges, nothing otherwise (`badgeTotal`). The choice lives in the host's `settings.json`
 (`remote.badgePlugins`) and arrives with `settings`, so every device shows the same total.
-Accepted limits: without push the badge only updates while the app runs; on iOS it needs
-notification permission, which the tab asks for on that device, although nothing is ever sent.
+Accepted limits: the badge only updates while the app runs; on iOS it needs notification
+permission, which the tab asks for on that device; that permission alone sends nothing.
 
 ## Bandwidth
 

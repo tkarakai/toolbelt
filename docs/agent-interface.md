@@ -898,6 +898,18 @@ other agents' and the person's screens never show them.
   when both the page and the approval are under `OPENED_MS` (4 s) old. The Mac's web views may
   start sound at once; a browser on a paired device only after the person has pressed or typed in
   the page, and a chime that would sound only after that touch is dropped rather than played late.
+  **Notifications:** for when no ToolBelt screen is in front of the person, every new approval
+  (each id once, not only the front one) can also notify (`ApprovalNotifier` in
+  `src/bun/approval-notify.ts`). It is one setting for every device, `notify` in the agent settings
+  (`{ mac, devices }`, both off by default; `setNotify`). `mac` shows a macOS notification through
+  Electrobun's `Utils.showNotification` (Apple's notification center): "<agent> asks to change
+  <plugin>" with the steps' labels, or "<agent> wants to change your view" with what it would show; it is silent while the
+  chime is on, since the Mac chimes too, and macOS keeps it from the app in front. `devices` sends a
+  Web Push notification with the same words to each paired device that turned them on and isn't
+  showing ToolBelt (its page hidden or closed), while remote access is on: see
+  [remote-access.md](remote-access.md#push-notifications). Its time to live is the time the agent
+  still waits. `AgentsState.notify` adds whether remote access is on and the devices that turned
+  push on, each with its last delivery error.
   **The action sound:** as an agent's change that needed approval is sent to its plugin, asked
   once or covered by a grant (a batch's steps each on their own, a fill once however many fields
   it sets; never a change needing no approval), the core calls `acted` and the app sends `acted
@@ -1184,7 +1196,15 @@ Settings → Agent Access has three sub-tabs (`src/ui/Agents.tsx`), the chosen o
   Ping); **A change runs** lists `ROBOTS` (`src/ui/lib/action-sound.ts`: Blip, Beep-boop, Chirp,
   Bloop, Pixel, Servo, the default, and Trill) and adds a button that plays it three times
   quickly, as a run. A sound plays when chosen; both are saved by the app for every device
-  (`setChime`, `setActionSound`). Then **Plugin access**:
+  (`setChime`, `setActionSound`). Then **Notifications**, two cards in the same layout
+  (`NoticeCard`), each with its switch (`setNotify`) and what it means for privacy: **On this
+  Mac**, with where macOS allows ToolBelt's notifications and that it stays on the Mac (no
+  server); **On your devices**, with a warning that it goes over the internet through the
+  device's push service, which can't read it but sees when one is sent, and that its text can
+  show on the lock screen, listing the devices that turned push on with any
+  delivery error, a warning while remote access is off, and on a paired device **Turn on for this
+  device** / **Turn off for this device**, or why it can't (iOS Safari: only the Home Screen app;
+  blocked in the device's settings; no push in this browser). Then **Plugin access**:
   what each plugin declares and the person's choice ("Read and act" offered only for plugins that
   declare `act`), then **Changing your view**: the agents allowed to change the person's view,
   until when, each with Revoke, then **Making changes**: write grants by agent and plugin, until

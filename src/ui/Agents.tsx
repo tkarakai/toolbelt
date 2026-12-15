@@ -2,7 +2,7 @@
 // and per-plugin access), Connect (the setup commands) and Activity (active sessions and the log).
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Activity, Bot, Check, ChevronRight, Bell, Copy, FastForward, Play, Plug, Zap, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Activity, Bot, Check, ChevronRight, Bell, Copy, FastForward, Laptop, Lock, Play, Plug, Smartphone, Zap, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Switch } from "./components/ui/switch";
 import { Button } from "./components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
@@ -11,7 +11,9 @@ import { SettingsGroup } from "./components/settings-layout";
 import { PluginTile } from "./lib/plugin-icon";
 import { cn } from "./lib/utils";
 import { pillClass, textClass } from "./renderer/colors";
-import { agentAudit, agentsRequest, useAgents } from "./lib/store";
+import { agentAudit, agentsRequest, thisDevice, useAgents } from "./lib/store";
+import { disablePush, enablePush, pushSupport } from "./lib/push";
+import { remoteClient } from "./lib/device";
 import { usePersisted } from "./lib/uistate";
 import { CHIMES, playChime } from "./lib/chime";
 import { playAction, ROBOTS } from "./lib/action-sound";
@@ -68,6 +70,7 @@ export function AgentsSettings() {
 			<TabsContent value="access" className="space-y-8">
 				<StatusGroup state={state} go={remember} />
 				<SoundsGroup chime={state.chime} action={state.actionSound} />
+				<NotificationsGroup notify={state.notify} />
 				<PluginAccessGroup plugins={state.plugins} />
 				<ViewGrantsGroup state={state} />
 				<WriteGrantsGroup state={state} />
@@ -439,6 +442,96 @@ function SoundsGroup({ chime, action }: { chime: ApprovalChime; action: ActionSo
 						burst={(id) => [0, 1, 2].forEach((i) => setTimeout(() => playAction(id), i * 40))}
 						onChoose={(id) => void run({ operation: "setActionSound", sound: id as ActionSoundId })}
 					/>
+				</div>
+			</div>
+		</SettingsGroup>
+	);
+}
+
+/** A place an approval notifies, as a card like the sounds': what it is and its switch, then what to know. */
+function NoticeCard({ icon: Icon, title, hint, enabled, onEnabled, children }: { icon: typeof Bell; title: string; hint: string; enabled: boolean; onEnabled: (on: boolean) => void; children: React.ReactNode }) {
+	return (
+		<div className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 shadow-sm">
+			<div className="flex items-start gap-3">
+				<div className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-muted/40">
+					<Icon className="size-4" aria-hidden />
+				</div>
+				<div className="min-w-0 flex-1">
+					<h3 className="truncate text-sm font-medium">{title}</h3>
+					<p className="truncate text-xs text-muted-foreground">{hint}</p>
+				</div>
+				<Switch checked={enabled} onCheckedChange={onEnabled} aria-label={`Notify ${title.toLowerCase()}`} />
+			</div>
+			<div className="space-y-2 text-xs text-muted-foreground">{children}</div>
+		</div>
+	);
+}
+
+/** This paired device's own push notifications: on or off here, or why it can't have them. */
+function ThisDevicePush({ on }: { on: boolean }) {
+	const [busy, setBusy] = useState(false);
+	const support = pushSupport();
+	const toggle = () => {
+		setBusy(true);
+		void (on ? disablePush() : enablePush())
+			.catch((error) => toast.error(error instanceof Error ? error.message : String(error)))
+			.finally(() => setBusy(false));
+	};
+	if (on || support === "ready")
+		return (
+			<Button size="sm" variant="outline" disabled={busy} onClick={toggle}>
+				{on ? "Turn off for this device" : "Turn on for this device"}
+			</Button>
+		);
+	return (
+		<p className="text-foreground">
+			{support === "install"
+				? "To turn this on, open ToolBelt from the Home Screen. iOS doesn’t send them to Safari."
+				: support === "denied"
+					? "Notifications are blocked in this device’s settings."
+					: "This browser can’t get push notifications."}
+		</p>
+	);
+}
+
+/** Notifications as an agent asks (src/bun/approval-notify.ts): off until the person turns them on. */
+function NotificationsGroup({ notify }: { notify: AgentsState["notify"] }) {
+	const mine = thisDevice()?.id;
+	return (
+		<SettingsGroup title="Notifications" description="Alert you when an agent needs your approval." separated>
+			<div className="@container">
+				<div className="grid gap-3 @lg:grid-cols-2">
+					<NoticeCard icon={Laptop} title="On this Mac" hint="A macOS notification" enabled={notify.mac} onEnabled={(mac) => void run({ operation: "setNotify", mac })}>
+						<p>Not shown while ToolBelt is in front. None showing up? Allow ToolBelt in System Settings → Notifications.</p>
+						<p className="flex gap-1.5">
+							<Lock className="mt-px size-3.5 shrink-0" aria-hidden />
+							<span>Stays on this Mac.</span>
+						</p>
+					</NoticeCard>
+					<NoticeCard icon={Smartphone} title="On your devices" hint="A push notification" enabled={notify.devices} onEnabled={(devices) => void run({ operation: "setNotify", devices })}>
+						{notify.subscribed.length ? (
+							<ul className="space-y-1">
+								{notify.subscribed.map((d) => (
+									<li key={d.id} className="min-w-0">
+										<span className="text-foreground">{d.name}</span>
+										{d.id === mine && " (this device)"}
+										{d.error && <span className={cn("block", textClass("danger"))}>{d.error}</span>}
+									</li>
+								))}
+							</ul>
+						) : (
+							<p>No device yet. Open this page on each phone or tablet and tap Turn on for this device.</p>
+						)}
+						{!notify.remote && <p className={textClass("warning")}>Remote access is off, so nothing is sent.</p>}
+						<p>A device with ToolBelt open chimes instead.</p>
+						<div className={cn("flex gap-1.5 rounded-lg border px-2.5 py-2", pillClass("warning"))}>
+							<ShieldAlert className="mt-px size-3.5 shrink-0" aria-hidden />
+							<span>
+								Sent over the internet through Apple or Google. They can’t read it (it’s encrypted), but they see that one was sent. It can show on the lock screen.
+							</span>
+						</div>
+						{remoteClient && <ThisDevicePush on={!!mine && notify.subscribed.some((d) => d.id === mine)} />}
+					</NoticeCard>
 				</div>
 			</div>
 		</SettingsGroup>
