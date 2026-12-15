@@ -17,7 +17,7 @@ import { agentsRequest, approvalDetails } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { allowAnswer, approvalChoices, changeSentence, defaultChoice, denyAnswer, type ApprovalChoice } from "@/lib/approval-choice";
 import { dotClass, pillClass } from "./renderer/colors";
-import { Markdown, ReadOnlyDetails } from "./renderer/Render";
+import { Markdown, ReadOnlyDetails, TagPill } from "./renderer/Render";
 import { MarkNote } from "./renderer/read-only";
 import type { ApprovalDetails, ChangePreview, ChangeRequest, ChangeStep, ChangeTarget, PlacedMark, TargetSuffix, ViewApproval } from "../shared/agents";
 import type { PreviewSummary, SummaryChange, SummaryChip, SummaryRow, SummarySubject } from "../shared/protocol";
@@ -76,26 +76,24 @@ const toneOf = (step: ChangeStep): Tone => summaryOf(step)?.tone ?? (step.effect
 const count = (n: number, noun?: string) => `${n} ${n === 1 ? "item" : (noun ?? "items")}`;
 
 /** An item's own number ("#12"), in a quiet mono chip; `small` in rows and card headers. */
-const Ref = ({ children, small, fresh, suffix, className }: { children?: ReactNode; small?: boolean; fresh?: boolean; /** Which of a series it is ("Dec 2026"), after the number. */ suffix?: TargetSuffix; className?: string }) => (
+const Ref = ({ children, small, fresh, className }: { children?: ReactNode; small?: boolean; fresh?: boolean; className?: string }) => (
 	<span
 		className={cn(
-			"shrink-0 rounded-md border font-mono leading-none font-medium tracking-normal whitespace-nowrap text-muted-foreground",
-			suffix ? "inline-flex items-center" : "inline-block",
+			"inline-block shrink-0 rounded-md border font-mono leading-none font-medium tracking-normal whitespace-nowrap text-muted-foreground",
 			small ? "bg-card px-[5px] py-[3px] text-xs" : "px-1.5 py-1 text-[0.8125rem]",
 			fresh && "border-transparent bg-emerald-500/14 font-sans font-semibold text-emerald-700 dark:bg-emerald-400/14 dark:text-emerald-300",
 			className,
 		)}
-		title={suffix?.tooltip}
 	>
 		{children}
-		{suffix && (
-			<span className={cn("inline-flex items-center gap-[3px] font-sans", children ? (small ? "ml-1 border-l pl-1" : "ml-1.5 border-l pl-1.5") : undefined)}>
-				{suffix.icon && <Icon name={suffix.icon} aria-hidden className={small ? "size-3" : "size-3.5"} />}
-				{suffix.text}
-			</span>
-		)}
 	</span>
 );
+
+/**
+ * Which of a series an item is ("Dec 2026"), after its name, as its table row shows it: the number
+ * before the name, this after it.
+ */
+const Series = ({ suffix, className }: { suffix?: TargetSuffix; className?: string }) => (suffix ? <TagPill tag={suffix} plain className={className} /> : null);
 
 /**
  * Which of a series an item is, as its row shows it after its title: its target's, found by its
@@ -201,19 +199,21 @@ export function Changes({ changes, label = "What changes", ruled = true }: { cha
 	);
 }
 
-/** Several items: one row each, its number (and which of a series it is) then its name in bold. */
+/** Several items: one row each, its number, its name in bold, then which of a series it is. */
 const SubjectRows = ({ step, subjects, fresh }: { step: ChangeStep; subjects: { title: string; ref?: string; new?: boolean; suffix?: TargetSuffix }[]; fresh?: boolean }) => (
 	<ul aria-label="Items" className="mt-3 grid gap-1.5">
 		{subjects.map((s, i) => (
 			<li key={i} className="flex min-w-0 items-center gap-2 rounded-[10px] bg-muted px-2.5 py-2 text-sm">
-				{(s.ref || suffixOf(step, s)) && (
-					<Ref small fresh={fresh || s.new} suffix={suffixOf(step, s)}>
+				{s.ref && (
+					<Ref small fresh={fresh || s.new}>
 						{s.ref}
 					</Ref>
 				)}
-				<span className="min-w-0 flex-1 truncate font-semibold" title={s.title}>
+				<span className="min-w-0 truncate font-semibold" title={s.title}>
 					{s.title}
 				</span>
+				<Series suffix={suffixOf(step, s)} />
+				<span aria-hidden className="flex-1" />
 			</li>
 		))}
 	</ul>
@@ -256,12 +256,13 @@ export function StepHead({ step, pluginName, small }: { step: ChangeStep; plugin
 				<Verb step={step} label={summary.verb} />
 				{(many || one) && (
 					<Title small={small}>
-						{!many && one && (one.ref || suffixOf(step, one)) && (
-							<Ref fresh={one.new} suffix={suffixOf(step, one)} className="mr-2 align-[4px]">
+						{!many && one?.ref && (
+							<Ref fresh={one.new} className="mr-2 align-[4px]">
 								{one.ref}
 							</Ref>
 						)}
 						{many ? count(summary.subjects.length, summary.noun) : one!.title}
+						{!many && one && <Series suffix={suffixOf(step, one)} className="ml-2 align-[5px] tracking-normal" />}
 					</Title>
 				)}
 			</div>
@@ -273,12 +274,13 @@ export function StepHead({ step, pluginName, small }: { step: ChangeStep; plugin
 		<div className="min-w-0">
 			<Verb step={step} label={verbOf(step)} />
 			<Title small={small}>
-				{row && (row.ref || row.suffix) && (
-					<Ref suffix={row.suffix} className="mr-2 align-[4px]">
+				{row?.ref && (
+					<Ref className="mr-2 align-[4px]">
 						{row.ref}
 					</Ref>
 				)}
 				{name ?? (step.rowCount > 1 ? count(step.rowCount) : pluginName)}
+				{row && <Series suffix={row.suffix} className="ml-2 align-[5px] tracking-normal" />}
 			</Title>
 		</div>
 	);
@@ -462,12 +464,15 @@ function SubjectCard({ subject, suffix, children }: { subject: SummarySubject; /
 	return (
 		<section className="overflow-hidden rounded-xl border bg-card">
 			<header className="flex items-start gap-2.5 border-b bg-muted py-[9px] pr-2.5 pl-3">
-				{(subject.ref || suffix) && (
-					<Ref small suffix={suffix} className="mt-px">
+				{subject.ref && (
+					<Ref small className="mt-px">
 						{subject.ref}
 					</Ref>
 				)}
-				<h5 className="min-w-0 flex-1 text-[0.90625rem] leading-[1.3] font-semibold tracking-[-0.005em] text-pretty text-foreground">{subject.title}</h5>
+				<h5 className="min-w-0 flex-1 text-[0.90625rem] leading-[1.3] font-semibold tracking-[-0.005em] text-pretty text-foreground">
+					{subject.title}
+					<Series suffix={suffix} className="ml-1.5 align-[2px] tracking-normal" />
+				</h5>
 			</header>
 			{children}
 		</section>
@@ -567,14 +572,15 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 	const shown = step.targets.slice(0, 50);
 	// A row's own number: the one its row shows, else the plugin's summary's for the same item.
 	const refOf = (t: { title: string; ref?: string }) => t.ref ?? subjects.find((x) => !x.new && x.title === t.title)?.ref;
-	// Its number's pill, with which of a series it is.
-	const refPill = (t: ChangeTarget, className?: string) => (refOf(t) || t.suffix ? <Ref small suffix={t.suffix} className={className}>{refOf(t)}</Ref> : null);
+	// Its number's pill.
+	const refPill = (t: ChangeTarget, className?: string) => (refOf(t) ? <Ref small className={className}>{refOf(t)}</Ref> : null);
 	const on =
 		step.rowCount === 1 && shown[0] ? (
 			<>
 				{" "}
 				on {refPill(shown[0], "mr-1 align-[1px]")}
 				<B>{shown[0].title}</B>
+				<Series suffix={shown[0].suffix} className="ml-1 align-[1px]" />
 			</>
 		) : step.rowCount > 1 ? (
 			<>
@@ -623,9 +629,11 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 					{shown.map((t) => (
 						<li key={t.id} className="flex min-h-10 min-w-0 items-center gap-2 border-t py-1 pr-1.5 pl-3 first:border-t-0">
 							{refPill(t)}
-							<span className="min-w-0 flex-1 truncate" title={t.title}>
+							<span className="min-w-0 truncate" title={t.title}>
 								{t.title}
 							</span>
+							<Series suffix={t.suffix} />
+							<span aria-hidden className="flex-1" />
 							{t.marks ? <span className={cn("shrink-0 rounded-full px-1.5 text-[0.6875rem] leading-4 font-medium", pillClass("warning"))}>{t.marks === 1 ? "1 change" : `${t.marks} changes`}</span> : null}
 							{t.details && onLook && (
 								<Button size="xs" variant="ghost" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={`Look at ${t.title} as ${client} sees it`} onClick={() => onLook(t.id)}>
