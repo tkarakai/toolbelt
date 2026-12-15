@@ -147,7 +147,7 @@ function Strong({ text, strong }: { text: string; strong?: string }) {
  * A small colored pill; its tooltip shows instantly. `plain`: a `suffix` after a title, an outline
  * on whatever is behind it (a hairline border, no fill) unless it has a color.
  */
-function TagPill({ tag, plain, className }: { tag: Tag; plain?: boolean; className?: string }) {
+export function TagPill({ tag, plain, className }: { tag: Tag; plain?: boolean; className?: string }) {
 	const shaded = shadeStyle(tag.color, tag.shade);
 	const pill = (
 		<span

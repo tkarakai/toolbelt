@@ -949,7 +949,7 @@ other agents' and the person's screens never show them.
     `targets` as `{ id, title, ref?, suffix?, details }` (every row, at most `BULK_ROWS`; `title`
     is the title cell's own text, `ref` its `prefix`, the row's number, drawn on a pill before the
     title, and `suffix` its `suffix` (`{ text, icon?, tooltip? }`: which of a series the row is,
-    "Dec 2026"), drawn on that pill after the number wherever the dialog shows it, the plugin's
+    "Dec 2026"), drawn after the title as the row's own pill wherever the dialog shows it, the plugin's
     summary subjects matched to targets by number, else by title) and `dialogDetails`;
     it carries no subtrees.
   - **Fetched on demand.** `{ operation: "approvalDetails", id, target?, step? }` returns a
