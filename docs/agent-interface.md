@@ -1197,8 +1197,11 @@ Settings → Agent Access has three sub-tabs (`src/ui/Agents.tsx`), the chosen o
   Bloop, Pixel, Servo, the default, and Trill) and adds a button that plays it three times
   quickly, as a run. A sound plays when chosen; both are saved by the app for every device
   (`setChime`, `setActionSound`). Then **Notifications**, two cards in the same layout
-  (`NoticeCard`), each with its switch (`setNotify`): **On this Mac**, with where macOS allows
-  ToolBelt's notifications; **On your devices**, listing the devices that turned push on with any
+  (`NoticeCard`), each with its switch (`setNotify`) and what it means for privacy: **On this
+  Mac**, with where macOS allows ToolBelt's notifications and that it stays on the Mac (no
+  server); **On your devices**, with a warning that it goes over the internet through the
+  device's push service, which can't read it but sees when one is sent, and that its text can
+  show on the lock screen, listing the devices that turned push on with any
   delivery error, a warning while remote access is off, and on a paired device **Turn on for this
   device** / **Turn off on this device**, or why it can't (iOS Safari: only the Home Screen app;
   blocked in the device's settings; no push in this browser). Then **Plugin access**:

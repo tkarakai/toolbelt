@@ -537,7 +537,8 @@ connection, so the chime reaches only a device showing ToolBelt; a push reaches 
 - **The VAPID key** is made once, in `remote-push.json` beside `settings.json` (mode 0600).
 - **What leaves the tailnet.** Push is the only traffic that does: the Mac posts the encrypted
   payload to the browser's push service (Apple's for an iPhone), which can't read it, and the
-  device fetches it from there. No ToolBelt server is involved.
+  device fetches it from there. No ToolBelt server is involved. The service still learns that a notification
+  went to that device, and when; the card in Settings says so beside its switch.
 - **On the device.** `sw.js` shows every push as a notification (browsers end subscriptions that
   get pushes without one); tapping it focuses ToolBelt or opens it, where the approval waits. When
   the app gets the agents state, it closes notifications of approvals already answered or ended.

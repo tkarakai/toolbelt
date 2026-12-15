@@ -2,7 +2,7 @@
 // and per-plugin access), Connect (the setup commands) and Activity (active sessions and the log).
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Activity, Bot, Check, ChevronRight, Bell, Copy, FastForward, Laptop, Play, Plug, Smartphone, Zap, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Activity, Bot, Check, ChevronRight, Bell, Copy, FastForward, Laptop, Lock, Play, Plug, Smartphone, Zap, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Switch } from "./components/ui/switch";
 import { Button } from "./components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
@@ -503,6 +503,10 @@ function NotificationsGroup({ notify }: { notify: AgentsState["notify"] }) {
 				<div className="grid gap-3 @lg:grid-cols-2">
 					<NoticeCard icon={Laptop} title="On this Mac" hint="A macOS notification as an agent asks" enabled={notify.mac} onEnabled={(mac) => void run({ operation: "setNotify", mac })}>
 						<p>macOS doesn’t show it while ToolBelt is the app in front. If none appear, allow ToolBelt in System Settings → Notifications.</p>
+						<p className="flex gap-1.5">
+							<Lock className="mt-px size-3.5 shrink-0" aria-hidden />
+							<span>Stays on this Mac: macOS shows it without any server.</span>
+						</p>
 					</NoticeCard>
 					<NoticeCard icon={Smartphone} title="On your devices" hint="A push notification as an agent asks" enabled={notify.devices} onEnabled={(devices) => void run({ operation: "setNotify", devices })}>
 						{notify.subscribed.length ? (
@@ -520,6 +524,12 @@ function NotificationsGroup({ notify }: { notify: AgentsState["notify"] }) {
 						)}
 						{!notify.remote && <p className={textClass("warning")}>Remote access is off, so devices get none.</p>}
 						<p>A device that has ToolBelt open chimes instead.</p>
+						<div className={cn("flex gap-1.5 rounded-lg border px-2.5 py-2", pillClass("warning"))}>
+							<ShieldAlert className="mt-px size-3.5 shrink-0" aria-hidden />
+							<span>
+								Goes over the internet, through the device’s push service: Apple’s for an iPhone or iPad, Google’s for Chrome. Each notification is encrypted on this Mac, so they can’t read it, but they see when one is sent to the device. What it says can show on the device’s lock screen.
+							</span>
+						</div>
 						{remoteClient && <ThisDevicePush on={!!mine && notify.subscribed.some((d) => d.id === mine)} />}
 					</NoticeCard>
 				</div>
