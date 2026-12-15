@@ -137,6 +137,7 @@ export type {
   Facts,
   FactValue,
   FactDeclaration,
+  Rule,
   When,
   Choice,
   ChoiceSource,
@@ -148,7 +149,7 @@ export type {
   VocabularyEntry,
   Vocabularies,
 } from "../shared/protocol";
-export { declarePlugin, type ActionDefinition, type DeclaredPlugin, type DialogDefinition, type DialogOptions, type FactDefinition, type FieldDefinition, type FormDefinition, type FormOptions, type PluginDeclaration, type SurfaceDefinition, type TableDefinition, type VocabularyDefinition, type WhenDefinition } from "./declare";
+export { declarePlugin, type ActionDefinition, type DeclaredPlugin, type DialogDefinition, type DialogOptions, type FactDefinition, type FieldDefinition, type FormDefinition, type FormOptions, type PluginDeclaration, type RuleDefinition, type SurfaceDefinition, type TableDefinition, type VocabularyDefinition, type WhenDefinition } from "./declare";
 export { declarationProblem, fillTemplate, fitsTemplate, isDeclared, passes, renderProblem } from "../shared/declared";
 export { DECLARED_LIMITS, FIELD_TYPES, HUES, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS } from "../shared/protocol";
 

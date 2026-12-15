@@ -291,7 +291,9 @@ After the title line with the plugin's `purpose`, each screen has a section with
   and its row actions the same way. An action without `Rows:` is on every row; `Rows: state To do
   or Working on; not archived` names the facts of the rows that offer it, in the plugin's labels,
   valued facts first (`ruleText`). A rule that takes all but one or two of a fact's values names
-  those: `any state but Settled`. Alternates follow their action (`Or one of: Tomorrow, Next week
+  those: `any state but Settled`. A list of rules, of which a row passes any one, reads `Rows:
+  either (state Inbox) or (state Scheduled or Settled; not accepted)`: each rule in brackets as it
+  reads alone; a list of one, or of rules that read the same, reads as one rule. Alternates follow their action (`Or one of: Tomorrow, Next week
   (those that apply now)`). Then bulk actions, a row's fields (the forms of its drawer, a field's
   rule as `only when …`) and the actions in a row's details, each with its rule (`Clear notes
   [clear-notes] (rows: has notes)`);
@@ -328,7 +330,9 @@ shows only once another is set (`only when Repeats is on`), and submits with the
 any confirmed action. An action refused for a row, in its row menu or its drawer, says the rule
 and the facts of the row that the rule reads (`"Clear notes" isn't offered for row "c1". Clear
 notes [clear-notes] is for rows where noted is true; this row has noted: false.`, `ruleRefusal`
-in `act.ts`), and one row's read gives its facts.
+in `act.ts`), and one row's read gives its facts. A list of rules is quoted whole, with the row's
+value of every fact any of them names (`Start is for rows where either (state is "open") or (state
+is "done", recurring is true); this row has state: "done", recurring: false.`).
 
 ### A generated map
 

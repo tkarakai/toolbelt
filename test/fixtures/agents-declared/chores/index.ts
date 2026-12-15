@@ -1,6 +1,7 @@
 // Agent scenario fixture in declared mode (`declarePlugin`): a chore list whose map for agents
 // comes from its declaration alone, and whose screens are drawn from it. It has what the format
-// must hold: row actions by facts (a state and a computed true/false fact), a label with a live
+// must hold: row actions by facts (a state and a computed true/false fact), one of them by a list
+// of rules (Start: open, or done and recurring), a label with a live
 // value ("Clear {count} done") on a toolbar action the page's facts gate, alternates on one button
 // (Postpone… or a day, a week), a row-action dialog and a toolbar dialog whose field comes and
 // goes with a dialog fact, a field kept for the person, an action kept from agents, a fixed filter
@@ -63,7 +64,8 @@ export const ui = declarePlugin({
 	actions: {
 		"new-chore": { effect: "view", label: "New chore", on: "toolbar:list", opens: "new-chore", primary: true, describe: "Adds a chore. It opens the New chore dialog, whose Add saves it." },
 		"clear-done": { effect: "destructive", label: "Clear {count} done", on: "toolbar:list", when: { anyDone: true }, confirm: "Remove every done chore?" },
-		start: { effect: "write", label: "Start", on: "rows:chores", when: { state: "open" }, inline: true },
+		// A list of rules: an open chore, or a done one that repeats (its next round).
+		start: { effect: "write", label: "Start", on: "rows:chores", when: [{ state: "open" }, { state: "done", recurring: true }], inline: true },
 		finish: { effect: "write", label: "Finish", on: "rows:chores", when: { state: ["open", "doing"] }, describe: "Marks the chore done." },
 		reopen: { effect: "write", label: "Reopen", on: "rows:chores", when: { state: "done" } },
 		skip: { effect: "write", label: "Skip this time", on: "rows:chores", when: { state: ["open", "doing"], recurring: true } },

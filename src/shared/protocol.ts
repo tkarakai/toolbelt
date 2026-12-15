@@ -129,8 +129,8 @@ export type ActionDeclaration = {
 	/** Where it appears: `toolbar:<screen>`, `rows:<table>`, `bulk:<table>`, `details:<table>`, `page:<screen>` or `dialog:<dialog>`. */
 	on?: string[];
 	/**
-	 * Which holders offer it, by their facts: every listed fact must be one of its values. Without
-	 * it: every one. A row's facts decide its own actions (`rows:`) and those in its drawer
+	 * Which holders offer it, by their facts: every listed fact must be one of its values; of a
+	 * list of rules, any one. Without it: every one. A row's facts decide its own actions (`rows:`) and those in its drawer
 	 * (`details:`), a page's its toolbar, a dialog's its buttons.
 	 */
 	when?: When;
@@ -151,7 +151,10 @@ export type FactValue = string | boolean;
 export type Facts = Record<string, FactValue>;
 
 /** A rule: fact id → the values that pass. Every listed fact must pass. */
-export type When = Record<string, FactValue[]>;
+export type Rule = Record<string, FactValue[]>;
+
+/** One rule, or a list of them of which any one must pass. A list has at least one rule, and none of them is empty. */
+export type When = Rule | Rule[];
 
 /** A choice with the word people use for it. */
 export type Choice = { value: string; label: string };

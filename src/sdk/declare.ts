@@ -35,11 +35,15 @@ import type {
   TagKey,
   Vocabularies,
   VocabularyEntry,
+  Rule,
   When,
 } from "../shared/protocol";
 
-/** A rule as an author writes it: a fact with the value, or the values, that pass. */
-export type WhenDefinition = Record<string, FactValue | FactValue[]>;
+/** A rule as an author writes it: a fact with the value, or the values, that pass. Every fact must pass. */
+export type RuleDefinition = Record<string, FactValue | readonly FactValue[]>;
+
+/** A `when` as an author writes it: one rule, or a list of rules of which any one must pass. */
+export type WhenDefinition = RuleDefinition | readonly RuleDefinition[];
 
 /** A fact as an author writes it: its values by id, or with labels. */
 export type FactDefinition = { values?: readonly (string | Choice)[]; label?: string; describe?: string };
@@ -137,7 +141,8 @@ export type DeclaredPlugin = {
 };
 
 const list = <T,>(v: T | readonly T[] | undefined): T[] => (v === undefined ? [] : Array.isArray(v) ? [...(v as readonly T[])] : [v as T]);
-const wireWhen = (when: WhenDefinition | undefined): { when?: When } => (when ? { when: Object.fromEntries(Object.entries(when).map(([fact, v]) => [fact, list(v)])) } : {});
+const wireRule = (rule: RuleDefinition): Rule => Object.fromEntries(Object.entries(rule).map(([fact, v]) => [fact, list(v)]));
+const wireWhen = (when: WhenDefinition | undefined): { when?: When } => (when ? { when: Array.isArray(when) ? when.map(wireRule) : wireRule(when as RuleDefinition) } : {});
 const wireFacts = (facts: Record<string, FactDefinition> | undefined): { facts?: Record<string, FactDeclaration> } =>
   facts
     ? {

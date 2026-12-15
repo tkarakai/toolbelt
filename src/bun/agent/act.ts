@@ -8,7 +8,7 @@ import { parseRecurrence, recurrenceProblem } from "../../shared/recurrence";
 import { createHash } from "node:crypto";
 import { fieldValueFits, offerings, type FieldOffering, type Offering } from "../../shared/actions";
 import { sameFieldValue, type FieldExpect } from "../../shared/expect";
-import { isDeclared, passes, whenText } from "../../shared/declared";
+import { factsNamed, isDeclared, passes, whenText } from "../../shared/declared";
 import { HUES, PREVIEW_LIMITS, type Cell, type Column, type Declarations, type Facts, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
 import { LIMITS } from "../../shared/package";
 import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark } from "../../shared/agents";
@@ -110,7 +110,7 @@ function ruleRefusal(tree: Node, declared: Declared, wanted: string, row: string
 	return Object.entries(declared.actions)
 		.filter(([id, a]) => a.agent !== false && a.when && a.on?.some((place) => places.includes(place)) && (id === wanted || norm(id) === norm(wanted) || norm(a.label ?? "") === norm(wanted)) && !passes(a.when, at.facts))
 		.map(([id, a]) => {
-			const has = Object.entries(a.when!).map(([fact, values]) => `${fact}: ${JSON.stringify(at.facts && Object.hasOwn(at.facts, fact) ? at.facts[fact] : values.every((v) => typeof v === "boolean") ? false : null)}`);
+			const has = Object.entries(factsNamed(a.when!, at.facts)).map(([fact, value]) => `${fact}: ${JSON.stringify(value)}`);
 			return ` ${labelled(a.label ?? id, id)} is for rows where ${whenText(a.when!)}; this row has ${has.join(", ")}.`;
 		})
 		.join("");

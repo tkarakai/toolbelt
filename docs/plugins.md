@@ -336,7 +336,13 @@ What is declared:
 - **Facts and rules.** A table, a dialog and a screen declare the facts their holder carries:
   a fact with `values` takes one of them, one without is true or false. `when` on an action, a
   form or a field names facts and the values that pass (`{ state: ["todo", "working"], archived:
-  false }`); every named fact must pass. There are no expressions: a rule that doesn't fit gets a
+  false }`); every named fact must pass. `when` may also be a list of such rules, and then the
+  holder passes when any one of them does: `when: [{ state: "inbox" }, { state: ["snoozed",
+  "settled"], accepted: false }]` is "in the Inbox, or Scheduled or Settled and not accepted". A
+  list holds plain rules only, at least one, none of them empty (`Invalid declaration: action
+  "accept"'s rule is an empty list: give it at least one rule, or leave when out`); a list of one
+  is that rule. There are no expressions, comparisons, negation or nesting: a rule that still
+  doesn't fit gets a
   true-or-false fact of its own with a `describe` ("stalling: It is stalled now"). Rows send their
   facts in `Row.facts`, dialogs in `Dialog.facts`, a page in its `facts`. A true-or-false fact
   left out is false, so a long table sends only the ones that are true (facts count toward a
@@ -394,7 +400,8 @@ same code `fakeHost` runs):
   names exists. A plugin that fails this doesn't start (`Invalid declaration: …`).
 - Every render of a screen. Exactly as declared: a table's action lists, each row's facts and the
   actions it offers (`row "7" of table "tasks" offers "accept", which its facts (state: "todo")
-  don't: declared when state is "inbox"`), the toolbar for the page's facts, bulk actions, a
+  don't: declared when state is "inbox"`; a list of rules is quoted as `either (state is "inbox")
+  or (state is "snoozed" or "settled", accepted is false)`), the toolbar for the page's facts, bulk actions, a
   dialog's title, facts, forms and submit actions (exactly those whose rule passes its facts), each form's fields (type, label, options, a tags
   field's keys against the vocabulary now; a field drawn with an empty label keeps its declared
   one), filters and controls, the forms on a page, and a row's drawer when it is sent: with a

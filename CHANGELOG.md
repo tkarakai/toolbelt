@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A plugin that declares its map can say an action, a field or a form is offered in one case or another ("in the Inbox, or Scheduled and not yet accepted") instead of working the cases into one made-up fact. Agents read both cases in the plugin's map ("either (state Inbox) or (state Scheduled or Settled; not accepted)") and in the reason an action isn't offered for an item.
 
 ## 0.35.0 — 2026-12-14
 - A plugin can now declare everything its screens offer to agents, and ToolBelt makes the plugin's map for agents from that declaration alone instead of working it out from what the screens happened to show. The map then says exactly which items offer each action (by facts such as an item's state), the fields of every window, and what a plugin and each screen is for. ToolBelt checks every screen such a plugin shows against its declaration and refuses one that differs, so a map can't promise something the screen doesn't do. Plugins that haven't been updated work as before; OnTrack, Upkeep, OnDisk and the SDK Explorer will follow.
