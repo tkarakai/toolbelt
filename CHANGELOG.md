@@ -2,6 +2,7 @@
 
 ## Unreleased
 - When you tap the keyboard during a voice conversation, the box makes clear you're still in it: it says "Add to the conversation…" instead of the plugin's "Ask a follow-up…", takes the keyboard straight away, and in the chat panel keeps the voice strip's violet edge. "Listening" beside it still brings the strip back.
+- On a phone or tablet, a notification (toast) goes away when you swipe it left or right, and reliably: a swipe whose finger first wobbles down a little used to do nothing, and a swipe starting near the screen's left edge went back a page or brought in the tools instead. Swiping a toast down no longer dismisses it, so it can't drag the page or Safari along, also on the Mac, where you drag it sideways or click its X. Its X takes a fingertip-sized tap.
 
 ## 0.38.0 — 2026-12-15
 - When an agent asks for your approval, ToolBelt plays a chime as the question appears on every screen you have open, the Mac and each paired device, so you hear it wherever you are and can answer on whichever is nearest. Settings → Agent Access → Sounds turns it off or picks its sound for all your devices at once: Whistle (the default), Kalimba, Steel drum, Music box, Droplets, Cuckoo, Harp, Vibes, Glass, Bell, Ding-dong, Arpeggio, Marimba, Bloom or Ping, each played as you choose it.

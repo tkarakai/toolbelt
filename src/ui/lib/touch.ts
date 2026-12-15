@@ -173,7 +173,57 @@ export function watchHold(e: { pointerType: string; pointerId: number; clientX: 
 	return true;
 }
 
-/** A swipe in from the left edge of the screen calls `onOpen` (when `enabled`). */
+/** A toast (sonner's), whose own swipe dismisses it. */
+const TOAST = "[data-sonner-toast]";
+const onToast = (target: EventTarget | null) => !!(target as Element | null)?.closest?.(TOAST);
+
+/** How far a finger moves on a toast before its swipe takes a direction (px). */
+export const TOAST_SLOP = 10;
+
+/** Whether a finger that moved (dx, dy) on a toast is still too close to tell where it's going. */
+export const toastSwipeUndecided = (dx: number, dy: number, slop = TOAST_SLOP) => Math.hypot(dx, dy) < slop;
+
+let toastGestures = false;
+/**
+ * Makes toasts easy to dismiss by touch. Sonner picks a swipe's direction from its first pixel of
+ * movement, so a sideways swipe whose finger first wobbles down counts as vertical and does
+ * nothing; it also starts a swipe (taking the pointer) on a press on a button's icon, so a tap on
+ * the X or Undo could be lost. Capture-phase listeners, ahead of sonner's: moves within
+ * `TOAST_SLOP` of the press don't reach it, so it decides from a real movement, and presses on a
+ * toast's buttons never start a swipe. A touch dragging a toast never scrolls the page under it.
+ */
+export function installToastGestures() {
+	if (toastGestures || typeof window === "undefined") return;
+	toastGestures = true;
+	const pressed = new Map<number, { x: number; y: number }>();
+	window.addEventListener(
+		"pointerdown",
+		(e) => {
+			if (!onToast(e.target)) return;
+			if ((e.target as Element).closest("button")) return void e.stopPropagation();
+			pressed.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		},
+		true,
+	);
+	window.addEventListener(
+		"pointermove",
+		(e) => {
+			const start = pressed.get(e.pointerId);
+			if (!start) return;
+			if (toastSwipeUndecided(e.clientX - start.x, e.clientY - start.y)) e.stopPropagation();
+			else pressed.delete(e.pointerId);
+		},
+		true,
+	);
+	const release = (e: PointerEvent) => pressed.delete(e.pointerId);
+	window.addEventListener("pointerup", release, true);
+	window.addEventListener("pointercancel", release, true);
+	// Registered up front, not mid-touch (see `holding` above): WebKit decides at touch start.
+	window.addEventListener("touchmove", (e) => onToast(e.target) && e.cancelable && e.preventDefault(), { passive: false });
+}
+
+/** A swipe in from the left edge of the screen calls `onOpen` (when `enabled`). A swipe that
+ *  starts on a toast is the toast's: it dismisses the toast and opens nothing. */
 export function useEdgeSwipe(onOpen: () => void, enabled: boolean) {
 	const open = useRef(onOpen);
 	open.current = onOpen;
@@ -182,7 +232,7 @@ export function useEdgeSwipe(onOpen: () => void, enabled: boolean) {
 		let start: { x: number; y: number } | null = null;
 		const down = (e: TouchEvent) => {
 			const t = e.touches[0];
-			start = e.touches.length === 1 && t && t.clientX <= EDGE_ZONE ? { x: t.clientX, y: t.clientY } : null;
+			start = e.touches.length === 1 && t && t.clientX <= EDGE_ZONE && !onToast(e.target) ? { x: t.clientX, y: t.clientY } : null;
 		};
 		const move = (e: TouchEvent) => {
 			const t = e.touches[0];

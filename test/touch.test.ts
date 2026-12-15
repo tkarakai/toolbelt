@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DRAG_SLOP, dragFrame, edgeSwipe, EDGE_OPEN, EDGE_ZONE, FLING, FLING_MIN, holdStillEnough, HOLD_SLOP, PULL_SHARE, pullOffset, releaseVelocity, SCROLL_LOCK_MS, settle, sheetIntent, VELOCITY_WINDOW } from "../src/ui/lib/touch";
+import { DRAG_SLOP, dragFrame, edgeSwipe, EDGE_OPEN, EDGE_ZONE, FLING, FLING_MIN, holdStillEnough, HOLD_SLOP, PULL_SHARE, pullOffset, releaseVelocity, SCROLL_LOCK_MS, settle, sheetIntent, TOAST_SLOP, toastSwipeUndecided, VELOCITY_WINDOW } from "../src/ui/lib/touch";
 
 describe("long press", () => {
 	test("a finger resting within the slop is still a long press", () => {
@@ -10,6 +10,18 @@ describe("long press", () => {
 	test("drifting further is a scroll", () => {
 		expect(holdStillEnough(HOLD_SLOP + 1, 0)).toBe(false);
 		expect(holdStillEnough(0, -12)).toBe(false);
+	});
+});
+
+describe("toast swipe", () => {
+	test("a wobble at the start of a swipe doesn't decide its direction", () => {
+		expect(toastSwipeUndecided(0, 0)).toBe(true);
+		expect(toastSwipeUndecided(1, 3)).toBe(true);
+		expect(toastSwipeUndecided(TOAST_SLOP - 1, 0)).toBe(true);
+	});
+	test("a real movement does", () => {
+		expect(toastSwipeUndecided(TOAST_SLOP, 0)).toBe(false);
+		expect(toastSwipeUndecided(-8, 8)).toBe(false);
 	});
 });
 
