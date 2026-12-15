@@ -884,8 +884,8 @@ other agents' and the person's screens never show them.
   window and paired devices (a bottom sheet on a phone), as view approvals are; plugins never draw
   it. It shows what the host resolved in the acting instance (`ChangeRequest` in
   `src/shared/agents.ts`, one `ChangeStep` per step) and what the plugin's preview says, never text
-  the agent supplied. As any approval's dialog appears, view or change, each view plays a soft
-  two-tone chime once for it (`src/ui/lib/chime.ts`, synthesized with Web Audio; no sound file),
+  the agent supplied. As any approval's dialog appears, view or change, each view plays a short,
+  soft chime once for it, the sound that device's Settings chose (`src/ui/lib/chime.ts`, synthesized with Web Audio; no sound file),
   unless that device's **Approvals** switch in Settings → Agent Access is off. A page may start
   sound only after the person has pressed or typed in it, so a view nobody has touched yet stays
   silent rather than chiming late:
@@ -1158,8 +1158,10 @@ Settings → Agent Access has three sub-tabs (`src/ui/Agents.tsx`), the chosen o
   the socket, and four tiles: active sessions, readable plugins, requests today with refusals
   and failures (counted by an audit query from midnight, up to 1,000), and the last activity.
   The sessions, requests and last-activity tiles open Activity. Under it, **Approvals**: this
-  device's switch for the approval chime (on by default, saved in the view's local storage as
-  `toolbelt.approval-chime`) with Preview. Then **Plugin access**:
+  device's switch for the approval chime (on by default) and its **Sound** (`CHIMES` in
+  `src/ui/lib/chime.ts`: Glass, the default, Bell, Ding-dong, Arpeggio, Marimba, Double tap and
+  Ping), which plays when chosen or with its play button; both are saved in the view's local
+  storage (`toolbelt.approval-chime`, `toolbelt.approval-chime-sound`). Then **Plugin access**:
   what each plugin declares and the person's choice ("Read and act" offered only for plugins that
   declare `act`), then **Changing your view**: the agents allowed to change the person's view,
   until when, each with Revoke, then **Making changes**: write grants by agent and plugin, until

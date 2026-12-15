@@ -13,7 +13,7 @@ import { cn } from "./lib/utils";
 import { pillClass, textClass } from "./renderer/colors";
 import { agentAudit, agentsRequest, useAgents } from "./lib/store";
 import { usePersisted } from "./lib/uistate";
-import { CHIME_KEY, playChime } from "./lib/chime";
+import { CHIME_KEY, CHIME_SOUND_KEY, CHIMES, playChime } from "./lib/chime";
 import { connectCommands, type CommandTab } from "./lib/agent-commands";
 import { AgentActivity } from "./AgentActivity";
 import { useActivityLink } from "./lib/activity-link";
@@ -329,18 +329,40 @@ const until = (g: AgentsState["grants"][number]) =>
 	g.session ? "Until it disconnects" : `Until ${new Date(g.until).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
 
 /** Agents the person let change what their screens show, and for how long. */
-/** Whether this device chimes when an agent asks for approval (lib/chime.ts), with a preview. */
+/** Whether this device chimes when an agent asks for approval, and which sound (lib/chime.ts). */
 function ApprovalsGroup() {
 	const [chime, setChime] = usePersisted<boolean>(CHIME_KEY, true);
+	const [stored, setSound] = usePersisted<string>(CHIME_SOUND_KEY, CHIMES[0].id);
+	const sound = CHIMES.some((c) => c.id === stored) ? stored : CHIMES[0].id;
 	return (
 		<SettingsGroup title="Approvals">
 			<SettingsRow title="Play a sound when an agent asks" description="A soft chime as an agent’s approval appears on this device’s screen.">
+				<Switch checked={chime} onCheckedChange={setChime} aria-label="Play a sound when an agent asks" />
+			</SettingsRow>
+			<SettingsRow title="Sound" description="Choosing one plays it.">
 				<div className="flex items-center gap-2">
-					<Button size="sm" variant="ghost" onClick={playChime}>
+					<Button size="icon-sm" variant="ghost" aria-label="Play the sound" onClick={() => playChime(sound)}>
 						<Play />
-						Preview
 					</Button>
-					<Switch checked={chime} onCheckedChange={setChime} aria-label="Play a sound when an agent asks" />
+					<Select
+						value={sound}
+						disabled={!chime}
+						onValueChange={(id) => {
+							setSound(id);
+							playChime(id);
+						}}
+					>
+						<SelectTrigger size="sm" aria-label="Approval sound" className="w-36">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent position="popper" align="end">
+							{CHIMES.map((c) => (
+								<SelectItem key={c.id} value={c.id}>
+									{c.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
 				</div>
 			</SettingsRow>
 		</SettingsGroup>

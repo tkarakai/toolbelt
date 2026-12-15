@@ -3,13 +3,14 @@ import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 
 let tones = 0;
 let state: AudioContextState = "running";
+let resume = () => Promise.resolve();
 class FakeContext {
 	currentTime = 0;
 	destination = {};
 	get state() {
 		return state;
 	}
-	resume = () => Promise.resolve();
+	resume = () => resume();
 	private node = () => ({ connect: (n: unknown) => n, gain: { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }, frequency: { value: 0 }, type: "", start() {}, stop() {} });
 	createGain = this.node;
 	createBiquadFilter = this.node;
@@ -53,29 +54,44 @@ test("with the switch off an approval is silent, and Preview still plays", () =>
 	saved.delete(chime.CHIME_KEY);
 });
 
+test("each approval plays this device's chosen sound, and an unknown choice plays the default", () => {
+	tones = 0;
+	saved.set(chime.CHIME_SOUND_KEY, "bell");
+	chime.chimeFor("d1");
+	expect(tones).toBe(4); // one note, four partials
+	tones = 0;
+	saved.set(chime.CHIME_SOUND_KEY, "gone");
+	chime.chimeFor("d2");
+	expect(tones).toBe(6); // Glass: two notes, three partials
+	tones = 0;
+	chime.playChime("arpeggio");
+	expect(tones).toBe(9);
+	saved.delete(chime.CHIME_SOUND_KEY);
+});
+
 test("a context still waiting for the person's first touch doesn't chime late", async () => {
 	state = "suspended";
 	tones = 0;
 	const realNow = Date.now;
 	let now = 1_000;
 	Date.now = () => now;
+	resume = () => {
+		now += 5_000; // the person touched the page much later
+		return Promise.resolve();
+	};
 	try {
-		const ctx = new FakeContext();
-		ctx.resume = () => {
-			now += 5_000; // the person touched the page much later
-			return Promise.resolve();
-		};
-		(globalThis as { window: { AudioContext: unknown } }).window.AudioContext = function () {
-			return ctx;
-		};
-		// A fresh module: its context is the slow one.
-		const fresh = await import(`../src/ui/lib/chime?late`);
-		fresh.chimeFor("c1");
+		chime.chimeFor("c1");
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(tones).toBe(0);
+		resume = () => Promise.resolve(); // touched in time
+		chime.chimeFor("c2");
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(tones).toBe(6);
 	} finally {
 		Date.now = realNow;
 		state = "running";
+		resume = () => Promise.resolve();
 	}
 });
