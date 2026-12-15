@@ -85,8 +85,23 @@ export type AgentSettings = {
 	grants: ViewGrant[];
 	/** Agents allowed to make changes in a plugin without asking each time, until each grant ends. */
 	writeGrants: WriteGrant[];
+	/** The chime every connected screen plays as an approval appears (`src/ui/lib/chime.ts`). */
+	chime: ApprovalChime;
+	/** The sound every connected screen plays as an approved change runs (`src/ui/lib/action-sound.ts`). */
+	actionSound: ActionSound;
 };
-export const AGENT_DEFAULTS: AgentSettings = { enabled: false, access: {}, grants: [], writeGrants: [] };
+
+/** The approval sounds, by id, in the order Settings lists them (`CHIMES` in `src/ui/lib/chime.ts` plays them). */
+export const CHIME_SOUNDS = ["kalimba", "whistle", "steel-drum", "music-box", "droplets", "cuckoo", "harp", "vibes", "glass", "bell", "ding-dong", "arpeggio", "marimba", "bloom", "ping"] as const;
+export type ChimeSound = (typeof CHIME_SOUNDS)[number];
+export type ApprovalChime = { enabled: boolean; sound: ChimeSound };
+export const CHIME_DEFAULTS: ApprovalChime = { enabled: true, sound: "whistle" };
+/** The sounds of an approved change running, by id, in the order Settings lists them (`ROBOTS` in `src/ui/lib/action-sound.ts` plays them). */
+export const ACTION_SOUNDS = ["blip", "beep-boop", "chirp", "bloop", "pixel", "servo", "trill"] as const;
+export type ActionSoundId = (typeof ACTION_SOUNDS)[number];
+export type ActionSound = { enabled: boolean; sound: ActionSoundId };
+export const ACTION_SOUND_DEFAULTS: ActionSound = { enabled: true, sound: "servo" };
+export const AGENT_DEFAULTS: AgentSettings = { enabled: false, access: {}, grants: [], writeGrants: [], chime: CHIME_DEFAULTS, actionSound: ACTION_SOUND_DEFAULTS };
 
 /** Saved agent settings, each field checked; anything malformed takes its default. */
 export function agentSettings(saved: unknown): AgentSettings {
@@ -106,7 +121,11 @@ export function agentSettings(saved: unknown): AgentSettings {
 		for (const g of s.writeGrants as Record<string, unknown>[])
 			if (valid(g) && typeof g.plugin === "string" && g.plugin)
 				writeGrants.push({ client: (g.client as string).slice(0, 64), plugin: g.plugin.slice(0, 64), granted: g.granted as number, until: g.until as number, duration: g.duration as GrantDuration });
-	return { enabled: s.enabled === true, access, grants, writeGrants };
+	const c = s.chime && typeof s.chime === "object" ? (s.chime as Record<string, unknown>) : {};
+	const chime: ApprovalChime = { enabled: c.enabled !== false, sound: CHIME_SOUNDS.includes(c.sound as ChimeSound) ? (c.sound as ChimeSound) : CHIME_DEFAULTS.sound };
+	const a = s.actionSound && typeof s.actionSound === "object" ? (s.actionSound as Record<string, unknown>) : {};
+	const actionSound: ActionSound = { enabled: a.enabled !== false, sound: ACTION_SOUNDS.includes(a.sound as ActionSoundId) ? (a.sound as ActionSoundId) : ACTION_SOUND_DEFAULTS.sound };
+	return { enabled: s.enabled === true, access, grants, writeGrants, chime, actionSound };
 }
 
 /** `interactive`: a person is talking to the agent. `autonomous`: nobody is assumed present. */
@@ -377,12 +396,20 @@ export type AgentsState = {
 	approvals: ViewApproval[];
 	/** Screens an agent changed, each page showing "Shown by …" with Restore. */
 	shown: ShownView[];
+	/** Whether, and with which sound, every connected screen chimes as an approval appears. */
+	chime: ApprovalChime;
+	/** Whether, and with which sound, every connected screen sounds as an approved change runs. */
+	actionSound: ActionSound;
 };
 
 export type AgentsRequest =
 	| { operation: "read" }
 	| { operation: "setEnabled"; enabled: boolean }
 	| { operation: "setAccess"; plugin: string; access: AgentAccess | null }
+	/** The approval chime, for every device: on or off, and its sound. */
+	| { operation: "setChime"; enabled?: boolean; sound?: ChimeSound }
+	/** The sound of an agent's approved change running, for every device: on or off, and its sound. */
+	| { operation: "setActionSound"; enabled?: boolean; sound?: ActionSoundId }
 	/**
 	 * The person's answer to a request. For a change, `scope` says how: `once` (default) or `grant`
 	 * (allow changes in that plugin for `duration`, offered only when the request is grantable).

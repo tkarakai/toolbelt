@@ -28,6 +28,7 @@ import {
 } from "./development";
 import { resolveSandbox } from "./sandbox";
 import type { DevelopmentRequest } from "../shared/development";
+import { approvalChimes } from "./approval-chime";
 import { PluginHost, configDir, type PersonActor } from "./host";
 import { VoiceRoutes } from "./voice-routes";
 import { ChangeJournal } from "./journal";
@@ -225,6 +226,12 @@ const historyService = new HistoryService({
   host,
 });
 // ── agent interface (docs/agent-interface.md) ─────────────────────────────────────
+const chimes = approvalChimes();
+/** The views that sound, once per device: each paired one, and on the Mac the window, else the popover's view. */
+const soundViews = () => {
+  const mac = winRPC ?? popRPC;
+  return [...views].filter((v) => v === mac || remoteViews.has(v));
+};
 const agents = createAgentInterface({
   host,
   // read_history reads the journal and per-record history.
@@ -257,7 +264,16 @@ const agents = createAgentInterface({
   cliScript: join(PATHS.RESOURCES_FOLDER, "app/cli/toolbelt.js"),
   bun: process.execPath,
   // Paired remote devices are trusted like the Mac: they get Settings → Agent Access too.
-  changed: (state) => views.forEach((v) => v.send.agentsState(state)),
+  changed: (state) => {
+    views.forEach((v) => v.send.agentsState(state));
+    const chime = chimes(state);
+    if (chime) soundViews().forEach((v) => v.send.chime(chime));
+  },
+  // An approved change ran: every screen plays the action sound.
+  acted: () => {
+    const { enabled, sound } = settings.agents.actionSound;
+    if (enabled) soundViews().forEach((v) => v.send.acted({ sound }));
+  },
   // What show_screen changes: the person's screens (the Mac's window and paired devices).
   person: {
     devices: () => [

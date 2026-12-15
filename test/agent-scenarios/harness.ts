@@ -13,7 +13,7 @@ import { ViewStore } from "../../src/bun/views";
 import { PERSON } from "../../src/shared/protocol";
 import { cleanView } from "../../src/shared/views";
 import { createAgentInterface } from "../../src/bun/agent";
-import { declaredAccess, type AgentSettings } from "../../src/shared/agents";
+import { ACTION_SOUND_DEFAULTS, CHIME_DEFAULTS, declaredAccess, type AgentSettings } from "../../src/shared/agents";
 import { HOUR, NOW } from "../fixtures/agents/clock";
 import { adapter, uriOf, type ChannelAdapter, type Outcome } from "./adapters";
 import { needsResources, validateScenario, type Approve, type Channel, type Expect, type PersonAction, type Scenario, type Step } from "./format";
@@ -69,6 +69,8 @@ export type WorldOptions = {
 /** ToolBelt with the fixture plugins and the agent interface, in temporary folders. */
 export async function createWorld(setup: Scenario["setup"] = {}, options: WorldOptions = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "tb-sc-"));
+	/** How many approved changes have played the action sound. */
+	let acted = 0;
 	await options.prepare?.(join(dir, "data"));
 	const views = new ViewStore(join(dir, "views.json"), 0);
 	// Every change made through a plugin's screens, by people and agents alike.
@@ -86,7 +88,7 @@ export async function createWorld(setup: Scenario["setup"] = {}, options: WorldO
 	host.subscribe({ plugins: () => {}, tree: (plugin, surface) => void trees.push({ plugin, surface, at: Date.now() }), toast: () => {}, settled: (e) => void settled.add(e.id) });
 	host.start();
 	await until(() => host.list().every((p) => p.state === "running"), 10_000, "fixture plugins to start");
-	let settings: AgentSettings = { enabled: setup.agents ?? true, access: { ...(setup.access ?? {}) }, grants: [], writeGrants: [] };
+	let settings: AgentSettings = { enabled: setup.agents ?? true, access: { ...(setup.access ?? {}) }, grants: [], writeGrants: [], chime: CHIME_DEFAULTS, actionSound: ACTION_SOUND_DEFAULTS };
 	const historyService = new HistoryService({ history, journal, packages: { registry: () => ({ plugins: {} }) } as unknown as PackageManager, cap: () => 1024 ** 3, setCap: () => {}, names: (p) => host.screenNames(p) });
 	const agents = createAgentInterface({
 		host,
@@ -110,6 +112,7 @@ export async function createWorld(setup: Scenario["setup"] = {}, options: WorldO
 		profileRoot: dir,
 		bun: process.execPath,
 		changed: () => {},
+		acted: () => void acted++,
 		now: options.now ?? (() => NOW),
 		holdMs: 5000,
 		approvalMs: options.approvalMs ?? 3000,
@@ -145,6 +148,8 @@ export async function createWorld(setup: Scenario["setup"] = {}, options: WorldO
 	const socket = agents.server.path;
 	let stateOpen = false;
 	const world = {
+		/** How many approved changes have played the action sound so far. */
+		acted: () => acted,
 		dir,
 		host,
 		agents,

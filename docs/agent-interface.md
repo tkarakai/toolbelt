@@ -884,7 +884,29 @@ other agents' and the person's screens never show them.
   window and paired devices (a bottom sheet on a phone), as view approvals are; plugins never draw
   it. It shows what the host resolved in the acting instance (`ChangeRequest` in
   `src/shared/agents.ts`, one `ChangeStep` per step) and what the plugin's preview says, never text
-  the agent supplied:
+  the agent supplied. **The chime:** as an approval reaches the front of the queue (the one every
+  screen shows, view or change), the app sends `chime` (`{ id, sound }`, from
+  `approvalChimes` in `src/bun/approval-chime.ts`) once to every connected device: each paired
+  device's connection and, on the Mac, the window if it is open, else the menu bar popover's view,
+  so the Mac sounds once. The chime is one setting for every device, `chime` in the agent settings
+  (`{ enabled, sound }`, on with Whistle by default; `setChime`), shown in Settings → Agent Access →
+  Sounds. `src/ui/lib/chime.ts` synthesizes the sounds with Web Audio (no sound files): FM and
+  additive voices, with filtered-noise breath and clicks, pitch glides, vibrato and tremolo where
+  a voice has them, each note a detuned pair whose brightness fades as it rings, a little stereo
+  spread, a generated room and a gentle compressor. A view chimes once per approval id: a window
+  opened for the approval may load after the message, so `ViewApprovalDialog` chimes by itself
+  when both the page and the approval are under `OPENED_MS` (4 s) old. The Mac's web views may
+  start sound at once; a browser on a paired device only after the person has pressed or typed in
+  the page, and a chime that would sound only after that touch is dropped rather than played late.
+  **The action sound:** as an agent's change that needed approval is sent to its plugin, asked
+  once or covered by a grant (a batch's steps each on their own, a fill once however many fields
+  it sets; never a change needing no approval), the core calls `acted` and the app sends `acted
+  { sound }` to the same screens. It is a second setting for every device, `actionSound`
+  (`{ enabled, sound }`, on with Servo by default; `setActionSound`). `src/ui/lib/action-sound.ts`
+  synthesizes short robotic sounds (`ROBOTS`) that stack: one arriving while others play starts
+  `STACK_GAP` (75 ms) after the last and a step higher (`STACK_STEPS`, a pentatonic run), a run
+  ends after `RUN_ENDS` (0.6 s) of quiet, and sounds that would start more than `MOST_BEHIND`
+  (1.2 s) late are dropped:
   - **The header**: "<agent> asks to change <plugin>" and a countdown ring with the seconds left.
   - **The headline** of each step (`StepSummary`: `StepHead` for the verb and name, `StepPeek` for
     what's under it): from the plugin's structured summary when it
@@ -1153,7 +1175,16 @@ Settings → Agent Access has three sub-tabs (`src/ui/Agents.tsx`), the chosen o
 - **Access:** a status card with the master switch, its state (on, off, starting, error) and
   the socket, and four tiles: active sessions, readable plugins, requests today with refusals
   and failures (counted by an audit query from midnight, up to 1,000), and the last activity.
-  The sessions, requests and last-activity tiles open Activity. Under it, **Plugin access**:
+  The sessions, requests and last-activity tiles open Activity. Under it, **Sounds**: a card per
+  moment, side by side when there is room (a container query) and stacked when not (`SoundCard`).
+  Each holds the moment's name and when it sounds, its switch, its sound menu and a play button;
+  turned off, the menu and buttons are disabled. **An agent asks** lists `CHIMES`
+  (`src/ui/lib/chime.ts`) under With character (Kalimba, Whistle, the default, Steel drum, Music
+  box, Droplets, Cuckoo, Harp, Vibes) and Classic (Glass, Bell, Ding-dong, Arpeggio, Marimba, Bloom,
+  Ping); **A change runs** lists `ROBOTS` (`src/ui/lib/action-sound.ts`: Blip, Beep-boop, Chirp,
+  Bloop, Pixel, Servo, the default, and Trill) and adds a button that plays it three times
+  quickly, as a run. A sound plays when chosen; both are saved by the app for every device
+  (`setChime`, `setActionSound`). Then **Plugin access**:
   what each plugin declares and the person's choice ("Read and act" offered only for plugins that
   declare `act`), then **Changing your view**: the agents allowed to change the person's view,
   until when, each with Revoke, then **Making changes**: write grants by agent and plugin, until

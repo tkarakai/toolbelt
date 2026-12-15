@@ -21,6 +21,7 @@ import { screenMap } from "./generated-map";
 import { isDeclared } from "../../shared/declared";
 import { changes, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
+	agentSettings,
 	atLeast,
 	BATCH_STEPS,
 	DEFAULT_GRANT,
@@ -150,6 +151,12 @@ export type AgentCoreOptions = {
 	commandWarning?: string | null;
 	/** Settings → Agent Access changed. */
 	changed(state: AgentsState): void;
+	/**
+	 * An agent's change that needed the person's approval (asked once, or covered by a grant) was
+	 * just sent to its plugin: once per action or form fill, each step of a batch on its own. The app
+	 * plays the action sound on every screen (`src/bun/approval-chime.ts`).
+	 */
+	acted?(): void;
 	/** How long the agent keeps a surface open after its last read (ms). Default 60 s. */
 	holdMs?: number;
 	/** How long a read waits for a surface's first render (ms). Default 4 s. */
@@ -1959,7 +1966,8 @@ export class AgentCore {
 	}
 
 	/** Sends one agent event on its acting instance and waits for its result. */
-	private async sendAgentEvent(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, a: { surface: string; instance: string }, name: string, payload: unknown, effect: ActionEffect, approval: "none" | "grant" | "once", expect?: FieldExpect) {
+	/** `announce`: the action sound plays for an approved change (false for a fill's later fields). */
+	private async sendAgentEvent(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, a: { surface: string; instance: string }, name: string, payload: unknown, effect: ActionEffect, approval: "none" | "grant" | "once", expect?: FieldExpect, announce = true) {
 		if (!this.o.host.agentEvent) throw new AgentUnavailable("This ToolBelt can't send agents' events.");
 		let rendered = 0;
 		const off = this.onTree((plugin, surface, instance) => {
@@ -1971,6 +1979,7 @@ export class AgentCore {
 			if (r.refused.startsWith("conflict: ")) throw new ActRefusal(`It changed since you read it (${r.refused.slice(10)}), so nothing was done. Read the row again and decide whether your change still makes sense.`, "old value differs");
 			throw new ActRefusal(`ToolBelt didn't send it: ${r.refused}. Nothing was done.`, "refused by the host");
 		}
+		if (announce && approval !== "none") this.o.acted?.();
 		const record = this.track(r.id, session.client, effect);
 		const settled = await record.settled;
 		return { id: r.id, record, settled, rendered: () => rendered, off };
@@ -2756,10 +2765,13 @@ export class AgentCore {
 		const records: SentEvent[] = [];
 		let failure: string | null = null;
 		const sents: { off: () => void; rendered: () => number }[] = [];
+		// One fill is one change: its first field sent plays the action sound.
+		let announced = false;
 		for (const e of sending.entries) {
 			let sent: Awaited<ReturnType<AgentCore["sendAgentEvent"]>>;
 			try {
-				sent = await this.sendAgentEvent(session, p, a, "field", e.payload, effect, approval, e.expect);
+				sent = await this.sendAgentEvent(session, p, a, "field", e.payload, effect, approval, e.expect, !announced);
+				announced = true;
 			} catch (error) {
 				// One item of several to add: it failed alone, and the others still go.
 				if (e.adds !== undefined && error instanceof AgentRefusal) {
@@ -3290,6 +3302,8 @@ export class AgentCore {
 			})),
 			approvals: [...this.approvals.values()].map(({ resolve: _r, session: _s, kept: _k, inspect: _i, ...a }) => a),
 			shown: [...this.shown.values()].map(({ previous: _p, set: _v, ...s }) => s),
+			chime: this.o.settings().chime,
+			actionSound: this.o.settings().actionSound,
 		};
 	}
 
@@ -3310,6 +3324,20 @@ export class AgentCore {
 				this.o.save({ ...settings, enabled: request.enabled === true });
 				enable(request.enabled === true);
 				return this.state();
+			case "setActionSound": {
+				const actionSound = agentSettings({ actionSound: { ...settings.actionSound, ...(typeof request.enabled === "boolean" ? { enabled: request.enabled } : {}), ...(request.sound !== undefined ? { sound: request.sound } : {}) } }).actionSound;
+				if (request.sound !== undefined && actionSound.sound !== request.sound) throw new Error("Unknown sound");
+				this.o.save({ ...settings, actionSound });
+				this.emit();
+				return this.state();
+			}
+			case "setChime": {
+				const chime = agentSettings({ chime: { ...settings.chime, ...(typeof request.enabled === "boolean" ? { enabled: request.enabled } : {}), ...(request.sound !== undefined ? { sound: request.sound } : {}) } }).chime;
+				if (request.sound !== undefined && chime.sound !== request.sound) throw new Error("Unknown sound");
+				this.o.save({ ...settings, chime });
+				this.emit();
+				return this.state();
+			}
 			case "setAccess": {
 				const access = { ...settings.access };
 				if (request.access === null) delete access[request.plugin];

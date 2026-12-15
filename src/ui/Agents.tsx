@@ -2,21 +2,23 @@
 // and per-plugin access), Connect (the setup commands) and Activity (active sessions and the log).
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Activity, Bot, Check, ChevronRight, Copy, Plug, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Activity, Bot, Check, ChevronRight, Bell, Copy, FastForward, Play, Plug, Zap, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Switch } from "./components/ui/switch";
 import { Button } from "./components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "./components/ui/select";
 import { SettingsGroup } from "./components/settings-layout";
 import { PluginTile } from "./lib/plugin-icon";
 import { cn } from "./lib/utils";
 import { pillClass, textClass } from "./renderer/colors";
 import { agentAudit, agentsRequest, useAgents } from "./lib/store";
 import { usePersisted } from "./lib/uistate";
+import { CHIMES, playChime } from "./lib/chime";
+import { playAction, ROBOTS } from "./lib/action-sound";
 import { connectCommands, type CommandTab } from "./lib/agent-commands";
 import { AgentActivity } from "./AgentActivity";
 import { useActivityLink } from "./lib/activity-link";
-import { OPERATION_LABELS, type AgentAccess, type AgentPlugin, type AgentsState } from "../shared/agents";
+import { OPERATION_LABELS, type AgentAccess, type AgentPlugin, type AgentsState, type ActionSound, type ActionSoundId, type ApprovalChime, type ChimeSound } from "../shared/agents";
 
 const ACCESS_LABEL: Record<AgentAccess, string> = { none: "No access", read: "Read only", act: "Read and act" };
 
@@ -65,6 +67,7 @@ export function AgentsSettings() {
 			</div>
 			<TabsContent value="access" className="space-y-8">
 				<StatusGroup state={state} go={remember} />
+				<SoundsGroup chime={state.chime} action={state.actionSound} />
 				<PluginAccessGroup plugins={state.plugins} />
 				<ViewGrantsGroup state={state} />
 				<WriteGrantsGroup state={state} />
@@ -325,6 +328,122 @@ function PluginAccessGroup({ plugins }: { plugins: AgentPlugin[] }) {
 
 const until = (g: AgentsState["grants"][number]) =>
 	g.session ? "Until it disconnects" : `Until ${new Date(g.until).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+
+/** One moment that makes a sound, as a card: what it is, its switch, its sound and play buttons. */
+function SoundCard({
+	icon: Icon,
+	title,
+	hint,
+	enabled,
+	onEnabled,
+	value,
+	groups,
+	play,
+	burst,
+	onChoose,
+}: {
+	icon: typeof Bell;
+	title: string;
+	hint: string;
+	enabled: boolean;
+	onEnabled: (on: boolean) => void;
+	value: string;
+	/** The menu's sounds, under a heading when there are several groups. */
+	groups: { label?: string; options: { id: string; label: string }[] }[];
+	play: (id: string) => void;
+	/** Plays it three times quickly, as several changes in a row. */
+	burst?: (id: string) => void;
+	onChoose: (id: string) => void;
+}) {
+	return (
+		<div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-4 shadow-sm">
+			<div className="flex items-start gap-3">
+				<div className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-muted/40">
+					<Icon className="size-4" aria-hidden />
+				</div>
+				<div className="min-w-0 flex-1">
+					<h3 className="truncate text-sm font-medium">{title}</h3>
+					<p className="truncate text-xs text-muted-foreground">{hint}</p>
+				</div>
+				<Switch checked={enabled} onCheckedChange={onEnabled} aria-label={`Sound when ${title.toLowerCase()}`} />
+			</div>
+			<div className="flex items-center gap-1.5">
+				<Select
+					value={value}
+					disabled={!enabled}
+					onValueChange={(id) => {
+						play(id);
+						onChoose(id);
+					}}
+				>
+					<SelectTrigger size="sm" aria-label={`Sound when ${title.toLowerCase()}`} className="min-w-0 flex-1">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent position="popper" align="start">
+						{groups.map((g) => (
+							<SelectGroup key={g.label ?? "all"}>
+								{g.label && <SelectLabel>{g.label}</SelectLabel>}
+								{g.options.map((o) => (
+									<SelectItem key={o.id} value={o.id}>
+										{o.label}
+									</SelectItem>
+								))}
+							</SelectGroup>
+						))}
+					</SelectContent>
+				</Select>
+				<Button size="icon-sm" variant="outline" disabled={!enabled} aria-label="Play the sound" title="Play" onClick={() => play(value)}>
+					<Play />
+				</Button>
+				{burst && (
+					<Button size="icon-sm" variant="outline" disabled={!enabled} aria-label="Play it three times in a row, as several changes" title="Three in a row" onClick={() => burst(value)}>
+						<FastForward />
+					</Button>
+				)}
+			</div>
+		</div>
+	);
+}
+
+const CHIME_GROUPS = [
+	{ label: "With character", options: CHIMES.filter((c) => c.group === "character") },
+	{ label: "Classic", options: CHIMES.filter((c) => c.group === "classic") },
+];
+
+/** The sounds every connected screen plays, a card per moment: an agent asks (lib/chime.ts), an approved change runs (lib/action-sound.ts). */
+function SoundsGroup({ chime, action }: { chime: ApprovalChime; action: ActionSound }) {
+	return (
+		<SettingsGroup title="Sounds" description="Played on this Mac and your paired devices." separated>
+			<div className="@container">
+				<div className="grid gap-3 @lg:grid-cols-2">
+					<SoundCard
+						icon={Bell}
+						title="An agent asks"
+						hint="As an approval appears"
+						enabled={chime.enabled}
+						onEnabled={(enabled) => void run({ operation: "setChime", enabled })}
+						value={chime.sound}
+						groups={CHIME_GROUPS}
+						play={playChime}
+						onChoose={(id) => void run({ operation: "setChime", sound: id as ChimeSound })}
+					/>
+					<SoundCard
+						icon={Zap}
+						title="A change runs"
+						hint="Each change you approved"
+						enabled={action.enabled}
+						onEnabled={(enabled) => void run({ operation: "setActionSound", enabled })}
+						value={action.sound}
+						groups={[{ options: ROBOTS }]}
+						play={playAction}
+						burst={(id) => [0, 1, 2].forEach((i) => setTimeout(() => playAction(id), i * 40))}
+						onChoose={(id) => void run({ operation: "setActionSound", sound: id as ActionSoundId })}
+					/>
+				</div>
+			</div>
+		</SettingsGroup>
+	);
+}
 
 /** Agents the person let change what their screens show, and for how long. */
 function ViewGrantsGroup({ state }: { state: AgentsState }) {
