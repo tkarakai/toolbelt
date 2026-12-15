@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.38.0 — 2026-12-15
 - When an agent asks for your approval, ToolBelt plays a chime as the question appears on every screen you have open, the Mac and each paired device, so you hear it wherever you are and can answer on whichever is nearest. Settings → Agent Access → Sounds turns it off or picks its sound for all your devices at once: Whistle (the default), Kalimba, Steel drum, Music box, Droplets, Cuckoo, Harp, Vibes, Glass, Bell, Ding-dong, Arpeggio, Marimba, Bloom or Ping, each played as you choose it.
 - Each time an agent's change runs after you approve it, or because you let it make changes for a while, every screen you have open plays a short robotic sound. When an agent makes several changes in quick succession, the sounds play a beat apart and each a little higher, like a tiny tune. Settings → Agent Access → Sounds turns it off or picks the sound for all your devices: Servo (the default), Blip, Beep-boop, Chirp, Bloop, Pixel or Trill.
 - Choosing a tab slides the highlight to it instead of jumping, in every tab group: the tabs inside Settings (such as Access, Connect and Activity in Agent Access), a plugin's segmented controls, the tabs down the side of Settings, History and plugins that use them, and the tab bar along the bottom on a phone. With Reduce motion on, it moves at once.
