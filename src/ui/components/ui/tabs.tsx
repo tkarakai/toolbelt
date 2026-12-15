@@ -29,6 +29,8 @@ const tabsListVariants = cva(
       variant: {
         default: "bg-muted",
         line: "gap-1 bg-transparent",
+        // The pane header's screen tabs (components/header-tab.tsx, index.css "Folder tabs").
+        folder: "relative w-max justify-start gap-0 rounded-none bg-transparent p-0 px-2.5 group-data-horizontal/tabs:h-full",
       },
     },
     defaultVariants: {
@@ -40,6 +42,7 @@ const tabsListVariants = cva(
 function TabsList({
   className,
   variant = "default",
+  children,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.List> &
   VariantProps<typeof tabsListVariants>) {
@@ -47,10 +50,15 @@ function TabsList({
   const [edges, setEdges] = React.useState({left: false, right: false});
   React.useLayoutEffect(() => {
     const viewport = ref.current!;
+    const list = viewport.firstElementChild as HTMLElement;
     const update = () => setEdges({left: viewport.scrollLeft > 1, right: viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - 1});
     const reveal = () => {
       const active = viewport.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
       if (active) {
+        // Where the folder variant's sliding tab sits; it moves only once it has been placed.
+        list.style.setProperty("--tab-x", `${active.offsetLeft}px`);
+        list.style.setProperty("--tab-w", `${active.offsetWidth}px`);
+        if (!("placed" in list.dataset)) requestAnimationFrame(() => { list.dataset.placed = ""; });
         const v = viewport.getBoundingClientRect(), a = active.getBoundingClientRect();
         if (a.left < v.left + 24) viewport.scrollLeft -= v.left + 24 - a.left;
         else if (a.right > v.right - 24) viewport.scrollLeft += a.right - v.right + 24;
@@ -67,16 +75,21 @@ function TabsList({
     return () => { resize.disconnect(); mutation.disconnect(); viewport.removeEventListener("scroll", update); };
   }, []);
   const scroll = (direction: number) => ref.current?.scrollBy({left: direction * Math.max(100, ref.current.clientWidth * .7), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
-  return <div className={cn("relative isolate min-w-0 max-w-full overflow-hidden rounded-lg", variant === "default" && "bg-muted")}>
-    <div ref={ref} className="tab-viewport overflow-x-auto overflow-y-hidden overscroll-none group-data-horizontal/tabs:h-8" onWheel={e => {
+  const folder = variant === "folder";
+  const edge = folder ? "folder-tabs-edge z-10" : "bg-muted hover:bg-accent";
+  return <div className={cn("relative isolate min-w-0 max-w-full overflow-hidden", folder ? "h-full" : "rounded-lg", variant === "default" && "bg-muted")}>
+    <div ref={ref} className={cn("tab-viewport overflow-x-auto overflow-y-hidden overscroll-none", folder ? "h-full" : "group-data-horizontal/tabs:h-8")} onWheel={e => {
       const v = e.currentTarget;
       if (v.scrollWidth <= v.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.ctrlKey) return;
       if ((e.deltaY > 0 && v.scrollLeft + v.clientWidth < v.scrollWidth - 1) || (e.deltaY < 0 && v.scrollLeft > 0)) { v.scrollLeft += e.deltaY; e.preventDefault(); }
     }}>
-      <TabsPrimitive.List data-slot="tabs-list" data-variant={variant} className={cn(tabsListVariants({ variant }), className)} {...props} />
+      <TabsPrimitive.List data-slot="tabs-list" data-variant={variant} className={cn(tabsListVariants({ variant }), className)} {...props}>
+        {folder && <span data-slot="tabs-folder" role="presentation"><i /></span>}
+        {children}
+      </TabsPrimitive.List>
     </div>
-    {edges.left && <button type="button" tabIndex={-1} aria-label="Scroll tabs left" onClick={() => scroll(-1)} className="absolute inset-y-0 left-0 flex w-6 items-center justify-center bg-muted text-muted-foreground hover:bg-accent hover:text-foreground"><ChevronLeft className="size-3.5" /></button>}
-    {edges.right && <button type="button" tabIndex={-1} aria-label="Scroll tabs right" onClick={() => scroll(1)} className="absolute inset-y-0 right-0 flex w-6 items-center justify-center bg-muted text-muted-foreground hover:bg-accent hover:text-foreground"><ChevronRight className="size-3.5" /></button>}
+    {edges.left && <button type="button" tabIndex={-1} aria-label="Scroll tabs left" onClick={() => scroll(-1)} className={cn("absolute inset-y-0 left-0 flex w-6 items-center justify-center text-muted-foreground hover:text-foreground", edge)}><ChevronLeft className="size-3.5" /></button>}
+    {edges.right && <button type="button" tabIndex={-1} aria-label="Scroll tabs right" onClick={() => scroll(1)} className={cn("absolute inset-y-0 right-0 flex w-6 items-center justify-center text-muted-foreground hover:text-foreground", edge)}><ChevronRight className="size-3.5" /></button>}
   </div>;
 
 }
