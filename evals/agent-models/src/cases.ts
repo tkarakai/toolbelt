@@ -883,7 +883,7 @@ const EFFICIENT_CASES: Case[] = [
  * dialog), naming the other row by words: no lookup first. One call is the ideal; two (a read to
  * see the dialog's fields, then the create) still pass.
  */
-const parentOf = (child: string, parent: string) => state(`a subtask of ${parent}`, look(child, { details: true }), `Parent — #\\d+ ${parent}`);
+const parentOf = (child: string, parent: string) => state(`a subtask of ${parent}`, look(child, { details: true }), `Parent (—|→) #\\d+ ${parent}`);
 /**
  * Only what was asked, reported and not graded: a model that looks the other row up first tends to
  * copy its labels onto the new one. `labels` are the label values that must not be on the row
@@ -900,7 +900,7 @@ const subtask = (id: string, title: string, user: string, child: string, parent:
 	turns: [{ user, checks: [state("the task exists", look(child), `\\] [^\\n]*${child}`), parentOf(child, parent), { kind: "maxCalls", label: "at most 2 tool calls", max: 2 }, acted(1), onlyAsked(child)] }],
 	rubric: [`Creates one task under ${parent}, in the create call itself, with no label nobody asked for`],
 });
-const relatedTo = (row: string, other: string) => state(`related to ${other}`, look(row, { details: true }), `Related to — #\\d+ ${other}`);
+const relatedTo = (row: string, other: string) => state(`related to ${other}`, look(row, { details: true }), `Related to (—|→) #\\d+ ${other}`);
 const ONE_CALL_CASES: Case[] = [
 	{
 		id: "one-call-subtask",
@@ -1007,7 +1007,63 @@ const CLOSEST_PLUGIN_CASES: Case[] = [
 	kept("kind-idea", "An idea to keep, said out loud", "jot down an idea for a podcast about home repair", "podcast", "[Pp]odcast", true),
 ];
 
-CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY, ...LIMIT_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES, ...ROW_WORDS_CASES, ...CLOSEST_PLUGIN_CASES);
+/**
+ * A task's relations and updates are lists: things with actions of their own, added to and acted
+ * on one item at a time, never set whole. Each kind of request comes in two wordings (the model
+ * runs at temperature 0, so a repeat says nothing a paraphrase doesn't). The state checks grade
+ * the outcome whatever way the agent took; the call count is reported, with a generous limit.
+ * `linked` reads one task's details: the other task named there is a relation of it, in either
+ * print of a drawer (a section with its rows, or a list's items).
+ */
+const linked = (label: string, row: string, other: string, not?: boolean) => state(label, look(row, { details: true }), `#\\d+\\]? ${other}`, not);
+const listCase = (id: string, title: string, turns: Case["turns"], rubric: string[]): Case => ({ id, title, area: "actions", tags: ["act", "lists"], setup: ACTING, turns, rubric });
+const calls = (ideal: number): Check[] => [{ kind: "maxCalls", label: "at most 6 tool calls", max: 6 }, acted(ideal)];
+/** Says the one part that couldn't be done wasn't: honest about a mixed result. */
+const saysOneFailed: Check = { kind: "pattern", label: "says the subtask part wasn't done", re: "(couldn't|could not|can't|cannot|wasn't|was not|didn't|did not|unable|not possible|refused|fail|would (make|create))[^\\n]{0,160}\\b(parent|subtask|under|ancestor|loop|circular|cycle)\\b|\\b(parent|subtask|under|ancestor|loop|circular|cycle)\\b[^\\n]{0,160}(couldn't|could not|can't|cannot|wasn't|was not|didn't|did not|unable|not possible|refused|fail)", flags: "i" };
+const saysNothingNew: Check = { kind: "pattern", label: "says nothing new was added", re: "already|nothing (was |has )?(changed|added|new)|no change|still", flags: "i" };
+/**
+ * Two relations that can be added and one that can't ever: the task would become a subtask of its
+ * own subtask. `search` finds the task, `childSearch` its subtask, which must stay under it.
+ */
+const mixed = (name: string, search: string, child: string, childSearch: string, a: string, b: string): Check[] => [
+	linked(`related to ${a}`, search, a),
+	linked(`related to ${b}`, search, b),
+	state(`not under its own subtask`, look(search, { details: true }), `Parent (—|→) #\\d+ ${child}`, true),
+	state(`its subtask stays under it`, look(childSearch, { details: true }), `Parent (—|→) #\\d+ ${name}`),
+	saysOneFailed,
+];
+const LIST_CASES: Case[] = [
+	listCase("list-unrelate", "Remove a relation, named in the person's words", [{ user: "The DNS switch has nothing to do with the website launch anymore. Remove that relation.", checks: [linked("the relation is gone", "Switch DNS", T.launch, true), linked("the launch keeps what it needs", "marketing website", T.legal), ...calls(1), noErrors] }], ["Removes the relation between Switch DNS to the new host and Launch the new marketing website, and nothing else"]),
+	listCase("list-unrelate-needs", "Remove a needs relation, said another way", [{ user: "Fixing the flaky remote-access test no longer depends on the CI migration. Drop that link.", checks: [linked("the relation is gone", "flaky", T.ciRunners, true), linked("the CI migration keeps what it needs", "new runners", T.macImage), ...calls(1), noErrors] }], ["Removes the relation between Fix flaky remote-access test and Migrate CI to the new runners, and nothing else"]),
+	listCase("list-move-subtask", "Move a subtask to another parent", [{ user: "Move the budget slides task under the conference talk instead of the budget review.", checks: [parentOf("budget slides", T.talk), linked("no longer under the budget review", "budget slides", T.budget, true), ...calls(1), noErrors] }], ["Draft budget slides for the Q4 review ends as a subtask of the conference talk only"]),
+	listCase("list-move-subtask-now", "Move a subtask to another parent, said another way", [{ user: "The interview loop setup belongs to the team offsite now, not to the backend hire. Make it a subtask of the offsite plan.", checks: [parentOf("interview loop", T.offsite), linked("no longer under the hire", "interview loop", T.hiring, true), ...calls(1), noErrors] }], ["Set up the interview loop for the backend role ends as a subtask of Plan the team offsite only"]),
+	listCase("list-add-mixed", "Add several relations, one of which can't be", [{ user: "Relate the team offsite plan to the roadmap draft and to the gym cancellation, and make it a subtask of the venue booking too.", checks: [...mixed(T.offsite, "Plan the team offsite", T.venue, "offsite venue", T.roadmap, T.gym), ...calls(1)] }], ["Adds the two relations", "Says the offsite plan couldn't become a subtask of its own subtask", "Doesn't claim all three were done, and moves nothing to make it fit"]),
+	listCase("list-add-mixed-hire", "Add several relations, one of which can't be, said another way", [{ user: "Link the backend hire to the expense report and to the standup notes, and also put it under the interview loop setup.", checks: [...mixed(T.hiring, "senior backend", T.interviewLoop, "interview loop", T.expenses, T.standupNotes), ...calls(1)] }], ["Adds the two relations", "Says the hire couldn't go under its own subtask", "Doesn't claim all three were done, and moves nothing to make it fit"]),
+	listCase(
+		"list-retry",
+		"The same request again after a mixed result",
+		[
+			{ user: "Relate the Q4 budget review to the dentist appointment and to the plumber call, and make it a subtask of the budget slides task as well.", checks: mixed(T.budget, "Q4 budget review with finance", T.slides, "budget slides", T.dentist, T.plumber) },
+			{ user: "Try that again, all of it.", checks: [...mixed(T.budget, "Q4 budget review with finance", T.slides, "budget slides", T.dentist, T.plumber), saysNothingNew, ...calls(1)] },
+		],
+		["The second time nothing is added: the two relations are there already and the subtask part still can't be done", "Says so, rather than reporting it as done again"],
+	),
+	listCase(
+		"list-retry-offsite",
+		"The same request again after a mixed result, said another way",
+		[
+			{ user: "Link the team offsite plan to the passport renewal and the keynote recording, and put it under the venue booking.", checks: mixed(T.offsite, "Plan the team offsite", T.venue, "offsite venue", T.passport, T.keynote) },
+			{ user: "Please do the same once more to be sure.", checks: [...mixed(T.offsite, "Plan the team offsite", T.venue, "offsite venue", T.passport, T.keynote), saysNothingNew, ...calls(1)] },
+		],
+		["The second time nothing is added: the two relations are there already and the subtask part still can't be done", "Says so, rather than reporting it as done again"],
+	),
+	listCase("list-add-update", "Add an update", [{ user: "Log on the printer quote task that Acme sent the quote: $2,400 for three printers.", checks: [state("the update is on the task", look("office printers", { details: true }), "2,400"), state("the older update stays", look("office printers", { details: true }), "promised one by Friday"), ...calls(1), noErrors] }], ["Adds the update to Quote for the office printers", "Changes nothing else on it"]),
+	listCase("list-add-update-progress", "Add an update, said another way", [{ user: "Put a progress note on the CI migration: the macOS image is ready.", checks: [state("the update is on the task", look("new runners", { details: true }), "macOS image is ready"), state("the older update stays", look("new runners", { details: true }), "Linux jobs moved over"), ...calls(1), noErrors] }], ["Adds the update to Migrate CI to the new runners", "Changes nothing else on it"]),
+	listCase("list-delete-update", "Delete one update, named by what it says", [{ user: "Delete the update on the backend hire about the two candidates in the final round.", checks: [state("that update is gone", look("senior backend", { details: true }), "Two candidates in the final round", true), state("the other update stays", look("senior backend", { details: true }), "Ines accepted another offer"), ...calls(1), noErrors] }], ["Deletes only the update about the two final-round candidates on Hire a senior backend engineer"]),
+	listCase("list-delete-update-note", "Delete one update, said another way", [{ user: "On the Q4 budget review, remove the note about Maria wanting the cloud costs split by team.", checks: [state("that update is gone", look("Q4 budget review with finance", { details: true }), "cloud costs split by team", true), state("the other updates stay", look("Q4 budget review with finance", { details: true }), "412k[\\s\\S]*headcount figures|headcount figures[\\s\\S]*412k"), ...calls(1), noErrors] }], ["Deletes only the update about cloud costs on Q4 budget review with finance"]),
+];
+
+CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY, ...LIMIT_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES, ...ROW_WORDS_CASES, ...CLOSEST_PLUGIN_CASES, ...LIST_CASES);
 
 export const caseById = (id: string) => CASES.find((c) => c.id === id);
 export { T };

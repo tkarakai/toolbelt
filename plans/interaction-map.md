@@ -285,6 +285,8 @@ the instance shows the render error and the plugin's log has the reason, as for 
 | An action anywhere | Declared `on` that place; its label fits the template; `confirm` and text-taking as declared; its menu holds only declared alternates |
 | A dialog | Declared; title fits; its facts; exactly its forms; its submit action present (of several, exactly those whose `when` its facts pass) |
 | A row's drawer | With a `when`, a `details:` action is offered exactly when the row's facts pass it |
+| A node holding a list's items (`of`) | In a drawer of the list's table; each item offers exactly the actions declared on `items:<list>` |
+| A tags field in a form that saves as it changes | Drawn as its Add button (`addOnly`) when it declares `adds` |
 | A form | Declared for the holder it is in; exactly its fields whose `when` passes, each of the declared type; fixed options equal; vocabulary keys and options equal the vocabulary now |
 | Filters and controls | The declared ones with their options, plus one filter per entry of `filtersFrom` |
 
@@ -295,8 +297,9 @@ toolbar:tasks`.
 
 Weaker by design: a `details:` action without a rule and a `page:` action sit on parts a row or
 page may not have now (a card), and an alternate may be left off a menu when it doesn't apply
-now; for those only "nothing undeclared" is checked. A drawer part that comes and goes (updates,
-relations) gets a fact, and its actions a rule over it, which is checked both ways. A row's drawer is
+now; for those only "nothing undeclared" is checked. A drawer part that comes and goes
+gets a fact, and its actions a rule over it, which is checked both ways; a collection of things
+with actions of their own (updates, relations) is a list. A row's drawer is
 checked when it is sent (drawers are lazy). Whatever is `agent: false`, and fields agents can't
 fill (secret, sensitive), aren't checked.
 
@@ -401,7 +404,7 @@ the drawer's rules declared; its map is 13.8 KB, the generated one 10.4 KB):
 
 ## Decisions made while writing
 
-- **Places** are six strings (`toolbar:`, `rows:`, `bulk:`, `details:`, `page:`, `dialog:`), and
+- **Places** are seven strings (`toolbar:`, `rows:`, `bulk:`, `details:`, `items:`, `page:`, `dialog:`), and
   table ids must be unique in a plugin so a place needs no screen.
 - **Facts live on holders** (row, dialog, page), not on forms: a form's fields use the facts of
   what holds the form. One concept covers row actions, state-dependent dialog fields and
@@ -414,9 +417,17 @@ the drawer's rules declared; its map is 13.8 KB, the generated one 10.4 KB):
 - **`confirm` is declared** (the question), and a rendered confirmation that isn't declared is
   refused; an action that asks only sometimes becomes two ids.
 - **`details:` actions carry the same rule as row actions**, over the row's facts, checked both
-  ways and printed (`rows: has updates`). The parts inside a row (which update, which relation)
-  aren't modelled: a fact says the row has some. `page:` actions and alternates are checked one
+  ways and printed (`rows: has updates`). `page:` actions and alternates are checked one
   way (nothing undeclared).
+- **The parts inside a row are lists** (added after the first plugins declared; see below). A
+  row's relations or updates were first a tags field and a fact ("has relations"), which read as
+  a value to set: an agent sent `{"Part of": null}` to remove one, nothing removed it, and the
+  call was reported done. A table now declares `lists`; a tags field or an action `adds` to one
+  and holds nothing; an item's actions are on `items:<list>` and take `row` and `item`, the item
+  by the person's words. The map prints one sentence for all lists and three lines per list.
+- **Every change ends done, already so, or refused.** A plugin answers `unchanged` when nothing
+  had to change; the host says so to the agent, journals nothing, and doesn't call it an error.
+  A request the target can't perform is a refusal saying what to do instead.
 - **The person's words have no length limit.** A vocabulary word of any length is accepted, so a
   long label can't fail a screen; the map clips each at 80 characters. A vocabulary still holds
   at most 500 entries of 1,000 values, and a plugin that sends more fails as for any invalid

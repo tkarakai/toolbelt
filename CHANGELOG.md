@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- A plugin can say that an item holds a list of things, such as a task's relations or its updates, each with actions of its own. Agents then read it as a list and add to it or act on one of its items ("remove the relation to the donation list") by your words for it, instead of treating it as a value to overwrite. An agent that tried to remove a relation by clearing it used to be told the change was done when nothing had changed; now it is told to use the item's own action. OnTrack needs an update to use it.
+- An agent is told when a change it asked for changed nothing because things were already that way ("Already there: Part of → #130 Donation list. Nothing changed."), instead of "Done". Such a request isn't an error, and nothing is added to History for it; Agent Activity shows it as "already so". When an agent adds several things at once and some can't be added, it is told which were added, which were there already and which failed, with the reason, and sending the same request again is harmless. Setting a field to the value it already has is answered at once, without asking you.
+- History lists each thing added through an Add button (a relation) on its own, instead of only the last of several added one after another.
 
 ## 0.36.0 — 2026-12-15
 - Asked for something no plugin is named after (a shopping list, a reminder, a note to self), an agent more often just adds it where it fits closest, such as a task in OnTrack, instead of asking first or saying ToolBelt has no such thing. ToolBelt now tells agents to make it in their first step, as the plugin's map says such things are kept; a plugin says how in its map (OnTrack 0.34.0 does).

@@ -337,7 +337,8 @@ What is declared:
   task or what goes on it, or makes something else (a label). In the plugin's `purpose` the
   same words made a model read screens before the map for unrelated requests.
 - **Places.** An action is `on` one or more of `toolbar:<screen>`, `rows:<table>`,
-  `bulk:<table>`, `details:<table>` (a row's drawer and its parts), `page:<screen>` (cards,
+  `bulk:<table>`, `details:<table>` (a row's drawer and its parts), `items:<list>` (each item of
+  a [list on a row](#lists-on-a-row)), `page:<screen>` (cards,
   sections, lists, composers on the page) and `dialog:<dialog>`. Table ids are unique in a plugin.
   A list on a page whose id is declared as a table counts as that table's rows.
 - **Facts and rules.** A table, a dialog and a screen declare the facts their holder carries:
@@ -373,6 +374,8 @@ What is declared:
   `{ vocabulary }`), `freeform`, a tags field's `keys: { vocabulary }` and `values: { rows:
   <table> }` when its values are other rows, `time: false`, `none`, and `when`. A table lists the
   `forms` of its rows' drawers, a screen the forms on its page.
+- **Lists on a row**: a table's `lists`, a tags field's or an action's `adds`, and actions on
+  `items:<list>` ([below](#lists-on-a-row)).
 - **Filters and controls**: a screen's `filters` and `controls` with their options;
   `filtersFrom: <vocabulary>` for filters made from the person's data, one per entry.
 - **Vocabularies**: the person's own words (labels, kinds, rooms). The declaration names each with
@@ -392,7 +395,8 @@ from it: `ui.toolbar(screen, facts)`, `ui.rowActions(table)`, `ui.bulkActions(ta
 `ui.form(id, { values, facts, fields })` (the declared fields in order, those whose rule passes;
 `fields` adds what is only drawn, such as placeholders, and the whole field for one kept for the
 person), `ui.dialog(id, { values, facts, children, submit })` (it draws the submit actions its facts call
-for), `ui.filter(screen, id, extra)` and
+for), `ui.filter(screen, id, extra)`, `ui.itemActions(list, values)` (the actions of one item of a
+list on a row) and
 `ui.action(id, values, extra)` for a single button. How a button is drawn (`icon`, `tone`,
 `inline`, `primary`, `group`, `key`, `focus`, `input`) is written in the action's declaration and
 kept by the SDK; it isn't sent. `declarePlugin` throws when the declaration doesn't hold together
@@ -416,7 +420,11 @@ same code `fakeHost` runs):
   of table "chores" doesn't offer "clear-notes", which its facts (noted: true) call for`). One way
   only otherwise: actions in `details:` and `page:` places without a rule, and alternates,
   may be absent, but none may appear that isn't declared there. Every action carries its declared
-  label, confirmation and text. Not checked: what is `agent: false`, fields agents can't fill
+  label, confirmation and text. A node that holds a declared list's items (`of`) is in a drawer
+  of the list's table, and each of its items offers exactly the list's actions (`item "rel:7@parent"
+  of list "related" (list "parent") lacks action "unrelate", which the declaration has there`). A
+  tags field of a form that saves as it changes is drawn as its Add button (`addOnly`) when
+  it declares `adds`. Not checked: what is `agent: false`, fields agents can't fill
   (secrets), and surfaces that aren't screens.
 - A render that fails is rejected like one with an undeclared id: the screen shows the error, the
   log names it in full (`Rejected a render of screen:tasks: doesn't match the declaration: …`;
@@ -429,6 +437,47 @@ every dialog in a test, with rows in each state, and expect `host.rejected` to s
 Plugins that don't declare `surfaces` keep working: their map is generated from their screens as
 before. That path is temporary and goes when the bundled and first-party plugins are migrated;
 after that an undeclared plugin is read-only to agents.
+
+#### Lists on a row
+
+A row may hold a collection of things that each have an identity and actions of their own: a
+task's relations, its updates. Declared as a field's value, such a collection reads as something
+to set, and an agent sets it to remove from it, which nothing does. A **list** (capability
+`agent.lists`, ToolBelt 0.37.0 or newer) says what it is: it is read as a list, never set; a field
+or an action adds items to it; and what removes or edits an item is the item's own action.
+
+```ts
+surfaces: { "screen:tasks": { tables: { tasks: {
+  row: "A task.",
+  forms: ["pane", "task-related"],
+  lists: { related: { label: "Related", item: "<relation> → <task>", describe: "Parent makes this task a subtask; a task has one Parent at most." } },
+} } } },
+forms: { "task-related": { effect: "write", fields: { related: { label: "Related", type: "tags", keys: { vocabulary: "relations" }, values: { rows: "tasks" }, adds: "related" } } } },
+actions: { unrelate: { effect: "write", label: "Remove relation", on: "items:related" } },
+```
+
+- **`lists`** on a table: per list a `label`, `item` (what one item reads as, a short pattern)
+  and an optional `describe` for what the label doesn't say (a limit, what an item means, how to
+  move one). List ids are unique in a plugin.
+- **`adds: <list>`** on a tags field: the field adds what it is sent to the list and holds
+  nothing. In a form that saves as it changes, `ui.form` draws it as its Add button (`addOnly`)
+  and each item arrives as its own `field` event, `[{ key, value }]`. In a dialog that creates the
+  row it is an ordinary tags field: the items queue there and go with the submit, checked with it.
+  An action may declare `adds` too (a composer that appends an update): it is on a row of the
+  list's table (`details:` or `rows:`).
+- **`on: "items:<list>"`**: the action is offered by every item of the list. The event carries
+  `rowId` (the row) and `item` (the item's id). Agents pass `row` and `item`, the item by the
+  person's words for it; ToolBelt finds it among all the row's items.
+- **Rendering.** The node that holds the items names the list: a `list` with `of: "<list>"` (and
+  `group` when the row shows the list as several, one per kind: the item then reads `<group> →
+  <title>`), or a `timeline` with `of`. Give each list item `ui.itemActions(list)`. Several nodes
+  may hold one list's items.
+
+Handlers: adding an item that is there already is [`{ unchanged: true }`](#events-and-results),
+not an error and not a silent success. What the list can't take (a second item where one is the
+limit) is `InvalidInput` naming the item in the way and what to do first; never replace an item
+silently. For an agent ToolBelt sends the additions on a saved row one at a time and reports each:
+added, already there, or failed with the plugin's reason.
 
 ### Events and results
 
@@ -444,7 +493,14 @@ itself. `onEvent` returns:
 - nothing: handled;
 - `false`: not handled (the plugin doesn't act on this event);
 - `{ data }`: handled, with JSON of at most 64 KiB (`LIMITS.resultBytes`) for whoever sent it,
-  such as a created task's id or a started job's id.
+  such as a created task's id or a started job's id;
+- `{ unchanged: true }` (capability `event.unchanged`, ToolBelt 0.37.0 or newer): handled, and
+  nothing changed because things were already as the event wanted (the relation was there, the
+  task already had that state). ToolBelt tells an agent so ("Already so: … Nothing changed.")
+  instead of reporting a change, and records nothing in History. Every change ends one of three
+  ways: done, already so, or refused. Return it wherever a write finds nothing to do; a request
+  the target can't perform is `InvalidInput` saying what to do instead, never a quiet no-op.
+  Hosts without the capability read it as handled.
 
 Records made with `ctx.recorded` while it runs ride with a handled result (`records`; "History"
 below).
@@ -930,7 +986,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1824,6 +1880,11 @@ definePlugin({
   renders the field again with the new pill. ↵ still picks the highlighted value; flag keys and
   a pill's own value picker don't offer it. Older hosts refuse the field, so require the
   capability before sending `create`.
+- `agent.lists`: [lists on a row](#lists-on-a-row): a table's `lists`, `adds` on a tags field or
+  an action, the place `items:<list>`, and `of`/`group` on the `list` and `timeline` nodes that
+  hold a list's items. Older hosts refuse the declaration, so require the capability.
+- `event.unchanged`: an event's result may say nothing changed (`onEvent` returns `{ unchanged:
+  true }`, [events and results](#events-and-results)). Older hosts ignore it.
 - `ui.tag-add-only`: a `tags` field with `addOnly: true` is only its Add button, for values the
   screen already shows elsewhere as a list of their own (a task's relations, each in a section).
   It draws no pills and ignores `value`; every key stays on offer, a single-valued one too; and

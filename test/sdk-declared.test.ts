@@ -470,3 +470,85 @@ describe("through the SDK and the fake host", () => {
 		expect(() => fakeHost({ declared: ui, actions: { more: { effect: "view" } }, render: {} })).toThrow("declared");
 	});
 });
+
+describe("a list on a row", () => {
+	const LINKS = [{ id: "after", label: "After" }];
+	const withList = (): PluginDeclaration => {
+		const d = declaration();
+		return {
+			...d,
+			surfaces: { "screen:list": { ...d.surfaces["screen:list"], tables: { chores: { ...d.surfaces["screen:list"].tables!.chores, forms: ["chore", "links"], lists: { links: { label: "Links", item: "<link> → <chore>" }, notes: { label: "Notes", item: "a note's text" } } } } } },
+			actions: { ...d.actions, note: { ...d.actions.note, adds: "notes" }, unlink: { effect: "write", label: "Unlink", on: "items:links" }, peek: { effect: "view", agent: false, label: "Peek", on: "items:links" } },
+			forms: { ...d.forms, links: { effect: "write", fields: { links: { label: "Links", type: "tags", keys: { vocabulary: "links" }, values: { rows: "chores" }, adds: "links" } } } },
+			vocabularies: { ...d.vocabularies, links: { describe: "Links", entries: () => LINKS } },
+		};
+	};
+
+	test("its declaration holds together, or says what doesn't", () => {
+		const d: Declarations = { views: {}, ...declarePlugin(withList()).declarations };
+		expect(declarationProblem(d, ["list"])).toBeNull();
+		const action = (id: string, change: object) => declarationProblem({ ...d, actions: { ...d.actions, [id]: { ...d.actions[id], ...change } } }, ["list"]);
+		expect(action("unlink", { on: ["items:gone"] })).toBe(`action "unlink" is on "items:gone", which names no declared list`);
+		expect(action("note", { adds: "gone" })).toBe(`action "note" adds to list "gone", which no table declares`);
+		expect(action("note", { on: ["toolbar:list"] })).toBe(`action "note" adds to list "notes" and must be on a row of its table (details:chores)`);
+		const field = (change: object) => declarationProblem({ ...d, forms: { ...d.forms, links: { effect: "write", fields: { links: { ...d.forms.links.fields!.links, ...change } } } } }, ["list"]);
+		expect(field({ adds: "gone" })).toBe(`field "links" of form "links" adds to list "gone", which no table declares`);
+		expect(field({ type: "text", keys: undefined, values: undefined })).toBe(`field "links" of form "links" adds to a list and must be a tags field`);
+	});
+
+	const ui = declarePlugin(withList());
+	const d: Declarations = { views: { "screen:list": { filters: { status: [] } } }, ...ui.declarations };
+	const page = (change: (pane: Node[]) => Node[] = (p) => p): Node => ({
+		type: "page",
+		facts: { anyDone: false },
+		filters: [ui.filter("list", "status")],
+		actions: ui.toolbar("list", { anyDone: false }),
+		children: [
+			{
+				type: "table",
+				id: "chores",
+				columns: [{ key: "name", title: "Chore" }],
+				actions: ui.rowActions("chores"),
+				bulkActions: ui.bulkActions("chores"),
+				rows: [
+					ui.row("chores", {
+						id: "a",
+						cells: { name: "Mop" },
+						facts: { state: "open", recurring: false },
+						pane: change([
+							ui.form("chore", { values: { name: "Mop" } }),
+							ui.form("links", { values: { links: [] }, fields: { links: { keys: LINKS.map((l) => ({ key: l.id, label: l.label, values: ["Rake"] })) } } }),
+							{ type: "list", id: "links", of: "links", group: "After", items: [{ id: "after:Rake", title: "Rake", actions: ui.itemActions("links") }] },
+							{ type: "composer", id: "notes", action: ui.action("note") },
+						]),
+					}),
+				],
+			},
+		],
+	});
+	const problem = (change?: (pane: Node[]) => Node[]) => renderProblem(page(change), "screen:list", d, ui.vocabularies());
+
+	test("the builders draw the adding field as its Add button and each item's actions", () => {
+		const form = ui.form("links", { values: { links: [] }, fields: { links: { keys: [] } } }) as Extract<Node, { type: "form" }>;
+		expect(form.fields[0]).toMatchObject({ type: "tags", id: "links", addOnly: true, value: [] });
+		expect(ui.itemActions("links").map((a) => (typeof a === "string" ? a : a.id))).toEqual(["unlink", "peek"]);
+		expect(problem()).toBeNull();
+	});
+
+	test("a render is checked: the list is in its table's drawer, and every item offers the list's actions", () => {
+		const list = (change: object) => (pane: Node[]) => pane.map((n) => (n.type === "list" ? ({ ...n, ...change } as Node) : n));
+		expect(problem(list({ items: [{ id: "after:Rake", title: "Rake" }] }))).toBe(`item "after:Rake" of list "links" (list "links") lacks action "unlink", which the declaration has there`);
+		expect(problem(list({ of: "gone" }))).toContain(`isn't declared on items:gone`);
+		expect(problem((pane) => pane.map((n) => (n.type === "form" && n.id === "links" ? { ...n, fields: n.fields.map((f) => ({ ...f, addOnly: false })) } : n)))).toContain(`is declared to add to list "links" and must be drawn as its Add button (addOnly)`);
+	});
+
+	test("an event that changed nothing says so, and the host is told", async () => {
+		const host = fakeHost({ declared: ui, views: { "screen:list": { filters: { status: [] } } }, render: { "screen:list": () => page() }, onEvent: (_s: string, name: string) => (name === "unlink" ? { unchanged: true } : false) });
+		await host.hello();
+		await host.open("screen:list");
+		expect(host.rejected).toEqual([]);
+		expect(await host.event("screen:list", "unlink", { rowId: "a", item: "after:Rake" })).toMatchObject({ handled: true, unchanged: true });
+		expect((await host.event("screen:list", "finish", { rowId: "a" })).handled).toBe(false);
+		host.close();
+	});
+});

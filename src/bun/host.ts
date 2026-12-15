@@ -170,6 +170,11 @@ export type EventSettled = {
    * `value` is the field's value now, absent when it isn't shown anymore.
    */
   conflict?: { value?: unknown };
+  /**
+   * Handled, and nothing changed: it was so already (the plugin's `unchanged`). The outcome stays
+   * `ok`, and the event carries no `change`, records or field: nothing is journaled for it.
+   */
+  unchanged?: true;
   /** What it may have changed (the change journal): absent for events that change no data. */
   change?: EventChange;
   /**
@@ -197,6 +202,8 @@ export type FieldChange = {
   sensitive: boolean;
   from: { value: unknown; text: string };
   to: { value: unknown; text: string };
+  /** The field only adds what it is sent (a tags field drawn as its Add button): `to` is what was added, not what it holds. */
+  adds?: true;
 };
 
 /** What sensitive values read as in records. */
@@ -235,6 +242,7 @@ export function fieldChangeOf(tree: Node, payload: unknown): FieldChange | undef
     sensitive: field.type === "text" && !!field.sensitive,
     from: { value: field.value, text: recordText(field, field.value, now) },
     to: { value: p.value, text: recordText(field, p.value, now) },
+    ...(field.type === "tags" && field.addOnly ? { adds: true as const } : {}),
   };
 }
 
@@ -1131,6 +1139,7 @@ export class PluginProcess {
           ...(msg.error !== undefined ? { error: msg.error.slice(0, 1000) } : {}),
           ...(msg.data !== undefined ? { data: msg.data } : {}),
           ...(!msg.handled && msg.conflict && typeof msg.conflict === "object" ? { conflict: Object.hasOwn(msg.conflict, "value") ? { value: msg.conflict.value } : {} } : {}),
+          ...(msg.handled && msg.error === undefined && msg.unchanged === true ? { unchanged: true as const } : {}),
           ...(msg.handled && msg.records !== undefined ? { records: this.keptRecords(msg.id, msg.records) } : {}),
         });
         break;
@@ -1303,7 +1312,7 @@ export class PluginProcess {
   }
 
   /** Records an event's outcome once, and tells the listeners. */
-  private settle(id: string, outcome: Pick<EventSettled, "outcome" | "error" | "data" | "records" | "conflict">) {
+  private settle(id: string, outcome: Pick<EventSettled, "outcome" | "error" | "data" | "records" | "conflict" | "unchanged">) {
     const event = this.events.get(id);
     if (!event || event.settled) return;
     event.settled = true;
@@ -1311,6 +1320,8 @@ export class PluginProcess {
     if (outcome.outcome === "error" || outcome.outcome === "no-answer")
       this.log(`event ${JSON.stringify(event.name.slice(0, 64))} on ${event.surface}: ${outcome.outcome}${outcome.error ? ` (${outcome.error.slice(0, 200)})` : ""}`);
     const { records, ...rest } = outcome;
+    // Nothing changed: no change to journal, no records, no field to record.
+    const same = outcome.unchanged === true;
     const declared = Object.hasOwn(this.declaredActions, event.name) ? this.declaredActions[event.name] : undefined;
     const settled: EventSettled = {
       id,
@@ -1319,10 +1330,10 @@ export class PluginProcess {
       name: event.name,
       actor: event.actor,
       ...rest,
-      ...(event.change ? { change: event.change } : {}),
-      ...(records?.length ? { records } : {}),
-      ...(isRevertible(declared) ? { revertible: true } : {}),
-      ...(event.field ? { field: event.field } : {}),
+      ...(event.change && !same ? { change: event.change } : {}),
+      ...(records?.length && !same ? { records } : {}),
+      ...(isRevertible(declared) && !same ? { revertible: true } : {}),
+      ...(event.field && !same ? { field: event.field } : {}),
     };
     // A revert's waiter first: it reads the outcome before listeners see an event that changed nothing they journal.
     try {

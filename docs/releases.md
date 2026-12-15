@@ -169,7 +169,7 @@ exact SDK URL and frozen lockfile. Updating tooling requires deliberately updati
 The tooling probes plugin packages as `HOST_VERSION` (src/shared/package.ts) unless a release
 config names `hostVersion`: the first app release that speaks the SDK's protocol and offers its
 capabilities. A host change that adds to either, or to what a declaration may hold (a list of
-rules as `when`), sets `HOST_VERSION` to the app version that will ship it, so the SDK released
+rules as `when`, lists on a row), sets `HOST_VERSION` to the app version that will ship it, so the SDK released
 with it probes plugins as that host.
 The installed SDK archive is tested without a host checkout. Package/protocol/data-schema versions
 remain independent of product and SDK versions.

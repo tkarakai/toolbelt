@@ -7,7 +7,7 @@
 //
 // Plugins that haven't declared get the generated map (generated-map.ts, temporary), which shares
 // the rules and the way a field is written.
-import { alternatives, entryChoices, isDeclared, placeOf, rulesOf, whenFacts } from "../../shared/declared";
+import { alternatives, entryChoices, isDeclared, listsOf, placeOf, rulesOf, whenFacts } from "../../shared/declared";
 import { DECLARED_LIMITS, type ActionDeclaration, type Choice, type Declarations, type FactDeclaration, type Field, type FormFieldDeclaration, type Rule, type Vocabularies, type VocabularyEntry, type When } from "../../shared/protocol";
 import { labelled } from "./names";
 import { effectNote, fieldDescribe, fieldKind, fillable, oneLine, personOnly, type Declared } from "./serialize";
@@ -54,13 +54,15 @@ export function fieldSpec(f: Field, declared: Declared, form: string, told?: Tol
 }
 
 /** The rules every map starts with, by what the agent may do in the plugin and the tool changes go through. */
-export function mapRules(acting: boolean, change: string): string[] {
+export function mapRules(acting: boolean, change: string, lists = false): string[] {
 	return [
 		"Name a row by the person's own words for it (words from its title: a call says when they fit no row, or several) or by the id a read shows as {id: …}, so no read is needed to find a row. Read a screen for what its rows hold; this map already says what the screen offers, so never read one to learn that.",
 		...(acting
 			? [
 					`Changes go through ${change}: an action by its label (with row for a row action, rows for several), a dialog's fields as values in the same call, text for an action that takes text, or values with row and no action to set a row's fields. Several changes in one plugin go together as steps in one call.`,
-					'A tag (a label, a relation) is set as {"<tag>": "<value>"} in its field, and a value that is another row goes by words from that row\'s title. Changing tags of a row that exists needs old_values: each changed tag\'s value now, null for none; a refusal says what it holds.',
+					`A tag (a label${lists ? "" : ", a relation"}) is set as {"<tag>": "<value>"} in its field, and a value that is another row goes by words from that row's title. Changing tags of a row that exists needs old_values: each changed tag's value now, null for none; a refusal says what it holds.`,
+					// How any list works, once; each list's own lines are under its table.
+					...(lists ? ["A list on a row holds items and is never set: its lines below say how to add to it (several at once; never null or old_values) and what each item offers, run with row and item, the item by the person's words for it."] : []),
 					"Changes ask the person in ToolBelt and wait for the answer.",
 				]
 			: ["Access is read only: say what the person can do in ToolBelt rather than claiming to have done it."]),
@@ -145,7 +147,7 @@ function entryText(e: VocabularyEntry): string {
 }
 
 /** What a declared field takes, in the words reads use for a rendered one; vocabularies and rows are named, not listed. */
-function declaredKind(d: FormFieldDeclaration): string {
+function declaredKind(d: FormFieldDeclaration, lists?: Map<string, { list: { label: string } }>): string {
 	const inVocabulary = (name: string) => `the ${JSON.stringify(name)} in Vocabulary`;
 	const row = (table: string) => `a row of ${table}, by the person's words for it`;
 	switch (d.type) {
@@ -157,6 +159,8 @@ function declaredKind(d: FormFieldDeclaration): string {
 			return "rows" in source ? `${any}${row(source.rows)}` : `${any}one of ${inVocabulary(source.vocabulary)}`;
 		}
 		case "tags":
+			// A field that adds to a list holds nothing: its tags are items to add.
+			if (d.adds !== undefined) return `adds items to the list ${lists?.get(d.adds)?.list.label ?? d.adds} as {"<tag>": "<value>"}, several of one tag as a list of values: ${inVocabulary(d.keys!.vocabulary)}${d.values ? `, each taking ${row(d.values.rows)}` : ""}`;
 			return `tags, set with {"<tag>": "<value>"}: ${inVocabulary(d.keys!.vocabulary)}${d.values ? `, each taking ${row(d.values.rows)}` : ""}`;
 		default:
 			// The same words a read gives a rendered field of this type.
@@ -175,6 +179,7 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 	const usable = (id: string) => Object.hasOwn(d.actions, id) && d.actions[id].agent !== false;
 	const on = (place: string) => Object.entries(d.actions).filter(([id, a]) => usable(id) && a.on?.includes(place));
 	const formUsable = (id: string) => Object.hasOwn(d.forms, id) && d.forms[id].agent !== false;
+	const lists = listsOf(d);
 
 	/** A declared field: its label and id, what it takes, what the plugin says of it, and when it shows. */
 	const field = (id: string, f: FormFieldDeclaration, facts: Record<string, FactDeclaration> | undefined): string | null => {
@@ -188,7 +193,7 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 		const name = labelled(oneLine(fixed), id);
 		const said = f.describe ? oneLine(f.describe).trim().replace(/\.$/, "") : "";
 		const only = f.when ? `; only when ${ruleText(f.when, facts)}` : "";
-		const kind = `${said ? `${declaredKind(f)}. ${clip(said, FIELD_DESCRIBE)}` : declaredKind(f)}${only}`;
+		const kind = `${said ? `${declaredKind(f, lists)}. ${clip(said, FIELD_DESCRIBE)}` : declaredKind(f, lists)}${only}`;
 		if (kind.length > 70) {
 			const before = told.get(kind);
 			if (before) return `${name} (as ${before} above)`;
@@ -196,8 +201,10 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 		}
 		return `${name} (${kind})`;
 	};
-	const formFields = (form: string, facts: Record<string, FactDeclaration> | undefined) =>
+	/** `held`: only the fields that hold a value (a row's own form); one that adds to a list is on its list's lines. */
+	const formFields = (form: string, facts: Record<string, FactDeclaration> | undefined, held = false) =>
 		Object.entries(d.forms[form].fields ?? {})
+			.filter(([, f]) => !held || f.adds === undefined || f.agent === false)
 			.map(([id, f]) => field(id, f, facts))
 			.filter((x): x is string => x !== null);
 	/** The fields of the dialog an action opens, form by form; null when it opens none agents may fill. */
@@ -287,19 +294,34 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 			const bulk = on(`bulk:${table}`);
 			if (bulk.length) body.push(`On several rows at once (pass rows): ${bulk.map(([id, a]) => name(id, a, shared(bulk))).join(", ")}.`);
 			for (const form of (t.forms ?? []).filter(formUsable)) {
-				const fields = formFields(form, t.facts);
+				const fields = formFields(form, t.facts, true);
 				const only = d.forms[form].when ? `, for rows: ${ruleText(d.forms[form].when!, t.facts)}` : "";
 				if (fields.length) body.push(`A row's fields, form ${form} (${d.forms[form].effect === "write" ? "saves as it changes" : "a draft"}${only}): ${fields.join("; ")}.`);
 			}
-			const inner = on(`details:${table}`);
+			// What adds to a list is on that list's lines, below.
+			const inner = on(`details:${table}`).filter(([, a]) => a.adds === undefined);
+			const inDetails = ([id, a]: [string, ActionDeclaration], all: [string, ActionDeclaration][]) => {
+				const dialog = a.opens !== undefined ? dialogValues(a.opens) : null;
+				const notes = [a.text ? "takes text" : "", does(a), /asks/.test(effectNote(a.effect, !!a.confirm)) ? "asks the person every time" : "", dialog ? `opens a dialog; its values: ${dialog}` : "", a.when ? `rows: ${ruleText(a.when, t.facts)}` : ""].filter(Boolean);
+				return `${name(id, a, shared(all))}${notes.length ? ` (${notes.join("; ")})` : ""}`;
+			};
+			for (const [list, l] of Object.entries(t.lists ?? {})) {
+				body.push(`List ${labelled(l.label, list)} on a row: each item is ${oneLine(l.item).replace(/\.$/, "")}.${l.describe ? ` ${sentence(clip(oneLine(l.describe), FIELD_DESCRIBE))}` : ""}`);
+				const adding = [...on(`details:${table}`), ...on(`rows:${table}`)].filter(([, a]) => a.adds === list);
+				// The field that adds to it: on a row, and in every dialog that has it.
+				const fields = (t.forms ?? []).filter(formUsable).flatMap((form) => Object.entries(d.forms[form].fields ?? {}).filter(([, f]) => f.agent !== false && f.adds === list).map(([id, f]) => field(id, f, t.facts)!));
+				const dialogs = Object.entries(d.dialogs ?? {})
+					.filter(([, dialog]) => dialog.agent !== false && (dialog.forms ?? []).filter(formUsable).some((form) => Object.values(d.forms[form].fields ?? {}).some((f) => f.agent !== false && f.adds === list)))
+					.map(([id, dialog]) => (dialog.title !== undefined && !/\{\w+\}/.test(dialog.title) ? dialog.title : id));
+				const ways = [...fields.map((f) => `field ${f}, as values with row and no action${dialogs.length ? `, and in ${orList(dialogs)}` : ""}`), ...adding.map((entry) => `${inDetails(entry, adding)} with row`)];
+				if (ways.length) body.push(`  Add: ${ways.join("; or ")}. Adds only.`);
+				const items = on(`items:${list}`);
+				if (items.length) body.push(`  Each item (pass row and item): ${items.map((entry) => inDetails(entry, items)).join(", ")}.`);
+			}
 			if (inner.length)
 				body.push(
 					`In a row's details (pass row${inner.some(([, a]) => a.when) ? '; "rows:" names the facts of the rows whose details offer it' : ""}): ${inner
-						.map(([id, a]) => {
-							const dialog = a.opens !== undefined ? dialogValues(a.opens) : null;
-							const notes = [a.text ? "takes text" : "", does(a), /asks/.test(effectNote(a.effect, !!a.confirm)) ? "asks the person every time" : "", dialog ? `opens a dialog; its values: ${dialog}` : "", a.when ? `rows: ${ruleText(a.when, t.facts)}` : ""].filter(Boolean);
-							return `${name(id, a, shared(inner))}${notes.length ? ` (${notes.join("; ")})` : ""}`;
-						})
+						.map((entry) => inDetails(entry, inner))
 						.join(", ")}.`,
 				);
 		}
@@ -323,7 +345,7 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 	});
 	const about = ` ${sentence(oneLine(d.purpose ?? ""))}`.replace(/^ \.$/, "");
 	const title = `# Map of ${o.plugin.name} (plugin ${JSON.stringify(o.plugin.id)}) ${o.plugin.version}.${about}`;
-	const rules = mapRules(o.acting, o.change);
+	const rules = mapRules(o.acting, o.change, lists.size > 0);
 	const stamp = hash([title, ...rules, ...body].join("\n"));
 	const wordsStamp = names.length ? hash(words.join("\n")) : "";
 	const ids = `Map ${stamp}: it stays right until this plugin is updated.${names.length ? ` Vocabulary ${wordsStamp}, at the end, is the person's own words (${names.join(", ")}) and changes as they edit them: read it alone with read_map {plugin: ${JSON.stringify(o.plugin.id)}, part: "vocabulary"}.` : ""}`;
@@ -338,5 +360,5 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 /** Where an action is, in a refusal's words: the kind of place and what it names. */
 export const placeText = (place: string) => {
 	const at = placeOf(place);
-	return at ? `${at.kind === "rows" ? "rows of" : at.kind === "bulk" ? "several rows of" : at.kind === "details" ? "a row's details in" : at.kind === "dialog" ? "dialog" : at.kind === "toolbar" ? "the toolbar of" : "the page of"} ${at.id}` : place;
+	return at ? `${at.kind === "rows" ? "rows of" : at.kind === "bulk" ? "several rows of" : at.kind === "details" ? "a row's details in" : at.kind === "dialog" ? "dialog" : at.kind === "items" ? "items of list" : at.kind === "toolbar" ? "the toolbar of" : "the page of"} ${at.id}` : place;
 };

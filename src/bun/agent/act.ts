@@ -8,7 +8,7 @@ import { parseRecurrence, recurrenceProblem } from "../../shared/recurrence";
 import { createHash } from "node:crypto";
 import { fieldValueFits, offerings, type FieldOffering, type Offering } from "../../shared/actions";
 import { sameFieldValue, type FieldExpect } from "../../shared/expect";
-import { factsNamed, isDeclared, passes, whenText } from "../../shared/declared";
+import { factsNamed, isDeclared, listsOf, passes, whenText } from "../../shared/declared";
 import { HUES, PREVIEW_LIMITS, type Cell, type Column, type Declarations, type Facts, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
 import { LIMITS } from "../../shared/package";
 import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark } from "../../shared/agents";
@@ -207,7 +207,8 @@ export function dialogFields(tree: Node, declared: Declared): string | null {
 	return `dialog ${JSON.stringify(oneLine(dialog.title))}: ${lists.join("; ")}`;
 }
 
-export type ActionInput = { action: string; row?: string; rows?: string[]; table?: string; dialog?: string; target?: string; text?: string };
+/** `item`: an item of one of the row's lists (declared mode), by its id or the person's words for it; with `row`. */
+export type ActionInput = { action: string; row?: string; rows?: string[]; item?: string; table?: string; dialog?: string; target?: string; text?: string };
 export type Picked = {
 	offering: Offering;
 	/** The event's payload: the renderer's, with `rowIds`, `target` and `text` where given. */
@@ -215,7 +216,84 @@ export type Picked = {
 	rows: { id: string; title: string }[];
 	/** How names were read ("action "settle" for "Settle""). */
 	notes: string[];
+	/** The item of a row's list it acts on: its words, and the list's label. */
+	item?: { id: string; text: string; list: string };
 };
+
+/** Items a refusal lists, at most. */
+export const ITEMS_SHOWN = 8;
+
+/** A declared list's label and what an item is; its id where the declaration has none. */
+export function listNamed(declared: Declared, id: string): { label: string; item?: string } {
+	const list = isDeclared(declared as Declarations) ? listsOf(declared as Declarations & { surfaces: NonNullable<Declarations["surfaces"]> }).get(id)?.list : undefined;
+	return list ? { label: list.label, item: list.item } : { label: id };
+}
+
+/** The labels of the actions a declared list's items offer agents ("Edit, Delete"), for a refusal that points there. */
+export function itemActionsOf(declared: Declared, list: string): string[] {
+	return Object.entries(declared.actions)
+		.filter(([, a]) => a.agent !== false && a.on?.includes(`items:${list}`))
+		.map(([id, a]) => a.label ?? id);
+}
+
+const itemList = (items: { id: string; text: string }[]) => `${items.slice(0, ITEMS_SHOWN).map((i) => `"${oneLine(i.text).slice(0, 80)}" {item: ${i.id}}`).join(", ")}${items.length > ITEMS_SHOWN ? `, … ${items.length - ITEMS_SHOWN} more` : ""}`;
+
+/**
+ * An action on an item of one of a row's lists (declared mode): the item by its id, else by the
+ * person's words for it (`pickNamed`, as rows go by words from their titles) among every item of
+ * the row's drawer that offers the action, however many a read lists. Words that fit several
+ * items are refused with them; words that fit none, with the items that come closest.
+ */
+function pickItemAction(tree: Node, declared: Declared, input: ActionInput & { item: string }, offered: Offering[]): Picked | Refusal | MissingRow {
+	const nothing = "Nothing was done.";
+	if (input.row === undefined) return { refused: `item names an item of a row's list: pass row too (the row whose list it is in). ${nothing}`, reason: "needs a row" };
+	if (!rowIds(tree).has(input.row)) return { missingRow: input.row };
+	const pool = offered.filter((o) => o.item?.row === input.row && o.kind !== "open");
+	const lists = [...new Set(pool.map((o) => o.item!.of))];
+	const labelOf = (o: Offering) => labelled(o.action.label, o.name);
+	if (!pool.length) return { refused: `Row ${quote(input.row)} has no list items to act on now. ${nothing}`, reason: "no such item" };
+	const wanted = pool.some((o) => o.name === input.action) ? input.action : unbracket(input.action, pool.map((o) => o.name));
+	let named = pool.filter((o) => o.name === wanted);
+	if (!named.length) named = pool.filter((o) => norm(o.name) === norm(wanted) || norm(o.action.label) === norm(wanted));
+	if (!named.length) {
+		const each = lists.map((l) => `${listNamed(declared, l).label}: ${[...new Set(pool.filter((o) => o.item!.of === l).map(labelOf))].join(", ")}`);
+		return { refused: `No item of row ${quote(input.row)} offers ${quote(wanted)}. Its items' actions: ${each.join("; ")}. ${nothing}`, reason: "unknown action" };
+	}
+	const items = [...new Map(named.map((o) => [`${o.item!.of}\n${o.item!.id}`, o.item!])).values()];
+	const said = input.item.trim();
+	let found = items.filter((i) => i.id === said);
+	if (!found.length) {
+		const texts = pickNamed(items.map((i) => i.text), said);
+		found = items.filter((i) => texts.includes(i.text));
+	}
+	const of = (list: string[]) => list.map((l) => listNamed(declared, l).label).join(" or ");
+	const where = of([...new Set(named.map((o) => o.item!.of))]);
+	if (found.length > 1) return { refused: `${quote(said)} fits ${found.length} items of ${where} on row ${quote(input.row)}: ${itemList(found)}. Pass the one meant by more of its words or by its id (ask the person if you can't tell). ${nothing}`, reason: "ambiguous item" };
+	if (!found.length) {
+		// The items with the most of its words, else the first ones: an agent can ask which without a read.
+		const words = [...new Set(tellingWords(said))].filter((x) => x.length > 2);
+		const scored = items.map((i) => ({ i, n: words.filter((x) => hasWord(i.text.toLowerCase(), x)).length })).filter((x) => x.n > 0);
+		const most = Math.max(0, ...scored.map((x) => x.n));
+		const near = scored.filter((x) => x.n === most).map((x) => x.i);
+		return { refused: `${quote(said)} fits no item of ${where} on row ${quote(input.row)}. ${near.length ? "Closest" : `Its ${items.length} item${items.length === 1 ? "" : "s"}`}: ${itemList(near.length ? near : items)}. ${nothing}`, reason: "no such item" };
+	}
+	const item = found[0];
+	let places = named.filter((o) => o.item!.id === item.id && o.item!.of === item.of);
+	const what = labelOf(places[0]);
+	// One label on two of the item's actions: whether text was passed says which.
+	if (new Set(places.map((o) => o.name)).size > 1) {
+		const wantsText = typeof input.text === "string" && input.text.trim() !== "";
+		const fitting = places.filter((o) => o.text === wantsText);
+		if (new Set(fitting.map((o) => o.name)).size === 1) places = fitting;
+		else return { refused: `${quote(wanted)} names more than one action of that item: ${[...new Set(places.map(labelOf))].join(", ")}. Pass the id in brackets. ${nothing}`, reason: "ambiguous action" };
+	}
+	const o = places.find((x) => !x.action.disabled);
+	if (!o) return { refused: `${what} is disabled right now (${places[0].place}). ${nothing}`, reason: "disabled" };
+	if (o.text && !(typeof input.text === "string" && input.text.trim())) return { refused: `${what} needs text: pass text. ${nothing}`, reason: "needs text" };
+	if (!o.text && input.text !== undefined) return { refused: `${what} takes no text. ${nothing}`, reason: "takes no text" };
+	const notes = [...(norm(o.name) !== norm(wanted) && norm(o.action.label) !== norm(wanted) ? [`action ${quote(o.name)} for ${quote(wanted)}`] : []), ...(item.id !== said ? [`item {item: ${item.id}} "${oneLine(item.text).slice(0, 80)}" for "${said}"`] : [])];
+	return { offering: o, payload: { ...o.payload, ...(o.text ? { text: input.text } : {}) }, rows: o.rows, notes, item: { id: item.id, text: item.text, list: listNamed(declared, item.of).label } };
+}
 
 /**
  * The action an agent names, where it's offered in the tree: by id, else by id or label ignoring
@@ -227,7 +305,25 @@ export type Picked = {
 export function pickAction(tree: Node, declared: Declared, input: ActionInput): Picked | Refusal | MissingRow {
 	const all = offerings(tree).actions.filter(ON_SCREENS);
 	const hidden = all.filter((o) => !forAgents(declared, o.name));
-	const offered = all.filter((o) => forAgents(declared, o.name));
+	const usable = all.filter((o) => forAgents(declared, o.name));
+	if (input.item !== undefined) return pickItemAction(tree, declared, { ...input, item: input.item }, usable);
+	// An item's own actions go by `item`: without it they aren't among a row's or the screen's actions
+	// (an update's Delete isn't its task's). Named without one, the refusal says what to pass.
+	const offered = usable.filter((o) => !o.item);
+	{
+		const said = unbracket(input.action, usable.map((o) => o.name));
+		const fits = (o: Offering) => o.name === said || norm(o.name) === norm(said) || norm(o.action.label) === norm(said);
+		const onItems = usable.filter((o) => o.item && o.kind !== "open" && fits(o));
+		if (onItems.length && !offered.some(fits)) {
+			const here = onItems.filter((o) => o.item!.row === input.row);
+			const items = [...new Map(here.map((o) => [`${o.item!.of}\n${o.item!.id}`, o.item!])).values()];
+			const list = listNamed(declared, (here[0] ?? onItems[0]).item!.of).label;
+			return {
+				refused: `${labelled(onItems[0].action.label, onItems[0].name)} acts on one item of the list ${list}: pass row and item (the item, by the person's words for it).${items.length ? ` Items on this row: ${itemList(items)}.` : ""} Nothing was done.`,
+				reason: "needs an item",
+			};
+		}
+	}
 	const notes: string[] = [];
 	// As a read prints it ("Add update [write-update]"): the id, else the label.
 	const wanted = offered.some((o) => o.name === input.action) ? input.action : unbracket(input.action, offered.map((o) => o.name));
@@ -274,6 +370,12 @@ export function pickAction(tree: Node, declared: Declared, input: ActionInput): 
 				return d ? ` (${oneLine(d).split(/(?<=[.!?])\s/)[0].replace(/\.$/, "").slice(0, 100)})` : "";
 			};
 			const names = [...new Set((onRow.length ? onRow : usable).map((o) => `${labelled(o.action.label, o.name)}${does(o.name)}`))];
+			// Declared mode: an action of a list's items, on a row that has none now.
+			const ofList = Object.entries(declared.actions).find(([id, a]) => a.agent !== false && a.on?.some((place) => place.startsWith("items:")) && (id === wanted || norm(id) === norm(wanted) || norm(a.label ?? "") === norm(wanted)));
+			if (ofList) {
+				const list = listNamed(declared, ofList[1].on!.find((place) => place.startsWith("items:"))!.slice("items:".length)).label;
+				return { refused: `${labelled(ofList[1].label ?? ofList[0], ofList[0])} acts on one item of the list ${list}: pass row and item (the item, by the person's words for it).${input.row !== undefined ? ` Row ${quote(input.row)} has no such item now.` : ""} Nothing was done.`, reason: "needs an item" };
+			}
 			// Declared mode: an action of this table that this row's facts don't call for (one in its drawer is in no tree then).
 			const why = input.row !== undefined ? ruleRefusal(tree, declared, wanted, input.row) : "";
 			if (why) return { refused: `${quote(wanted)} isn't offered for row ${quote(input.row!)}.${why} Its actions: ${list(names.slice(0, 30))}. Nothing was done.`, reason: "not offered for that row" };
@@ -820,9 +922,20 @@ export type PickedForm = {
 	 * One field event per value, in the order given. `expect`: what the change is made from, for the
 	 * plugin to check again (a write form's tags, and fields `old` names).
 	 */
-	entries: { field: Field; label: string; value: unknown; shown: string; payload: Record<string, unknown>; expect?: FieldExpect }[];
+	entries: { field: Field; label: string; value: unknown; shown: string; payload: Record<string, unknown>; expect?: FieldExpect; /** One item added to this list (its label): sent and reported on its own. */ adds?: string }[];
 	notes: string[];
 };
+
+/**
+ * The list a tags field adds to, when it only adds: as its form declares it (`adds`), else a field
+ * drawn as an Add button (`addOnly`), which names no list. Null for a field that holds its value.
+ */
+export function addsTo(declared: Declared, form: string, field: Field): { list?: string; label: string } | null {
+	if (field.type !== "tags") return null;
+	const decl = Object.hasOwn(declared.forms, form) ? declared.forms[form].fields?.[field.id] : undefined;
+	if (decl?.adds !== undefined) return { list: decl.adds, label: listNamed(declared, decl.adds).label };
+	return field.addOnly ? { label: decl?.label ?? (field.label || field.id) } : null;
+}
 
 /** A value as old_values takes it, for a refusal: as `tagNow` gives a tag's, else the value itself. */
 const oldText = (v: unknown) => JSON.stringify(v === undefined || v === "" ? null : v);
@@ -906,7 +1019,9 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 		if (exact.length) return { fields: exact, tag: false };
 		// As a read prints it ("Name [name]"): the id, else the label.
 		const key = unbracket(given, own.map((f) => f.field.id));
-		const named = own.filter((f) => norm(f.field.id) === norm(key) || (f.field.label && norm(f.field.label) === norm(key)));
+		// A field drawn without a label (a lone Add button) goes by its declared one.
+		const declaredLabel = (f: Spot) => (Object.hasOwn(declared.forms, f.form) ? declared.forms[f.form].fields?.[f.field.id]?.label : undefined);
+		const named = own.filter((f) => norm(f.field.id) === norm(key) || (f.field.label && norm(f.field.label) === norm(key)) || (!f.field.label && declaredLabel(f) !== undefined && norm(declaredLabel(f)!) === norm(key)));
 		if (named.length) return { fields: named, tag: false };
 		const tagged = own.filter((f) => f.field.type === "tags" && fillable(f.field) && !personOnly(declared, f.form, f.field.id) && f.field.keys.some((k) => norm(k.key) === norm(key) || norm(k.label) === norm(key)));
 		return { fields: tagged, tag: tagged.length > 0 };
@@ -1033,6 +1148,34 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 			return { refused: `${labelled(spot.field.label || spot.field.id, spot.field.id)} is the person's: agents can't fill it.${why ? ` ${why}${/[.!?…]$/.test(why) ? "" : "."}` : ""} Nothing was done.`, reason: "person-only field" };
 		}
 		if (!fillable(spot.field)) return { refused: `${labelled(spot.field.label || spot.field.id, spot.field.id)} is a secret or sensitive field: agents can't fill it. Ask the person to. Nothing was done.`, reason: "secret field" };
+		// A field that adds to a list: it never removes, replaces or reads back, so it takes no null and no old_values.
+		const adding = addsTo(declared, chosen.form, spot.field);
+		if (adding && spot.field.type === "tags") {
+			const tags = spot.field;
+			const name = labelled(declared.forms[chosen.form]?.fields?.[tags.id]?.label ?? (tags.label || tags.id), tags.id);
+			const off = (v: unknown) => v === null || v === false || (Array.isArray(v) && !v.length) || (typeof v === "string" && ["", "none", "null", "off", "false", "no"].includes(norm(v)));
+			const removes = plain(raw) ? Object.values(raw).some(off) : off(raw);
+			if (removes || olds.has(tags.id)) {
+				const acts = adding.list !== undefined ? itemActionsOf(declared, adding.list) : [];
+				return {
+					refused: `${name} only adds to the list ${adding.label}: it never removes or replaces an item, and takes no ${removes ? "null" : "old_values"}. ${acts.length ? `To remove or change an item, run the item's own action (${acts.join(", ")}) with row and item, the item by the person's words for it` : "An item is removed with its own action"}. Nothing was done.`,
+					reason: "adds only",
+				};
+			}
+			if (write) {
+				// Each addition on its own, as the person's Add button sends them: several of one relation are taken, whatever the field's keys say.
+				const added = coerce({ ...tags, value: [], keys: tags.keys.map((k) => (k.flag ? k : { ...k, multiple: true })) }, raw);
+				if ("refused" in added) return { refused: `${added.refused} Nothing was done.`, reason: "value doesn't fit" };
+				const list = added.value as { key: string; value?: string }[];
+				if (!list.length) return { refused: `${name} needs at least one item to add: {"<${tags.keys[0]?.label ?? "tag"}>": "<value>"}. Nothing was done.`, reason: "no values" };
+				for (const tag of list) {
+					const key = tags.keys.find((k) => k.key === tag.key);
+					const shown = `${key?.label ?? tag.key}${tag.value !== undefined ? ` → ${oneLine(tag.value)}` : ""}`;
+					entries.push({ field: tags, label: adding.label, value: [tag], shown, payload: { form: chosen.form, field: tags.id, value: [tag], ...(chosen.row !== undefined ? { rowId: chosen.row } : {}) }, adds: adding.label });
+				}
+				continue;
+			}
+		}
 		const coerced = coerce(spot.field, raw);
 		if ("refused" in coerced) return { refused: `${coerced.refused} Nothing was done.`, reason: "value doesn't fit" };
 		const field = spot.field;

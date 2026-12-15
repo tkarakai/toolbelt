@@ -159,6 +159,16 @@ describe("a plugin in declared mode", () => {
 		expect(logs.some((l) => l.includes(`doesn't match the declaration: the drawer of row "c1" of table "chores" doesn't offer "clear-notes", which its facts (state: "open", recurring: false, noted: true) call for: declared when noted is true`))).toBe(true);
 	});
 
+	test("a list item that lacks the action its list declares is refused", async () => {
+		const logs = start("agents-declared", "chores", "item");
+		await running();
+		host!.open("chores", "screen:list");
+		await until(() => host!.snapshot("chores", "screen:list")?.tree);
+		host!.event("chores", "screen:list", "field", { form: "links", field: "links", rowId: "c1", value: [{ key: "after", value: "Rake the leaves" }] });
+		await until(() => host!.snapshot("chores", "screen:list")?.error);
+		expect(logs.some((l) => l.includes(`item "after:Rake the leaves" of list "links"`) && l.includes(`lacks action "unlink"`))).toBe(true);
+	});
+
 	test("a word of the person's that is very long breaks no screen, and the map clips it", async () => {
 		start("agents-declared", "chores", "long");
 		await running();

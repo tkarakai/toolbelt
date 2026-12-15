@@ -41,6 +41,8 @@ Usage:
                                         the screen; changes ask the person in ToolBelt first
       --row ROW              the row it acts on (its id, or words from its title); repeat for
                              several rows
+      --item ITEM            with --row: the item of one of the row's lists it acts on (its
+                             id, or the person's words for it)
       --set FIELD=VALUE      for an action that opens a dialog: fill it and submit it; repeatable
                              (the same field again adds a value: --set Tag=a --set Tag=b)
       --table ID             the table, when row ids repeat across tables
@@ -110,7 +112,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
 	screens: ["plugin"],
 	read: ["max-rows", "table", "offset", "parent", "details", "no-details", "row", "person", "acting", ...VIEW_FLAGS],
 	show: ["row", "open-window", ...VIEW_FLAGS],
-	act: ["row", "set", "table", "target", "text", "dialog", "open-window", "person", ...VIEW_FLAGS],
+	act: ["row", "item", "set", "table", "target", "text", "dialog", "open-window", "person", ...VIEW_FLAGS],
 	fill: ["set", "old", "row", "open-window", "person", ...VIEW_FLAGS],
 	batch: ["steps", "open-window"],
 	search: ["plugin"],
@@ -122,7 +124,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
 };
 
 type Args = { positional: string[]; flags: Map<string, string | true>; repeated: Map<string, string[]> };
-const VALUED = ["socket", "client", "max-rows", "table", "offset", "parent", "row", "plugin", "target", "text", "dialog", "set", "old", "since", "by", "limit", "steps", ...VIEW_FLAGS];
+const VALUED = ["socket", "client", "max-rows", "table", "offset", "parent", "row", "item", "plugin", "target", "text", "dialog", "set", "old", "since", "by", "limit", "steps", ...VIEW_FLAGS];
 /** Flags that may be given more than once (`--filter a=x --filter b=y`). */
 const REPEATABLE = new Set(["filter", "sort", "control", "row", "set", "old"]);
 /** Every option some command takes: a valued option followed by one of these was given no value. */
@@ -560,6 +562,7 @@ async function main() {
 				action: rest.slice(2).join(" "),
 				...(filled ? { values: filled } : {}),
 				...(rows.length === 1 ? { row: rows[0] } : rows.length > 1 ? { rows } : {}),
+				...(typeof flags.get("item") === "string" ? { item: flags.get("item") } : {}),
 				...(typeof flags.get("table") === "string" ? { table: flags.get("table") } : {}),
 				...(typeof flags.get("target") === "string" ? { target: flags.get("target") } : {}),
 				...(typeof flags.get("text") === "string" ? { text: flags.get("text") } : {}),

@@ -5,7 +5,9 @@
 // value ("Clear {count} done") on a toolbar action the page's facts gate, alternates on one button
 // (Postpone… or a day, a week), a row-action dialog and a toolbar dialog whose field comes and
 // goes with a dialog fact, a field kept for the person, an action kept from agents, a fixed filter
-// next to filters made from data, vocabularies (rooms, tags, links to other rows), a drawer
+// next to filters made from data, vocabularies (rooms, tags, links to other rows), a list on a row
+// (its links to other chores: a field that only adds to it, an action on each item, a link that is
+// there already answered as unchanged, a second After refused), a drawer
 // composer, a drawer action only rows with notes offer, a dialog whose Add asks first once the
 // name is one a chore already has (a second submit action), a bulk action, and a settings form
 // that hides a field by a page fact. Setting
@@ -13,9 +15,9 @@
 // `offer` (a done row offers Start), `field` (the drawer shows an undeclared field), `label` (a
 // toolbar label that isn't the declared one), `facts` (a row without its facts), `drawer` (a
 // drawer without notes offers Clear notes), `drawer-missing` (one with notes doesn't), `long` (a
-// room whose name is 300 characters: nothing breaks).
+// room whose name is 300 characters: nothing breaks), `item` (a link that offers no Unlink).
 import type { Node, TagValue } from "../../../../src/shared/protocol";
-import { declarePlugin, definePlugin, type View } from "../../../../src/sdk";
+import { declarePlugin, definePlugin, InvalidInput, type View } from "../../../../src/sdk";
 
 type Chore = { id: string; name: string; state: "open" | "doing" | "done"; room: string; effort: string; tags: TagValue[]; every: string | null; notes: string[]; links: TagValue[]; assignee: string };
 let rooms = [
@@ -37,6 +39,10 @@ let prefs = { remind: false, before: 60 };
 const drafts = new Map<string, { kind: "new"; name: string; room: string; repeats: boolean; every: string } | { kind: "postpone"; id: string; until: string }>();
 const BREAK = process.env.TOOLBELT_TEST_CHORES_BREAK ?? "";
 
+const LINKS = [
+	{ id: "after", label: "After" },
+	{ id: "with", label: "Together with" },
+];
 const STATES = [
 	{ value: "open", label: "Open" },
 	{ value: "doing", label: "Doing" },
@@ -56,6 +62,7 @@ export const ui = declarePlugin({
 					row: "A chore, titled by its name.",
 					facts: { state: { values: STATES }, recurring: { describe: "It repeats: it has a rule in Every." }, noted: { label: "has notes" } },
 					forms: ["chore", "links"],
+					lists: { links: { label: "Links", item: "<link> → <chore>", describe: "After makes this chore wait for the other; a chore waits for one chore at most, so remove its After item before adding another." } },
 				},
 			},
 		},
@@ -77,6 +84,7 @@ export const ui = declarePlugin({
 		"finish-all": { effect: "write", label: "Finish", on: "bulk:chores" },
 		"add-note": { effect: "write", label: "Add note", on: "details:chores", text: true },
 		"clear-notes": { effect: "write", label: "Clear notes", on: "details:chores", when: { noted: true } },
+		unlink: { effect: "write", label: "Unlink", on: "items:links", describe: "Removes that link." },
 		"add-room": { effect: "write", label: "Add room", on: "page:settings", input: { placeholder: "Room name" } },
 		save: { effect: "write", label: "{label}" },
 		// New chore's two ways to finish: Add, and the Add that asks first.
@@ -115,14 +123,15 @@ export const ui = declarePlugin({
 				assignee: { agent: false, describe: "The person picks who is responsible." },
 			},
 		},
-		links: { effect: "write", fields: { links: { label: "Links", type: "tags", keys: { vocabulary: "links" }, values: { rows: "chores" }, describe: "after makes this chore wait for the other." } } },
+		// The field that adds to the list Links: drawn as its Add button, each link sent on its own.
+		links: { effect: "write", fields: { links: { label: "Links", type: "tags", keys: { vocabulary: "links" }, values: { rows: "chores" }, adds: "links" } } },
 		prefs: { effect: "write", fields: { remind: { label: "Remind me", type: "switch" }, before: { label: "How long before", type: "duration", when: { remind: true } } } },
 	},
 	vocabularies: {
 		rooms: { describe: "The rooms the person has", entries: () => rooms },
 		tags: { describe: "Tags a chore takes, one value each", entries: () => TAGS },
 		"tag-filters": { describe: "Filters by tag", entries: () => TAGS.filter((t) => !t.flag).map((t) => ({ id: `tag:${t.id}`, label: t.label, values: t.values })) },
-		links: { describe: "How a chore relates to another", entries: () => [{ id: "after", label: "After" }, { id: "with", label: "Together with" }] },
+		links: { describe: "How a chore relates to another", entries: () => LINKS },
 	},
 });
 
@@ -166,7 +175,16 @@ function list(view: View): Node {
 								values: { name: c.name, room: c.room, effort: c.effort, tags: c.tags, every: c.every ?? "daily", assignee: c.assignee },
 								fields: { assignee: { type: "text", label: "Assignee" } },
 							}),
-							...(BREAK === "field" ? [{ type: "form" as const, id: "links", fields: [{ type: "text" as const, id: "extra", label: "Extra", value: "" }] }] : [ui.form("links", { appearance: "inline", facts: rowFacts, values: { links: c.links } })]),
+							...(BREAK === "field"
+								? [{ type: "form" as const, id: "links", fields: [{ type: "text" as const, id: "extra", label: "Extra", value: "" }] }]
+								: [ui.form("links", { appearance: "inline", facts: rowFacts, values: { links: [] }, fields: { links: { keys: LINKS.map((l) => ({ key: l.id, label: l.label, values: chores.filter((x) => x !== c).map((x) => x.name) })) } } })]),
+							// The list itself: a section per kind of link, each item with the list's actions.
+							...LINKS.filter((l) => c.links.some((t) => t.key === l.id)).map((l) => ({
+								type: "card" as const,
+								id: `links-${l.id}`,
+								title: l.label,
+								children: [{ type: "list" as const, id: `links-${l.id}`, of: "links", group: l.label, items: c.links.filter((t) => t.key === l.id).map((t) => ({ id: `${l.id}:${t.value}`, title: t.value ?? "", actions: BREAK === "item" ? [] : ui.itemActions("links") })) }],
+							})),
 							{ type: "composer", id: "note", placeholder: "Add a note", action: ui.action("add-note") },
 							{ type: "card", id: "notes", title: "Notes", ...(clears ? { actions: [ui.action("clear-notes")] } : {}), children: [{ type: "text", text: c.notes.join("\n") || "No notes" }] },
 						],
@@ -216,7 +234,18 @@ definePlugin({
 		else if (name === "field" && (payload.form === "draft" || payload.form === "repeat" || payload.form === "postpone")) {
 			if (draft) (draft as Record<string, unknown>)[payload.field] = payload.value;
 		} else if (name === "field" && payload.form === "chore" && c) (c as Record<string, unknown>)[payload.field] = payload.value;
-		else if (name === "field" && payload.form === "links" && c) c.links = payload.value;
+		else if (name === "field" && payload.form === "links" && c) {
+			// One link to add. One that is there already changes nothing; a second After is refused.
+			const added = (payload.value as TagValue[])[0];
+			if (!added) return false;
+			if (c.links.some((t) => t.key === added.key && t.value === added.value)) return { unchanged: true };
+			if (added.key === "after" && c.links.some((t) => t.key === "after")) throw new InvalidInput(`It waits for "${c.links.find((t) => t.key === "after")!.value}" already: remove that After item first.`);
+			c.links = [...c.links, added];
+		} else if (name === "unlink" && c) {
+			const at = c.links.findIndex((t) => `${t.key}:${t.value}` === payload.item);
+			if (at < 0) throw new InvalidInput("That link is gone.");
+			c.links = c.links.filter((_, i) => i !== at);
+		}
 		else if (name === "field" && payload.form === "prefs") (prefs as Record<string, unknown>)[payload.field] = payload.value;
 		else if ((name === "add" || name === "add-again") && draft?.kind === "new") {
 			const made = chore(`c${next++}`, draft.name, draft.room, "open", draft.repeats ? draft.every : null);

@@ -240,7 +240,7 @@ export class CliAdapter implements ChannelAdapter {
 				known(["plugin", "screen", "view", "row", "open_window"]);
 				return ["show", String(args.plugin), ...(args.screen ? [String(args.screen)] : []), ...CliAdapter.viewFlags(args.view), ...(args.row ? ["--row", String(args.row)] : []), ...(args.open_window ? ["--open-window"] : []), ...json];
 			case "run_action": {
-				known(["plugin", "screen", "action", "row", "rows", "values", "table", "dialog", "target", "text", "view", "open_window"]);
+				known(["plugin", "screen", "action", "row", "rows", "item", "values", "table", "dialog", "target", "text", "view", "open_window"]);
 				const rows = [...(args.row !== undefined ? [String(args.row)] : []), ...((args.rows as string[] | undefined) ?? [])];
 				if (rows.length === 1 && args.rows) throw new Error("the CLI sends one --row as row");
 				return [
@@ -249,6 +249,7 @@ export class CliAdapter implements ChannelAdapter {
 					String(args.screen),
 					String(args.action),
 					...rows.flatMap((r) => ["--row", r]),
+					...(args.item !== undefined ? ["--item", String(args.item)] : []),
 					...Object.entries((args.values ?? {}) as Record<string, unknown>).flatMap(([k, v]) => ["--set", `${k}=${Array.isArray(v) ? v.join(", ") : String(v)}`]),
 					...(args.table !== undefined ? ["--table", String(args.table)] : []),
 					...(args.dialog !== undefined ? ["--dialog", String(args.dialog)] : []),

@@ -1,7 +1,8 @@
 // Plugin trees as agents read them (docs/agent-interface.md): compact text, or the tree as JSON, both
 // with sensitive values masked and long tables paged. Pure: no host state.
 import { describeRecurrence } from "../../shared/recurrence";
-import type { Action, ActionDeclaration, Cell, Dot, Field, FilledHistory, FormDeclaration, GroupLabel, HistoryNodeActor, Node, Row, Section, Tag } from "../../shared/protocol";
+import type { Action, ActionDeclaration, Cell, Declarations, Dot, Field, FilledHistory, FormDeclaration, GroupLabel, HistoryNodeActor, Node, Row, Section, Tag } from "../../shared/protocol";
+import { entryText, listItemText } from "../../shared/actions";
 import { labelled } from "./names";
 
 export const MASK = "••••••";
@@ -40,7 +41,53 @@ export type ReadOptions = {
 };
 
 /** A plugin's action and form declarations, as reads use them. */
-export type Declared = { actions: Record<string, ActionDeclaration>; forms: Record<string, FormDeclaration> };
+export type Declared = { actions: Record<string, ActionDeclaration>; forms: Record<string, FormDeclaration>; surfaces?: Declarations["surfaces"] };
+
+/** A declared list's label, by its id (the id where no table declares it). */
+export function listLabel(declared: Declared | undefined, id: string): string {
+	for (const s of Object.values(declared?.surfaces ?? {})) for (const t of Object.values(s.tables ?? {})) if (t.lists && Object.hasOwn(t.lists, id)) return t.lists[id].label;
+	return id;
+}
+
+/** Whether a field only adds to a list (declared `adds`, or drawn as an Add button): it holds no value to read. */
+const addsOnly = (declared: Declared | undefined, form: string, f: Field) => f.type === "tags" && (!!f.addOnly || (!!declared && Object.hasOwn(declared.forms, form) && declared.forms[form].fields?.[f.id]?.adds !== undefined));
+
+type ListNode = Extract<Node, { type: "list" | "timeline" }> & { of: string };
+/** The `list` and `timeline` nodes of a drawer that hold a declared list's items (`of`), in order. */
+function listNodes(nodes: Node[], out: ListNode[] = []): ListNode[] {
+	for (const n of nodes) {
+		if ((n.type === "list" || n.type === "timeline") && n.of !== undefined) out.push(n as ListNode);
+		else if (n.type === "card") listNodes([...(n.pinned ?? []), ...n.children], out);
+		else if (n.type === "stack") listNodes(n.children, out);
+	}
+	return out;
+}
+
+/**
+ * A row's lists as a read prints them: each declared list once, however many sections draw it,
+ * with its count, what each item offers, and its first `max` items by their words and ids. An
+ * item past those still goes by its words.
+ */
+function listLines(pane: Node[], opts: { declared?: Declared; acting?: boolean; now: number }, max: number): string[] {
+	const nodes = listNodes(pane);
+	const lines: string[] = [];
+	for (const of of [...new Set(nodes.map((n) => n.of))]) {
+		const items = nodes
+			.filter((n) => n.of === of)
+			.flatMap((n) =>
+				n.type === "list"
+					? n.items.map((i) => {
+							const meta = i.metaAt !== undefined ? when(i.metaAt, opts.now) : i.meta;
+							return `- ${oneLine(listItemText(i, n.group))}${i.suffix ? ` [${i.suffix.text}]` : ""}${meta ? ` · ${oneLine(meta)}` : ""}${i.tags?.length ? ` ${tagsText(i.tags)}` : ""}  {item: ${i.id}}`;
+						})
+					: n.entries.map((e) => `- ${when(e.at, opts.now)}${e.author ? ` · ${oneLine(e.author)}` : ""}: ${oneLine(clip(entryText(e), 600))}  {item: ${e.id}}`),
+			);
+		const acts = opts.acting ? Object.entries(opts.declared?.actions ?? {}).filter(([, a]) => a.agent !== false && a.on?.includes(`items:${of}`)).map(([id, a]) => a.label ?? id) : [];
+		lines.push(`List ${listLabel(opts.declared, of)}: ${items.length} item${items.length === 1 ? "" : "s"}${acts.length && items.length ? ` (each offers: ${acts.join(", ")}; pass row and item)` : ""}`, ...items.slice(0, max));
+		if (items.length > max) lines.push(max ? `(showing ${max} of ${items.length}: an item not shown still goes by its words)` : `(${items.length} items not listed: max_rows is 0)`);
+	}
+	return lines;
+}
 
 /** Whether agents may see an action: not declared `agent: false`. */
 const offeredTo = (declared: Declared | undefined, id: string) => !declared || !Object.hasOwn(declared.actions, id) || declared.actions[id].agent !== false;
@@ -507,6 +554,8 @@ function rowLines(row: Row, cols: Columns, depth: number, opts: WalkOptions, out
 			}
 			for (const node of row.pane) walk(node, { ...opts, maxRows: Math.min(opts.maxRows, 20), drawer }, pane);
 			for (const line of pane.lines) for (const part of line.split("\n")) if (part.trim()) out.lines.push(`${indent}    ${part.replace(/^#+ /, "")}`);
+			// Its lists (declared mode), each as one list after the rest of the drawer.
+			for (const line of listLines(row.pane, opts, Math.min(opts.maxRows, 20))) out.lines.push(`${indent}    ${line}`);
 		} else if (row.lazyPane) out.lines.push(`${indent}    (details not listed here: read this row with row "${row.id}" for them)`);
 	}
 	for (const child of row.children ?? []) rowLines(child, cols, depth + 1, opts.single ? { ...opts, single: false, details: false } : opts, out, { ...ctx, parentCells: plain });
@@ -643,6 +692,8 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			return;
 		}
 		case "list": {
+			// A declared list's items are printed once for the row (`listLines`).
+			if (opts.drawer && node.of !== undefined) return;
 			// In a drawer, an empty list says nothing.
 			if (opts.drawer && !node.items.length) return;
 			// Under a heading of its own (a card's title), the heading names it; otherwise
@@ -668,8 +719,11 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			out.lines.push("");
 			if (form && opts.mapped && opts.single) {
 				// The map says what each field takes: a row's read says what it holds.
+				// A field that only adds to a list holds nothing to read: the list is printed with the row.
+				const held = node.fields.filter((f) => !addsOnly(opts.declared, node.id, f));
+				if (!held.length) return void out.lines.pop();
 				out.lines.push(`Fields${node.title ? ` (${node.title})` : ""} [${node.id}]:`);
-				for (const f of node.fields) out.lines.push(`- ${f.label ? labelled(oneLine(f.label), f.id) : f.id}${personOnly(opts.declared, node.id, f.id) ? " (person only)" : ""}: ${oneLine(fieldText(f, now)).trim() || "(empty)"}`);
+				for (const f of held) out.lines.push(`- ${f.label ? labelled(oneLine(f.label), f.id) : f.id}${personOnly(opts.declared, node.id, f.id) ? " (person only)" : ""}: ${oneLine(fieldText(f, now)).trim() || "(empty)"}`);
 				return;
 			}
 			if (form)
@@ -677,6 +731,10 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			else if (node.title || node.description) out.lines.push(`## Form${node.title ? `: ${node.title}` : ""}${node.description ? ` — ${node.description}` : ""}`);
 			if (form) {
 				for (const f of node.fields) {
+					if (addsOnly(opts.declared, node.id, f)) {
+						out.lines.push(`- ${f.label ? `${oneLine(f.label)} ` : ""}[${f.id}] (adds only: {"<tag>": "<value>"} adds an item; it holds none)`);
+						continue;
+					}
 					const kept = personOnly(opts.declared, node.id, f.id);
 					const kind = kept ? `person only${kept.describe ? `: ${clip(oneLine(kept.describe), 160)}` : ""}` : fieldKind(f);
 					out.lines.push(`- ${f.label ? `${oneLine(f.label)} ` : ""}[${f.id}] (${kind}): ${oneLine(fieldText(f, now)).trim() || "(empty)"}`);
@@ -706,6 +764,8 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			for (const child of node.pinned ?? []) walk(child, opts, body);
 			for (const child of node.children) walk(child, opts, body);
 			if (acts.length) body.lines.push(`Actions: ${acts.join(", ")}`);
+			// A drawer section that only draws a declared list (one relation's tasks, the updates): the list says it.
+			if (opts.drawer && body.lines.length === 2 && node.children.length > 0 && node.children.every((c) => (c.type === "list" || c.type === "timeline") && c.of !== undefined)) return;
 			// A card with nothing in it (its timeline empty, say) and nothing to say about itself is left out.
 			if (body.lines.length === 2 && !description) return;
 			out.lines.push(...body.lines);
@@ -733,6 +793,7 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			return;
 		}
 		case "timeline":
+			if (opts.drawer && node.of !== undefined) return;
 			// In a drawer, an empty timeline says nothing. Under a heading of its own (a card's
 			// title, "Updates · 3"), the heading names it and the entries count themselves.
 			if (opts.drawer && !node.entries.length) return;

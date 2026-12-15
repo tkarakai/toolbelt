@@ -300,6 +300,12 @@ After the title line with the plugin's `purpose`, each screen has a section with
   (those that apply now)`). Then bulk actions, a row's fields (the forms of its drawer, a field's
   rule as `only when …`) and the actions in a row's details, each with its rule (`Clear notes
   [clear-notes] (rows: has notes)`);
+- for each list a table declares (docs/plugins.md, "Lists on a row") three lines in place of a
+  field: what an item is with the plugin's `describe`, how to add (`Add: field Links (…), as
+  values with row and no action`, the dialogs whose field adds to it, an action that adds), and
+  what each item offers (`Each item (pass row and item): Unlink`). The field that adds isn't
+  listed among a row's fields, and an action that adds isn't among its details' actions. One
+  sentence in the rules above says how any list works;
 - a dialog whose finishing asks the person only sometimes says when (`Finishing it asks the person
   first when the name is taken`): it has several `submit` actions, of which one asks;
 - page forms and the actions of cards, sections and lists.
@@ -636,20 +642,22 @@ or pick in a form. What each action does comes from the plugin's declaration (pr
 be undone.
 
 ```
-change({ plugin, screen?, action?, row?, rows?, values?, text?, old_values?, table?, dialog?, target?, form?, view?, steps?, open_window?, format? })
+change({ plugin, screen?, action?, row?, rows?, item?, values?, text?, old_values?, table?, dialog?, target?, form?, view?, steps?, open_window?, format? })
 ```
 
 `change` runs as one of three operations, by what it is given, and the rest of this section
 calls them by these names:
 
-- `run_action`, with `action`: `row`, `rows`, `values`, `text`, `table`, `dialog`, `target`.
+- `run_action`, with `action`: `row`, `rows`, `item`, `values`, `text`, `table`, `dialog`, `target`.
   `old_values` or `form` with an action is refused.
 - `fill_form`, with `values` and no `action`: `row`, `old_values`, `form`. `rows`, `text`,
   `table`, `dialog` or `target` without an action is refused.
 - `run_batch`, with `steps`: each step is a change of one of the two kinds, without `plugin`.
-  `steps` together with a change of its own is refused.
+  `steps` together with a change of its own is refused, except `screen`: it is then the screen
+  of every step that names none.
 
-The CLI keeps a command for each: `toolbelt act` (`--set FIELD=VALUE` for a dialog's values),
+The CLI keeps a command for each: `toolbelt act` (`--set FIELD=VALUE` for a dialog's values,
+`--item` for an item of a row's list),
 `toolbelt fill <plugin> <screen> [form]` (with `--old FIELD=VALUE` for `old_values`), and
 `toolbelt batch <plugin> --steps JSON` (`--steps -` reads the list from stdin). `toolbelt map
 [plugin]` is `read_map`, and `toolbelt map <plugin> --vocabulary` its `part: "vocabulary"`.
@@ -1030,6 +1038,53 @@ covers this agent (by client name) in that plugin, for `write` actions without `
 fields of `write` forms; it never covers an action that asks every time. Settings → Agent Access →
 Access lists grants under **Making changes** with Revoke (`revokeWriteGrant`). Like view grants,
 they are consent, not authentication.
+
+### Lists on a row
+
+A declared list (docs/plugins.md, "Lists on a row") is read as a list and never set (`act.ts`,
+`core.ts`, `serialize.ts`):
+
+- **Reading.** One row's read prints each list once, after the drawer: `List Links: 3 items (each
+  offers: Unlink; pass row and item)` and a line per item with `{item: <id>}`, at most
+  `max_rows` and 20 of them, then `(showing 8 of 31: an item not shown still goes by its words)`.
+  The field that adds to the list isn't printed as a value.
+- **An item's action.** `action` with `row` and `item`: the item is its id or the person's words
+  for it, matched as rows are (`pickNamed`) against what an item reads as (`After → Rake the
+  leaves`: its group, then its title), among all the row's items whatever a read showed. Words
+  that fit two items are refused with both; words that fit none, with the items there are. An
+  item's action without `item`, and `item` with `rows`, are refused saying what to pass.
+- **Adding.** The field that adds takes `{"<tag>": "<value>"}`, several of one tag as a list. On a
+  saved row each item is sent as its own event, in order, and all are tried: the result is `Done:
+  added to Links for …: A; B.`, `Already there for …: A. Nothing changed.`, or, when they differ,
+  one line each for `Added:`, `Already there:` and `Failed: C (the plugin's reason)`, and it is
+  `isError` so the agent doesn't report the whole as done. It ends by telling the agent to say
+  what failed rather than change other things to make it fit (a small model otherwise removes a
+  relation that was in the way without asking). Sending the same items again is harmless: what
+  is there is reported as already there. In a dialog that creates the row the
+  field is filled like any other and the items go with the submit, accepted or refused whole.
+- **Not removing.** `null`, an empty value or `old_values` for a field that adds is refused before
+  anything is asked: `Links only adds to the list Links: it never removes or replaces an item,
+  and takes no null. To remove or change an item, run the item's own action (Unlink) with row
+  and item`.
+
+### Done, already so, refused
+
+Every change ends one of three ways, and the result's first words say which:
+
+- **Done.** Something changed.
+- **Already so.** The request was understood and things were that way already: `Already so for
+  "Mop the kitchen floor" {id: c1}: Room [room] is "Kitchen". Nothing changed.` (a field of a form
+  that saves as it changes already holds the value: ToolBelt answers without asking the person or
+  the plugin; not inside a batch, where an earlier step may change the field), `Already so:
+  "Accept" on "Renew passport" had nothing to change in OnTrack › Tasks. Nothing changed.`, `Already there: …` (the plugin answered `unchanged`,
+  docs/plugins.md "Events and results"). It isn't an error, and it isn't a change: nothing goes
+  to History, and Agent Activity shows it as "already so" (audit `result: "unchanged"`). JSON
+  `outcome` is `"unchanged"`; a batch says how many of its steps had nothing to change (`Done: all 3 steps ran in Chores (1 had nothing to change: already so).`).
+- **Refused.** The target can't do what was asked; the message says what to pass or do instead.
+  It is `isError`.
+
+A plugin whose handler returns plain handled when nothing changed is still reported as done:
+`unchanged` is the plugin's to say.
 
 ### Results and routing
 

@@ -145,7 +145,8 @@ export type AuditEntry = {
 	/** How it was allowed, or why not. */
 	approval?: ChangeApprovalOutcome;
 	/** The plugin's answer: handled, not handled, failed, or no answer in time. */
-	result?: "ok" | "not-handled" | "error" | "no-answer";
+	/** `unchanged`: handled, and it was so already: nothing changed. */
+	result?: "ok" | "unchanged" | "not-handled" | "error" | "no-answer";
 	/** The plugin's error. */
 	error?: string;
 	/** The event ids sent, as the change journal records them. */
