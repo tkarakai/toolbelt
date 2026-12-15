@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.26.0 — 2026-12-15
 - `HOST_VERSION` is 0.36.0, the ToolBelt release that takes a list of rules as a declared `when`: plugin release tooling probes packages as it by default, so a plugin that uses a list requires host `>=0.36.0`.
 - Declared mode: `when` may be a list of rules, and its holder passes when any one of them does (`when: [{ state: "inbox" }, { state: ["snoozed", "settled"], accepted: false }]`), on an action, a form, a field and a dialog's submit actions. Each rule is as before; a list holds no nested lists, at least one rule and no empty rule (`declarePlugin` throws, and the host refuses the declaration). `ui.row`, `ui.offers`, `ui.toolbar`, `ui.form` and `ui.dialog` evaluate it, `renderProblem` checks renders by it, and `passes` takes it. New types `Rule` and `RuleDefinition`; `When` and `WhenDefinition` are now a rule or a list of rules. It needs a ToolBelt newer than 0.35.0: an older host refuses a declaration that holds a list.
 
