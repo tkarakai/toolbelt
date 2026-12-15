@@ -326,6 +326,18 @@ changes, refreshes within 600 ms of typing in a field outside dialogs or of usin
 `data-view-control` (search, filters, segmented controls, column headers), the first paint,
 reduced motion and refreshes that remove more than 30 rows. Native popover positioning and lifecycle live in `native-popover.ts`.
 
+On the desktop the pane header (`PaneHeader` in `App.tsx`) is tinted (`--pane-chrome`) and draws its
+bottom line as an inset shadow, so a child can paint over it. The icon and name sit on a darker
+plate (`.pane-plate`) that carries the header's leading inset. A plugin's header screen tabs are
+`TabsList variant="folder"` with `HeaderTab` triggers: the list measures the active tab and slides
+one shape under it (page-colored, rounded on top, flaring into the header's line, with a `--group`
+line under the name), and an inactive tab shows a neutral line on hover (`index.css`, "Folder
+tabs"). Phones keep the plain bordered header; segmented controls and in-page tabs keep the
+default `TabsList` look. Every tab group moves one selection shape to the chosen tab rather than
+filling the tab itself (`lib/sliding-thumb.ts`; `index.css`, "Sliding selection"): `TabsList`
+(a fill, or a line in its line variant), `TabSidebar` and `MobileTabBar`. A tab in these groups
+sets its text color when chosen, never its background.
+
 Plugin navigation order is a profile-scoped renderer preference shared between the sidebar and
 popover through local storage events. Dragging previews placement locally and saves on drop;
 new plugins append to the saved order, which also determines numbered navigation shortcuts.

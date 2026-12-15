@@ -457,7 +457,9 @@ function PaneHeader({ manifest, plugin, back, children }: { manifest: Pick<Manif
 	const focusChrome = useFocusChrome();
 	const left = isMobile ? (windowButtons ? TRAFFIC_LIGHTS_END : focusChrome ? 16 : 8) : focusChrome ? (windowButtons ? TRAFFIC_LIGHTS_END : 24) : collapsed ? TRAFFIC_LIGHTS_END - RAIL : 24;
 	return (
-		<header data-focus-region="header" onDoubleClick={zoomOnDoubleClick} className={cn("electrobun-webkit-app-region-drag flex min-w-0 shrink-0 items-center overflow-hidden border-b", isMobile ? "box-content h-13 gap-2 pt-[env(safe-area-inset-top)] pr-[max(env(safe-area-inset-right),0.5rem)]" : "h-12 gap-3 pr-6")} style={{ paddingLeft: isMobile && !windowButtons ? `max(env(safe-area-inset-left), ${left}px)` : left }}>
+		<header data-focus-region="header" onDoubleClick={zoomOnDoubleClick} className={cn("electrobun-webkit-app-region-drag flex min-w-0 shrink-0 items-center overflow-hidden", isMobile ? "box-content h-13 gap-2 border-b pt-[env(safe-area-inset-top)] pr-[max(env(safe-area-inset-right),0.5rem)]" : "pane-header h-12 gap-1 pr-6")} style={isMobile ? { paddingLeft: windowButtons ? left : `max(env(safe-area-inset-left), ${left}px)` } : undefined}>
+			{/* On the desktop the name sits on its own plate at the header's start, apart from the screen tabs. */}
+			<div className={isMobile ? "contents" : "pane-plate flex max-w-[45%] min-w-0 shrink-0 items-center gap-3 self-stretch pr-4"} style={isMobile ? undefined : { paddingLeft: left }}>
 			{back && isMobile ? (
 				<Button variant="ghost" size="icon" className="electrobun-webkit-app-region-no-drag -mr-1 text-muted-foreground" onClick={back.onBack} aria-label={`Back to ${back.label}`}>
 					<ChevronLeft />
@@ -468,9 +470,10 @@ function PaneHeader({ manifest, plugin, back, children }: { manifest: Pick<Manif
 				</div>
 			)}
 			{/* On a narrow screen the tabs move to the bottom bar: the name may take the room. */}
-			<div className={cn("flex min-w-0 items-center gap-2.5", isMobile ? "max-w-[60%] shrink" : "max-w-[40%] shrink-0")}>
+			<div className={cn("flex min-w-0 items-center gap-2.5", isMobile ? "max-w-[60%] shrink" : "shrink")}>
 				<PluginTile plugin={plugin} icon={manifest.icon} plain="border-transparent bg-primary text-primary-foreground" className="size-7 rounded-lg" iconClassName="size-4" />
 				<h1 className="truncate text-sm font-semibold">{manifest.name}</h1>
+			</div>
 			</div>
 			{children}
 		</header>
@@ -508,8 +511,8 @@ function PluginPane({ info, screen, chosen, go, handoff, onHandoffApplied }: { i
 			<PaneHeader manifest={paged && page ? { name: page.title, icon: page.icon ?? m.icon } : m} plugin={m.id} back={paged ? { label: m.name, onBack: () => go(m.id) } : undefined}>
                 {development && <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">DEV</Badge>}
 				{m.screens.length > 1 && !isMobile && !sidebarTabs && !focusChrome && (
-					<Tabs value={screen} onValueChange={(s) => go(m.id, s)} className="electrobun-webkit-app-region-no-drag min-w-0 shrink overflow-hidden">
-						<TabsList>
+					<Tabs value={screen} onValueChange={(s) => go(m.id, s)} className="electrobun-webkit-app-region-no-drag min-w-0 shrink self-stretch overflow-hidden">
+						<TabsList variant="folder">
 							{m.screens.map((s, i) => (
 								<HeaderTab key={s.id} value={s.id} label={s.title} icon={s.icon && <Icon name={s.icon}/>} shortcut={screenKeys(s, i)} title={`${s.title}  ${screenKeys(s, i)}`}/>
 							))}
@@ -985,7 +988,7 @@ function PluginsTab({ section }: { section?: string }) {
             <div className="flex min-w-0">
                 <TabsList aria-label="Plugin settings">
                     {tabs.map(t => (
-                        <TabsTrigger key={t.id} value={t.id} className="flex-none gap-1.5 px-3 data-[state=active]:bg-selected! data-[state=active]:text-selected-foreground! data-[state=active]:hover:text-selected-foreground!">
+                        <TabsTrigger key={t.id} value={t.id} className="flex-none gap-1.5 px-3 data-[state=active]:text-selected-foreground! data-[state=active]:hover:text-selected-foreground!">
                             <t.icon />
                             {t.label}
                             {t.id === "installed" && updates > 0 && (
