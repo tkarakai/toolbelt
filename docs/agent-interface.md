@@ -790,7 +790,10 @@ The person allows or denies them together; there is no per-step choice.
 - **Several steps on one row.** Steps may change the same row. The batch remembers the rows its
   steps changed (`Batch.touched`); when a later step is resolved again, such a row is matched by
   its id and may read differently (a row no step of the batch changed must still read as it did).
-  Fields are still held to `old_values` and `expect`.
+  A fill on such a row must change each field the same way as when it was prepared (`sameFill`):
+  for a tags field that is the tags it adds and removes, so a tag an earlier step set on the same
+  field (Assignee, then Completion) is no difference, and the fill is sent as resolved now, keeping
+  that tag. Fields are still held to `old_values` and `expect`.
 - **Steps sure to stop each other** are refused once every step is prepared, before the person is
   asked, so nothing runs (`batchClash`; audit detail "steps collide"): a step on a row an earlier
   step deletes (`destructive`), a `destructive` step on a row an earlier step changes (it runs
