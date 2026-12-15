@@ -7,9 +7,9 @@ export const SDK_VERSION = "0.25.0";
  * The ToolBelt version this SDK matches: the first app release that speaks its `PROTOCOL_VERSION`
  * and offers its `CAPABILITIES`. Plugin release tooling probes packages as this host version unless
  * a release config names another (docs/releases.md). A host change that adds to the protocol or the
- * capabilities sets it to the app version that will ship the change.
+ * capabilities, or to what a declaration may hold, sets it to the app version that will ship the change.
  */
-export const HOST_VERSION = "0.35.0";
+export const HOST_VERSION = "0.36.0";
 export const CAPABILITIES = [
   "ui.core",
   "ui.action-key",

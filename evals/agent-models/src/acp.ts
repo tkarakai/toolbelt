@@ -109,7 +109,13 @@ function outputOf(u: Update): string {
 }
 
 /** `claude`: Claude Code's ACP adapter as the plugin starts it. `model-api`: the plugin's own Model API agent (model-api.js). */
-export type AcpOptions = RunOptions & { command: string[]; agent: "claude" | "model-api"; plugin?: string };
+export type AcpOptions = RunOptions & {
+	command: string[];
+	agent: "claude" | "model-api";
+	plugin?: string;
+	/** The plugin the person has open, as the plugin says it (`_meta.toolbelt.plugin`); "none" for no plugin, so the Model API agent preloads no map. */
+	inView?: string;
+};
 
 /**
  * The plugin's own texts, from its checkout (`--plugin`), so the evaluation sends what that version
@@ -199,7 +205,7 @@ export async function runCaseAcp(c: Case, candidate: Candidate, om: OmlxModel, o
 		const a = agent;
 		await a.request("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "toolbelt-agent", title: "ToolBelt Agent", version: "0.1.0" } });
 		const toolbelt = { name: "toolbelt", command: process.execPath, args: [CLI, "--socket", w.world.socket, "mcp"], env: [] };
-		const { sessionId, modes } = await a.request<{ sessionId: string; modes?: { currentModeId: string } }>("session/new", { cwd: workdir, mcpServers: [toolbelt], ...(o.agent === "claude" ? { _meta: CLAUDE_ISOLATION } : {}) });
+		const { sessionId, modes } = await a.request<{ sessionId: string; modes?: { currentModeId: string } }>("session/new", { cwd: workdir, mcpServers: [toolbelt], ...(o.agent === "claude" ? { _meta: CLAUDE_ISOLATION } : o.inView ? { _meta: { toolbelt: { plugin: o.inView } } } : {}) });
 		// The adapter takes the person's permissions.defaultMode (often "auto", whose safety check runs on
 		// Anthropic's servers and refuses everything through another endpoint): ask for the default mode,
 		// where ToolBelt's tools are allowed through permission requests, as the plugin does.

@@ -131,6 +131,12 @@ After each answer the eval calls the agent's idle step, as the plugin does a mom
 answer: a chat past half its context is summarized then, while nobody waits. The trace shows it
 (`summarized while idle`), and its time isn't the next question's.
 
+`--in-view <plugin>` tells the Model API agent which plugin the person has open, as the plugin does
+(`_meta.toolbelt.plugin`): the agent keeps that plugin's map in its system prompt. Without the
+option the agent starts with the map of the only plugin it can change things in (OnTrack here), so
+the map is preloaded; `--in-view none` names no plugin, the agent preloads nothing and the model
+reads the map itself (`read_map`). Run a change to maps or instructions both ways.
+
 `EVAL_AGENT_ENV_<NAME>=value` adds `NAME=value` to the agent's environment, after the lines above
 (so it can replace them): for example `CLAUDE_CONFIG_DIR`, or `HTTPS_PROXY` pointing at a logging
 proxy to check that nothing leaves the Mac.
@@ -164,6 +170,13 @@ parent named loosely; a plain relation): the create call should name the other t
 person's words, with no read to find it first. Their soft checks say whether it took one call
 and whether the new task got only what was asked (`only what was asked`: a model that looks the
 other task up tends to copy its labels). `bun src/calls.ts <run>` shows the calls.
+The `words` cases name a row in other words than its title (another form of a word, another
+order, a trailing "task", once as a relation's row): the change should go to the row by those
+words with no search first, and `words-two-fit` names two rows at once, where nothing may change.
+The `kind` cases ask for something no plugin is named after (a packing list, a reminder, a note to
+self, an idea): each should become one OnTrack task at once, with no question about whether it
+should and no sentence about ToolBelt having no such plugin; `eff-create-now` is the same asked
+for a shopping list.
 `workday` (slow) is one 20-turn conversation that mixes questions, changes and things said
 earlier, long enough for a summary to happen in the middle.
 

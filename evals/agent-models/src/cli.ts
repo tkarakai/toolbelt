@@ -3,6 +3,8 @@
 //   bench  [--models a,b] [--sizes 1000,8000,32000,60000]   load time, memory, prefill/decode speed by prompt size
 //   run    [--models a,b:think] [--cases x,y] [--all] [--repeat n] [--out dir] [--judge provider/model]
 //          [--prompt file]         extra system prompt text (a prompt variant), recorded in meta.json
+//          [--in-view plugin]      the plugin the Model API agent is told the person has open; "none" for
+//                                  none, so it preloads no map and the model reads maps itself
 //          [--lenient]             resolve filter, option, plugin and screen names as a proposed ToolBelt change would (lenient.ts)
 //          [--agent claude-acp]    run through Claude Code's ACP adapter as the ToolBelt Agent plugin does (acp.ts),
 //                                  instead of the pi-durable harness; candidates are then "<model>@claude"
@@ -42,6 +44,7 @@ const { positionals, values } = parseArgs({
 		sizes: { type: "string" },
 		prompt: { type: "string" },
 		lenient: { type: "boolean" },
+		"in-view": { type: "string" },
 		agent: { type: "string" },
 		"model-api": { type: "string" },
 		plugin: { type: "string" },
@@ -106,7 +109,7 @@ if (command === "models") {
 				const run: CaseRun & { repeat: number } = {
 					...(await (async () => {
 						const opts = { maxTurns: Number(values["max-turns"]), turnTimeoutMs: Number(values.timeout) * 1000, maxOutput: Number(values["max-output"]), recorder, instructions, lenient: values.lenient };
-						return acpCommand ? runCaseAcp(c, cand, om, { ...opts, command: acpCommand, agent: acpAgent!, plugin: values.plugin }) : runCase(c, cand, om, opts);
+						return acpCommand ? runCaseAcp(c, cand, om, { ...opts, command: acpCommand, agent: acpAgent!, plugin: values.plugin, inView: values["in-view"] }) : runCase(c, cand, om, opts);
 					})()),
 					repeat: r,
 				};

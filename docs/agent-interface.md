@@ -187,7 +187,10 @@ Five more operations exist and aren't listed (`listed: false` in `agent-tools.ts
 approvals and the sections below), and `list_screens` and `list_plugins`, which the CLI's
 `screens` and `plugins` commands call. A `tools/call` naming one still runs it.
 
-The server instructions say how to know a plugin (its map, read once), how to read, how to make a
+The server instructions say how to know a plugin (its map, read once), where a request goes
+that no plugin is named after (the plugin that fits it closest, as that plugin keeps such things:
+its map says how, and the agent makes it there in its first call rather than asking or saying
+ToolBelt has no such thing), how to read, how to make a
 change in one call (every field the dialog takes, with a related row named by words from its
 title rather than a looked-up id) and what approvals mean. They end with `Plugins now:` and the
 plugin list `read_map` gives without a plugin, as it stands when the client connects
@@ -662,6 +665,32 @@ model seconds:
   an id or ask the person without a read; such a row is never acted on by itself. A row the
   acting copy's search or filters hide is found with them cleared, and the acting copy then
   shows everything.
+
+  How words fit a title (`nameFits` in `act.ts`), strictest first; the first way that fits any
+  row decides, so a looser way never picks among rows a stricter one found:
+
+  1. the title is the words, starts with them, or contains them as written (any case);
+  2. the title contains each word, in any order, a possessive without its ending;
+  3. the title has each telling word in some form. Filler said with a name is left out when
+     other words remain (`the`, `my`, `of`, `task`, `item`, `row` and the like: `FILLER_WORDS`),
+     and two words are forms of one (`sameWord`) when they share a stem and each ends in a
+     common ending: an inflection (`-s`, `-es`, `-ed`, `-ing`, `-ies`) on a stem of three
+     letters or more, a derivation (`-al`, `-ion`, `-ation`, `-ment`, `-er`, `-ance`, `-ence`)
+     on one of five or more, a doubled last letter counted with the ending.
+
+  | Said | Row | |
+  | --- | --- | --- |
+  | `passport renewal`, `renewing my passport` | Renew passport | fits |
+  | `the passport renewal task` | Renew passport | fits |
+  | `gym cancellation` | Cancel the gym membership | fits |
+  | `printer quotes` | Quote for the office printers | fits |
+  | `the passport task` | Renew passport, Passport photos | refused: fits both |
+  | `passport review`, `passport removal` | Renew passport | no fit: another word |
+  | `visa renewal` | Renew passport | no fit: a word no row has |
+  | `plan`, `part`, `state` | plane, party, station | no fit: not the same word |
+
+  The rules are over letters, with no dictionary and no scoring: the same words and rows always
+  give the same answer, and a fit is one row or a refusal.
 - **A dialog in one call.** `run_action` with `values` on an action that opens a dialog (`New
   task…`, `Watch…`) opens it, fills its form and runs its one changing button, asking the person
   once. `values` on an action that opens no dialog is refused. A dialog with several changing
@@ -682,7 +711,9 @@ model seconds:
   (`{"Priority": "High"}`; `null`, `false`, `""` or the text `null` removes one). A list or `Key:
   value` text still replaces the field's tags. Values match by their closest name: the same, in any
   case, the one starting with or containing the words, else the one containing each word in any
-  order (`DNS switch` for `#12 Switch DNS to the new host`); several fits are refused with them.
+  order (`DNS switch` for `#12 Switch DNS to the new host`), else, for a tag that takes only its
+  listed values (a relation's rows), the one having each telling word in some form, as a row's
+  title does (`passport renewal` for `#6 Renew passport`); several fits are refused with them.
 - **A tag in the wrong tags field.** A tag given inside another tags field of the same form
   (`{"Labels": {"Parent": "website launch"}}`, where Parent is a tag of Related) is set on the one
   field that has it, beside whatever the call gives that field. A name no other field has, or

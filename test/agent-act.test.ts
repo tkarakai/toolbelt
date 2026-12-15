@@ -2,7 +2,7 @@
 // values in each field's shape, what changed between renders, reads that say what can be done, write
 // grants, routing, limits and the host's own checks on agents' events.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { changes, coerce, pickAction, pickForm, pickNamed, CHANGE_LINES } from "../src/bun/agent/act";
+import { changes, coerce, pickAction, pickForm, pickNamed, sameWord, CHANGE_LINES } from "../src/bun/agent/act";
 import { treeJson, treeText, type Declared } from "../src/bun/agent/serialize";
 import { personRouting } from "../src/bun/agent";
 import { agentSettings, effectiveAccess } from "../src/shared/agents";
@@ -218,6 +218,49 @@ describe("names the agent gives", () => {
 		expect(pickNamed(names, "notes for Daniel's 1:1")).toEqual(["Prepare 1:1 notes for Daniel"]);
 		expect(pickNamed(names, "Daniel’s notes")).toEqual(["Prepare 1:1 notes for Daniel"]);
 		expect(pickNamed(names, "Dana's notes")).toEqual([]);
+	});
+
+	test("sameWord: an inflection or a derivation of one stem, and nothing looser", () => {
+		const same = [["renewal", "renew"], ["tasks", "task"], ["cancellation", "cancel"], ["scheduling", "schedule"], ["planning", "plan"], ["replies", "reply"], ["booking", "book"], ["printers", "printer"], ["organization", "organize"], ["renewing", "renewal"], ["taxes", "tax"], ["moving", "move"], ["hiring", "hire"], ["submitted", "submit"], ["migration", "migrate"], ["insurance", "insure"]];
+		for (const [a, b] of same) expect([a, b, sameWord(a, b), sameWord(b, a)]).toEqual([a, b, true, true]);
+		// Near misses: another word that starts alike, a short stem under a long ending, a last "e" or "y" that makes another word.
+		const other = [["renew", "review"], ["renewal", "removal"], ["plan", "plane"], ["part", "party"], ["store", "story"], ["state", "station"], ["pass", "passport"], ["car", "care"], ["post", "poster"], ["book", "booklet"], ["port", "portal"], ["contract", "contact"], ["launch", "lunch"], ["plant", "planet"], ["form", "format"], ["read", "ready"], ["bus", "business"], ["dana", "daniel"], ["do", "does"]];
+		for (const [a, b] of other) expect([a, b, sameWord(a, b), sameWord(b, a)]).toEqual([a, b, false, false]);
+	});
+
+	test("pickNamed: a word in another form, in any order, and without the filler it was said with", () => {
+		const names = ["#6 Renew passport", "#7 Passport photos", "#8 Cancel the gym membership", "#9 Quote for the office printers", "#10 Book a dentist appointment", "#11 Review the pass policy"];
+		expect(pickNamed(names, "passport renewal")).toEqual(["#6 Renew passport"]);
+		expect(pickNamed(names, "the passport renewal task")).toEqual(["#6 Renew passport"]);
+		expect(pickNamed(names, "renewing my passport")).toEqual(["#6 Renew passport"]);
+		expect(pickNamed(names, "gym cancellation")).toEqual(["#8 Cancel the gym membership"]);
+		expect(pickNamed(names, "printer quotes")).toEqual(["#9 Quote for the office printers"]);
+		expect(pickNamed(names, "the dentist booking")).toEqual(["#10 Book a dentist appointment"]);
+		expect(pickNamed(names, "the photos task")).toEqual(["#7 Passport photos"]);
+		// The words as written win over the same words in another form.
+		expect(pickNamed([...names, "#12 Passport renewal fee"], "passport renewal")).toEqual(["#12 Passport renewal fee"]);
+		// Two rows the words fit are candidates, never a pick: with the filler gone only "passport" is left.
+		expect(pickNamed(names, "the passport task")).toEqual(["#6 Renew passport", "#7 Passport photos"]);
+		expect(pickNamed([...names, "#13 Renew passport for Anna"], "passport renewal")).toEqual(["#6 Renew passport", "#13 Renew passport for Anna"]);
+		// Near misses fit nothing: another word, a word no row has, filler alone.
+		expect(pickNamed(names, "passport review")).toEqual([]);
+		expect(pickNamed(names, "passport removal")).toEqual([]);
+		expect(pickNamed(names, "visa renewal")).toEqual([]);
+		expect(pickNamed(names, "gym cancellation fee")).toEqual([]);
+		expect(pickNamed(names, "the dentist bill")).toEqual([]);
+		expect(pickNamed(names, "the task")).toEqual([]);
+		// Without forms (a tag that takes any text) a word fits only as written.
+		expect(pickNamed(names, "passport renewal", false)).toEqual([]);
+		expect(pickNamed(names, "renew passport", false)).toEqual(["#6 Renew passport"]);
+	});
+
+	test("coerce: a relation's row by words in another form; a tag that takes any text keeps a new value", () => {
+		const field: Field = { type: "tags", id: "related", label: "Related", value: [], keys: [{ key: "parent", label: "Parent", values: ["#6 Renew passport", "#7 Passport photos", "#8 Cancel the gym membership"] }, { key: "assignee", label: "Assignee", values: ["Payment"], freeform: true }] };
+		expect(coerce(field, { parent: "the passport renewal" })).toEqual({ value: [{ key: "parent", value: "#6 Renew passport" }] });
+		expect(coerce(field, { parent: "gym cancellation task" })).toEqual({ value: [{ key: "parent", value: "#8 Cancel the gym membership" }] });
+		expect(coerce(field, { parent: "the passport task" })).toEqual({ refused: expect.stringContaining('fits more than one value of tag Parent: #6 Renew passport, #7 Passport photos') });
+		expect(coerce(field, { parent: "passport review" })).toEqual({ refused: expect.stringContaining("has no value") });
+		expect(coerce(field, { assignee: "Payments" })).toEqual({ value: [{ key: "assignee", value: "Payments" }] });
 	});
 });
 
