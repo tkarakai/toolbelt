@@ -1629,8 +1629,8 @@ form replacing a composer). Give swapped-in fields ids of their own so they moun
 hosts ignore it.
 
 In a dialog, a titled `form` and a titled `card` (one without actions or `collapsible`) are the
-dialog's sections: each title is a heading a step above the field labels, and a rule sets each
-section off from the one above it. Use them for the parts of a dialog (a relation's two sides, a
+dialog's sections: each title is a heading a step above the field labels, the section's content
+is set in under it, and a rule sets each section off from the one above it. Use them for the parts of a dialog (a relation's two sides, a
 preview of what it will read like). A card elsewhere stays a box. Older hosts draw a dialog's card
 as a box and its forms' titles in the labels' size. When a dialog's content changes height (a plugin
 adds or leaves out a section as a switch changes), its height eases over 200 ms, unless the

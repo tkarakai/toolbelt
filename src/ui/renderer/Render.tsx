@@ -4263,7 +4263,7 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 				)}
 				{/* One label width for every form in a dialog, so forms stacked in it line up; longer
 				    labels wrap. */}
-				<div data-form-fields className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-[7rem_minmax(0,1fr)]">
+				<div data-form-fields className={cn("grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-[7rem_minmax(0,1fr)]", node.title && DIALOG_SECTION_BODY)}>
 					{node.fields.map((f) =>
 						f.type === "environment" ? (
 							<div key={f.id} className="space-y-2 sm:col-span-2">
@@ -4529,6 +4529,8 @@ const DRAWER_SECTION_TITLE = "text-sm font-semibold tracking-[-0.005em] text-for
 
 /** A dialog's section (a titled form or card): ruled off from what's above it, unless it comes first. */
 const DIALOG_SECTION = "border-t pt-4 first:border-t-0 first:pt-0";
+/** A dialog section's content, set in under its heading. */
+const DIALOG_SECTION_BODY = "pl-4 phone:pl-3";
 /** A dialog section's heading: a step above the field labels, so the sections read at a glance. */
 const DIALOG_SECTION_TITLE = "text-base leading-snug font-semibold tracking-[-0.01em] text-foreground";
 
@@ -4542,9 +4544,11 @@ function DialogSection({ node, emit }: { node: Extract<Node, { type: "card" }>; 
 					{node.description && <p className="text-sm text-muted-foreground">{node.description}</p>}
 				</div>
 			)}
-			{node.children.map((c, i) => (
-				<Render key={i} node={c} emit={emit} />
-			))}
+			<div className={cn("flex flex-col gap-3", DIALOG_SECTION_BODY)}>
+				{node.children.map((c, i) => (
+					<Render key={i} node={c} emit={emit} />
+				))}
+			</div>
 		</section>
 	);
 }
