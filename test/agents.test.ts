@@ -1043,7 +1043,7 @@ describe("agent core", () => {
 
 	test("setChime saves one chime for every device, and refuses a sound it doesn't have", () => {
 		const { core, settings } = makeCore(fakeHost([manifest("tasks")]));
-		expect((core.handle({ operation: "read" }, () => {}) as AgentsState).chime).toEqual({ enabled: true, sound: "glass" });
+		expect((core.handle({ operation: "read" }, () => {}) as AgentsState).chime).toEqual({ enabled: true, sound: "whistle" });
 		core.handle({ operation: "setChime", sound: "bell" }, () => {});
 		core.handle({ operation: "setChime", enabled: false }, () => {});
 		expect(settings().chime).toEqual({ enabled: false, sound: "bell" });

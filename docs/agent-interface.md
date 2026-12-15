@@ -889,7 +889,7 @@ other agents' and the person's screens never show them.
   `approvalChimes` in `src/bun/approval-chime.ts`) once to every connected device: each paired
   device's connection and, on the Mac, the window if it is open, else the menu bar popover's view,
   so the Mac sounds once. The chime is one setting for every device, `chime` in the agent settings
-  (`{ enabled, sound }`, on with Glass by default; `setChime`), shown in Settings → Agent Access →
+  (`{ enabled, sound }`, on with Whistle by default; `setChime`), shown in Settings → Agent Access →
   Approvals. `src/ui/lib/chime.ts` synthesizes the sounds with Web Audio (no sound files): FM and
   additive voices, with filtered-noise breath and clicks, pitch glides, vibrato and tremolo where
   a voice has them, each note a detuned pair whose brightness fades as it rings, a little stereo
@@ -902,7 +902,7 @@ other agents' and the person's screens never show them.
   once or covered by a grant (a batch's steps each on their own, a fill once however many fields
   it sets; never a change needing no approval), the core calls `acted` and the app sends `acted
   { sound }` to the same screens. It is a second setting for every device, `actionSound`
-  (`{ enabled, sound }`, on with Blip by default; `setActionSound`). `src/ui/lib/action-sound.ts`
+  (`{ enabled, sound }`, on with Servo by default; `setActionSound`). `src/ui/lib/action-sound.ts`
   synthesizes short robotic sounds (`ROBOTS`) that stack: one arriving while others play starts
   `STACK_GAP` (75 ms) after the last and a step higher (`STACK_STEPS`, a pentatonic run), a run
   ends after `RUN_ENDS` (0.6 s) of quiet, and sounds that would start more than `MOST_BEHIND`
@@ -1176,11 +1176,11 @@ Settings → Agent Access has three sub-tabs (`src/ui/Agents.tsx`), the chosen o
   the socket, and four tiles: active sessions, readable plugins, requests today with refusals
   and failures (counted by an audit query from midnight, up to 1,000), and the last activity.
   The sessions, requests and last-activity tiles open Activity. Under it, **Approvals**: the
-  approval chime's switch and **Sound** (`CHIMES` in `src/ui/lib/chime.ts`: Glass, the default,
-  Bell, Ding-dong, Arpeggio, Marimba, Bloom, Ping, Kalimba, Whistle, Steel drum, Music box,
-  Droplets, Cuckoo, Harp and Vibes), then the action sound's switch and
-  **Sound** (`ROBOTS` in `src/ui/lib/action-sound.ts`: Blip, the default, Beep-boop, Chirp,
-  Bloop, Pixel, Servo and Trill) with a button that plays it three times quickly, as a run. Each
+  approval chime's switch and **Sound** (`CHIMES` in `src/ui/lib/chime.ts`, listed in this order:
+  Kalimba, Whistle (the default), Steel drum, Music box, Droplets, Cuckoo, Harp, Vibes, Glass,
+  Bell, Ding-dong, Arpeggio, Marimba, Bloom and Ping), then the action sound's switch and
+  **Sound** (`ROBOTS` in `src/ui/lib/action-sound.ts`: Blip, Beep-boop, Chirp, Bloop,
+  Pixel, Servo, the default, and Trill) with a button that plays it three times quickly, as a run. Each
   sound plays when chosen or with its play button; all are saved by the app for every device
   (`setChime`, `setActionSound`). Then **Plugin access**:
   what each plugin declares and the person's choice ("Read and act" offered only for plugins that

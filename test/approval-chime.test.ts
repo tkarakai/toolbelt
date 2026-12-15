@@ -21,13 +21,13 @@ describe("which state chimes", () => {
 		expect(next(state(["a"], { enabled: false, sound: "glass" }))).toBeNull();
 		expect(next(state(["a"]))).toBeNull(); // already in front
 	});
-	test("saved settings: on with Glass by default, a sound it doesn't know is Glass", () => {
-		expect(agentSettings({}).chime).toEqual({ enabled: true, sound: "glass" });
+	test("saved settings: on with Whistle and Servo by default, a sound it doesn't know is the default", () => {
+		expect(agentSettings({}).chime).toEqual({ enabled: true, sound: "whistle" });
 		expect(agentSettings({ chime: { enabled: false, sound: "marimba" } }).chime).toEqual({ enabled: false, sound: "marimba" });
-		expect(agentSettings({ chime: { enabled: "no", sound: "klaxon" } }).chime).toEqual({ enabled: true, sound: "glass" });
-		expect(agentSettings({}).actionSound).toEqual({ enabled: true, sound: "blip" });
+		expect(agentSettings({ chime: { enabled: "no", sound: "klaxon" } }).chime).toEqual({ enabled: true, sound: "whistle" });
+		expect(agentSettings({}).actionSound).toEqual({ enabled: true, sound: "servo" });
 		expect(agentSettings({ actionSound: { enabled: false, sound: "servo" } }).actionSound).toEqual({ enabled: false, sound: "servo" });
-		expect(agentSettings({ actionSound: { sound: "glass" } }).actionSound).toEqual({ enabled: true, sound: "blip" });
+		expect(agentSettings({ actionSound: { sound: "glass" } }).actionSound).toEqual({ enabled: true, sound: "servo" });
 	});
 });
 
@@ -127,11 +127,17 @@ describe("the sounds", () => {
 
 	test("an unknown sound plays the default", () => {
 		started = 0;
-		chime.playChime("glass");
-		const glass = started;
+		chime.playChime("whistle");
+		const whistle = started;
 		started = 0;
 		chime.playChime("klaxon");
-		expect(started).toBe(glass);
+		expect(started).toBe(whistle);
+		started = 0;
+		action.playAction("servo");
+		const servo = started;
+		started = 0;
+		action.playAction("klaxon");
+		expect(started).toBe(servo);
 	});
 
 	test("a view chimes once per approval, whether the app's message or the opening screen asks first", () => {

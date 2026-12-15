@@ -91,16 +91,16 @@ export type AgentSettings = {
 	actionSound: ActionSound;
 };
 
-/** The approval sounds, by id, the first the default (`CHIMES` in `src/ui/lib/chime.ts` plays them). */
-export const CHIME_SOUNDS = ["glass", "bell", "ding-dong", "arpeggio", "marimba", "bloom", "ping", "kalimba", "whistle", "steel-drum", "music-box", "droplets", "cuckoo", "harp", "vibes"] as const;
+/** The approval sounds, by id, in the order Settings lists them (`CHIMES` in `src/ui/lib/chime.ts` plays them). */
+export const CHIME_SOUNDS = ["kalimba", "whistle", "steel-drum", "music-box", "droplets", "cuckoo", "harp", "vibes", "glass", "bell", "ding-dong", "arpeggio", "marimba", "bloom", "ping"] as const;
 export type ChimeSound = (typeof CHIME_SOUNDS)[number];
 export type ApprovalChime = { enabled: boolean; sound: ChimeSound };
-export const CHIME_DEFAULTS: ApprovalChime = { enabled: true, sound: "glass" };
-/** The sounds of an approved change running, by id, the first the default (`ROBOTS` in `src/ui/lib/action-sound.ts` plays them). */
+export const CHIME_DEFAULTS: ApprovalChime = { enabled: true, sound: "whistle" };
+/** The sounds of an approved change running, by id, in the order Settings lists them (`ROBOTS` in `src/ui/lib/action-sound.ts` plays them). */
 export const ACTION_SOUNDS = ["blip", "beep-boop", "chirp", "bloop", "pixel", "servo", "trill"] as const;
 export type ActionSoundId = (typeof ACTION_SOUNDS)[number];
 export type ActionSound = { enabled: boolean; sound: ActionSoundId };
-export const ACTION_SOUND_DEFAULTS: ActionSound = { enabled: true, sound: "blip" };
+export const ACTION_SOUND_DEFAULTS: ActionSound = { enabled: true, sound: "servo" };
 export const AGENT_DEFAULTS: AgentSettings = { enabled: false, access: {}, grants: [], writeGrants: [], chime: CHIME_DEFAULTS, actionSound: ACTION_SOUND_DEFAULTS };
 
 /** Saved agent settings, each field checked; anything malformed takes its default. */

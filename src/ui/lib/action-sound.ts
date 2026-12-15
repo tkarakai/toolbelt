@@ -5,7 +5,7 @@
 // quarter of a second, one that comes while others still play waits its turn a beat after the
 // last, and each in a run climbs a step of a pentatonic scale, so a burst plays as a small rising
 // tune rather than a clash. A run that falls far behind is cut short.
-import type { ActionSoundId } from "../../shared/agents";
+import { ACTION_SOUND_DEFAULTS, type ActionSoundId } from "../../shared/agents";
 import { audio, whenRunning } from "./chime";
 
 /**
@@ -15,7 +15,7 @@ import { audio, whenRunning } from "./chime";
  */
 type Tone = { type: OscillatorType; from: number; to?: number; glide?: number; at: number; dur: number; level: number; cutoff?: number; band?: [number, number]; warble?: [number, number] };
 
-/** The sounds, the first the default; ids as `ACTION_SOUNDS` in `src/shared/agents.ts`. */
+/** The sounds, in the order Settings lists them; ids as `ACTION_SOUNDS` in `src/shared/agents.ts`. */
 export const ROBOTS: { id: ActionSoundId; label: string; tones: Tone[] }[] = [
 	{ id: "blip", label: "Blip", tones: [{ type: "square", from: 700, to: 1400, glide: 0.05, at: 0, dur: 0.085, level: 0.5, cutoff: 2800 }, { type: "sine", from: 2800, at: 0.045, dur: 0.04, level: 0.18 }] },
 	{ id: "beep-boop", label: "Beep-boop", tones: [{ type: "square", from: 1046.5, at: 0, dur: 0.06, level: 0.45, cutoff: 2600 }, { type: "square", from: 784, at: 0.075, dur: 0.075, level: 0.45, cutoff: 2200 }] },
@@ -25,7 +25,7 @@ export const ROBOTS: { id: ActionSoundId; label: string; tones: Tone[] }[] = [
 	{ id: "servo", label: "Servo", tones: [{ type: "sawtooth", from: 220, to: 440, glide: 0.14, at: 0, dur: 0.15, level: 0.55, band: [600, 2200] }, { type: "sine", from: 1800, at: 0.15, dur: 0.03, level: 0.3 }] },
 	{ id: "trill", label: "Trill", tones: [1318.51, 1567.98, 1318.51, 1760].map((hz, i) => ({ type: "triangle" as const, from: hz, at: i * 0.035, dur: 0.045, level: 0.5 })) },
 ];
-const robotOf = (id: string) => ROBOTS.find((r) => r.id === id) ?? ROBOTS[0]!;
+const robotOf = (id: string) => ROBOTS.find((r) => r.id === id) ?? ROBOTS.find((r) => r.id === ACTION_SOUND_DEFAULTS.sound)!;
 
 /** Steps (semitones) a run climbs, one per sound; it starts again past the top. */
 export const STACK_STEPS = [0, 2, 4, 7, 9, 12, 14, 16];

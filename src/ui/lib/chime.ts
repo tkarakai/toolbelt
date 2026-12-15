@@ -7,7 +7,7 @@
 // filtered noise, pitch glides, vibrato and tremolo where a voice has them; each note a slightly
 // detuned pair whose brightness fades as it rings, spread a little across the stereo field, then a
 // soft generated room and a gentle compressor.
-import type { ChimeSound } from "../../shared/agents";
+import { CHIME_DEFAULTS, type ChimeSound } from "../../shared/agents";
 
 let ctx: AudioContext | null = null;
 let bus: AudioNode | null = null;
@@ -135,15 +135,8 @@ const VIBES: Voice = { attack: 0.003, detune: 2, bright: [6000, 3000], fm: { rat
 
 const F5 = 698.46, G5 = 783.99, A5 = 880, B5 = 987.77, CS6 = 1108.73, FS6 = 1479.98, C6 = 1046.5, D6 = 1174.66, E6 = 1318.51, G6 = 1567.98, A6 = 1760, B6 = 1975.53, C7 = 2093;
 
-/** The sounds, the first the default; ids as `CHIME_SOUNDS` in `src/shared/agents.ts`. */
+/** The sounds, in the order Settings lists them; ids as `CHIME_SOUNDS` in `src/shared/agents.ts`. */
 export const CHIMES: { id: ChimeSound; label: string; voice: Voice; notes: Note[] }[] = [
-	{ id: "glass", label: "Glass", voice: GLASS, notes: [{ hz: A5, at: 0, level: 0.7, pan: -0.15 }, { hz: E6, at: 0.14, level: 0.6, pan: 0.15 }] },
-	{ id: "bell", label: "Bell", voice: BELL, notes: [{ hz: C6, at: 0, level: 0.55 }] },
-	{ id: "ding-dong", label: "Ding-dong", voice: TINE, notes: [{ hz: E6, at: 0, level: 0.6, pan: 0.15 }, { hz: C6, at: 0.32, level: 0.6, pan: -0.15 }] },
-	{ id: "arpeggio", label: "Arpeggio", voice: TINE, notes: [{ hz: C6, at: 0, level: 0.5, pan: -0.25 }, { hz: E6, at: 0.075, level: 0.45, pan: -0.08 }, { hz: G6, at: 0.15, level: 0.42, pan: 0.08 }, { hz: B6, at: 0.225, level: 0.36, pan: 0.25 }] },
-	{ id: "marimba", label: "Marimba", voice: WOOD, notes: [{ hz: G5, at: 0, level: 0.8, pan: -0.12 }, { hz: D6, at: 0.13, level: 0.75, pan: 0.12 }] },
-	{ id: "bloom", label: "Bloom", voice: PAD, notes: [{ hz: F5, at: 0, level: 0.32, pan: -0.3 }, { hz: A5, at: 0.05, level: 0.3, pan: -0.1 }, { hz: C6, at: 0.1, level: 0.28, pan: 0.1 }, { hz: E6, at: 0.15, level: 0.26, pan: 0.3 }] },
-	{ id: "ping", label: "Ping", voice: GLASS, notes: [{ hz: FS6, at: 0, level: 0.45 }] },
 	{ id: "kalimba", label: "Kalimba", voice: KALIMBA, notes: [{ hz: D6, at: 0, level: 0.6, pan: 0.1 }, { hz: A5, at: 0.09, level: 0.5, pan: -0.15 }, { hz: FS6, at: 0.18, level: 0.55, pan: 0.2 }] },
 	{ id: "whistle", label: "Whistle", voice: WHISTLE, notes: [{ hz: B5, at: 0, level: 0.5, glide: { from: 0.8, time: 0.07 } }, { hz: E6, at: 0.2, level: 0.53, glide: { from: 0.84, time: 0.08 } }] },
 	{ id: "steel-drum", label: "Steel drum", voice: STEEL, notes: [{ hz: G5, at: 0, level: 0.55, pan: -0.2 }, { hz: D6, at: 0.1, level: 0.5, pan: 0.15 }, { hz: B5, at: 0.2, level: 0.5, pan: -0.05 }] },
@@ -152,8 +145,15 @@ export const CHIMES: { id: ChimeSound; label: string; voice: Voice; notes: Note[
 	{ id: "cuckoo", label: "Cuckoo", voice: FLUTE, notes: [{ hz: E6, at: 0, level: 0.68, pan: -0.1 }, { hz: CS6, at: 0.28, level: 0.68, pan: 0.1 }] },
 	{ id: "harp", label: "Harp", voice: HARP, notes: [C6, D6, E6, G6, A6, C7].map((hz, i) => ({ hz, at: i * 0.035, level: 0.36 - i * 0.025, pan: -0.4 + i * 0.16 })) },
 	{ id: "vibes", label: "Vibes", voice: VIBES, notes: [{ hz: D6, at: 0, level: 0.4, pan: -0.15 }, { hz: FS6, at: 0, level: 0.36, pan: 0.15 }, { hz: A6, at: 0.16, level: 0.38 }] },
+	{ id: "glass", label: "Glass", voice: GLASS, notes: [{ hz: A5, at: 0, level: 0.7, pan: -0.15 }, { hz: E6, at: 0.14, level: 0.6, pan: 0.15 }] },
+	{ id: "bell", label: "Bell", voice: BELL, notes: [{ hz: C6, at: 0, level: 0.55 }] },
+	{ id: "ding-dong", label: "Ding-dong", voice: TINE, notes: [{ hz: E6, at: 0, level: 0.6, pan: 0.15 }, { hz: C6, at: 0.32, level: 0.6, pan: -0.15 }] },
+	{ id: "arpeggio", label: "Arpeggio", voice: TINE, notes: [{ hz: C6, at: 0, level: 0.5, pan: -0.25 }, { hz: E6, at: 0.075, level: 0.45, pan: -0.08 }, { hz: G6, at: 0.15, level: 0.42, pan: 0.08 }, { hz: B6, at: 0.225, level: 0.36, pan: 0.25 }] },
+	{ id: "marimba", label: "Marimba", voice: WOOD, notes: [{ hz: G5, at: 0, level: 0.8, pan: -0.12 }, { hz: D6, at: 0.13, level: 0.75, pan: 0.12 }] },
+	{ id: "bloom", label: "Bloom", voice: PAD, notes: [{ hz: F5, at: 0, level: 0.32, pan: -0.3 }, { hz: A5, at: 0.05, level: 0.3, pan: -0.1 }, { hz: C6, at: 0.1, level: 0.28, pan: 0.1 }, { hz: E6, at: 0.15, level: 0.26, pan: 0.3 }] },
+	{ id: "ping", label: "Ping", voice: GLASS, notes: [{ hz: FS6, at: 0, level: 0.45 }] },
 ];
-const chimeOf = (id: string) => CHIMES.find((c) => c.id === id) ?? CHIMES[0]!;
+const chimeOf = (id: string) => CHIMES.find((c) => c.id === id) ?? CHIMES.find((c) => c.id === CHIME_DEFAULTS.sound)!;
 
 let noiseBuffer: { c: AudioContext; buffer: AudioBuffer } | null = null;
 /** A second of white noise, for breath and clicks. */
