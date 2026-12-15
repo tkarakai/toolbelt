@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.36.0 — 2026-12-15
 - Asked for something no plugin is named after (a shopping list, a reminder, a note to self), an agent more often just adds it where it fits closest, such as a task in OnTrack, instead of asking first or saying ToolBelt has no such thing. ToolBelt now tells agents to make it in their first step, as the plugin's map says such things are kept; a plugin says how in its map (OnTrack 0.34.0 does).
 - An agent that names an item in other words than its title finds it without looking it up first: "the passport renewal" finds "Renew passport", "the gym cancellation task" finds "Cancel the gym membership", and the same goes for an item named as another's relation (a subtask's parent). A word may be in another form (renewal and renew, quotes and quote), the words in another order, and "the", "my" or a trailing "task" are left aside. When the words fit two items nothing is changed and the agent is told which they are; words that are merely alike (review and renew) fit nothing.
 - A plugin that declares its map can say an action, a field or a form is offered in one case or another ("in the Inbox, or Scheduled and not yet accepted") instead of working the cases into one made-up fact. Agents read both cases in the plugin's map ("either (state Inbox) or (state Scheduled or Settled; not accepted)") and in the reason an action isn't offered for an item.
