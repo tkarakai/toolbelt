@@ -1,7 +1,7 @@
 // The action sound (docs/agent-interface.md, Approvals): a short, cute robotic sound every
 // connected screen plays as an agent's approved change runs, asked once or covered by a grant
 // (the app's `acted` message). The person picks it for all devices in Settings → Agent Access →
-// Approvals. Agents often run several changes in a row, so the sounds stack: each is under a
+// Sounds. Agents often run several changes in a row, so the sounds stack: each is under a
 // quarter of a second, one that comes while others still play waits its turn a beat after the
 // last, and each in a run climbs a step of a pentatonic scale, so a burst plays as a small rising
 // tune rather than a clash. A run that falls far behind is cut short.

@@ -890,7 +890,7 @@ other agents' and the person's screens never show them.
   device's connection and, on the Mac, the window if it is open, else the menu bar popover's view,
   so the Mac sounds once. The chime is one setting for every device, `chime` in the agent settings
   (`{ enabled, sound }`, on with Whistle by default; `setChime`), shown in Settings → Agent Access →
-  Approvals. `src/ui/lib/chime.ts` synthesizes the sounds with Web Audio (no sound files): FM and
+  Sounds. `src/ui/lib/chime.ts` synthesizes the sounds with Web Audio (no sound files): FM and
   additive voices, with filtered-noise breath and clicks, pitch glides, vibrato and tremolo where
   a voice has them, each note a detuned pair whose brightness fades as it rings, a little stereo
   spread, a generated room and a gentle compressor. A view chimes once per approval id: a window
@@ -1175,13 +1175,15 @@ Settings → Agent Access has three sub-tabs (`src/ui/Agents.tsx`), the chosen o
 - **Access:** a status card with the master switch, its state (on, off, starting, error) and
   the socket, and four tiles: active sessions, readable plugins, requests today with refusals
   and failures (counted by an audit query from midnight, up to 1,000), and the last activity.
-  The sessions, requests and last-activity tiles open Activity. Under it, **Approvals**: the
-  approval chime's switch and **Sound** (`CHIMES` in `src/ui/lib/chime.ts`, listed in this order:
-  Kalimba, Whistle (the default), Steel drum, Music box, Droplets, Cuckoo, Harp, Vibes, Glass,
-  Bell, Ding-dong, Arpeggio, Marimba, Bloom and Ping), then the action sound's switch and
-  **Sound** (`ROBOTS` in `src/ui/lib/action-sound.ts`: Blip, Beep-boop, Chirp, Bloop,
-  Pixel, Servo, the default, and Trill) with a button that plays it three times quickly, as a run. Each
-  sound plays when chosen or with its play button; all are saved by the app for every device
+  The sessions, requests and last-activity tiles open Activity. Under it, **Sounds**: a card per
+  moment, side by side when there is room (a container query) and stacked when not (`SoundCard`).
+  Each holds the moment's name and when it sounds, its switch, its sound menu and a play button;
+  turned off, the menu and buttons are disabled. **An agent asks** lists `CHIMES`
+  (`src/ui/lib/chime.ts`) under With character (Kalimba, Whistle, the default, Steel drum, Music
+  box, Droplets, Cuckoo, Harp, Vibes) and Classic (Glass, Bell, Ding-dong, Arpeggio, Marimba, Bloom,
+  Ping); **A change runs** lists `ROBOTS` (`src/ui/lib/action-sound.ts`: Blip, Beep-boop, Chirp,
+  Bloop, Pixel, Servo, the default, and Trill) and adds a button that plays it three times
+  quickly, as a run. A sound plays when chosen; both are saved by the app for every device
   (`setChime`, `setActionSound`). Then **Plugin access**:
   what each plugin declares and the person's choice ("Read and act" offered only for plugins that
   declare `act`), then **Changing your view**: the agents allowed to change the person's view,
