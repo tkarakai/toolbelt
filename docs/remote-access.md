@@ -392,7 +392,14 @@ unchanged.
 - **Edge swipe**: from the left 24 px, 48 px mostly sideways opens the tools sheet. iOS claims
   the edge for its back gesture when there is a page to go back to; ToolBelt adds no history of
   its own on touch screens (see "Narrow screens"), so this only happens in a browser tab that
-  came from another page.
+  came from another page. A swipe that starts on a toast is the toast's, never the edge's.
+- **Toast swipe** (`installToastGestures`, sonner's own swipe with `swipeDirections` left and
+  right): a toast goes away when swiped sideways, never down, which would drag Safari's page or
+  the system's gestures along. Sonner picks a swipe's direction from its first pixel of movement,
+  so capture-phase listeners hold the first 10 px (`TOAST_SLOP`) back from it: a sideways swipe
+  whose finger first wobbles down still counts as sideways. A press on a toast's button (X,
+  Undo) never starts a swipe, a touch on a toast never scrolls the page, and the 20 px X takes
+  taps 12 px around it on coarse pointers.
 - **Sheet drag** (`useSheetDrag`, one implementation for every sheet): the tools sheet (swiped
   left), the details sheet and the floating plugin's sheet (swiped down) follow the finger and
   close when pulled past 30% of their (smaller) height, or flung (0.5 px/ms, measured over the
