@@ -5,7 +5,7 @@
 // (`declarePlugin`, `fakeHost`) and the host, which computes the map from the same declaration
 // (src/bun/agent/map.ts).
 import { treeParts, type Holder } from "./actions";
-import type { ActionDeclaration, Choice, ChoiceSource, Declarations, FactDeclaration, Facts, Field, FormFieldDeclaration, Node, Vocabularies, VocabularyEntry, When } from "./protocol";
+import type { ActionDeclaration, Choice, ChoiceSource, Declarations, FactDeclaration, Facts, FactValue, Field, FormFieldDeclaration, Node, Rule, Vocabularies, VocabularyEntry, When } from "./protocol";
 
 const quote = (s: string) => JSON.stringify(s.length > 64 ? `${s.slice(0, 63)}…` : s);
 const has = (o: object | undefined, id: string) => !!o && Object.hasOwn(o, id);
@@ -29,17 +29,42 @@ export function fitsTemplate(template: string, text: string): boolean {
 /** A fact's value on a holder; a true-or-false fact (its rule lists only those) left out is false. */
 const factOf = (facts: Facts | undefined, fact: string, values: readonly unknown[]) => (facts && Object.hasOwn(facts, fact) ? facts[fact] : values.every((v) => typeof v === "boolean") ? false : undefined);
 
-/**
- * Whether a holder's facts pass a rule: every listed fact is one of its values. No rule passes. A
- * true-or-false fact a holder leaves out is false, so long lists carry only what is true.
- */
-export const passes = (when: When | undefined, facts: Facts | undefined): boolean => !when || Object.entries(when).every(([fact, values]) => (values as unknown[]).includes(factOf(facts, fact, values)));
+/** The rules of a `when`: its list, or the one rule it is. */
+export const rulesOf = (when: When | undefined): Rule[] => (when === undefined ? [] : Array.isArray(when) ? when : [when]);
 
-/** A rule in words, with facts and values by id: `state is "inbox" or "todo", archived is false`. */
+/**
+ * Whether a holder's facts pass a `when`: every listed fact of a rule is one of its values, and of
+ * a list of rules any one passes. No `when` passes. A true-or-false fact a holder leaves out is
+ * false, so long lists carry only what is true. The one evaluation the SDK's helpers, the host's
+ * checks and its refusals share.
+ */
+export const passes = (when: When | undefined, facts: Facts | undefined): boolean => !when || rulesOf(when).some((rule) => Object.entries(rule).every(([fact, values]) => (values as unknown[]).includes(factOf(facts, fact, values))));
+
+/** Several rules as one text: one alone as it is, more as `either (…) or (…)`. */
+export const alternatives = (rules: string[]) => (rules.length === 1 ? rules[0] : `either ${rules.map((r) => `(${r})`).join(" or ")}`);
+
+/**
+ * A `when` in words, with facts and values by id: `state is "inbox" or "todo", archived is false`;
+ * a list of rules as `either (state is "inbox") or (state is "snoozed", accepted is false)`.
+ */
 export const whenText = (when: When) =>
-	Object.entries(when)
-		.map(([fact, values]) => `${fact} is ${values.map((v) => JSON.stringify(v)).join(" or ")}`)
-		.join(", ");
+	alternatives(
+		rulesOf(when).map((rule) =>
+			Object.entries(rule)
+				.map(([fact, values]) => `${fact} is ${values.map((v) => JSON.stringify(v)).join(" or ")}`)
+				.join(", "),
+		),
+	);
+
+/** The facts a `when` names, each with every value its rules list for it. */
+export function whenFacts(when: When | undefined): Record<string, FactValue[]> {
+	const out: Record<string, FactValue[]> = {};
+	for (const rule of rulesOf(when)) for (const [fact, values] of Object.entries(rule)) out[fact] = [...(Object.hasOwn(out, fact) ? out[fact] : []), ...values];
+	return out;
+}
+
+/** The value of each fact a `when` names on a holder (a true-or-false fact left out is false): what a refusal quotes next to the rule. */
+export const factsNamed = (when: When, facts: Facts | undefined): Facts => Object.fromEntries(Object.entries(whenFacts(when)).map(([fact, values]) => [fact, factOf(facts, fact, values) ?? null])) as Facts;
 
 const factsText = (facts: Facts | undefined) =>
 	facts && Object.keys(facts).length
@@ -85,7 +110,7 @@ function placeFacts(d: Declared, place: string, tables: Map<string, string>): Re
 
 /** Why a rule doesn't fit the facts a holder declares; null when it does. */
 function whenProblem(when: When | undefined, facts: Record<string, FactDeclaration>): string | null {
-	for (const [fact, values] of Object.entries(when ?? {})) {
+	for (const [fact, values] of Object.entries(whenFacts(when))) {
 		if (!has(facts, fact)) return `names fact ${quote(fact)}, which its holder doesn't declare`;
 		const allowed = facts[fact].values;
 		for (const v of values) {
@@ -95,6 +120,10 @@ function whenProblem(when: When | undefined, facts: Record<string, FactDeclarati
 	}
 	return null;
 }
+
+/** Why a list of rules can't be used: it is empty, or one of its rules is, which would pass every holder. A single rule is as before. */
+const listProblem = (when: When | undefined): string | null =>
+	!Array.isArray(when) ? null : !when.length ? "is an empty list: give it at least one rule, or leave when out" : when.some((rule) => !Object.keys(rule).length) ? "lists an empty rule, which every holder passes: name its facts, or leave when out" : null;
 
 /**
  * Why a declaration in declared mode can't be used (null: it can), checked when it arrives: every
@@ -112,6 +141,19 @@ export function declarationProblem(d: Declarations, screens: string[]): string |
 		for (const table of Object.keys(s.tables ?? {})) {
 			if (tables.has(table)) return `table ${quote(table)} is declared by ${quote(tables.get(table)!)} and ${quote(surface)}: table ids are unique in a plugin`;
 			tables.set(table, surface);
+		}
+	}
+	// A list of rules has rules, and none of them is empty.
+	for (const [id, a] of Object.entries(d.actions)) {
+		const problem = listProblem(a.when);
+		if (problem) return `action ${quote(id)}'s rule ${problem}`;
+	}
+	for (const [id, form] of Object.entries(d.forms)) {
+		const problem = listProblem(form.when);
+		if (problem) return `form ${quote(id)}'s rule ${problem}`;
+		for (const [fid, f] of Object.entries(form.fields ?? {})) {
+			const problem = listProblem(f.when);
+			if (problem) return `field ${quote(fid)} of form ${quote(id)}'s rule ${problem}`;
 		}
 	}
 	// Which holders list each form, for the facts its rules may name.

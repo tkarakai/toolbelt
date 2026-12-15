@@ -7,8 +7,8 @@
 //
 // Plugins that haven't declared get the generated map (generated-map.ts, temporary), which shares
 // the rules and the way a field is written.
-import { entryChoices, isDeclared, placeOf } from "../../shared/declared";
-import { DECLARED_LIMITS, type ActionDeclaration, type Choice, type Declarations, type FactDeclaration, type Field, type FormFieldDeclaration, type Vocabularies, type VocabularyEntry, type When } from "../../shared/protocol";
+import { alternatives, entryChoices, isDeclared, placeOf, rulesOf, whenFacts } from "../../shared/declared";
+import { DECLARED_LIMITS, type ActionDeclaration, type Choice, type Declarations, type FactDeclaration, type Field, type FormFieldDeclaration, type Rule, type Vocabularies, type VocabularyEntry, type When } from "../../shared/protocol";
 import { labelled } from "./names";
 import { effectNote, fieldDescribe, fieldKind, fillable, oneLine, personOnly, type Declared } from "./serialize";
 
@@ -101,9 +101,16 @@ const orList = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).jo
 /**
  * A rule in the map's words, by the facts' and values' labels, valued facts first: `state Inbox or
  * To do; not archived`. A rule that takes all but one or two of a fact's values names those
- * instead: `any state but Settled`.
+ * instead: `any state but Settled`. A list of rules reads `either (state Inbox) or (state Scheduled
+ * or Settled; not accepted)`: each rule in brackets as it reads alone, any one of them passing.
  */
 export function ruleText(when: When, facts: Record<string, FactDeclaration> | undefined): string {
+	const rules = [...new Set(rulesOf(when).map((rule) => oneRuleText(rule, facts)))];
+	// A rule with nothing to say passes every holder, and so does a list that has one.
+	return rules.includes("") ? "" : alternatives(rules);
+}
+
+function oneRuleText(when: Rule, facts: Record<string, FactDeclaration> | undefined): string {
 	const valued: string[] = [];
 	const flags: string[] = [];
 	for (const [id, values] of Object.entries(when)) {
@@ -270,7 +277,7 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 				[
 					...[...on(`rows:${table}`), ...on(`details:${table}`)].map(([, a]) => a.when),
 					...(t.forms ?? []).filter(formUsable).flatMap((form) => [d.forms[form].when, ...Object.values(d.forms[form].fields ?? {}).filter((f) => f.agent !== false).map((f) => f.when)]),
-				].flatMap((when) => Object.keys(when ?? {})),
+				].flatMap((when) => Object.keys(whenFacts(when))),
 			);
 			const facts = Object.fromEntries(Object.entries(t.facts ?? {}).filter(([id, f]) => !o.acting || f.values || ruled.has(id)));
 			if (Object.keys(facts).length) body.push(`A row's facts: ${factsLine(facts)}.`);

@@ -886,10 +886,13 @@ const word: Schema = (v, p) => {
   if ((v as string).length > DECLARED_LIMITS.text) fail(p);
 };
 const choiceOf: Schema = object({ value: word, label: word });
-const when: Schema = record((v, p) => {
+const rule: Schema = record((v, p) => {
   array(union(word, bool))(v, p);
   if (!(v as unknown[]).length) fail(p);
 });
+// One rule or a list of them. An empty list, and an empty rule in one, are refused by
+// `declarationProblem`, which says why.
+const when: Schema = union(rule, array(rule));
 const factDeclarations = optional(ids(object({ values: optional(array(choiceOf)), label: optional(word), describe: optional(shortText) })));
 const purpose: Schema = (v, p) => {
   text(v, p);

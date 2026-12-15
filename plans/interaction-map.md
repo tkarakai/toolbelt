@@ -199,8 +199,9 @@ export const ui = declarePlugin({
   `bulk:<table>`, `details:<table>` (inside a row's drawer: a composer, a card's button, an
   update's or a relation's own actions), `page:<screen>` (cards and sections of the page, no row),
   `dialog:<dialog>`. Table ids are unique in a plugin.
-- `when`: which holders offer it, by their facts (below). Without it: every one. In a
-  `details:` place the holder is the row whose drawer it is.
+- `when`: which holders offer it, by their facts (below): one rule, or a list of rules of which
+  any one passes. Without it: every one. In a `details:` place the holder is the row whose drawer
+  it is.
 - `opens`: the dialog it opens. `alternates`: the action ids on its split button's menu.
   `text: true`: it takes text. `confirm`: the question it asks first (the map says it asks).
 - How it is drawn, used only by the SDK and not sent: `icon`, `key`, `inline`, `primary`,
@@ -210,9 +211,20 @@ export const ui = declarePlugin({
 rendered: a table's rows (`Row.facts`), a dialog (`Dialog.facts`), a page (`page.facts`, declared
 on its surface). A fact is one of its declared `values`, or true/false when it declares none; a
 `describe` says what a computed one means. A rule (`when`) lists facts with the values that pass;
-every listed fact must pass. Nothing else: no comparison, negation or expression. A rule that
-doesn't fit becomes a boolean fact the plugin computes and describes (`underAnother`,
-`freesDate`). There is no "some rows".
+every listed fact must pass. `when` is one rule or a list of rules; a holder passes a list when it
+passes any one of them (`when: [{ state: "inbox" }, { state: ["snoozed", "settled"], accepted:
+false }]`). Nothing else: no comparison, negation, expression or nesting; the rules of a list are
+plain rules. A list has at least one rule and none of them is empty (an empty rule would pass
+every holder): either is refused when the declaration arrives. A single rule is unchanged, an
+empty one included (it passes every holder, like no rule). A rule that still doesn't fit becomes
+a boolean fact the plugin computes and describes (`underAnother`, `freesDate`). There is no
+"some rows".
+
+One function evaluates a `when` everywhere (`passes` in `src/shared/declared.ts`): the SDK's
+builders, the host's render check and its refusals. The map prints a list as `either (state Inbox)
+or (state Scheduled or Settled; not accepted)`, each rule in brackets as it reads alone
+(`ruleText`); host messages quote it by ids the same way (`either (state is "inbox") or (state is
+"snoozed" or "settled", accepted is false)`, `whenText`).
 
 `when` is allowed on an action (facts of the holder of each place it is on), on a form's
 placement and on a form's field (facts of the holder the form is in).
@@ -444,10 +456,12 @@ Building the host and SDK, and then migrating OnTrack (2,313 lines of render cod
 - **What didn't fit one id.** The label editor's Save asks only when values would come off tasks.
   `confirm` is declared per action, so that Save is two ids (`save-label`, `save-label-losing`),
   both the dialog's `submit`, chosen by its fact `loses`; OnTrack runs each only in its own case.
-- **Derived facts stand in for an OR.** Accept is offered in the Inbox, and in Scheduled or
-  Settled when the task wasn't accepted. With `accepted` defined as never true in the Inbox, one
-  AND rule says it. OnTrack's test checks the rules against its state machine: from every state
-  they reach exactly the states it allows, one action each.
+- **An OR is a list of rules.** Accept is offered in the Inbox, and in Scheduled or Settled when
+  the task wasn't accepted. The first format had one rule only, so OnTrack defined `accepted` as
+  never true in the Inbox and said it with one AND rule; with a list (`when: [{ state: "inbox" },
+  { state: ["snoozed", "settled"], accepted: false }]`) the rule says it directly and the fact
+  needs no such definition. OnTrack's test checks the rules against its state machine: from every
+  state they reach exactly the states it allows, one action each.
 
 What the migration did to OnTrack: `declarations.ts` (144 lines of ids and effects) became
 `declared.ts` (405 lines: everything, with how buttons are drawn), and `ui.ts` went from 2,313 to

@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { declarePlugin, declarationProblem, fitsTemplate, fillTemplate, passes, renderProblem, type Node, type PluginDeclaration } from "../src/sdk";
 import { fakeHost } from "../src/sdk/testing";
 import { validateMessage } from "../src/shared/validation";
-import type { Declarations, Field } from "../src/shared/protocol";
+import type { Declarations, Field, When } from "../src/shared/protocol";
 
 const STATES = [
 	{ value: "open", label: "Open" },
@@ -169,6 +169,138 @@ describe("declarePlugin", () => {
 		expect(passes({ recurring: [false] }, { state: "open" })).toBe(true);
 		expect(passes({ recurring: [true] }, { state: "open" })).toBe(false);
 		expect(passes({ recurring: [false] }, undefined)).toBe(true);
+	});
+});
+
+describe("a list of rules passes when any one does", () => {
+	// Finish: open, or done and recurring. The drawer's Clear notes, the dialog's Every field and
+	// its two submit actions, and the chore form's placement each by a list too.
+	const listed = (): PluginDeclaration => {
+		const d = declaration();
+		d.actions.finish.when = [{ state: "open" }, { state: "done", recurring: true }];
+		d.actions.wipe.when = [{ noted: true }, { state: "done" }];
+		d.actions.clear.when = [{ anyDone: true }];
+		d.actions.save.when = [{ taken: false }, { repeats: true }];
+		d.actions["save-anyway"].when = [{ taken: true, repeats: false }];
+		d.forms!.draft.fields!.every.when = [{ repeats: true }, { taken: true }];
+		d.forms!.chore.when = [{ state: "open" }, { recurring: true }];
+		return d;
+	};
+
+	test("evaluation, with one function for the SDK and the host", () => {
+		const when: When = [{ state: ["open"] }, { state: ["done"], recurring: [true] }];
+		expect(passes(when, { state: "open" })).toBe(true);
+		expect(passes(when, { state: "done", recurring: true })).toBe(true);
+		expect(passes(when, { state: "done" })).toBe(false);
+		expect(passes(when, undefined)).toBe(false);
+		// A list of one is that rule.
+		expect(passes([{ state: ["open"] }], { state: "open" })).toBe(true);
+		expect(passes([{ state: ["open"] }], { state: "done" })).toBe(false);
+		// The lists a declaration may not hold: none of its rules passes, and an empty rule passes everything.
+		expect(passes([], { state: "open" })).toBe(false);
+	});
+
+	test("the wire keeps the list, and the schema takes it", () => {
+		const ui = declarePlugin(listed());
+		expect(ui.declarations.actions.finish.when).toEqual([{ state: ["open"] }, { state: ["done"], recurring: [true] }]);
+		expect(ui.declarations.forms.draft.fields!.every.when).toEqual([{ repeats: [true] }, { taken: [true] }]);
+		expect(ui.declarations.forms.chore.when).toEqual([{ state: ["open"] }, { recurring: [true] }]);
+		const sent = (when: unknown) => () => validateMessage({ type: "declarations", declarations: { views: {}, ...ui.declarations, actions: { ...ui.declarations.actions, finish: { ...ui.declarations.actions.finish, when } } } });
+		expect(sent(ui.declarations.actions.finish.when)).not.toThrow();
+		// No nesting, no bare values, no fact without values.
+		expect(sent([[{ state: ["open"] }]])).toThrow();
+		expect(sent(["open"])).toThrow();
+		expect(sent([{ state: "open" }])).toThrow();
+		expect(sent([{ state: [] }])).toThrow();
+	});
+
+	test("an empty list, and an empty rule in a list, are refused when the declaration arrives", () => {
+		const bad = (change: (d: PluginDeclaration) => void) => () => {
+			const d = listed();
+			change(d);
+			return declarePlugin(d);
+		};
+		expect(bad((d) => void (d.actions.finish.when = []))).toThrow(`declarePlugin: action "finish"'s rule is an empty list: give it at least one rule, or leave when out`);
+		expect(bad((d) => void (d.actions.finish.when = [{ state: "open" }, {}]))).toThrow(`action "finish"'s rule lists an empty rule, which every holder passes: name its facts, or leave when out`);
+		// Also where no place reads the rule: an alternate.
+		expect(bad((d) => void (d.actions["later:day"].when = []))).toThrow(`action "later:day"'s rule is an empty list`);
+		expect(bad((d) => void (d.forms!.chore.when = []))).toThrow(`form "chore"'s rule is an empty list`);
+		expect(bad((d) => void (d.forms!.draft.fields!.every.when = [{}]))).toThrow(`field "every" of form "draft"'s rule lists an empty rule`);
+		// Every rule of a list names declared facts and values.
+		expect(bad((d) => void (d.actions.finish.when = [{ state: "open" }, { status: "done" }]))).toThrow(`action "finish"'s rule names fact "status", which its holder doesn't declare (rows:chores)`);
+		expect(bad((d) => void (d.actions.finish.when = [{ state: "open" }, { state: "later" }]))).toThrow(`gives fact "state" the value "later", which it doesn't take (open, done)`);
+		expect(bad((d) => void (d.actions.save.when = [{ taken: false }, { anyDone: true }]))).toThrow(`action "save"'s rule names fact "anyDone", which its holder doesn't declare (it submits dialog "new")`);
+		// The host's check says the same of a declaration that didn't come through declarePlugin.
+		const d: Declarations = { views: {}, ...declarePlugin(listed()).declarations };
+		expect(declarationProblem(d, ["list"])).toBeNull();
+		expect(declarationProblem({ ...d, actions: { ...d.actions, finish: { ...d.actions.finish, when: [] } } }, ["list"])).toBe(`action "finish"'s rule is an empty list: give it at least one rule, or leave when out`);
+		// A single empty rule stays what it was: no rule.
+		expect(bad((d) => void (d.actions.finish.when = {}))).not.toThrow();
+	});
+
+	test("the builders offer by it: rows, toolbar, a form's fields, a dialog's submit actions", () => {
+		const ui = declarePlugin(listed());
+		expect(ui.offers("chores", { state: "open", recurring: false })).toEqual(["finish", "later", "remove", "secret"]);
+		expect(ui.offers("chores", { state: "done", recurring: true })).toEqual(["finish", "reopen", "remove", "secret"]);
+		expect(ui.offers("chores", { state: "done", recurring: false })).toEqual(["reopen", "remove", "secret"]);
+		expect(ui.row("chores", { id: "a", cells: {}, facts: { state: "done", recurring: true } }).actions).toEqual(["finish", "reopen", "remove", "secret"]);
+		expect(ui.toolbar("list", { anyDone: true }).map((a) => a.id)).toEqual(["add", "clear"]);
+		expect(ui.toolbar("list", { anyDone: false }).map((a) => a.id)).toEqual(["add"]);
+		const fields = (facts: Record<string, boolean>) => ui.form("draft", { facts }).fields.map((f) => f.id);
+		expect(fields({})).toEqual(["name", "room", "repeats"]);
+		expect(fields({ repeats: true })).toEqual(["name", "room", "repeats", "every"]);
+		expect(fields({ taken: true })).toEqual(["name", "room", "repeats", "every"]);
+		const submit = (facts: Record<string, boolean>) => ui.dialog("new", { facts, children: [] }).actions!.map((a) => a.id);
+		expect(submit({})).toEqual(["save"]);
+		expect(submit({ taken: true })).toEqual(["save-anyway"]);
+		expect(submit({ taken: true, repeats: true })).toEqual(["save"]);
+	});
+
+	test("a render is checked by it, and a refusal quotes every alternative", () => {
+		const ui = declarePlugin(listed());
+		const d: Declarations = { views: { "screen:list": { filters: { status: [] } } }, ...ui.declarations };
+		type Page = Extract<Node, { type: "page" }>;
+		const page = (dialogFacts?: Record<string, boolean>): Page => ({
+			type: "page",
+			facts: { anyDone: false },
+			filters: [ui.filter("list", "status")],
+			actions: ui.toolbar("list", { anyDone: false }),
+			children: [
+				{
+					type: "table",
+					id: "chores",
+					columns: [{ key: "name", title: "Chore" }],
+					actions: ui.rowActions("chores"),
+					bulkActions: ui.bulkActions("chores"),
+					rows: [
+						ui.row("chores", { id: "a", cells: { name: "Mop" }, facts: { state: "open", recurring: false }, pane: [ui.form("chore", { values: { name: "Mop" } }), { type: "composer", id: "notes", action: ui.action("note") }] }),
+						ui.row("chores", { id: "b", cells: { name: "Rake" }, facts: { state: "done", recurring: true } }),
+						ui.row("chores", { id: "c", cells: { name: "Dust" }, facts: { state: "done", recurring: false } }),
+					],
+				},
+			],
+			...(dialogFacts ? { dialog: ui.dialog("new", { facts: dialogFacts, submit: { label: "Add" }, children: [ui.form("draft", { facts: dialogFacts })] }) } : {}),
+		});
+		const problem = (change: (p: Page) => void, dialogFacts?: Record<string, boolean>) => {
+			const tree = page(dialogFacts);
+			change(tree);
+			return renderProblem(tree, "screen:list", d, ui.vocabularies());
+		};
+		const table = (p: Page) => p.children[0] as Extract<Node, { type: "table" }>;
+		expect(problem(() => {})).toBeNull();
+		for (const facts of [{}, { repeats: true }, { taken: true }, { taken: true, repeats: true }] as Record<string, boolean>[]) expect(problem(() => {}, facts)).toBeNull();
+		expect(problem((p) => void table(p).rows[2].actions!.push("finish"))).toBe(`row "c" of table "chores" offers "finish", which its facts (state: "done", recurring: false) don't: declared when either (state is "open") or (state is "done", recurring is true)`);
+		expect(problem((p) => void (table(p).rows[1].actions = ["reopen", "remove", "secret"]))).toBe(`row "b" of table "chores" doesn't offer "finish", which its facts (state: "done", recurring: true) call for: declared when either (state is "open") or (state is "done", recurring is true)`);
+		// A drawer's action and a form's placement, by the row's facts.
+		expect(problem((p) => void (table(p).rows[0].pane as Node[]).push({ type: "card", id: "n", title: "Notes", actions: [ui.action("wipe")], children: [] }))).toBe(
+			`action "wipe" (section "Notes" in the drawer of "Mop") is offered though its row's facts (state: "open", recurring: false) don't pass its rule: either (noted is true) or (state is "done")`,
+		);
+		expect(problem((p) => void (table(p).rows[2].pane = [ui.form("chore", { values: { name: "Dust" } }), { type: "card", id: "n", title: "Notes", actions: [ui.action("wipe")], children: [] }]))).toBe(
+			`form "chore" in the drawer of "Dust" is shown though its holder's facts (state: "done", recurring: false) don't pass its rule: either (state is "open") or (recurring is true)`,
+		);
+		// A dialog's field and its submit actions, by the dialog's facts.
+		expect(problem((p) => void (p.dialog!.children = [ui.form("draft", { facts: { repeats: true } })]), {})).toBe(`form "draft" shows field "every" though its holder's facts (none) don't pass its rule: either (repeats is true) or (taken is true)`);
+		expect(problem((p) => void (p.dialog!.actions = []), { taken: true, repeats: true })).toBe(`dialog "new" lacks its submit action "save", which its facts (taken: true, repeats: true) call for: declared when either (taken is false) or (repeats is true)`);
 	});
 });
 

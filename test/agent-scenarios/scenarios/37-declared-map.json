@@ -38,7 +38,7 @@
 					"- New chore [new-chore]: Adds a chore. Opens a dialog; its values: Name (text); Room (one of the \"rooms\" in Vocabulary); Repeats (on or off); Every (one of: Day [daily], Week [weekly]; only when Repeats is on). Finishing it asks the person first when a chore has that name already.",
 					"- Clear {count} done [clear-done]: Its label holds a live value: name it by its id. Asks the person every time. Only when: some chores are done.",
 					"A row's facts: state (Open, Doing, Done); recurring: It repeats: it has a rule in Every; has notes [noted].",
-					"- Start: Rows: state Open.",
+					"- Start: Rows: either (state Open) or (state Done; recurring).",
 					"- Skip this time [skip]: Rows: any state but Done; recurring.",
 					"- Postpone… [postpone]: Opens a dialog; its values: Until (date YYYY-MM-DD, or null to clear). Or one of: A day [postpone:day], A week [postpone:week] (those that apply now). Rows: any state but Done.",
 					"- Remove: Asks the person every time.",
@@ -121,7 +121,7 @@
 			"expect": {
 				"refused": true,
 				"contains": [
-					"Start isn't offered for row \"c3\". Start is for rows where state is \"open\"; this row has state: \"done\".",
+					"Start isn't offered for row \"c3\". Start is for rows where either (state is \"open\") or (state is \"done\", recurring is true); this row has state: \"done\", recurring: false.",
 					"Its actions: Reopen, Remove"
 				]
 			}

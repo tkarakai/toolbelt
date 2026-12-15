@@ -7,7 +7,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginHost } from "../src/bun/host";
-import { declaredMap } from "../src/bun/agent/map";
+import { declaredMap, ruleText } from "../src/bun/agent/map";
 import { isDeclared } from "../src/shared/declared";
 
 const fixtures = join(import.meta.dir, "fixtures");
@@ -22,6 +22,21 @@ async function until<T>(check: () => T | undefined | null | false, ms = 5000): P
 	}
 	throw new Error("timed out");
 }
+
+describe("a rule in the map's words", () => {
+	const facts = { state: { values: [{ value: "inbox", label: "Inbox" }, { value: "todo", label: "To do" }, { value: "snoozed", label: "Scheduled" }, { value: "settled", label: "Settled" }] }, accepted: {}, archived: {}, noted: { label: "has notes" } };
+	test("one rule reads as before; a list reads either (…) or (…)", () => {
+		expect(ruleText({ state: ["inbox", "todo"], archived: [false] }, facts)).toBe("state Inbox or To do; not archived");
+		expect(ruleText({ state: ["inbox", "todo", "snoozed"] }, facts)).toBe("any state but Settled");
+		expect(ruleText([{ state: ["inbox"] }, { state: ["snoozed", "settled"], accepted: [false] }], facts)).toBe("either (state Inbox) or (state Scheduled or Settled; not accepted)");
+		expect(ruleText([{ state: ["inbox"] }, { noted: [true] }, { archived: [true], accepted: [false] }], facts)).toBe("either (state Inbox) or (has notes) or (archived; not accepted)");
+		// A list of one, and rules that read the same, are one rule.
+		expect(ruleText([{ state: ["inbox", "todo"], archived: [false] }], facts)).toBe("state Inbox or To do; not archived");
+		expect(ruleText([{ noted: [true] }, { noted: [true] }], facts)).toBe("has notes");
+		// A rule that takes every value of its fact passes every holder, and so does a list with one.
+		expect(ruleText([{ state: ["inbox"] }, { noted: [true, false] }], facts)).toBe("");
+	});
+});
 
 describe("a plugin in declared mode", () => {
 	let host: PluginHost | undefined;
@@ -46,7 +61,7 @@ describe("a plugin in declared mode", () => {
 		expect(isDeclared(d)).toBe(true);
 		expect(d.purpose).toContain("Household chores");
 		expect(Object.keys(d.surfaces!)).toEqual(["screen:list", "screen:settings"]);
-		expect(d.actions.start).toEqual({ effect: "write", label: "Start", on: ["rows:chores"], when: { state: ["open"] } });
+		expect(d.actions.start).toEqual({ effect: "write", label: "Start", on: ["rows:chores"], when: [{ state: ["open"] }, { state: ["done"], recurring: [true] }] });
 		expect(host!.vocabularies("chores").rooms.map((r) => r.id)).toEqual(["kitchen", "bath", "yard"]);
 		for (const screen of ["list", "settings"]) {
 			host!.open("chores", `screen:${screen}`);
@@ -83,6 +98,7 @@ describe("a plugin in declared mode", () => {
 		await until(() => host!.vocabularies("chores").rooms.length === 4);
 		const after = map();
 		expect(after.stamp).toBe(before.stamp);
+		expect(after.text).toContain("- Start: Rows: either (state Open) or (state Done; recurring).");
 		expect(after.vocabulary!.stamp).not.toBe(before.vocabulary!.stamp);
 		expect(after.vocabulary!.text).toContain("Yard; Garage.");
 		expect(after.text).toContain(`Map ${after.stamp}: it stays right until this plugin is updated. Vocabulary ${after.vocabulary!.stamp}`);
@@ -101,7 +117,7 @@ describe("a plugin in declared mode", () => {
 	});
 
 	const refused: [string, string][] = [
-		["offer", `doesn't match the declaration: row "c3" of table "chores" offers "start", which its facts (state: "done", recurring: false, noted: false) don't: declared when state is "open"`],
+		["offer", `doesn't match the declaration: row "c3" of table "chores" offers "start", which its facts (state: "done", recurring: false, noted: false) don't: declared when either (state is "open") or (state is "done", recurring is true)`],
 		["drawer", `doesn't match the declaration: action "clear-notes" (section "Notes" in the drawer of "Mop the kitchen floor") is offered though its row's facts (state: "open", recurring: false, noted: false) don't pass its rule: noted is true`],
 		["label", `doesn't match the declaration: action "new-chore" (toolbar) is labelled "Add a chore", declared "New chore"`],
 		["facts", `doesn't match the declaration: row "c1" of table "chores" carries no fact "state"`],
