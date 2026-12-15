@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.28.0 — 2026-12-15
 - `HOST_VERSION` is 0.38.0, the ToolBelt release that ships `ui.list-subject`, `ui.choice-cards` and `ui.card-boxed`.
 - A `card` in a dialog may stay a box (`boxed: true`, capability `ui.card-boxed`), a frame around its children tinted in its `tone`, instead of one of the dialog's sections. Older hosts draw a dialog's card as a box.
 - A `list` may be drawn as what a dialog is about (`appearance: "subject"`, capability `ui.list-subject`): each item on a soft panel, its title large and wrapping, its pills larger. Older hosts draw an ordinary list.
