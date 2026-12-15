@@ -333,7 +333,10 @@ plate (`.pane-plate`) that carries the header's leading inset. A plugin's header
 one shape under it (page-colored, rounded on top, flaring into the header's line, with a `--group`
 line under the name), and an inactive tab shows a neutral line on hover (`index.css`, "Folder
 tabs"). Phones keep the plain bordered header; segmented controls and in-page tabs keep the
-default `TabsList` look.
+default `TabsList` look. Every tab group moves one selection shape to the chosen tab rather than
+filling the tab itself (`lib/sliding-thumb.ts`; `index.css`, "Sliding selection"): `TabsList`
+(a fill, or a line in its line variant), `TabSidebar` and `MobileTabBar`. A tab in these groups
+sets its text color when chosen, never its background.
 
 Plugin navigation order is a profile-scoped renderer preference shared between the sidebar and
 popover through local storage events. Dragging previews placement locally and saves on drop;

@@ -300,7 +300,7 @@ function Segmented({ node, emit }: { node: Extract<Node, { type: "segmented" }>;
 		<Tabs value={value} onValueChange={(v) => { setValue(v); emit("field", payloadFor({ kind: "field", form: node.id, field: node.id, value: v })); }}>
 			<TabsList data-view-control aria-label={node.label ?? node.id}>
 				{node.options.map((o) => {
-					const trigger = <TabsTrigger value={o.value} className="gap-1.5 px-3 aria-selected:bg-selected aria-selected:text-selected-foreground dark:aria-selected:bg-selected dark:aria-selected:text-selected-foreground">
+					const trigger = <TabsTrigger value={o.value} className="gap-1.5 px-3 aria-selected:text-selected-foreground dark:aria-selected:text-selected-foreground">
 						{o.icon && <Icon name={o.icon} />}{o.label}
 					</TabsTrigger>;
 					return o.tooltip ? <Tooltip key={o.value} delayDuration={200}>

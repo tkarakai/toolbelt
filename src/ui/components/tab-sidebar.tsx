@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { Icon } from "@/lib/icon";
 import { ariaShortcut } from "@/lib/keys";
 import { useRovingFocus } from "@/lib/keyboard";
+import { useSlidingThumb } from "@/lib/sliding-thumb";
 import { useHeldModifiers, usePersisted } from "@/lib/uistate";
 import { Kbd } from "@/components/ui/kbd";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,7 @@ export function TabSidebar({ label, tabs, value, onChange }: { label: string; ta
 	const list = useRef<HTMLDivElement>(null);
 	const nav = useRef<HTMLElement>(null);
 	const roving = useRovingFocus(list, { items: "[role=tab]", current: "[aria-selected=true]", orientation: "vertical", selectOnFocus: true });
+	useSlidingThumb(list);
 	const hints = useHeldModifiers({ meta: true });
 	const [width, setWidth] = usePersisted<number>("toolbelt.tabSidebarWidth", TAB_SIDEBAR.width);
 	const [stored, setStored] = usePersisted<boolean>("toolbelt.tabSidebarCollapsed", false);
@@ -101,7 +103,9 @@ export function TabSidebar({ label, tabs, value, onChange }: { label: string; ta
 			style={{ width: collapsed ? rail : clamped }}
 			className={cn("tab-sidebar relative flex shrink-0 flex-col border-r", !dragging && "transition-[width] duration-200 ease-out motion-reduce:transition-none")}
 		>
-			<div ref={list} role="tablist" aria-orientation="vertical" aria-label={label} onKeyDown={roving} className="no-scrollbar flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto p-2">
+			<div ref={list} role="tablist" aria-orientation="vertical" aria-label={label} onKeyDown={roving} className="no-scrollbar relative flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto p-2">
+				{/* The selection, sliding to the chosen tab; it spans the column, so resizing never lags it. */}
+				<span data-slot="tabs-thumb" data-axis="y" role="presentation" />
 				{tabs.map((t) => {
 					const active = t.id === value;
 					const tab = (
@@ -122,7 +126,7 @@ export function TabSidebar({ label, tabs, value, onChange }: { label: string; ta
 							className={cn(
 								"relative flex h-9 w-full shrink-0 items-center gap-2 rounded-md px-2 text-left text-sm outline-none transition-colors duration-200 ease-out focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4 [&_svg]:shrink-0",
 								collapsed && "justify-center px-0",
-								active ? "bg-selected text-selected-foreground" : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+								active ? "text-selected-foreground" : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
 							)}
 						>
 							<Icon name={t.icon} />

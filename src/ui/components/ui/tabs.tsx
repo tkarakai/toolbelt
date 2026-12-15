@@ -2,6 +2,7 @@ import * as React from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
+import { placeThumb } from "@/lib/sliding-thumb"
 import { Tabs as TabsPrimitive } from "radix-ui"
 
 function Tabs({
@@ -23,14 +24,14 @@ function Tabs({
 }
 
 const tabsListVariants = cva(
-  "group/tabs-list flex w-fit items-center justify-center rounded-lg p-[3px] text-muted-foreground group-data-horizontal/tabs:h-8 group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col data-[variant=line]:rounded-none",
+  "group/tabs-list relative flex w-fit items-center justify-center rounded-lg p-[3px] text-muted-foreground group-data-horizontal/tabs:h-8 group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col data-[variant=line]:rounded-none",
   {
     variants: {
       variant: {
         default: "bg-muted",
         line: "gap-1 bg-transparent",
         // The pane header's screen tabs (components/header-tab.tsx, index.css "Folder tabs").
-        folder: "relative w-max justify-start gap-0 rounded-none bg-transparent p-0 px-2.5 group-data-horizontal/tabs:h-full",
+        folder: "w-max justify-start gap-0 rounded-none bg-transparent p-0 px-2.5 group-data-horizontal/tabs:h-full",
       },
     },
     defaultVariants: {
@@ -55,10 +56,7 @@ function TabsList({
     const reveal = () => {
       const active = viewport.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
       if (active) {
-        // Where the folder variant's sliding tab sits; it moves only once it has been placed.
-        list.style.setProperty("--tab-x", `${active.offsetLeft}px`);
-        list.style.setProperty("--tab-w", `${active.offsetWidth}px`);
-        if (!("placed" in list.dataset)) requestAnimationFrame(() => { list.dataset.placed = ""; });
+        placeThumb(list, active);
         const v = viewport.getBoundingClientRect(), a = active.getBoundingClientRect();
         if (a.left < v.left + 24) viewport.scrollLeft -= v.left + 24 - a.left;
         else if (a.right > v.right - 24) viewport.scrollLeft += a.right - v.right + 24;
@@ -84,7 +82,8 @@ function TabsList({
       if ((e.deltaY > 0 && v.scrollLeft + v.clientWidth < v.scrollWidth - 1) || (e.deltaY < 0 && v.scrollLeft > 0)) { v.scrollLeft += e.deltaY; e.preventDefault(); }
     }}>
       <TabsPrimitive.List data-slot="tabs-list" data-variant={variant} className={cn(tabsListVariants({ variant }), className)} {...props}>
-        {folder && <span data-slot="tabs-folder" role="presentation"><i /></span>}
+        {/* The selection shape, sliding to the chosen tab (lib/sliding-thumb.ts). */}
+        {folder ? <span data-slot="tabs-folder" role="presentation"><i /></span> : <span data-slot="tabs-thumb" role="presentation" />}
         {children}
       </TabsPrimitive.List>
     </div>
@@ -102,10 +101,9 @@ function TabsTrigger({
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-1.5 py-0.5 text-sm font-medium whitespace-nowrap text-foreground/60 transition-all group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start hover:bg-accent hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 dark:text-muted-foreground dark:hover:text-foreground group-data-[variant=default]/tabs-list:data-active:shadow-sm group-data-[variant=line]/tabs-list:data-active:shadow-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-active:bg-transparent dark:group-data-[variant=line]/tabs-list:data-active:border-transparent dark:group-data-[variant=line]/tabs-list:data-active:bg-transparent",
-        "data-active:bg-background data-active:text-foreground dark:data-active:border-input dark:data-active:bg-input/30 dark:data-active:text-foreground",
-        "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-0.5 group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-right-1 group-data-vertical/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-active:after:opacity-100",
+        "relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-1.5 py-0.5 text-sm font-medium whitespace-nowrap text-foreground/60 transition-all group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start hover:bg-accent hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 dark:text-muted-foreground dark:hover:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        // The chosen tab's fill or line is the list's sliding shape, not the tab's own.
+        "group-data-[variant=line]/tabs-list:hover:bg-transparent data-active:text-foreground data-active:hover:bg-transparent dark:data-active:text-foreground",
         className
       )}
       {...props}

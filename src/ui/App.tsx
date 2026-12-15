@@ -988,7 +988,7 @@ function PluginsTab({ section }: { section?: string }) {
             <div className="flex min-w-0">
                 <TabsList aria-label="Plugin settings">
                     {tabs.map(t => (
-                        <TabsTrigger key={t.id} value={t.id} className="flex-none gap-1.5 px-3 data-[state=active]:bg-selected! data-[state=active]:text-selected-foreground! data-[state=active]:hover:text-selected-foreground!">
+                        <TabsTrigger key={t.id} value={t.id} className="flex-none gap-1.5 px-3 data-[state=active]:text-selected-foreground! data-[state=active]:hover:text-selected-foreground!">
                             <t.icon />
                             {t.label}
                             {t.id === "installed" && updates > 0 && (

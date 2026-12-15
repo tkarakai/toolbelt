@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { useRovingFocus } from "@/lib/keyboard";
+import { useSlidingThumb } from "@/lib/sliding-thumb";
 
 export type MobileTab = { id: string; label: string; icon: ReactNode; indicator?: ReactNode };
 
 /**
  * On narrow screens a plugin's tabs (and Settings') sit in a bar along the bottom, in reach of a
  * thumb, instead of a header strip that scrolls. Icon over a short label; the chosen tab's icon
- * sits in a pill of the selection color. It keeps clear of the home indicator.
+ * sits in a pill of the selection color, which slides to the tab you pick. It keeps clear of the home indicator.
  */
 export function MobileTabBar({ tabs, value, onChange, label, hidden = false }: { tabs: MobileTab[]; value: string; onChange: (id: string) => void; label: string; /** slid away (`SlideAway`): nothing needs to float above it */ hidden?: boolean }) {
 	const list = useRef<HTMLDivElement>(null);
@@ -27,9 +28,11 @@ export function MobileTabBar({ tabs, value, onChange, label, hidden = false }: {
 		};
 	}, [hidden]);
 	const roving = useRovingFocus(list, { items: "[role=tab]", current: "[aria-selected=true]", orientation: "horizontal", selectOnFocus: true });
+	useSlidingThumb(list, '[role="tab"][aria-selected="true"] [data-thumb-target]');
 	return (
 		<nav ref={bar} aria-label={label} className="shrink-0 border-t bg-background/95 pb-[max(env(safe-area-inset-bottom),0.25rem)] backdrop-blur supports-[backdrop-filter]:bg-background/85">
-			<div ref={list} role="tablist" aria-label={label} onKeyDown={roving} className="no-scrollbar flex overflow-x-auto px-[max(env(safe-area-inset-left),0.25rem)]">
+			<div ref={list} role="tablist" aria-label={label} onKeyDown={roving} className="no-scrollbar relative flex overflow-x-auto px-[max(env(safe-area-inset-left),0.25rem)]">
+				<span data-slot="tabs-thumb" data-shape="pill" role="presentation" />
 				{tabs.map((t) => {
 					const active = t.id === value;
 					return (
@@ -42,7 +45,7 @@ export function MobileTabBar({ tabs, value, onChange, label, hidden = false }: {
 							onClick={() => onChange(t.id)}
 							className={cn("group flex min-w-16 flex-1 basis-0 flex-col items-center gap-0.5 px-1 pt-1.5 pb-1 text-[11px] leading-tight outline-none select-none [-webkit-touch-callout:none]", active ? "font-medium text-foreground" : "text-muted-foreground")}
 						>
-							<span className={cn("relative flex h-7 w-12 items-center justify-center rounded-full transition-colors duration-200 ease-out group-focus-visible:ring-2 group-focus-visible:ring-ring [&_svg]:size-[1.15rem]", active ? "bg-selected text-selected-foreground" : "group-active:bg-accent")}>
+							<span data-thumb-target className={cn("relative flex h-7 w-12 items-center justify-center rounded-full transition-colors duration-200 ease-out group-focus-visible:ring-2 group-focus-visible:ring-ring [&_svg]:size-[1.15rem]", active ? "text-selected-foreground" : "group-active:bg-accent")}>
 								{t.icon}
 								{t.indicator && <span className="absolute top-0.5 right-2 inline-flex">{t.indicator}</span>}
 							</span>

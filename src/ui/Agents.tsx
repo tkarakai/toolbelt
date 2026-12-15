@@ -53,7 +53,7 @@ export function AgentsSettings() {
 			<div className="flex min-w-0">
 			<TabsList aria-label="Agent settings">
 				{TABS.map((t) => (
-					<TabsTrigger key={t.id} value={t.id} className="flex-none gap-1.5 px-3 data-[state=active]:bg-selected! data-[state=active]:text-selected-foreground! data-[state=active]:hover:text-selected-foreground!">
+					<TabsTrigger key={t.id} value={t.id} className="flex-none gap-1.5 px-3 data-[state=active]:text-selected-foreground! data-[state=active]:hover:text-selected-foreground!">
 						<t.icon />
 						{t.label}
 						{t.id === "activity" && state.sessions.length > 0 && (

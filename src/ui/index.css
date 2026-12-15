@@ -500,7 +500,7 @@ html:not([data-input-modality="keyboard"]) :focus-visible:not(input:not([type="c
    the page below it, with rounded shoulders and feet that flare into the header's line, and a line
    in the group color under its name. The shape belongs to the list and slides between tabs. */
 [data-slot="tabs-folder"] {
-  position: absolute; top: 6px; bottom: 0; left: 0; width: var(--tab-w, 0); transform: translateX(var(--tab-x, 0));
+  position: absolute; top: 6px; bottom: 0; left: 0; width: var(--tab-w, 0px); transform: translateX(var(--tab-x, 0px));
   pointer-events: none; opacity: 0;
   background: var(--background); border: 1px solid var(--pane-edge); border-bottom: 0; border-radius: 10px 10px 0 0;
 }
@@ -518,6 +518,30 @@ html:not([data-input-modality="keyboard"]) :focus-visible:not(input:not([type="c
 .folder-tab:not([data-state="active"]):hover::after { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) {
   [data-placed] > [data-slot="tabs-folder"], .folder-tab::after { transition: none; }
+}
+
+/* Sliding selection (lib/sliding-thumb.ts): one shape per tab group, moved to the chosen tab. The
+   segmented `TabsList`, the tab sidebar (`data-axis="y"`: it spans the column and only moves down)
+   and the phone's tab bar (`data-shape="pill"`) fill it with the selection color; the line variant
+   draws it as a line under the tab. */
+[data-slot="tabs-thumb"] {
+  position: absolute; top: 0; left: 0; width: var(--tab-w, 0px); height: var(--tab-h, 0px);
+  transform: translate(var(--tab-x, 0px), var(--tab-y, 0px));
+  pointer-events: none; opacity: 0; border-radius: calc(var(--radius) * 0.8); background: var(--selected);
+}
+[data-placed] > [data-slot="tabs-thumb"] {
+  opacity: 1;
+  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1), width 200ms cubic-bezier(0.2, 0, 0, 1), height 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+[data-slot="tabs-list"] > [data-slot="tabs-thumb"] { box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+[data-slot="tabs-list"][data-variant="line"] > [data-slot="tabs-thumb"] {
+  height: 2px; border-radius: 0; background: var(--foreground); box-shadow: none;
+  transform: translate(var(--tab-x, 0px), calc(var(--tab-y, 0px) + var(--tab-h, 0px) - 2px));
+}
+[data-slot="tabs-thumb"][data-axis="y"] { left: 0.5rem; right: 0.5rem; width: auto; transform: translateY(var(--tab-y, 0px)); }
+[data-slot="tabs-thumb"][data-shape="pill"] { border-radius: 999px; }
+@media (prefers-reduced-motion: reduce) {
+  [data-placed] > [data-slot="tabs-thumb"] { transition: none; }
 }
 
 /* Keep Settings geometry independent of each pane’s content height. */
