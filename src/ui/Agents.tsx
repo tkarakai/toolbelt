@@ -480,16 +480,16 @@ function ThisDevicePush({ on }: { on: boolean }) {
 	if (on || support === "ready")
 		return (
 			<Button size="sm" variant="outline" disabled={busy} onClick={toggle}>
-				{on ? "Turn off on this device" : "Turn on for this device"}
+				{on ? "Turn off for this device" : "Turn on for this device"}
 			</Button>
 		);
 	return (
 		<p className="text-foreground">
 			{support === "install"
-				? "To get them on this device, open ToolBelt from its Home Screen: iOS sends notifications only to the Home Screen app."
+				? "To turn this on, open ToolBelt from the Home Screen. iOS doesn’t send them to Safari."
 				: support === "denied"
-					? "Notifications are blocked for ToolBelt on this device. Allow them in its settings to turn them on here."
-					: "This browser can’t receive push notifications."}
+					? "Notifications are blocked in this device’s settings."
+					: "This browser can’t get push notifications."}
 		</p>
 	);
 }
@@ -498,17 +498,17 @@ function ThisDevicePush({ on }: { on: boolean }) {
 function NotificationsGroup({ notify }: { notify: AgentsState["notify"] }) {
 	const mine = thisDevice()?.id;
 	return (
-		<SettingsGroup title="Notifications" description="For when no ToolBelt screen is in front of you. Off until you turn them on." separated>
+		<SettingsGroup title="Notifications" description="Alert you when an agent needs your approval." separated>
 			<div className="@container">
 				<div className="grid gap-3 @lg:grid-cols-2">
-					<NoticeCard icon={Laptop} title="On this Mac" hint="A macOS notification as an agent asks" enabled={notify.mac} onEnabled={(mac) => void run({ operation: "setNotify", mac })}>
-						<p>macOS doesn’t show it while ToolBelt is the app in front. If none appear, allow ToolBelt in System Settings → Notifications.</p>
+					<NoticeCard icon={Laptop} title="On this Mac" hint="A macOS notification" enabled={notify.mac} onEnabled={(mac) => void run({ operation: "setNotify", mac })}>
+						<p>Not shown while ToolBelt is in front. None showing up? Allow ToolBelt in System Settings → Notifications.</p>
 						<p className="flex gap-1.5">
 							<Lock className="mt-px size-3.5 shrink-0" aria-hidden />
-							<span>Stays on this Mac: macOS shows it without any server.</span>
+							<span>Stays on this Mac.</span>
 						</p>
 					</NoticeCard>
-					<NoticeCard icon={Smartphone} title="On your devices" hint="A push notification as an agent asks" enabled={notify.devices} onEnabled={(devices) => void run({ operation: "setNotify", devices })}>
+					<NoticeCard icon={Smartphone} title="On your devices" hint="A push notification" enabled={notify.devices} onEnabled={(devices) => void run({ operation: "setNotify", devices })}>
 						{notify.subscribed.length ? (
 							<ul className="space-y-1">
 								{notify.subscribed.map((d) => (
@@ -520,14 +520,14 @@ function NotificationsGroup({ notify }: { notify: AgentsState["notify"] }) {
 								))}
 							</ul>
 						) : (
-							<p>No device has turned them on yet. Turn them on in this tab on each paired phone or tablet.</p>
+							<p>No device yet. Open this page on each phone or tablet and tap Turn on for this device.</p>
 						)}
-						{!notify.remote && <p className={textClass("warning")}>Remote access is off, so devices get none.</p>}
-						<p>A device that has ToolBelt open chimes instead.</p>
+						{!notify.remote && <p className={textClass("warning")}>Remote access is off, so nothing is sent.</p>}
+						<p>A device with ToolBelt open chimes instead.</p>
 						<div className={cn("flex gap-1.5 rounded-lg border px-2.5 py-2", pillClass("warning"))}>
 							<ShieldAlert className="mt-px size-3.5 shrink-0" aria-hidden />
 							<span>
-								Goes over the internet, through the device’s push service: Apple’s for an iPhone or iPad, Google’s for Chrome. Each notification is encrypted on this Mac, so they can’t read it, but they see when one is sent to the device. What it says can show on the device’s lock screen.
+								Sent over the internet through Apple or Google. They can’t read it (it’s encrypted), but they see that one was sent. It can show on the lock screen.
 							</span>
 						</div>
 						{remoteClient && <ThisDevicePush on={!!mine && notify.subscribed.some((d) => d.id === mine)} />}

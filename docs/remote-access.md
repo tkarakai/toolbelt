@@ -524,7 +524,7 @@ connection, so the chime reaches only a device showing ToolBelt; a push reaches 
   removing a device stops its notifications, and accepts only an `https` endpoint of Apple's,
   Google's, Mozilla's or Microsoft's push service with well-formed keys, so a device can't make the
   Mac post elsewhere. Every connection sends the subscription again: a renewed one, or one made with
-  a key the Mac no longer has, catches up (the device subscribes again). **Turn off on this device**
+  a key the Mac no longer has, catches up (the device subscribes again). **Turn off for this device**
   forgets it on the Mac (`unsubscribe`) and unsubscribes.
 - **Sending.** Each new approval goes to every subscribed device that isn't showing ToolBelt
   (`viewHidden`: the page tells the Mac when it hides or shows, and a closed page has no

@@ -240,7 +240,7 @@ function DeviceRow({ device, me, revoke }: { device: PairedDevice; me: boolean; 
 						<span className="min-w-0 text-sm font-medium break-words">{device.name}</span>
 						{me && <span className={cn("rounded-full px-2 py-0.5 text-xs", pillClass("default"))}>This device</span>}
 						{device.push && (
-							<span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title="Gets a push notification as an agent asks (Settings → Agent Access → Notifications)">
+							<span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title="Gets approval notifications">
 								<BellRing className="size-3" aria-hidden="true" />
 								Notifications
 							</span>
@@ -701,7 +701,7 @@ function BadgeGroup({ state }: { state: RemoteAccessState }) {
 				<div className="px-5 py-4 text-sm text-muted-foreground">No plugins installed.</div>
 			)}
 			{badgeSupported() && permission !== "granted" && permission !== "unsupported" && (
-				<SettingsRow title="This device" description={permission === "denied" ? "Badges are blocked for ToolBelt in this device’s settings." : "iOS shows badges only for apps allowed to notify. Allowing it sends nothing by itself: approval notifications are turned on in Settings → Agent Access."}>
+				<SettingsRow title="This device" description={permission === "denied" ? "Badges are blocked for ToolBelt in this device’s settings." : "iOS shows badges only for apps allowed to send notifications. Allowing that doesn’t turn notifications on."}>
 					{permission === "default" && (
 						<Button size="sm" variant="outline" onClick={() => void Notification.requestPermission().then(setPermission)}>
 							Allow badge on this device

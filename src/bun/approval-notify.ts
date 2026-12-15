@@ -9,7 +9,7 @@ import type { PushResult, PushSubscriptionData, Vapid } from "./web-push";
 /** What a notification says: who asks, and what for. */
 export function approvalNotice(approval: ViewApproval): { title: string; body: string } {
 	const change = approval.change;
-	if (!change) return { title: `${approval.client} wants to change your view`, body: `To show ${approval.what}` };
+	if (!change) return { title: `${approval.client} wants to change your view`, body: approval.what };
 	const labels = change.steps.map((s) => s.label);
 	const first = change.steps[0];
 	const rows = first && first.targets.length > 1 ? ` · ${first.targets.length} rows` : "";

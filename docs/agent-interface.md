@@ -903,7 +903,7 @@ other agents' and the person's screens never show them.
   `src/bun/approval-notify.ts`). It is one setting for every device, `notify` in the agent settings
   (`{ mac, devices }`, both off by default; `setNotify`). `mac` shows a macOS notification through
   Electrobun's `Utils.showNotification` (Apple's notification center): "<agent> asks to change
-  <plugin>" with the steps' labels, or "<agent> wants to change your view"; it is silent while the
+  <plugin>" with the steps' labels, or "<agent> wants to change your view" with what it would show; it is silent while the
   chime is on, since the Mac chimes too, and macOS keeps it from the app in front. `devices` sends a
   Web Push notification with the same words to each paired device that turned them on and isn't
   showing ToolBelt (its page hidden or closed), while remote access is on: see
@@ -1203,7 +1203,7 @@ Settings → Agent Access has three sub-tabs (`src/ui/Agents.tsx`), the chosen o
   device's push service, which can't read it but sees when one is sent, and that its text can
   show on the lock screen, listing the devices that turned push on with any
   delivery error, a warning while remote access is off, and on a paired device **Turn on for this
-  device** / **Turn off on this device**, or why it can't (iOS Safari: only the Home Screen app;
+  device** / **Turn off for this device**, or why it can't (iOS Safari: only the Home Screen app;
   blocked in the device's settings; no push in this browser). Then **Plugin access**:
   what each plugin declares and the person's choice ("Read and act" offered only for plugins that
   declare `act`), then **Changing your view**: the agents allowed to change the person's view,

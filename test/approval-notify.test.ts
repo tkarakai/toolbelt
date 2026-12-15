@@ -189,7 +189,7 @@ const change = (...steps: ReturnType<typeof step>[]) => ({ plugin: "ontrack", pl
 
 describe("approval notices", () => {
 	test("say who asks and for what", () => {
-		expect(approvalNotice(approval("v"))).toEqual({ title: "Claude Code wants to change your view", body: "To show Desk › Tasks" });
+		expect(approvalNotice(approval("v"))).toEqual({ title: "Claude Code wants to change your view", body: "Desk › Tasks" });
 		expect(approvalNotice(approval("c", { change: change(step("Add item")) }))).toEqual({ title: "Claude Code asks to change OnTrack", body: "Add item" });
 		expect(approvalNotice(approval("c", { change: change(step("Done", 3)) })).body).toBe("Done · 3 rows");
 		expect(approvalNotice(approval("c", { change: change(step("Add item"), step("Done")) })).body).toBe("2 changes: Add item, Done");
@@ -230,8 +230,8 @@ describe("approval notices", () => {
 		t.n.update({ approvals: [approval("a")] });
 		t.n.update({ approvals: [approval("a")] });
 		await settle();
-		expect(t.macs).toEqual([{ title: "Claude Code wants to change your view", body: "To show Desk › Tasks", silent: true }]);
-		expect(t.pushes).toEqual([{ id: "phone", ttl: 90, notice: { title: "Claude Code wants to change your view", body: "To show Desk › Tasks", tag: "a", url: "./" } }]);
+		expect(t.macs).toEqual([{ title: "Claude Code wants to change your view", body: "Desk › Tasks", silent: true }]);
+		expect(t.pushes).toEqual([{ id: "phone", ttl: 90, notice: { title: "Claude Code wants to change your view", body: "Desk › Tasks", tag: "a", url: "./" } }]);
 		t.chimeOff();
 		t.n.update({ approvals: [approval("a"), approval("b")] });
 		await settle();

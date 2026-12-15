@@ -87,7 +87,7 @@ self.addEventListener("push", (event) => {
 	} catch {}
 	event.waitUntil(
 		self.registration.showNotification(typeof notice.title === "string" ? notice.title : "ToolBelt", {
-			body: typeof notice.body === "string" ? notice.body : "An agent is waiting for your answer",
+			body: typeof notice.body === "string" ? notice.body : "An agent needs your approval",
 			tag: typeof notice.tag === "string" ? notice.tag : undefined,
 			icon: "./pwa/icon-192.png",
 			data: { url: typeof notice.url === "string" ? notice.url : "./" },

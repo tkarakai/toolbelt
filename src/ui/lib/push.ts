@@ -43,10 +43,10 @@ export async function enablePush(): Promise<void> {
 	// Asked first, before anything awaits, so the tap still counts.
 	const permission = await Notification.requestPermission();
 	if (permission !== "granted")
-		throw new Error(permission === "denied" ? "Notifications are blocked for ToolBelt on this device. Allow them in its settings, then try again." : "Notifications weren’t allowed.");
+		throw new Error(permission === "denied" ? "Notifications are blocked in this device’s settings." : "Notifications weren’t allowed.");
 	const { key } = await rpc.request.push({ operation: "key" });
 	const sub = await subscription(key, true);
-	if (!sub) throw new Error("This browser didn’t give a push subscription.");
+	if (!sub) throw new Error("This browser couldn’t set up push notifications.");
 	await rpc.request.push({ operation: "subscribe", subscription: sub.toJSON() });
 }
 
