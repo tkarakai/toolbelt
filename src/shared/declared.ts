@@ -306,7 +306,8 @@ const fillable = (f: Field) => !((f.type === "text" && (f.secret !== undefined |
 function fieldProblem(f: Field, decl: FormFieldDeclaration, vocabularies: Vocabularies, saved: boolean): string | null {
 	if (f.type !== decl.type) return `is a ${f.type} field, declared ${decl.type}`;
 	// A field that adds to a list holds nothing on a saved row: it is its Add button, and only that field is one.
-	if (f.type === "tags" && saved && !!f.addOnly !== (decl.adds !== undefined)) return f.addOnly ? "is only an Add button (addOnly), so its declaration must say which list it adds to (adds)" : `is declared to add to list ${quote(decl.adds!)} and must be drawn as its Add button (addOnly)`;
+	// One way: a plugin released before lists draws an Add button without naming a list, and still runs.
+	if (f.type === "tags" && saved && decl.adds !== undefined && !f.addOnly) return `is declared to add to list ${quote(decl.adds)} and must be drawn as its Add button (addOnly)`;
 	// A field drawn without a label (set in under another, a lone button) keeps its declared one for the map.
 	if (decl.label !== undefined && f.label !== "" && !fitsTemplate(decl.label, f.label)) return `is labelled ${quote(f.label)}, declared ${quote(decl.label)}`;
 	if (f.type === "select" || f.type === "combobox") {

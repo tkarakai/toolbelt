@@ -54,7 +54,7 @@
 				"contains": [
 					"Already there: After → Rake the leaves; Together with → Clean the bathroom mirror.",
 					"Failed: After → Water the tomatoes (It waits for \"Rake the leaves\" already: remove that After item first).",
-					"Nothing changed. Sending the same items again is harmless"
+					"Nothing changed. Tell the person what failed and why: don't remove or change anything else to make it fit unless they asked for that. Sending the same items again is harmless"
 				],
 				"refused": true
 			}
@@ -236,13 +236,11 @@
 				"plugin": "chores",
 				"steps": [
 					{
-						"screen": "list",
 						"action": "Unlink",
 						"row": "mop",
 						"item": "after the leaves"
 					},
 					{
-						"screen": "list",
 						"row": "mop",
 						"values": {
 							"Links": {
@@ -250,7 +248,8 @@
 							}
 						}
 					}
-				]
+				],
+				"screen": "list"
 			},
 			"approve": "once",
 			"expect": {

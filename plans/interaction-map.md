@@ -286,7 +286,7 @@ the instance shows the render error and the plugin's log has the reason, as for 
 | A dialog | Declared; title fits; its facts; exactly its forms; its submit action present (of several, exactly those whose `when` its facts pass) |
 | A row's drawer | With a `when`, a `details:` action is offered exactly when the row's facts pass it |
 | A node holding a list's items (`of`) | In a drawer of the list's table; each item offers exactly the actions declared on `items:<list>` |
-| A tags field in a form that saves as it changes | Drawn as its Add button (`addOnly`) exactly when it declares `adds` |
+| A tags field in a form that saves as it changes | Drawn as its Add button (`addOnly`) when it declares `adds` |
 | A form | Declared for the holder it is in; exactly its fields whose `when` passes, each of the declared type; fixed options equal; vocabulary keys and options equal the vocabulary now |
 | Filters and controls | The declared ones with their options, plus one filter per entry of `filtersFrom` |
 

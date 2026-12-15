@@ -2773,7 +2773,7 @@ export class AgentCore {
 							...(changed.length ? [`Added: ${changed.map((d) => d.shown).join("; ")}.`] : []),
 							...(already.length ? [`Already there: ${already.map((d) => d.shown).join("; ")}.`] : []),
 							...failed.map((d) => `Failed: ${d.shown} (${why(d.settled)}).`),
-							...(failed.length ? [`${changed.length ? "The rest stays as said" : "Nothing changed"}. Sending the same items again is harmless: one that is there is reported as already there.`] : []),
+							...(failed.length ? [`${changed.length ? "The rest stays as said" : "Nothing changed"}. Tell the person what failed and why: don't remove or change anything else to make it fit unless they asked for that. Sending the same items again is harmless: one that is there is reported as already there.`] : []),
 						].join("\n")
 			: !worst && !failure
 				? set.length
@@ -3176,7 +3176,11 @@ export class AgentCore {
 				run: async (session, params, hooks) => {
 					const one = ["screen", "action", "row", "rows", "item", "values", "text", "old_values", "table", "dialog", "target", "form", "view"].filter((k) => params[k] !== undefined);
 					if (params.steps !== undefined) {
-						if (one.length) throw new AgentRefusal(`Pass steps, or one change (${one.join(", ")}), not both: put it in steps as one more step. Nothing was done.`);
+						// A screen beside the steps is the screen of every step that names none.
+						if (one.length === 1 && one[0] === "screen" && Array.isArray(params.steps)) {
+							const { screen, ...rest } = params;
+							params = { ...rest, steps: params.steps.map((step) => (step && typeof step === "object" && !Array.isArray(step) && (step as Record<string, unknown>).screen === undefined ? { ...step, screen } : step)) };
+						} else if (one.length) throw new AgentRefusal(`Pass steps, or one change (${one.join(", ")}), not both: put it in steps as one more step. Nothing was done.`);
 						return this.act(session, "run_batch", params, (audit) => this.runBatch(session, params, hooks, audit));
 					}
 					if (params.action !== undefined) {

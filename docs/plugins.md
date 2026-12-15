@@ -423,7 +423,7 @@ same code `fakeHost` runs):
   label, confirmation and text. A node that holds a declared list's items (`of`) is in a drawer
   of the list's table, and each of its items offers exactly the list's actions (`item "rel:7@parent"
   of list "related" (list "parent") lacks action "unrelate", which the declaration has there`). A
-  tags field of a form that saves as it changes is drawn as its Add button (`addOnly`) exactly when
+  tags field of a form that saves as it changes is drawn as its Add button (`addOnly`) when
   it declares `adds`. Not checked: what is `agent: false`, fields agents can't fill
   (secrets), and surfaces that aren't screens.
 - A render that fails is rejected like one with an undeclared id: the screen shows the error, the

@@ -653,7 +653,8 @@ calls them by these names:
 - `fill_form`, with `values` and no `action`: `row`, `old_values`, `form`. `rows`, `text`,
   `table`, `dialog` or `target` without an action is refused.
 - `run_batch`, with `steps`: each step is a change of one of the two kinds, without `plugin`.
-  `steps` together with a change of its own is refused.
+  `steps` together with a change of its own is refused, except `screen`: it is then the screen
+  of every step that names none.
 
 The CLI keeps a command for each: `toolbelt act` (`--set FIELD=VALUE` for a dialog's values,
 `--item` for an item of a row's list),
@@ -1055,9 +1056,11 @@ A declared list (docs/plugins.md, "Lists on a row") is read as a list and never 
 - **Adding.** The field that adds takes `{"<tag>": "<value>"}`, several of one tag as a list. On a
   saved row each item is sent as its own event, in order, and all are tried: the result is `Done:
   added to Links for …: A; B.`, `Already there for …: A. Nothing changed.`, or, when they differ,
-  one line each for `Added:`, `Already there:` and `Failed: C (the plugin's reason)`. It is an
-  error only when nothing was added and something failed. Sending the same items again is
-  harmless: what is there is reported as already there. In a dialog that creates the row the
+  one line each for `Added:`, `Already there:` and `Failed: C (the plugin's reason)`, and it is
+  `isError` so the agent doesn't report the whole as done. It ends by telling the agent to say
+  what failed rather than change other things to make it fit (a small model otherwise removes a
+  relation that was in the way without asking). Sending the same items again is harmless: what
+  is there is reported as already there. In a dialog that creates the row the
   field is filled like any other and the items go with the submit, accepted or refused whole.
 - **Not removing.** `null`, an empty value or `old_values` for a field that adds is refused before
   anything is asked: `Links only adds to the list Links: it never removes or replaces an item,
