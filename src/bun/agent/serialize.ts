@@ -132,6 +132,8 @@ export function fieldKind(f: Field): string {
 	switch (f.type) {
 		case "select":
 		case "combobox":
+			// Choices that say what picking them does (choice cards) are read whole, each with its words.
+			if (f.type === "select" && f.options.some((o) => o.description)) return `one of: ${f.options.map((o) => `${labelled(o.label, o.value)}${o.description ? ` — ${oneLine(o.description).replace(/\.$/, "")}` : ""}`).join("; ")}`;
 			return `${f.type === "combobox" && f.freeform ? "text or one of" : "one of"}: ${choices(f.options.map((o) => labelled(o.label, o.value)))}`;
 		case "switch":
 			return "on or off";

@@ -7,7 +7,8 @@ import { ownsCollectionKeyboard, focusPopoverCollection, canHoverNavigate, point
 import { firstFocusable, focusIsIdle, focusRegion, itemDomId, overlayOpen, ownsKey, useDefaultAction, useWindowKeys } from "@/lib/keyboard";
 import { EnvironmentEditor } from "./EnvironmentEditor";
 import { SecretField } from "./SecretField";
-import { ColorField, ComboboxField, TagCatalogs, TagsField, TextAreaField, useCommit, WIDE_FIELDS } from "./fields";
+import { ColorField, ComboboxField, isWide, TagCatalogs, TagsField, TextAreaField, useCommit } from "./fields";
+import { ChoiceCards } from "./ChoiceCards";
 import { OptionsField } from "./OptionsField";
 import { DateTimeField } from "./DateTimeField";
 import { DurationField } from "./DurationField";
@@ -146,7 +147,7 @@ function Strong({ text, strong }: { text: string; strong?: string }) {
  * A small colored pill; its tooltip shows instantly. `plain`: a `suffix` after a title, an outline
  * on whatever is behind it (a hairline border, no fill) unless it has a color.
  */
-function TagPill({ tag, plain }: { tag: Tag; plain?: boolean }) {
+function TagPill({ tag, plain, className }: { tag: Tag; plain?: boolean; className?: string }) {
 	const shaded = shadeStyle(tag.color, tag.shade);
 	const pill = (
 		<span
@@ -154,6 +155,7 @@ function TagPill({ tag, plain }: { tag: Tag; plain?: boolean }) {
 			className={cn(
 				"inline-flex h-4 shrink-0 items-center gap-1 rounded px-1.5 text-[10.5px] leading-none font-medium whitespace-nowrap",
 				!shaded && (plain && !tag.color ? "border border-border bg-transparent text-muted-foreground" : pillClass(tag.color)),
+				className,
 			)}>
 			{tag.icon && <Icon name={tag.icon} className="size-2.5" />}
 			<Hl text={tag.text} />
@@ -3938,6 +3940,8 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
         });
     }, [handoff, node.id, setActive]);
 	if (!node.items.length) return node.empty ? <EmptyState {...node.empty} /> : null;
+	// `appearance: "subject"`: what a dialog is about, on a soft panel, its title large and whole.
+	const subject = node.appearance === "subject";
 	return (
 		<div ref={self} tabIndex={keyboard ? 0 : undefined} data-navigation-collection={keyboard ? `list:${node.id}` : undefined}
 		role={keyboard ? "listbox" : "list"} aria-label={`${node.items.length} ${node.items.length === 1 ? "item" : "items"}`}
@@ -3960,21 +3964,21 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
                     // A planned item isn't there yet: nothing to open.
                     onClick={node.open && !node.open.disabled && !it.planned ? (e) => { if (!(e.target as HTMLElement).closest("button")) emit(node.open!.id, payloadFor({ kind: "action", action: node.open!.id, list: node.id, item: it.id })); } : undefined}
                     title={it.planned ? undefined : node.open?.label}
-                    className={cn("group/row flex items-center gap-3 rounded-lg px-2.5 py-2 data-[active=true]:bg-selected data-[active=true]:text-selected-foreground", it.planned && "border border-dashed border-muted-foreground/40", node.open && !it.planned && "cursor-pointer hover:bg-accent", it.leaving ? LEAVING : motion.entering.has(it.id) && ENTERING)}>
+                    className={cn("group/row flex items-center gap-3 rounded-lg px-2.5 py-2 data-[active=true]:bg-selected data-[active=true]:text-selected-foreground", subject && "items-start rounded-xl bg-muted/60 px-4 py-3.5 data-[active=true]:bg-muted/60 data-[active=true]:text-foreground dark:bg-muted/40", it.planned && "border border-dashed border-muted-foreground/40", node.open && !it.planned && "cursor-pointer hover:bg-accent", it.leaving ? LEAVING : motion.entering.has(it.id) && ENTERING)}>
                     {it.icon ? <Icon name={it.icon} className="size-4 shrink-0" /> : node.inset && <span aria-hidden className="size-4 shrink-0" />}
 					<div className="min-w-0 flex-1">
 						{/* Every dot sits before the title, the unread one nearest it, as in tables. */}
-						<div className={cn("flex items-center gap-1.5 text-sm", it.unread ? "font-semibold" : it.planned ? "font-normal text-muted-foreground italic" : "font-medium")}>
+						<div className={cn("flex items-center gap-1.5 text-sm", it.unread ? "font-semibold" : it.planned ? "font-normal text-muted-foreground italic" : "font-medium", subject && "items-start gap-2 text-lg leading-snug font-semibold tracking-tight")}>
 							{it.number && <span className="shrink-0 text-muted-foreground tabular-nums not-italic">{it.number}</span>}
 							{it.dot && <Dot dot={it.dot} />}
 							{it.unread && <UnreadDot />}
-							{it.prefix && <TagPill tag={it.prefix} />}
-							<span className={cn("min-w-0 truncate", styleClass(it.titleStyle))}>{it.title}</span>
-							{it.suffix && <TagPill tag={it.suffix} plain />}
+							{it.prefix && <TagPill tag={it.prefix} className={subject ? "mt-[3px] h-5 px-2 text-xs tracking-normal" : undefined} />}
+							<span className={cn("min-w-0", subject ? "break-words" : "truncate", styleClass(it.titleStyle))}>{it.title}</span>
+							{it.suffix && <TagPill tag={it.suffix} plain className={subject ? "mt-[3px] h-5 px-2 text-xs tracking-normal" : undefined} />}
 						</div>
 						{it.tags?.length ? (
 							// Pills on the second line, before the subtitle, as in a table's cell.
-							<div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+							<div className={cn("mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground", subject && "mt-1.5")}>
 								{it.tags.map((t) => <TagPill key={t.text} tag={t} />)}
 								{it.subtitle && <span className="truncate">{it.subtitle}</span>}
 							</div>
@@ -3986,7 +3990,7 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 						{markOf(it.id) && <MarkNote mark={markOf(it.id)!} />}
 					</div>
 					{/* The meta gives way to the item's actions when it's highlighted; with none, it stays. */}
-					{!it.planned && (it.meta || it.metaAt !== undefined) && <span className={cn("text-xs text-muted-foreground tabular-nums group-data-[active=true]/row:text-selected-foreground/70", it.actions?.length && "group-data-[active=true]/row:hidden")}>{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</span>}
+					{!it.planned && (it.meta || it.metaAt !== undefined) && <span className={cn("text-xs text-muted-foreground tabular-nums group-data-[active=true]/row:text-selected-foreground/70", it.actions?.length && "group-data-[active=true]/row:hidden", subject && "shrink-0 pt-1 group-data-[active=true]/row:text-muted-foreground")}>{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</span>}
 					{/* A planned item's actions are labeled buttons that always show. */}
 					{it.planned && it.actions?.map((a) => (
 						<Button key={a.id} type="button" size="xs" tabIndex={-1} className="shrink-0" disabled={a.disabled} onClick={() => runItem(a, it.id)}>
@@ -4265,7 +4269,28 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 				    labels wrap. */}
 				<div data-form-fields className={cn("grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-[7rem_minmax(0,1fr)]", node.title && DIALOG_SECTION_BODY)}>
 					{node.fields.map((f) =>
-						f.type === "environment" ? (
+						f.type === "switch" ? (
+							// A switch stays beside its label at every width, as in a card or a floating
+							// window: across both columns, its label and description at the left.
+							<div key={f.id} className="flex items-center justify-between gap-4 sm:col-span-2">
+								<div className="min-w-0 space-y-1">
+									{label(f, cn("leading-snug", subs[node.fields.indexOf(f)] && SUB_LABEL), subs[node.fields.indexOf(f)])}
+									{f.description && <p className="text-xs text-muted-foreground">{f.description}</p>}
+								</div>
+								<AutoFocus on={!!f.autofocus} className="flex shrink-0">
+									<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
+								</AutoFocus>
+							</div>
+						) : f.type === "select" && f.appearance === "cards" ? (
+							// Choice cards take the dialog's width, their label (the question) above them.
+							<div key={f.id} className="space-y-2.5 sm:col-span-2">
+								{label(f, "leading-snug")}
+								{f.description && <p className="text-xs text-muted-foreground">{f.description}</p>}
+								<AutoFocus on={!!f.autofocus}>
+									<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
+								</AutoFocus>
+							</div>
+						) : f.type === "environment" ? (
 							<div key={f.id} className="space-y-2 sm:col-span-2">
 								{label(f)}
 								{f.description && <p className="text-sm text-muted-foreground">{f.description}</p>}
@@ -4298,7 +4323,7 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 				{node.fields.map((f) => (
 					// Label and control side by side; in a narrow card (a phone) the control goes under
 					// its label at full width. Switches stay beside their label.
-					<div key={f.id} className={cn("py-4 first:pt-0 last:pb-0", WIDE_FIELDS.has(f.type) ? "space-y-3" : f.type === "switch" ? "flex items-center justify-between gap-6" : "flex flex-col items-stretch gap-3 @md/form:flex-row @md/form:items-center @md/form:justify-between @md/form:gap-6 @max-md/form:[&>*:last-child]:w-full")}>
+					<div key={f.id} className={cn("py-4 first:pt-0 last:pb-0", isWide(f) ? "space-y-3" : f.type === "switch" ? "flex items-center justify-between gap-6" : "flex flex-col items-stretch gap-3 @md/form:flex-row @md/form:items-center @md/form:justify-between @md/form:gap-6 @max-md/form:[&>*:last-child]:w-full")}>
 						<div className={cn("min-w-0 space-y-1 @md/form:flex-1", f.type === "switch" && "flex-1")}>
 							{label(f)}
 							{f.description && <p className="text-sm text-muted-foreground">{f.description}</p>}
@@ -4364,6 +4389,7 @@ function FieldControlOf({ id, field, onChange, onOpen, onCreate, fill }: { id: s
 		case "environment":
             return <EnvironmentEditor value={field.value} onChange={onChange} keychain={field.secretPrefix !== undefined} />;
         case "select":
+			if (field.appearance === "cards") return <ChoiceCards id={id} field={field} onChange={onChange} />;
 			return (
 				// Read-only, Radix's own `disabled` too: it opens on pointerdown, which a disabled fieldset doesn't stop.
 				<Select value={field.value} onValueChange={onChange} disabled={readOnly}>
@@ -4373,7 +4399,14 @@ function FieldControlOf({ id, field, onChange, onOpen, onCreate, fill }: { id: s
 					<SelectContent>
 						{field.options.map((o) => (
 							<SelectItem key={o.value} value={o.value}>
-								{o.label}
+								{o.description ? (
+									<span className="flex flex-col">
+										{o.label}
+										<span className="text-xs text-muted-foreground">{o.description}</span>
+									</span>
+								) : (
+									o.label
+								)}
 							</SelectItem>
 						))}
 					</SelectContent>
@@ -4556,7 +4589,7 @@ function DialogSection({ node, emit }: { node: Extract<Node, { type: "card" }>; 
 function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit: Emit }) {
 	const inDialog = useContext(InDialog);
 	const paneRow = useContext(PaneRow);
-	if (inDialog && paneRow === undefined && !node.actions?.length && !node.collapsible) return <DialogSection node={node} emit={emit} />;
+	if (inDialog && paneRow === undefined && !node.actions?.length && !node.collapsible && !node.boxed) return <DialogSection node={node} emit={emit} />;
 	return <BoxedCard node={node} emit={emit} />;
 }
 

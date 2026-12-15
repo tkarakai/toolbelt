@@ -318,7 +318,7 @@ const empty = object({
   description: optional(text),
   icon: optional(text),
 });
-const option = object({ value: text, label: text });
+const option = object({ value: text, label: text, description: optional(text), tone: optional(tone) });
 const environment = object({
   key: text,
   value: text,
@@ -384,6 +384,7 @@ const field: Schema = (v, p) => {
         type: literal("select"),
         value: text,
         options: array(option),
+        appearance: optional(literal("cards")),
       })(v, p);
       break;
     case "switch":
@@ -645,6 +646,7 @@ const node: Schema = (v, p) => {
       open: optional(action),
       of: optional(text),
       group: optional(text),
+      appearance: optional(literal("subject")),
       inset: optional(bool),
     }),
     stats: object({
@@ -684,6 +686,7 @@ const node: Schema = (v, p) => {
         actions,
         children,
         collapsible: optional(bool),
+        boxed: optional(bool),
         open: optional(bool),
         segments: optional(array(segment)),
         descriptionTone: optional(tone),
