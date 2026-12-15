@@ -62,7 +62,7 @@ export function mapRules(acting: boolean, change: string, lists = false): string
 					`Changes go through ${change}: an action by its label (with row for a row action, rows for several), a dialog's fields as values in the same call, text for an action that takes text, or values with row and no action to set a row's fields. Several changes in one plugin go together as steps in one call.`,
 					`A tag (a label${lists ? "" : ", a relation"}) is set as {"<tag>": "<value>"} in its field, and a value that is another row goes by words from that row's title. Changing tags of a row that exists needs old_values: each changed tag's value now, null for none; a refusal says what it holds.`,
 					// How any list works, once; each list's own lines are under its table.
-					...(lists ? ["A list on a row holds items and is never set whole. Its lines below say how to add to it (several at once; never null or old_values) and what each item offers: an item's action takes row and item, the item by the person's words for it. A result says for each item whether it was added, was there already (nothing changed) or failed."] : []),
+					...(lists ? ["A list on a row holds items and is never set: its lines below say how to add to it (several at once; never null or old_values) and what each item offers, run with row and item, the item by the person's words for it."] : []),
 					"Changes ask the person in ToolBelt and wait for the answer.",
 				]
 			: ["Access is read only: say what the person can do in ToolBelt rather than claiming to have done it."]),
