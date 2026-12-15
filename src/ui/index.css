@@ -572,3 +572,9 @@ html[data-keyboard="none"] :is([data-slot="kbd"], [data-slot="kbd-group"], [data
 	/* Rows open menus on a long press: no text selection or iOS link callout in their place. */
 	[role="row"], [data-plugin-sort] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 }
+
+/* A dialog changing height (useHeightTransition in Render.tsx): its body doesn't flash a scrollbar
+   while the height eases. */
+[data-height-animating] [data-dialog-body] {
+	overflow: hidden;
+}

@@ -1628,6 +1628,14 @@ field, and when the plugin swaps one form for another in an open dialog (an "edi
 form replacing a composer). Give swapped-in fields ids of their own so they mount fresh. Older
 hosts ignore it.
 
+In a dialog, a titled `form` and a titled `card` (one without actions or `collapsible`) are the
+dialog's sections: each title is a heading a step above the field labels, and a rule sets each
+section off from the one above it. Use them for the parts of a dialog (a relation's two sides, a
+preview of what it will read like). A card elsewhere stays a box. Older hosts draw a dialog's card
+as a box and its forms' titles in the labels' size. When a dialog's content changes height (a plugin
+adds or leaves out a section as a switch changes), its height eases over 200 ms, unless the
+person reduces motion.
+
 Any field can set `indent: true` to read as a sub-field of the one before it (a repeat's
 "Counts from" under "Repeats"): its label is set in beside a dim guide line, in a drawer's
 property sheet and in dialogs. Older hosts ignore it. A label-less Markdown `textarea` in a drawer

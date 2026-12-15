@@ -1133,6 +1133,56 @@ function PageDialog({ dialog, emit }: { dialog?: DialogNode; emit: Emit }) {
 const PANE_FOCUS = "input:not([type=hidden]):not(:disabled), textarea:not(:disabled), [contenteditable=true], button:not(:disabled), [tabindex='0']";
 const FIRST_FIELD = "input:not([type=hidden]):not(:disabled), textarea:not(:disabled), [contenteditable=true], button[role=combobox]:not(:disabled), [role=radio][tabindex='0'], [role=switch]:not(:disabled)";
 
+/**
+ * A dialog's footer on a phone: buttons at thumb height (46 px), as an approval sheet's, without
+ * key hints (there's no keyboard).
+ */
+const PHONE_FOOTER = "phone:px-4 phone:pt-3 phone:[&_[data-slot=button]]:h-[46px] phone:[&_[data-slot=button]]:rounded-xl phone:[&_[data-slot=button]]:text-[0.9375rem] phone:[&_[data-slot=kbd]]:hidden";
+
+/**
+ * Animates an element's height when what it shows changes (`deps`): a dialog growing or
+ * shrinking as a plugin adds or leaves out a section. The new height is measured after React
+ * commits, before paint; the old one is pinned, then eased to the new one at 200 ms. Not for
+ * window resizes (continuous), the first paint, or with reduced motion.
+ */
+function useHeightTransition(ref: React.RefObject<HTMLElement | null>, deps: unknown) {
+	// The last natural height; while a transition runs, its end listener and fallback timer.
+	const last = useRef<number | null>(null);
+	const onEnd = useRef<((e: TransitionEvent) => void) | null>(null);
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const detach = (el: HTMLElement) => {
+		clearTimeout(timer.current);
+		if (onEnd.current) el.removeEventListener("transitionend", onEnd.current);
+		onEnd.current = null;
+	};
+	const settle = (el: HTMLElement) => {
+		detach(el);
+		el.style.height = el.style.transition = "";
+		delete el.dataset.heightAnimating;
+	};
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		// Mid-transition (a plugin's updates come in bursts), carry on from where the height is now.
+		const from = onEnd.current ? el.getBoundingClientRect().height : last.current;
+		detach(el);
+		el.style.transition = "none";
+		el.style.height = "";
+		const now = el.getBoundingClientRect().height;
+		last.current = now;
+		if (from === null || Math.abs(now - from) < 1 || matchMedia("(prefers-reduced-motion: reduce)").matches) return settle(el);
+		el.dataset.heightAnimating = "";
+		el.style.height = `${from}px`;
+		void el.offsetHeight;
+		el.style.transition = "height 200ms cubic-bezier(0.2, 0, 0, 1)";
+		el.style.height = `${now}px`;
+		onEnd.current = (e) => e.target === el && e.propertyName === "height" && settle(el);
+		el.addEventListener("transitionend", onEnd.current);
+		timer.current = setTimeout(() => settle(el), 260);
+	}, [deps]);
+	useEffect(() => () => void (ref.current && settle(ref.current)), []);
+}
+
 /** Nodes that fill the space they get (and scroll themselves). */
 const FILLS = new Set(["terminal", "conversation"]);
 
@@ -1144,8 +1194,13 @@ function DialogBody({ d, emit, close, className, style, header, children }: { d:
 	// picker, flips a toggle, presses a button). See `useDefaultAction`. Esc is Cancel / Close.
 	const main = d.actions?.find((a) => a.primary && !a.disabled && a.checked === undefined);
 	const defaultAction = useDefaultAction(main && (() => emit(main.id, payloadFor({ kind: "action", action: main.id, dialog: d.id }))));
+	const content = useRef<HTMLDivElement>(null);
+	useHeightTransition(content, d.children);
+	// On a phone, Cancel and a single action sit side by side at thumb height, as an approval's do.
+	const single = (d.actions ?? []).filter((a) => a.checked === undefined).length === 1;
 	return (
 		<DialogContent
+			ref={content}
 			{...defaultAction.handlers}
 			className={cn("flex max-h-[85vh] flex-col gap-0 p-0 duration-200", d.wide ? "sm:max-w-3xl" : "sm:max-w-lg", className)}
 			style={style}
@@ -1164,7 +1219,7 @@ function DialogBody({ d, emit, close, className, style, header, children }: { d:
 				<DialogTitle className="truncate">{d.title}</DialogTitle>
 				{d.description && <DialogDescription>{d.description}</DialogDescription>}
 			</DialogHeader>
-			<div className={cn("flex min-h-0 flex-1 flex-col gap-4 px-6 py-4", fills ? "[&>*:not(.flex-1)]:shrink-0" : "overflow-auto [&>*]:shrink-0")}>
+			<div data-dialog-body className={cn("flex min-h-0 flex-1 flex-col gap-4 px-6 py-4", fills ? "[&>*:not(.flex-1)]:shrink-0" : "overflow-auto [&>*]:shrink-0")}>
                 <LocalSelectionProvider>
                     <SelectionHandoffContext.Provider value={null}>
                         <SelectionRequestContext.Provider value={null}>
@@ -1173,7 +1228,7 @@ function DialogBody({ d, emit, close, className, style, header, children }: { d:
                     </SelectionHandoffContext.Provider>
                 </LocalSelectionProvider>
 			</div>
-			<DialogFooter className="mx-0 mb-0 flex-wrap gap-y-2 px-6 py-4">
+			<DialogFooter className={cn("mx-0 mb-0 flex-wrap gap-y-2 px-6 py-4", PHONE_FOOTER, single && "phone:grid phone:grid-cols-[104px_minmax(0,1fr)] phone:gap-2.5")}>
 				<Button variant="outline" aria-keyshortcuts="Escape" onClick={close}>
 					{d.actions?.some((a) => a.primary) ? "Cancel" : "Close"}
 					{!floating && <KeyHint keys="esc" />}
@@ -4196,12 +4251,13 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 		);
 	if (inDialog)
 		// Labels in a column of their own, controls lined up beside them and as wide as the
-		// dialog allows; descriptions under their control.
+		// dialog allows; descriptions under their control. A titled form is a section of the
+		// dialog: its heading stands out from the labels, and a rule sets it off from what's above.
 		return (
-			<div className="space-y-4">
+			<div className={cn("space-y-4", node.title && DIALOG_SECTION)}>
 				{(node.title || node.description) && (
 					<div className="space-y-1">
-						{node.title && <div className="font-medium">{node.title}</div>}
+						{node.title && <h3 className={DIALOG_SECTION_TITLE}>{node.title}</h3>}
 						{node.description && <p className="text-sm text-muted-foreground">{node.description}</p>}
 					</div>
 				)}
@@ -4471,7 +4527,36 @@ function DescriptionAt({ text, at }: { text?: string; at: number }) {
 /** A drawer section's title (a pane's titled card, a row's details): large enough to find at a glance. */
 const DRAWER_SECTION_TITLE = "text-sm font-semibold tracking-[-0.005em] text-foreground";
 
+/** A dialog's section (a titled form or card): ruled off from what's above it, unless it comes first. */
+const DIALOG_SECTION = "border-t pt-4 first:border-t-0 first:pt-0";
+/** A dialog section's heading: a step above the field labels, so the sections read at a glance. */
+const DIALOG_SECTION_TITLE = "text-base leading-snug font-semibold tracking-[-0.01em] text-foreground";
+
+/** A titled card in a dialog: a section like a titled form's, not a box in a box. */
+function DialogSection({ node, emit }: { node: Extract<Node, { type: "card" }>; emit: Emit }) {
+	return (
+		<section className={cn("space-y-3", DIALOG_SECTION)} data-pane-id={node.id}>
+			{(node.title || node.description) && (
+				<div className="space-y-1">
+					{node.title && <h3 className={DIALOG_SECTION_TITLE}>{node.title}</h3>}
+					{node.description && <p className="text-sm text-muted-foreground">{node.description}</p>}
+				</div>
+			)}
+			{node.children.map((c, i) => (
+				<Render key={i} node={c} emit={emit} />
+			))}
+		</section>
+	);
+}
+
 function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit: Emit }) {
+	const inDialog = useContext(InDialog);
+	const paneRow = useContext(PaneRow);
+	if (inDialog && paneRow === undefined && !node.actions?.length && !node.collapsible) return <DialogSection node={node} emit={emit} />;
+	return <BoxedCard node={node} emit={emit} />;
+}
+
+function BoxedCard({ node, emit }: { node: Extract<Node, { type: "card" }>; emit: Emit }) {
 	const { run, dialog } = useConfirm(emit);
 	const paneRow = useContext(PaneRow);
 	const collapsible = !!(node.collapsible && node.id && node.title);
