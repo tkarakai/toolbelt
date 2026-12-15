@@ -16,7 +16,7 @@ import { PluginGlyph, PluginTile } from "@/lib/plugin-icon";
 import { cn } from "@/lib/utils";
 import { sendEvent, treeOf, useNavigate, useSurface } from "@/lib/store";
 import { startVoice, stopVoice, talkingTo, useVoiceOn } from "@/lib/voice";
-import { BackToTalking, MicButton, VoiceStrip, useComposerVoice, voiceComposerOf } from "@/renderer/voice";
+import { BackToTalking, MicButton, VOICE_TYPING_PLACEHOLDER, VoiceStrip, useComposerVoice, voiceComposerOf } from "@/renderer/voice";
 import { SurfaceContext, usePersisted, useUIState } from "@/lib/uistate";
 import { overlayOpen } from "@/lib/keyboard";
 import { useSheetDrag } from "@/lib/touch";
@@ -630,6 +630,12 @@ function AskBar({ info, node, emit, focused, onDrag, onMinimize, mobile }: { inf
 		if (!voice?.mine) setTyping(false);
 	}, [voice?.mine]);
 	const talking = !!voice && ((voice.mine && !typing) || !!voice.elsewhere);
+	// Typing during the conversation: the input says it adds to it, and takes the keyboard.
+	const inConversation = !!voice?.mine && typing;
+	const input = useRef<HTMLInputElement>(null);
+	useEffect(() => {
+		if (inConversation) input.current?.focus();
+	}, [inConversation]);
 	const showSuggestions = (focused || mobile) && !draft && !talking && suggestions.length > 0;
 	const keys = keysOf(info);
 	const tools = (
@@ -711,11 +717,12 @@ function AskBar({ info, node, emit, focused, onDrag, onMinimize, mobile }: { inf
 				<Icon name={composer?.action.icon ?? info.manifest.icon} className="size-4 shrink-0 text-violet-600 dark:text-violet-300" />
 				{composer ? (
 					<input
+						ref={input}
 						data-floating-input
 						value={draft}
 						disabled={composer.action.disabled}
 						aria-label={composer.action.label}
-						placeholder={composer.placeholder ?? composer.action.label}
+						placeholder={inConversation && !composer.action.disabled ? VOICE_TYPING_PLACEHOLDER : (composer.placeholder ?? composer.action.label)}
 						autoComplete="off"
 						enterKeyHint="send"
 						onChange={(e) => (setDraft(e.target.value), setPick(0))}

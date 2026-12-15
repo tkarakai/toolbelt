@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- When you tap the keyboard during a voice conversation, the box makes clear you're still in it: it says "Add to the conversation…" instead of the plugin's "Ask a follow-up…", takes the keyboard straight away, and in the chat panel keeps the voice strip's violet edge. "Listening" beside it still brings the strip back.
 
 ## 0.38.0 — 2026-12-15
 - When an agent asks for your approval, ToolBelt plays a chime as the question appears on every screen you have open, the Mac and each paired device, so you hear it wherever you are and can answer on whichever is nearest. Settings → Agent Access → Sounds turns it off or picks its sound for all your devices at once: Whistle (the default), Kalimba, Steel drum, Music box, Droplets, Cuckoo, Harp, Vibes, Glass, Bell, Ding-dong, Arpeggio, Marimba, Bloom or Ping, each played as you choose it.

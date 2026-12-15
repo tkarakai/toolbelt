@@ -45,6 +45,9 @@ export function useComposerVoice(node: ComposerNode | undefined | null): (VoiceH
 	return { ...here, ...where };
 }
 
+/** A composer's placeholder while the person types during its voice conversation (the plugin's is for a new question). */
+export const VOICE_TYPING_PLACEHOLDER = "Add to the conversation…";
+
 /** The microphone button beside a composer's box. */
 export function MicButton({ node, keys, large }: { node: ComposerNode; keys?: string; large?: boolean }) {
 	const where = useWhere();
