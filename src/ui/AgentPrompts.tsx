@@ -3,7 +3,7 @@
 // make changes in a plugin (ChangeApproval.tsx), shown on every person's screen at once and drawn
 // by ToolBelt from what it resolved (never the agent's words), and the "Shown by" notice on a
 // screen an agent changed, with Restore.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bot, RotateCcw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { AllowButton } from "@/components/allow-button";
 import { agentsRequest, useAgents } from "@/lib/store";
 import { allowAnswer, approvalChoices, defaultChoice, denyAnswer, viewSentence, type ApprovalChoice } from "@/lib/approval-choice";
+import { chimeFor } from "@/lib/chime";
 import { ChangeApprovalDialog, useSecondsLeft } from "./ChangeApproval";
 import type { ChangeRequest, GrantDuration, ViewApproval } from "../shared/agents";
 
@@ -40,6 +41,10 @@ const Countdown = ({ left }: { left: number }) => (
 export function ViewApprovalDialog() {
 	const state = useAgents();
 	const approval = state?.approvals[0];
+	// A chime as each question appears, so the person notices it (lib/chime.ts).
+	useEffect(() => {
+		if (approval) chimeFor(approval.id);
+	}, [approval?.id]);
 	if (!approval) return null;
 	if (approval.change) return <ChangeApprovalDialog key={approval.id} approval={approval as ViewApproval & { change: ChangeRequest }} />;
 	return <ViewGrantDialog key={approval.id} approval={approval} />;

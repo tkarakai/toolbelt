@@ -2,17 +2,18 @@
 // and per-plugin access), Connect (the setup commands) and Activity (active sessions and the log).
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Activity, Bot, Check, ChevronRight, Copy, Plug, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Activity, Bot, Check, ChevronRight, Copy, Play, Plug, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Switch } from "./components/ui/switch";
 import { Button } from "./components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
-import { SettingsGroup } from "./components/settings-layout";
+import { SettingsGroup, SettingsRow } from "./components/settings-layout";
 import { PluginTile } from "./lib/plugin-icon";
 import { cn } from "./lib/utils";
 import { pillClass, textClass } from "./renderer/colors";
 import { agentAudit, agentsRequest, useAgents } from "./lib/store";
 import { usePersisted } from "./lib/uistate";
+import { CHIME_KEY, playChime } from "./lib/chime";
 import { connectCommands, type CommandTab } from "./lib/agent-commands";
 import { AgentActivity } from "./AgentActivity";
 import { useActivityLink } from "./lib/activity-link";
@@ -65,6 +66,7 @@ export function AgentsSettings() {
 			</div>
 			<TabsContent value="access" className="space-y-8">
 				<StatusGroup state={state} go={remember} />
+				<ApprovalsGroup />
 				<PluginAccessGroup plugins={state.plugins} />
 				<ViewGrantsGroup state={state} />
 				<WriteGrantsGroup state={state} />
@@ -327,6 +329,24 @@ const until = (g: AgentsState["grants"][number]) =>
 	g.session ? "Until it disconnects" : `Until ${new Date(g.until).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
 
 /** Agents the person let change what their screens show, and for how long. */
+/** Whether this device chimes when an agent asks for approval (lib/chime.ts), with a preview. */
+function ApprovalsGroup() {
+	const [chime, setChime] = usePersisted<boolean>(CHIME_KEY, true);
+	return (
+		<SettingsGroup title="Approvals">
+			<SettingsRow title="Play a sound when an agent asks" description="A soft chime as an agent’s approval appears on this device’s screen.">
+				<div className="flex items-center gap-2">
+					<Button size="sm" variant="ghost" onClick={playChime}>
+						<Play />
+						Preview
+					</Button>
+					<Switch checked={chime} onCheckedChange={setChime} aria-label="Play a sound when an agent asks" />
+				</div>
+			</SettingsRow>
+		</SettingsGroup>
+	);
+}
+
 function ViewGrantsGroup({ state }: { state: AgentsState }) {
 	return (
 		<SettingsGroup
