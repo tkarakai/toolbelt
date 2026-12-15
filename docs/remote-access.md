@@ -364,7 +364,9 @@ Plugins don't learn that a client is remote or touch-based, and the protocol doe
      without details opens or closes its children, and a tapped group heading collapses or
      expands; double clicks then do nothing more.
    - Dialogs, including resizable ones, are sheets along the bottom, up to 92% of the height,
-     sliding in and out over 200 ms, with stacked full-width buttons in thumb reach. They can't be moved or resized.
+     sliding in and out over 200 ms, with buttons 46 points tall in thumb reach (Cancel and a
+     single action side by side, as an approval sheet's; more actions stack at full width) and
+     no keyboard hints. They can't be moved or resized.
    - Rows in settings, cards, plugin cards and boxed forms wrap or stack before their text gets
      squeezed: a card's actions wrap below its title, a form field's control goes under its
      label at full width (switches stay beside it), a status value goes under its label.
