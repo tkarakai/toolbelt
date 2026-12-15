@@ -904,8 +904,10 @@ it answers in.
 - **One device at a time.** A plugin's microphone is held by the screen that tapped it; the others
   show "Listening on <device>" without End, and their microphone button is refused while it's held.
   Minimizing the window keeps the conversation; its sidebar item shows a microphone.
-- **Typing.** The strip's keyboard button shows the box again without ending the conversation;
-  "Listening" brings the strip back.
+- **Typing.** The strip's keyboard button shows the box again without ending the conversation and
+  focuses it; "Listening" brings the strip back. While typing in a conversation the box says "Add to
+  the conversation…" in place of the composer's `placeholder` (which is for a new question), and in
+  the panel its tray keeps the strip's violet edge.
 - `voice.only` draws the strip only, without a text box (recording a voice sample in settings): a
   tray with the placeholder and the microphone until the person taps it.
 

@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { KeyHint } from "@/components/key-hint";
 import { ArrowUp, Pencil } from "lucide-react";
 import { FloatingSurface } from "./floating-context";
-import { BackToTalking, MicButton, VoiceStrip, useComposerVoice } from "./voice";
+import { BackToTalking, MicButton, VOICE_TYPING_PLACEHOLDER, VoiceStrip, useComposerVoice } from "./voice";
 import { touchPrimary } from "@/lib/device";
 import { Markdown, type Emit } from "./Render";
 import { ReadOnly } from "./read-only";
@@ -111,6 +111,15 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
 	useEffect(() => {
 		if (!voice?.mine) setTyping(false);
 	}, [voice?.mine]);
+	// Typing during a conversation: the box says it adds to the conversation (the plugin's
+	// placeholder is for a new question), and it takes the keyboard.
+	const inConversation = !!voice?.mine && typing;
+	useEffect(() => {
+		if (!inConversation) return;
+		if (node.single) input.current?.focus();
+		else box.current?.focus();
+	}, [inConversation, node.single]);
+	const placeholder = inConversation && !node.action.disabled ? VOICE_TYPING_PLACEHOLDER : (node.placeholder ?? node.action.label);
 	const mic = floating && node.voice ? (voice?.mine ? <BackToTalking onClick={() => setTyping(false)} /> : <MicButton node={node} />) : null;
 	if (voice && ((voice.mine && !typing) || voice.elsewhere))
 		return (
@@ -137,7 +146,11 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
 			<ArrowUp />
 		</Button>
 	);
-	const tray = "rounded-2xl border bg-muted shadow-[0_6px_20px_-8px_rgb(0_0_0/0.3)] transition-[border-color,box-shadow] duration-200 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/40";
+	const tray = cn(
+		"rounded-2xl border bg-muted shadow-[0_6px_20px_-8px_rgb(0_0_0/0.3)] transition-[border-color,box-shadow] duration-200 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/40",
+		// Still in the voice conversation: the strip's violet edge.
+		inConversation && "border-violet-500/45 focus-within:border-violet-500/60 focus-within:ring-violet-500/20",
+	);
 	if (node.single && floating)
 		return (
 			<div ref={root} data-pane-id={node.id} data-floating-composer className={cn("flex items-center gap-2 py-1.5 pr-1.5 pl-3", tray)}>
@@ -147,7 +160,7 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
 					value={draft}
 					disabled={node.action.disabled}
 					aria-label={node.action.label}
-					placeholder={node.placeholder ?? node.action.label}
+					placeholder={placeholder}
 					autoComplete="off"
 					enterKeyHint="send"
 					onChange={(e) => setDraft(e.target.value)}
@@ -201,7 +214,7 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
 					ref={box}
 					value={draft}
 					label={node.action.label}
-					placeholder={node.placeholder ?? node.action.label}
+					placeholder={placeholder}
 					rows={open ? 2 : 1}
 					onChange={setDraft}
 					onSubmit={send}
