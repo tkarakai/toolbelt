@@ -5,7 +5,9 @@
 // the renderer's read-only mode that draws it (no events, no editable controls, no actions).
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { capped, detailsDigest, findTarget, keepDetails, DETAILS_VALUES } from "../src/bun/agent/act";
+import { capped, detailsDigest, findTarget, keepDetails, rowName, withOccurrences, DETAILS_VALUES } from "../src/bun/agent/act";
+import { shownForAgents } from "../src/bun/agent/core";
+import { summaryLines } from "../src/shared/summary";
 import type { ApprovalDetails } from "../src/shared/agents";
 import type { Node, Row } from "../src/shared/protocol";
 import { withoutActions } from "../src/ui/renderer/read-only";
@@ -17,6 +19,37 @@ const table = (rows: Row[]): Node => ({
 	type: "page",
 	children: [{ type: "table", id: "tasks", columns: [{ key: "title", title: "Task" }, { key: "owner", title: "Owner" }, { key: "due", title: "Due" }], actions: [{ id: "done", label: "Done" }], rows }],
 	dialog: { id: "new", title: "New task", children: [{ type: "form", id: "draft", fields: [{ type: "text", id: "title", label: "Title", value: "Plan" }] }], actions: [{ id: "save", label: "Save", primary: true }] },
+});
+
+describe("which of a series a row is, in what agents are told", () => {
+	const rent = { id: "1", title: "Pay rent", ref: "#1", suffix: { text: "Oct 2026", icon: "repeat" }, details: true };
+	const milk = { id: "12", title: "Milk", ref: "#12", details: true };
+
+	test("a row's name: its number, its title and its occurrence", () => {
+		expect(rowName(rent)).toBe("#1 Pay rent (Oct 2026)");
+		expect(rowName(milk)).toBe("#12 Milk");
+		expect(rowName({ id: "7", title: "" })).toBe("7");
+	});
+
+	test("a plugin's words get the occurrence after the row's number and title, once", () => {
+		const rows = [rent, milk];
+		expect(withOccurrences("Reopens **#1 Pay rent**: it moves", rows)).toBe("Reopens **#1 Pay rent (Oct 2026)**: it moves");
+		expect(withOccurrences("Settled #1", rows)).toBe("Settled #1 (Oct 2026)");
+		expect(withOccurrences("Relates **#1 Pay rent** to **#12 Milk**", rows)).toBe("Relates **#1 Pay rent (Oct 2026)** to **#12 Milk**");
+		// #10 and #12 aren't #1; text that already says which one is left as it is.
+		expect(withOccurrences("#12, #10 and #1.", rows)).toBe("#12, #10 and #1 (Oct 2026).");
+		expect(withOccurrences("#1 Pay rent (Oct 2026) and #1 · Oct 2026", rows)).toBe("#1 Pay rent (Oct 2026) and #1 · Oct 2026");
+	});
+
+	test("what the person was shown, as the agent is told it", () => {
+		const summary = { verb: "Reopen", subjects: [{ title: "Pay rent", ref: "#1" }, { title: "Milk", ref: "#12" }], changes: [{ field: "Part of", kind: "set" as const, to: "#1 Pay rent" }], scope: "#1 stays in its series." };
+		const told = shownForAgents({ text: "Reopens **#1 Pay rent** and **#12 Milk**.", summary, rows: [rent, milk] });
+		expect(told.text).toBe("Reopens **#1 Pay rent (Oct 2026)** and **#12 Milk**.");
+		expect(summaryLines(told.summary!)).toEqual(["Reopen: 2 items (#1 Pay rent (Oct 2026); #12 Milk)", "Part of → #1 Pay rent (Oct 2026)", "#1 (Oct 2026) stays in its series."]);
+		// No row of a series: as it was.
+		const plain = { text: "Settles **#12 Milk**.", rows: [milk] };
+		expect(shownForAgents(plain)).toBe(plain);
+	});
 });
 
 describe("what an approval keeps for View details", () => {

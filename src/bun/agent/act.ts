@@ -1234,6 +1234,28 @@ export function rowTitles(tree: Node): { id: string; title: string; ref?: string
 	return out;
 }
 
+/** A row as agents are told of it: its number, its title and which of a series it is ("#12 Rent (Dec 2026)"). */
+export const rowName = (r: { id?: string; title: string; ref?: string; suffix?: TargetSuffix }) => `${r.ref ? `${r.ref} ` : ""}${r.title || r.id || ""}${r.suffix ? ` (${r.suffix.text})` : ""}`;
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Text a plugin wrote for agents ("Reopens **#1 Pay rent**", "Settled #1") with which of a
+ * series each numbered row is after its number, and its title when the text has it: "Reopens
+ * **#1 Pay rent (Oct 2026)**". Text that already says it after the row is left as it is.
+ */
+export function withOccurrences(text: string, rows: { title: string; ref?: string; suffix?: TargetSuffix }[]): string {
+	const seen = new Set<string>();
+	for (const r of rows) {
+		if (!r.ref || !r.suffix || seen.has(r.ref)) continue;
+		seen.add(r.ref);
+		const said = r.suffix.text;
+		const title = r.title ? `(?:\\s+${escapeRe(r.title)})?` : "";
+		text = text.replace(new RegExp(`(?<![\\w#])${escapeRe(r.ref)}${title}(?![\\w])`, "g"), (m: string, at: number, all: string) => (all.slice(at + m.length).replace(/^[\s*_([·:—–-]+/, "").startsWith(said) ? m : `${m} (${said})`));
+	}
+	return text;
+}
+
 /** A row's title (its first cell's words, as `rowTitles` has them: never its sub line, tags or status, which change by themselves), or a list item's. */
 function rowTitleIn(tree: Node, id: string): string {
 	let title = "";
