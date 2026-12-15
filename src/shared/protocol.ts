@@ -999,7 +999,16 @@ export type Field = (
 	 * belongs to this field: removing an entry deletes its secret.
 	 */
 	| { type: "environment"; id: string; label: string; value: EnvironmentEntry[]; description?: string; secretPrefix?: string }
-	| { type: "select"; id: string; label: string; value: string; options: { value: string; label: string }[]; description?: string }
+	/**
+	 * `appearance: "cards"` (capability `ui.choice-cards`): every option on show at once, as a card
+	 * the person picks (a radio group): its `label`, and under it its `description` saying what
+	 * picking it does. Cards sit side by side where they fit, one under another where they don't
+	 * (a phone). The picked card is outlined; one with a `tone` (`"danger"` for one that deletes)
+	 * is outlined and tinted in it. In a dialog the field takes the dialog's width, its label (the
+	 * question) above the cards. A dropdown (the default) shows a `description` as a quieter second
+	 * line and ignores `tone`. Older hosts draw a dropdown.
+	 */
+	| { type: "select"; id: string; label: string; value: string; options: { value: string; label: string; description?: string; tone?: Tone }[]; description?: string; appearance?: "cards" }
 	| { type: "switch"; id: string; label: string; value: boolean; description?: string }
 	/**
 	 * `heading`: the title of what's edited, drawn large (inline forms). `note` (capability
@@ -1404,6 +1413,13 @@ export type Node =
 			of?: string;
 			group?: string;
 			/**
+			 * `appearance: "subject"` (capability `ui.list-subject`): what a dialog is about (the task
+			 * it deletes), drawn to stand out: each item on a soft panel, its title large and
+			 * wrapping rather than cut short, its `prefix` pill larger, its `meta` at the top right.
+			 * Older hosts draw an ordinary list.
+			 */
+			appearance?: "subject";
+			/**
 			 * Capability `ui.list-inset`: items without an `icon` keep its space empty, so their text
 			 * starts where an icon's would end: the list reads as indented under its heading.
 			 * Older hosts ignore it.
@@ -1437,6 +1453,14 @@ export type Node =
 			 * across renders. Older hosts ignore it and show the card open.
 			 */
 			collapsible?: boolean;
+			/**
+			 * Capability `ui.card-boxed`: in a dialog, stays a box (a frame around its children, its
+			 * title inside it, tinted in its `tone`) instead of becoming one of the dialog's
+			 * sections. For what belongs together and should read as one thing, such as the tasks a
+			 * question asks about. Elsewhere a card is a box anyway. Older hosts draw a dialog's card
+			 * as a box.
+			 */
+			boxed?: boolean;
 			/**
 			 * With `collapsible`: whether the card starts open (default closed). Afterwards, a render
 			 * whose `open` is a boolean different from the previous render's (`undefined` counts as

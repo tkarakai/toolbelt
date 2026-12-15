@@ -4,6 +4,10 @@
 - A plugin's dialog reads as sections: a titled part, such as "This task" and "The other task" in OnTrack's relation type window, now has a heading that stands out from the field labels, its fields set in a little under it, and a line above it, and a titled box inside a dialog becomes a section like the others instead of a box in a box.
 - When a plugin's dialog grows or shrinks because a part of it appears or goes (turning a switch that shows more fields), its height now changes smoothly instead of jumping. With Reduce motion on, it changes at once.
 - On a phone, a plugin's dialog buttons are as tall as an agent approval's (46 points), and Cancel and a single action sit side by side, without keyboard hints.
+- A plugin's window can show what it is about so it stands out, such as the task a Delete window deletes: on a soft panel, its name large and never cut short, even on a phone.
+- A plugin's window can ask a question with its answers side by side as cards, each saying what picking it does ("Keep them: #44 and #45 move to the top level" or "Delete them too: 7 tasks in all"), instead of a menu or a switch. Arrow keys move between them; the one that deletes is outlined in red when picked.
+- A plugin's window can keep a frame around what reads as one thing, such as the tasks a Delete window asks about, instead of making it a section.
+- A switch in a plugin's window stays on the same line as its label instead of wrapping the label into a narrow column or dropping under it on a phone.
 - When an agent asks to change an occurrence of a repeating item, the approval shows which one it is, as the item's row does after its name ("#79 ↻ Dec 2026"), on the pill with its number: in the headline, each item of several, the cards in Details and the list of what it acts on, on the Mac and on a paired phone. An agent told that two steps of a batch get in each other's way is told which occurrence too.
 
 ## 0.37.0 — 2026-12-15

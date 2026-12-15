@@ -986,7 +986,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed` and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1631,7 +1631,9 @@ hosts ignore it.
 In a dialog, a titled `form` and a titled `card` (one without actions or `collapsible`) are the
 dialog's sections: each title is a heading a step above the field labels, the section's content
 is set in under it, and a rule sets each section off from the one above it. Use them for the parts of a dialog (a relation's two sides, a
-preview of what it will read like). A card elsewhere stays a box. Older hosts draw a dialog's card
+preview of what it will read like). A card elsewhere stays a box, and so does one in a dialog with
+`boxed: true` (capability `ui.card-boxed`, ToolBelt 0.38.0 or newer): a frame around what reads as
+one thing, its title inside, tinted in its `tone`. Older hosts draw a dialog's card
 as a box and its forms' titles in the labels' size. When a dialog's content changes height (a plugin
 adds or leaves out a section as a switch changes), its height eases over 200 ms, unless the
 person reduces motion.
@@ -1943,6 +1945,19 @@ definePlugin({
   the pane's `rowId` too; to go to another row, answer with `navigate(screen, { select })`.
 - `ui.list-inset`: a `list`'s `inset: true` keeps an icon's space before items without an
   `icon`, so their text starts where it would after one and the list reads as indented.
+- `ui.list-subject` (ToolBelt 0.38.0 or newer): a `list`'s `appearance: "subject"` draws what a
+  dialog is about (the task it deletes) to stand out: each item on a soft panel, its title large
+  and wrapping instead of cut short, its `prefix` and `suffix` pills larger, its `meta` at the top
+  right. Older hosts draw an ordinary list.
+- `ui.choice-cards` (ToolBelt 0.38.0 or newer): a `select` field's `appearance: "cards"` shows
+  every option at once as a card the person picks (a radio group; arrow keys move the pick):
+  its `label`, and under it the option's `description`, saying what picking it does. Cards sit
+  side by side where they fit and one under another where they don't (a phone). The picked card
+  is outlined; an option's `tone` (`"danger"` for one that deletes) outlines and tints it in that
+  tone. In a dialog the field takes the dialog's width, its label (the question) above the cards.
+  A dropdown shows a `description` as a quieter second line and ignores `tone`. Agents read each
+  option with its description. Older hosts draw a dropdown, so require the capability where the
+  descriptions matter.
 - In a row's drawer pane, a list item's own action names its item as the list's `open` does:
   the event carries `{ list, item }` and the pane's `rowId` (ToolBelt 0.17.0 and later; before,
   only the pane's `rowId`). Outside a pane it carries the item's id as `rowId`, as always.

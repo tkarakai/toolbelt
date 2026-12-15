@@ -24,6 +24,8 @@ type Of<T extends Field["type"]> = Extract<Field, { type: T }>;
 
 /** Fields drawn under their label, across the form's width. */
 export const WIDE_FIELDS = new Set<Field["type"]>(["environment", "textarea", "tags", "color", "options"]);
+/** Whether a field is drawn under its label, across the form's width: a wide type, or a select drawn as cards. */
+export const isWide = (f: Field) => WIDE_FIELDS.has(f.type) || (f.type === "select" && f.appearance === "cards");
 
 /**
  * A field's commit, sent only when it's new (pure.ts `freshCommit`): ↵ or ⌘↵ and the blur that

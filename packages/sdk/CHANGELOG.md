@@ -1,6 +1,10 @@
 # SDK changelog
 
 ## Unreleased
+- `HOST_VERSION` is 0.38.0, the ToolBelt release that ships `ui.list-subject`, `ui.choice-cards` and `ui.card-boxed`.
+- A `card` in a dialog may stay a box (`boxed: true`, capability `ui.card-boxed`), a frame around its children tinted in its `tone`, instead of one of the dialog's sections. Older hosts draw a dialog's card as a box.
+- A `list` may be drawn as what a dialog is about (`appearance: "subject"`, capability `ui.list-subject`): each item on a soft panel, its title large and wrapping, its pills larger. Older hosts draw an ordinary list.
+- A `select` field may be drawn as cards (`appearance: "cards"`, capability `ui.choice-cards`): a radio group of every option, each with its `label` and a new optional `description` saying what picking it does; an option's new optional `tone` outlines and tints the picked card (`"danger"` for one that deletes). In a dialog it takes the dialog's width under its label. A dropdown shows `description` as a second line. Agents read each option with its description. Older hosts draw a dropdown.
 
 ## 0.27.0 — 2026-12-15
 - `HOST_VERSION` is 0.37.0, the ToolBelt release that ships `agent.lists` and `event.unchanged`: plugin release tooling probes packages as it by default.

@@ -127,6 +127,11 @@ cell's text or a list item's title.
 `ui.list-open` makes list items links (`open`) with `prefix` and `tags` pills; `ui.tag-open`
 makes a `tags` field's pill values links (`open`); the key still opens the picker.
 `ui.list-inset` indents a list's icon-less items by an icon's width (`inset`).
+`ui.list-subject` draws a list as what a dialog is about (`appearance: "subject"`): on a soft
+panel, its title large and whole. `ui.choice-cards` draws a `select` as cards
+(`appearance: "cards"`), each option with a `description` of what picking it does and an
+optional `tone`. `ui.card-boxed` keeps a card in a dialog a box (`boxed: true`) rather than one of
+the dialog's sections.
 `ui.collapsible-cards` lets a `card` with an `id` and a `title` fold its children under its
 header (`collapsible`); `open` sets how it starts and, when it changes between renders, opens
 or closes it (such as `open: true` after a failed check); otherwise the person's choice stands.

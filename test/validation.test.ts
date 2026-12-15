@@ -287,6 +287,25 @@ test("a list can be inset", () => {
   expect(() => validateTree(list(true))).not.toThrow();
   expect(() => validateTree(list("yes"))).toThrow();
 });
+test("a list can be drawn as a dialog's subject", () => {
+  const list = (appearance: unknown) => ({ type: "list", id: "subject", appearance, items: [{ id: "t42", title: "Renew passport", prefix: { text: "#42" } }] });
+  expect(() => validateTree(list("subject"))).not.toThrow();
+  expect(() => validateTree(list("hero"))).toThrow();
+});
+test("a card in a dialog can stay a box", () => {
+  const card = (boxed: unknown) => ({ type: "card", id: "under", title: "6 tasks under it", boxed, children: [] });
+  expect(() => validateTree(card(true))).not.toThrow();
+  expect(() => validateTree(card("yes"))).toThrow();
+});
+test("a select can be drawn as cards, each option saying what picking it does, in a tone", () => {
+  const form = (field: Record<string, unknown>) => ({ type: "form", id: "f", fields: [{ type: "select", id: "subtasks", label: "What happens to them?", value: "keep", options: [{ value: "keep", label: "Keep them", description: "They move to the top level." }, { value: "delete", label: "Delete them too", description: "7 tasks in all.", tone: "danger" }], ...field }] });
+  expect(() => validateTree(form({ appearance: "cards" }))).not.toThrow();
+  // Descriptions are drawn in a dropdown too.
+  expect(() => validateTree(form({}))).not.toThrow();
+  expect(() => validateTree(form({ appearance: "radio" }))).toThrow();
+  expect(() => validateTree(form({ options: [{ value: "keep", label: "Keep", tone: "red" }] }))).toThrow();
+  expect(() => validateTree(form({ options: [{ value: "keep", label: "Keep", description: 3 }] }))).toThrow();
+});
 test("a multiple tag key holds several values, each once", () => {
   const form = (value: unknown[], multiple = true) => ({ type: "form", id: "f", fields: [{ type: "tags", id: "related", label: "Related", value, keys: [{ key: "blocks", label: "Blocks", values: ["#3", "#7"], multiple }] }] });
   expect(() => validateTree(form([{ key: "blocks", value: "#3" }, { key: "blocks", value: "#7" }]))).not.toThrow();
