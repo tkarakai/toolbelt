@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- When an agent asks to change an occurrence of a repeating item, the approval shows which one it is, as the item's row does after its name ("#79 ↻ Dec 2026"), on the pill with its number: in the headline, each item of several, the cards in Details and the list of what it acts on, on the Mac and on a paired phone. An agent told that two steps of a batch get in each other's way is told which occurrence too.
 
 ## 0.37.0 — 2026-12-15
 - A plugin can say that an item holds a list of things, such as a task's relations or its updates, each with actions of its own. Agents then read it as a list and add to it or act on one of its items ("remove the relation to the donation list") by your words for it, instead of treating it as a value to overwrite. An agent that tried to remove a relation by clearing it used to be told the change was done when nothing had changed; now it is told to use the item's own action. OnTrack needs an update to use it.
