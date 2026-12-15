@@ -1042,6 +1042,22 @@ describe("agent core", () => {
 	});
 });
 
+describe("rows of a series in what agents are told", () => {
+	test("rows that fit the same words say their number and which of a series each is", async () => {
+		const occurrence = (id: string, period: string) => ({ id, group: "today", cells: { name: { text: "Pay rent", prefix: { text: `#${id}` }, suffix: { text: period, icon: "repeat" } } } });
+		const rent = (): Node => {
+			const base = page(0) as Extract<Node, { type: "page" }>;
+			const table = base.children[0] as Extract<Node, { type: "table" }>;
+			return { ...base, children: [{ ...table, rows: [occurrence("4", "Nov 2026"), occurrence("5", "Dec 2026")] }, ...base.children.slice(1)] };
+		};
+		const { core } = makeCore(fakeHost([manifest("tasks", { agent: { access: "act" } })], rent), { tasks: "act" });
+		const s = core.openSession("claude-code", "interactive");
+		const both = await core.call(s, "run_action", { plugin: "tasks", action: "Done", row: "pay rent" });
+		expect(both).toMatchObject({ isError: true, kind: "refused" });
+		expect(both.text).toContain('"pay rent" fits 2 rows of Tasks › Main: "#4 Pay rent (Nov 2026)" {id: 4}, "#5 Pay rent (Dec 2026)" {id: 5}.');
+	});
+});
+
 describe("agent views and the person's view", () => {
 	const declared = { "tasks/screen:main": { search: true, filters: { kind: ["a"] }, sort: { things: null } } };
 	/** A core whose show_screen talks to fake person screens. */

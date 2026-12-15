@@ -19,7 +19,7 @@ import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { declaredMap, mapRules } from "./map";
 import { screenMap } from "./generated-map";
 import { isDeclared } from "../../shared/declared";
-import { changes, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowTitles, targetFinder, tellingWords, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
+import { changes, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	atLeast,
 	BATCH_STEPS,
@@ -43,6 +43,8 @@ import {
 	type ChangePreview,
 	type ChangeRequest,
 	type ChangeStep,
+	type ChangeTarget,
+	type TargetSuffix,
 	type GrantDuration,
 	type ShownView,
 	type ViewApproval,
@@ -231,16 +233,38 @@ type ActAudit = Partial<Pick<AuditEntry, "plugin" | "screen" | "action" | "form"
  */
 type Previewing = { surface: string; instance: string; name: string; payload: unknown; actor: { kind: "agent"; client: string; session: string; mode: AgentMode }; describe?: string; shown?: Shown };
 /** What the person was shown of an approval preview: its prose and summary, or that the plugin couldn't describe it. */
-type Shown = { text?: string; summary?: PreviewSummary; reason?: string };
+export type Shown = { text?: string; summary?: PreviewSummary; reason?: string; /** The rows it acts on, to say which of a series each is. */ rows?: ChangeTarget[] };
+
+/** What the person was shown, as agents are told it: each row of a series says which one it is ("#1 Pay rent (Oct 2026)"). */
+export function shownForAgents(shown: Shown): Shown {
+	const rows = shown.rows ?? [];
+	if (!rows.some((r) => r.suffix)) return shown;
+	const named = (s: { title: string; ref?: string; new?: boolean }) => (s.new ? undefined : ((s.ref ? rows.find((r) => r.ref === s.ref) : undefined) ?? rows.find((r) => r.title === s.title && (!s.ref || !r.ref))));
+	return {
+		...shown,
+		...(shown.text !== undefined ? { text: withOccurrences(shown.text, rows) } : {}),
+		...(shown.summary
+			? {
+					summary: {
+						...shown.summary,
+						subjects: shown.summary.subjects.map((s) => (named(s)?.suffix ? { ...s, title: `${s.title} (${named(s)!.suffix!.text})` } : s)),
+						changes: shown.summary.changes.map((c) => ({ ...c, ...(c.from !== undefined ? { from: withOccurrences(c.from, rows) } : {}), ...(c.to !== undefined ? { to: withOccurrences(c.to, rows) } : {}) })),
+						...(shown.summary.scope ? { scope: withOccurrences(shown.summary.scope, rows) } : {}),
+					},
+				}
+			: {}),
+	};
+}
 
 /** What the person was shown of an approval preview, as result lines for the agent. */
-function previewText(plugin: string, shown: Shown): string[] {
+function previewText(plugin: string, given: Shown): string[] {
+	const shown = shownForAgents(given);
 	if (shown.text === undefined && shown.summary === undefined) return [`The person was told ${plugin} couldn't describe this change${shown.reason ? ` (${oneLine(shown.reason)})` : ""}.`];
 	const lines = [...(shown.summary ? summaryLines(shown.summary) : []), ...(shown.text ?? "").split("\n").filter((l) => l.trim())];
 	return [`The person was shown what ${plugin} says this change does:`, ...lines.map((l) => `  ${l}`)];
 }
 /** The preview a result's JSON carries: what the person was shown, or why not. */
-const previewData = (shown: Shown | undefined) =>
+const previewData = (given: Shown | undefined, shown = given && shownForAgents(given)) =>
 	shown ? (shown.text !== undefined || shown.summary !== undefined ? { shown: true, ...(shown.text !== undefined ? { text: shown.text } : {}), ...(shown.summary ? { summary: summaryLines(shown.summary) } : {}) } : { shown: false, ...(shown.reason ? { reason: shown.reason } : {}) }) : null;
 
 /**
@@ -1117,7 +1141,7 @@ export class AgentCore {
 	 * same, starting with or containing the words, in any case, or having each telling word in some
 	 * form). Several fits are the candidates to choose from.
 	 */
-	private rowNamed(tree: Node, wanted: string): { id?: string; note?: string; candidates: { id: string; title: string }[] } {
+	private rowNamed(tree: Node, wanted: string): { id?: string; note?: string; candidates: { id: string; title: string; ref?: string; suffix?: TargetSuffix }[] } {
 		const present = rowIdSet(tree);
 		if (present.has(wanted)) return { id: wanted, candidates: [] };
 		const rows = rowTitles(tree);
@@ -1128,7 +1152,7 @@ export class AgentCore {
 		// Words as people say them: "Daniel's" fits a title that has "Daniel", "passport renewal" one that says "Renew passport".
 		for (const fits of nameFits(w)) {
 			const found = rows.filter((r) => fits(r.title.trim().toLowerCase()));
-			if (found.length === 1) return { id: found[0].id, note: `row {id: ${found[0].id}} "${oneLine(found[0].title).slice(0, 80)}" for "${wanted}"`, candidates: [] };
+			if (found.length === 1) return { id: found[0].id, note: `row {id: ${found[0].id}} "${rowName({ ...found[0], title: oneLine(found[0].title).slice(0, 80) })}" for "${wanted}"`, candidates: [] };
 			if (found.length) return { candidates: found.slice(0, 8) };
 		}
 		return { candidates: [] };
@@ -1145,9 +1169,9 @@ export class AgentCore {
 	}
 
 	/** The refusal for a row name that fits none, or several. */
-	private noRow(p: { name: string }, screen: { title: string }, tree: Node, wanted: string, candidates: { id: string; title: string }[], nothing: string) {
+	private noRow(p: { name: string }, screen: { title: string }, tree: Node, wanted: string, candidates: { id: string; title: string; ref?: string; suffix?: TargetSuffix }[], nothing: string) {
 		if (candidates.length)
-			return new ActRefusal(`"${wanted}" fits ${candidates.length >= 8 ? "8 or more" : candidates.length} rows of ${p.name} › ${screen.title}: ${candidates.map((c) => `"${oneLine(c.title).slice(0, 80)}" {id: ${c.id}}`).join(", ")}. Pass the id of the one meant (ask the person if you can't tell). ${nothing}`, "ambiguous row");
+			return new ActRefusal(`"${wanted}" fits ${candidates.length >= 8 ? "8 or more" : candidates.length} rows of ${p.name} › ${screen.title}: ${candidates.map((c) => `"${oneLine(rowName({ ...c, title: oneLine(c.title).slice(0, 80) }))}" {id: ${c.id}}`).join(", ")}. Pass the id of the one meant (ask the person if you can't tell). ${nothing}`, "ambiguous row");
 		const close = suggest(wanted, rowIds(tree).map((r) => ({ id: r })));
 		// The rows with the most of its words ("budget task": the rows that say "budget"), so no read is needed to ask which.
 		const words = [...new Set(tellingWords(wanted))].filter((x) => x.length > 2 && !FILLER_WORDS.has(x));
@@ -1891,7 +1915,7 @@ export class AgentCore {
 			targets = targets.map((t) => ({ ...t, ...(placed.get(t.id)?.length ? { marks: placed.get(t.id)!.length } : {}) }));
 			dialogMarks = placed.get(DIALOG_MARKS)?.length;
 			next = { state: "ready", ...(text !== undefined ? { text } : {}), ...(summary ? { summary } : {}), unmatched };
-			preview.shown = { ...(text !== undefined ? { text } : {}), ...(summary ? { summary } : {}) };
+			preview.shown = { ...(text !== undefined ? { text } : {}), ...(summary ? { summary } : {}), rows: kept.targets };
 		} else {
 			const reason = "failed" in answer ? undefined : answer.unavailable?.trim() || undefined;
 			next = { state: "unavailable", ...(preview.describe ? { describe: preview.describe } : {}), ...(reason ? { reason } : {}) };
@@ -1959,11 +1983,11 @@ export class AgentCore {
 	}
 
 	/** What an event caused, as lines of the result: the plugin's data, toasts, clipboard text and navigation. */
-	private sideEffects(p: AgentPlugin & { info: PluginInfo }, sent: SentEvent[], data: unknown[]) {
+	private sideEffects(p: AgentPlugin & { info: PluginInfo }, sent: SentEvent[], data: unknown[], /** The screen's rows, so a toast's "#1" says which of a series it is. */ rows: ReturnType<typeof rowTitles> = []) {
 		const lines: string[] = [];
 		for (const d of data) if (d !== undefined) lines.push(`The plugin returned: ${maskSecrets(JSON.stringify(d))}`);
 		for (const s of sent) {
-			for (const t of s.toasts) lines.push(`Toast: "${oneLine(t.text)}"${t.action ? ` [${t.action}]` : ""}${s.effect !== "view" ? `: also shown to the person in ToolBelt as from ${s.client}${t.action ? `; its ${t.action} button is theirs to press` : ""}` : ""}.`);
+			for (const t of s.toasts) lines.push(`Toast: "${oneLine(withOccurrences(t.text, rows))}"${t.action ? ` [${t.action}]` : ""}${s.effect !== "view" ? `: also shown to the person in ToolBelt as from ${s.client}${t.action ? `; its ${t.action} button is theirs to press` : ""}` : ""}.`);
 			for (const c of s.clipboard) lines.push(`Clipboard text (returned to you, not copied to the Mac's clipboard): "${maskSecrets(oneLine(c))}"`);
 			for (const n of s.navigation) {
 				const title = p.info.manifest.screens.find((x) => x.id === n.screen)?.title ?? n.screen;
@@ -2131,7 +2155,7 @@ export class AgentCore {
 				const id = b.rows.find((r) => a.rows.includes(r));
 				if (id === undefined) continue;
 				const t = b.step.targets.find((x) => x.id === id) ?? a.step.targets.find((x) => x.id === id);
-				const row = `"${t ? `${t.ref ? `${t.ref} ` : ""}${t.title}${t.suffix ? ` (${t.suffix.text})` : ""}` : id}" {id: ${id}}`;
+				const row = `"${t ? rowName(t) : id}" {id: ${id}}`;
 				const [n, m] = [a.index + 1, b.index + 1];
 				if (a.step.effect === "destructive")
 					return `Steps ${n} and ${m} get in each other's way: step ${n} (${said(a)}) deletes ${row} or changes it for good, so step ${m} (${said(b)}) would have nothing to act on. ${nothing} Leave step ${m} out, put it before step ${n}, or run it in a call of its own afterwards if the row is still there.`;
@@ -2220,7 +2244,7 @@ export class AgentCore {
 						for (const t of kept.targets) {
 							const was = kept.rows.get(t.id);
 							if (was && (!find || detailsDigest(find(t.id, table)) !== was.digest))
-								throw new ActRefusal(`"${t.title}" changed since the person looked${this.earlierStep(screen.id, [t.id]) ? ` (${this.earlierStep(screen.id, [t.id])} changed it)` : ""}; nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.`, "details changed after approval", "changed");
+								throw new ActRefusal(`"${rowName(t)}" changed since the person looked${this.earlierStep(screen.id, [t.id]) ? ` (${this.earlierStep(screen.id, [t.id])} changed it)` : ""}; nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.`, "details changed after approval", "changed");
 						}
 					}
 				}
@@ -2318,7 +2342,7 @@ export class AgentCore {
 					for (const t of kept.targets) {
 						const was = kept.rows.get(t.id);
 						if (was && detailsDigest(find(t.id, picked.offering.table ?? picked.offering.list)) !== was.digest)
-							throw new ActRefusal(`"${t.title}" changed since the person looked${this.earlierStep(screen.id, [t.id]) ? ` (${this.earlierStep(screen.id, [t.id])} changed it)` : ""}; nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.`, "details changed after approval", "changed");
+							throw new ActRefusal(`"${rowName(t)}" changed since the person looked${this.earlierStep(screen.id, [t.id]) ? ` (${this.earlierStep(screen.id, [t.id])} changed it)` : ""}; nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.`, "details changed after approval", "changed");
 					}
 				}
 				before = now!;
@@ -2332,9 +2356,12 @@ export class AgentCore {
 		const after = await this.afterRender(p, a, sent.rendered() > 0);
 		sent.off();
 		const label = picked.offering.action.label;
+		// Rows as the screen named them before and after: their numbers, and which of a series each is.
+		const named = [...rowTitles(after.tree ?? before), ...rowTitles(before)];
+		const titles = new Map([...named].reverse().map((r) => [r.id, r]));
 		const on = picked.item
 			? ` on the item "${oneLine(picked.item.text).slice(0, 120)}" of ${picked.item.list}, row {id: ${input.row}}`
-			: picked.rows.length === 1 ? ` on "${picked.rows[0].title || picked.rows[0].id}" {id: ${picked.rows[0].id}}` : picked.rows.length > 1 ? ` on ${picked.rows.length} rows` : dialog ? ` in dialog "${dialog.title}"` : "";
+			: picked.rows.length === 1 ? ` on "${rowName({ ...picked.rows[0], ...titles.get(picked.rows[0].id) })}" {id: ${picked.rows[0].id}}` : picked.rows.length > 1 ? ` on ${picked.rows.length} rows` : dialog ? ` in dialog "${dialog.title}"` : "";
 		const where = `${p.name} › ${screen.title}`;
 		const s = sent.settled;
 		// Understood, and so already: not done, not a failure.
@@ -2356,7 +2383,7 @@ export class AgentCore {
 		// An action that opened a dialog, with the values for it: fill the dialog and run its one button.
 		if (values !== undefined && s.outcome === "ok") return this.fillAndRun(session, p, screen, params, values as Record<string, unknown>, hooks, audit, { id: name, label, names });
 		const focus = picked.item && input.row !== undefined ? [input.row] : picked.rows.map((r) => r.id);
-		const lines = [head, this.approvalText(approval, p, session, effect), ...(shown && !unchanged ? previewText(p.name, shown) : []), ...names, ...this.sideEffects(p, [sent.record], [s.data]), ...(unchanged ? [] : this.changeLines(before, after, focus)), ...this.dialogLines(before, after.tree, declared, picked.offering.action.label)];
+		const lines = [head, this.approvalText(approval, p, session, effect), ...(shown && !unchanged ? previewText(p.name, shown) : []), ...names, ...this.sideEffects(p, [sent.record], [s.data], named), ...(unchanged ? [] : this.changeLines(before, after, focus)), ...this.dialogLines(before, after.tree, declared, picked.offering.action.label)];
 		const diff = after.tree ? changes(before, after.tree, this.now()) : { lines: [], more: 0 };
 		const at = Date.now();
 		return {
@@ -2669,7 +2696,8 @@ export class AgentCore {
 		let approval: "none" | "grant" | "once" = "none";
 		let before = a.tree;
 		const read0 = [...rowNotes, ...picked.notes];
-		const forRow = picked.row ? ` for "${picked.row.title || picked.row.id}" {id: ${picked.row.id}}` : "";
+		const rowNamed = picked.row ? rowTitles(a.tree).find((r) => r.id === picked.row!.id) : undefined;
+		const forRow = picked.row ? ` for "${rowName({ ...picked.row, ...rowNamed })}" {id: ${picked.row.id}}` : "";
 		// Already so: a saved field that holds the value now isn't asked for or sent. (A field that adds to a
 		// list holds nothing: the plugin says what is there. A batch's step is sent as it is: an earlier
 		// step may have changed the field by the time it runs.)
@@ -2785,7 +2813,7 @@ export class AgentCore {
 						...(left > 0 ? [`The other ${left} field${left === 1 ? " wasn't" : "s weren't"} sent.`] : []),
 					].join(" ");
 		const names = [...a.notes, ...(read0.length ? [`Names read as: ${read0.join("; ")}.`] : [])];
-		const lines = [head, effect === "view" ? "No approval needed: the form is a draft in your acting copy; its action makes the change." : this.approvalText(approval, p, session, effect), ...names, ...this.sideEffects(p, records, done.map((d) => d.settled.data)), ...(changed.length || worst || failure ? this.changeLines(before, after, picked.row ? [picked.row.id] : []) : [])];
+		const lines = [head, effect === "view" ? "No approval needed: the form is a draft in your acting copy; its action makes the change." : this.approvalText(approval, p, session, effect), ...names, ...this.sideEffects(p, records, done.map((d) => d.settled.data), [...(after.tree ? rowTitles(after.tree) : []), ...rowTitles(before)]), ...(changed.length || worst || failure ? this.changeLines(before, after, picked.row ? [picked.row.id] : []) : [])];
 		const at = Date.now();
 		return {
 			text: lines.join("\n"),
@@ -2906,6 +2934,27 @@ export class AgentCore {
 			by === "me" ? actor.kind === "agent" && actor.client === session.client : by === "person" ? actor.kind === "person" : by === "agents" ? actor.kind === "agent" : true;
 		const read = this.o.history.agentEntries(p.id, { ...(row !== undefined ? { row } : {}), ...(since !== undefined ? { since } : {}), by: keep, limit: Math.min(100, (params.limit as number | undefined) ?? 20) });
 		const mine = (actor: HistoryEntry["actor"]) => actor.kind === "agent" && actor.client === session.client;
+		// The rows as the plugin's screens show them now, their search and filters cleared: their numbers, and which of a series each is.
+		const shownRows = new Map<string, ReturnType<typeof rowTitles>[number]>();
+		const wanted = new Set(read.entries.flatMap((e) => e.rows ?? []));
+		for (const s of this.screens().filter((x) => x.plugin === p.id)) {
+			if (![...wanted].some((id) => !shownRows.has(id))) break;
+			const surface = `screen:${s.screen}`;
+			const { instance, state } = this.viewFor(p.id, surface, undefined);
+			const tree = (await this.fresh(p.id, surface, instance, state))?.tree;
+			if (!tree) continue;
+			const all = this.everything(p.id, surface, tree, state);
+			const wide = all ? ((await this.fresh(p.id, surface, instanceOf(all), all))?.tree ?? tree) : tree;
+			for (const r of [...rowTitles(wide), ...rowTitles(tree)]) if (!shownRows.has(r.id)) shownRows.set(r.id, r);
+		}
+		const named = (e: { rows?: string[]; titles?: Record<string, string> }) => {
+			const out = Object.fromEntries((e.rows ?? []).flatMap((id) => {
+				const on = shownRows.get(id);
+				const title = e.titles?.[id] ?? on?.title;
+				return title ? [[id, rowName({ title: oneLine(title), ...(on?.ref ? { ref: on.ref } : {}), ...(on?.suffix ? { suffix: on.suffix } : {}) })]] : [];
+			}));
+			return Object.keys(out).length ? out : undefined;
+		};
 		const entries = redact(
 			read.entries.map((e) => ({
 				seq: e.seq,
@@ -2919,7 +2968,7 @@ export class AgentCore {
 				surface: e.surface,
 				effect: e.effect,
 				rows: e.rows ?? [],
-				...(e.titles ? { titles: e.titles } : {}),
+				...(named(e) ? { titles: named(e) } : {}),
 				...(e.approval ? { approval: e.approval } : {}),
 				outcome: e.outcome,
 				...(e.error ? { error: e.error } : {}),
@@ -2929,7 +2978,7 @@ export class AgentCore {
 			})),
 		);
 		const filters = [row !== undefined ? `row ${row}` : "", since !== undefined ? `since ${when(since, now)}` : "", by !== "anyone" ? `by ${by === "me" ? "you" : by === "person" ? "the person" : "agents"}` : ""].filter(Boolean);
-		const rowName = (e: (typeof entries)[number], id: string) => (e.titles?.[id] ? `${JSON.stringify(oneLine(e.titles[id]))} {id: ${id}}` : `{id: ${id}}`);
+		const historyRow = (e: (typeof entries)[number], id: string) => (e.titles?.[id] ? `${JSON.stringify(oneLine(e.titles[id]))} {id: ${id}}` : `{id: ${id}}`);
 		const whatText = (e: { name: string; label?: string; field?: string; reverted?: { seq: number; name: string; label?: string; field?: string } }): string =>
 			e.name === "toolbelt:restore"
 				? "Restored a snapshot"
@@ -2946,9 +2995,9 @@ export class AgentCore {
 			entries.length ? `${entries.length} change${entries.length === 1 ? "" : "s"}, newest first${read.more ? `; older ones aren't listed: pass a higher limit (at most 100), or narrow it with row or by` : ""}. Changes the plugin made on its own aren't recorded.` : `No changes${filters.length ? " match" : " recorded yet"}. Changes the plugin made on its own aren't recorded.`,
 			...entries.flatMap((e) => [
 				"",
-				`- ${when(e.at, now)} · ${recordWho(e.by)}${e.you ? " (you)" : ""} · ${whatText(e)}${e.effect !== "write" ? ` (${e.effect})` : ""}${e.rows.length ? ` · ${e.rows.length > 5 ? `${e.rows.slice(0, 5).map((id) => rowName(e, id)).join(", ")} and ${e.rows.length - 5} more` : e.rows.map((id) => rowName(e, id)).join(", ")}` : ""} · ${outcomeText(e)}  {change: ${e.seq}}`,
+				`- ${when(e.at, now)} · ${recordWho(e.by)}${e.you ? " (you)" : ""} · ${whatText(e)}${e.effect !== "write" ? ` (${e.effect})` : ""}${e.rows.length ? ` · ${e.rows.length > 5 ? `${e.rows.slice(0, 5).map((id) => historyRow(e, id)).join(", ")} and ${e.rows.length - 5} more` : e.rows.map((id) => historyRow(e, id)).join(", ")}` : ""} · ${outcomeText(e)}  {change: ${e.seq}}`,
 				// A change to one row names it once, on the change's line.
-				...e.changes.map((r) => `    ${r.row && !(e.rows.length === 1 && e.rows[0] === r.row) ? `${rowName(e, r.row)} ` : ""}${oneLine(changeText(r))}`),
+				...e.changes.map((r) => `    ${r.row && !(e.rows.length === 1 && e.rows[0] === r.row) ? `${historyRow(e, r.row)} ` : ""}${oneLine(changeText(r))}`),
 			]),
 		];
 		return {

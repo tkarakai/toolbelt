@@ -1090,6 +1090,15 @@ A plugin whose handler returns plain handled when nothing changed is still repor
 
 ### Results and routing
 
+- **Rows of a series.** Wherever ToolBelt names a row to an agent (a run's or a fill's row,
+  `Names read as`, the candidates for words fitting several rows, a batch's clashing steps, a
+  row changed since the person looked, `read_history`'s rows), it names it as the row shows
+  itself: its number (the title cell's `prefix`), its title, and which of a series it is (the
+  title cell's `suffix`): `"#4 Pay rent (Nov 2026)"` (`rowName` in `act.ts`). Text a plugin
+  wrote for agents (its approval preview's prose and summary, toasts) gets the occurrence after
+  each numbered row of the screen, unless it says so already (`withOccurrences`):
+  `Reopens **#1 Pay rent (Oct 2026)**`. `read_history` looks its rows up on the plugin's
+  screens with their search and filters cleared, as they are now.
 - **The result** (text, or JSON with `format: "json"`): the outcome (done, not handled, the
   plugin's error, no answer in 10 s, or a refusal with why: denied, timed out, changed), how it
   was approved (no approval needed, once, or the grant and until when), `Names read as`, the
