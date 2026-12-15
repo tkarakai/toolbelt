@@ -2,7 +2,7 @@
 // and per-plugin access), Connect (the setup commands) and Activity (active sessions and the log).
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Activity, Bot, Check, ChevronRight, Copy, Play, Plug, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Activity, Bot, Check, ChevronRight, Copy, ListMusic, Play, Plug, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Switch } from "./components/ui/switch";
 import { Button } from "./components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
@@ -14,10 +14,11 @@ import { pillClass, textClass } from "./renderer/colors";
 import { agentAudit, agentsRequest, useAgents } from "./lib/store";
 import { usePersisted } from "./lib/uistate";
 import { CHIMES, playChime } from "./lib/chime";
+import { playAction, ROBOTS } from "./lib/action-sound";
 import { connectCommands, type CommandTab } from "./lib/agent-commands";
 import { AgentActivity } from "./AgentActivity";
 import { useActivityLink } from "./lib/activity-link";
-import { OPERATION_LABELS, type AgentAccess, type AgentPlugin, type AgentsState, type ApprovalChime, type ChimeSound } from "../shared/agents";
+import { OPERATION_LABELS, type AgentAccess, type AgentPlugin, type AgentsState, type ActionSound, type ActionSoundId, type ApprovalChime, type ChimeSound } from "../shared/agents";
 
 const ACCESS_LABEL: Record<AgentAccess, string> = { none: "No access", read: "Read only", act: "Read and act" };
 
@@ -66,7 +67,7 @@ export function AgentsSettings() {
 			</div>
 			<TabsContent value="access" className="space-y-8">
 				<StatusGroup state={state} go={remember} />
-				<ApprovalsGroup chime={state.chime} />
+				<ApprovalsGroup chime={state.chime} action={state.actionSound} />
 				<PluginAccessGroup plugins={state.plugins} />
 				<ViewGrantsGroup state={state} />
 				<WriteGrantsGroup state={state} />
@@ -329,38 +330,64 @@ const until = (g: AgentsState["grants"][number]) =>
 	g.session ? "Until it disconnects" : `Until ${new Date(g.until).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
 
 /** Agents the person let change what their screens show, and for how long. */
-/** Whether every connected screen chimes as an agent asks for approval, and with which sound (lib/chime.ts). */
-function ApprovalsGroup({ chime }: { chime: ApprovalChime }) {
+/** A sound setting's menu with its play buttons: choosing one plays it. */
+function SoundPicker({ label, value, options, disabled, play, playMany, onChoose }: { label: string; value: string; options: { id: string; label: string }[]; disabled: boolean; play: (id: string) => void; playMany?: (id: string) => void; onChoose: (id: string) => void }) {
 	return (
-		<SettingsGroup title="Approvals">
-			<SettingsRow title="Play a sound when an agent asks" description="A chime on every ToolBelt screen that’s open, on this Mac and paired devices, as an agent’s approval appears.">
+		<div className="flex items-center gap-1">
+			{playMany && (
+				<Button size="icon-sm" variant="ghost" aria-label="Play it three times quickly, as several changes in a row" title="Several changes in a row" onClick={() => playMany(value)}>
+					<ListMusic />
+				</Button>
+			)}
+			<Button size="icon-sm" variant="ghost" aria-label="Play the sound" onClick={() => play(value)}>
+				<Play />
+			</Button>
+			<Select
+				value={value}
+				disabled={disabled}
+				onValueChange={(id) => {
+					play(id);
+					onChoose(id);
+				}}
+			>
+				<SelectTrigger size="sm" aria-label={label} className="ml-1 w-36">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent position="popper" align="end">
+					{options.map((o) => (
+						<SelectItem key={o.id} value={o.id}>
+							{o.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</div>
+	);
+}
+
+/** The sounds every connected screen plays: as an agent asks for approval (lib/chime.ts), and as an approved change runs (lib/action-sound.ts). */
+function ApprovalsGroup({ chime, action }: { chime: ApprovalChime; action: ActionSound }) {
+	return (
+		<SettingsGroup title="Approvals" description="Sounds on every ToolBelt screen that’s open, on this Mac and paired devices. They’re the same on every device.">
+			<SettingsRow title="Play a sound when an agent asks" description="A chime as an agent’s approval appears.">
 				<Switch checked={chime.enabled} onCheckedChange={(enabled) => void run({ operation: "setChime", enabled })} aria-label="Play a sound when an agent asks" />
 			</SettingsRow>
-			<SettingsRow title="Sound" description="The same on every device. Choosing one plays it.">
-				<div className="flex items-center gap-2">
-					<Button size="icon-sm" variant="ghost" aria-label="Play the sound" onClick={() => playChime(chime.sound)}>
-						<Play />
-					</Button>
-					<Select
-						value={chime.sound}
-						disabled={!chime.enabled}
-						onValueChange={(id) => {
-							playChime(id);
-							void run({ operation: "setChime", sound: id as ChimeSound });
-						}}
-					>
-						<SelectTrigger size="sm" aria-label="Approval sound" className="w-36">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent position="popper" align="end">
-							{CHIMES.map((c) => (
-								<SelectItem key={c.id} value={c.id}>
-									{c.label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</div>
+			<SettingsRow title="Sound" description="Choosing one plays it.">
+				<SoundPicker label="Approval sound" value={chime.sound} options={CHIMES} disabled={!chime.enabled} play={playChime} onChoose={(id) => void run({ operation: "setChime", sound: id as ChimeSound })} />
+			</SettingsRow>
+			<SettingsRow title="Play a sound when an agent makes a change" description="A short beep each time an agent’s change runs after you approve it, or because you allowed its changes for a while. Several in a row play as a little tune.">
+				<Switch checked={action.enabled} onCheckedChange={(enabled) => void run({ operation: "setActionSound", enabled })} aria-label="Play a sound when an agent makes a change" />
+			</SettingsRow>
+			<SettingsRow title="Sound" description="Choosing one plays it.">
+				<SoundPicker
+					label="Change sound"
+					value={action.sound}
+					options={ROBOTS}
+					disabled={!action.enabled}
+					play={playAction}
+					playMany={(id) => [0, 1, 2].forEach((i) => setTimeout(() => playAction(id), i * 40))}
+					onChoose={(id) => void run({ operation: "setActionSound", sound: id as ActionSoundId })}
+				/>
 			</SettingsRow>
 		</SettingsGroup>
 	);

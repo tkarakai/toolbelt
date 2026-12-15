@@ -184,6 +184,10 @@ const agents = createAgentInterface({
     const chime = chimes(state);
     if (chime) broadcast("chime", chime);
   },
+  acted: () => {
+    const { enabled, sound } = settings.agents.actionSound;
+    if (enabled) broadcast("acted", { sound });
+  },
   // The preview's browser tabs stand in for the person's screens.
   person: {
     devices: () => [{ name: "the browser preview", kind: "mac" as const, showing: true }],

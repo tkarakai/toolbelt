@@ -227,6 +227,11 @@ const historyService = new HistoryService({
 });
 // ── agent interface (docs/agent-interface.md) ─────────────────────────────────────
 const chimes = approvalChimes();
+/** The views that sound, once per device: each paired one, and on the Mac the window, else the popover's view. */
+const soundViews = () => {
+  const mac = winRPC ?? popRPC;
+  return [...views].filter((v) => v === mac || remoteViews.has(v));
+};
 const agents = createAgentInterface({
   host,
   // read_history reads the journal and per-record history.
@@ -261,11 +266,13 @@ const agents = createAgentInterface({
   // Paired remote devices are trusted like the Mac: they get Settings → Agent Access too.
   changed: (state) => {
     views.forEach((v) => v.send.agentsState(state));
-    // Once per device: each paired one, and on the Mac the window, else the popover's view.
     const chime = chimes(state);
-    if (!chime) return;
-    const mac = winRPC ?? popRPC;
-    for (const v of views) if (v === mac || remoteViews.has(v)) v.send.chime(chime);
+    if (chime) soundViews().forEach((v) => v.send.chime(chime));
+  },
+  // An approved change ran: every screen plays the action sound.
+  acted: () => {
+    const { enabled, sound } = settings.agents.actionSound;
+    if (enabled) soundViews().forEach((v) => v.send.acted({ sound }));
   },
   // What show_screen changes: the person's screens (the Mac's window and paired devices).
   person: {

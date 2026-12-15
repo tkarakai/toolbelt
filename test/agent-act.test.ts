@@ -331,9 +331,19 @@ describe("the core acting on real plugins", () => {
 		core.closeSession(s);
 	});
 
+	test("a change that needs no approval plays no action sound", async () => {
+		const core = world.agents.core;
+		const s = core.openSession("sound-agent", "interactive");
+		const before = world.acted();
+		expect((await core.call(s, "run_action", { plugin: "errands", action: "copy-list" })).isError).toBeUndefined();
+		expect(world.acted()).toBe(before);
+		core.closeSession(s);
+	});
+
 	test("a second call waits behind the first's approval; a this-session grant ends with its session", async () => {
 		const core = world.agents.core;
 		const s = core.openSession("queued-agent", "interactive");
+		const acted = world.acted();
 		const order: string[] = [];
 		const first = core.call(s, "run_action", { plugin: "errands", action: "done", row: "e1" }).then((r) => (order.push("first"), r));
 		const second = core.call(s, "run_action", { plugin: "errands", action: "done", row: "e2" }).then((r) => (order.push("second"), r));
@@ -345,6 +355,7 @@ describe("the core acting on real plugins", () => {
 		// The grant covers the second: it never asks.
 		expect((await second).text).toContain("Allowed by the person's grant for changes in Errands (this session)");
 		expect(order).toEqual(["first", "second"]);
+		expect(world.acted() - acted).toBe(2); // one sound for the approved change, one for the granted
 		expect(core.state().writeGrants).toMatchObject([{ client: "queued-agent", plugin: "errands", pluginName: "Errands", session: s.id }]);
 		core.closeSession(s);
 		expect(core.state().writeGrants).toEqual([]);

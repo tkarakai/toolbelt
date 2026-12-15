@@ -9,7 +9,8 @@ import type { ChimeSound } from "../../shared/agents";
 
 let ctx: AudioContext | null = null;
 let bus: AudioNode | null = null;
-function audio(): AudioContext | null {
+/** The page's audio context, shared by the chime and the action sounds (`action-sound.ts`). */
+export function audio(): AudioContext | null {
 	try {
 		if (!ctx || ctx.state === "closed") {
 			ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
@@ -165,8 +166,12 @@ export function playChime(id: string) {
 		const now = c.currentTime + 0.02;
 		for (const n of sound.notes) note(c, out, sound.voice, n, now);
 	};
+	whenRunning(c, play);
+}
+
+/** Plays now, or once a suspended context resumes, unless that takes the person's later touch: too late to sound. */
+export function whenRunning(c: AudioContext, play: () => void) {
 	if (c.state === "running") return play();
-	// A context still waiting for the person's first touch resumes only then: too late to chime.
 	const asked = Date.now();
 	c.resume().then(() => Date.now() - asked < 1000 && play(), () => {});
 }
