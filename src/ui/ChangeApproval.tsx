@@ -19,7 +19,7 @@ import { allowAnswer, approvalChoices, changeSentence, defaultChoice, denyAnswer
 import { dotClass, pillClass } from "./renderer/colors";
 import { Markdown, ReadOnlyDetails } from "./renderer/Render";
 import { MarkNote } from "./renderer/read-only";
-import type { ApprovalDetails, ChangePreview, ChangeRequest, ChangeStep, PlacedMark, ViewApproval } from "../shared/agents";
+import type { ApprovalDetails, ChangePreview, ChangeRequest, ChangeStep, ChangeTarget, PlacedMark, TargetSuffix, ViewApproval } from "../shared/agents";
 import type { PreviewSummary, SummaryChange, SummaryChip, SummaryRow, SummarySubject } from "../shared/protocol";
 
 async function run(request: Parameters<typeof agentsRequest>[0]) {
@@ -76,18 +76,35 @@ const toneOf = (step: ChangeStep): Tone => summaryOf(step)?.tone ?? (step.effect
 const count = (n: number, noun?: string) => `${n} ${n === 1 ? "item" : (noun ?? "items")}`;
 
 /** An item's own number ("#12"), in a quiet mono chip; `small` in rows and card headers. */
-const Ref = ({ children, small, fresh, className }: { children: ReactNode; small?: boolean; fresh?: boolean; className?: string }) => (
+const Ref = ({ children, small, fresh, suffix, className }: { children?: ReactNode; small?: boolean; fresh?: boolean; /** Which of a series it is ("Dec 2026"), after the number. */ suffix?: TargetSuffix; className?: string }) => (
 	<span
 		className={cn(
-			"inline-block shrink-0 rounded-md border font-mono leading-none font-medium tracking-normal whitespace-nowrap text-muted-foreground",
+			"shrink-0 rounded-md border font-mono leading-none font-medium tracking-normal whitespace-nowrap text-muted-foreground",
+			suffix ? "inline-flex items-center" : "inline-block",
 			small ? "bg-card px-[5px] py-[3px] text-xs" : "px-1.5 py-1 text-[0.8125rem]",
 			fresh && "border-transparent bg-emerald-500/14 font-sans font-semibold text-emerald-700 dark:bg-emerald-400/14 dark:text-emerald-300",
 			className,
 		)}
+		title={suffix?.tooltip}
 	>
 		{children}
+		{suffix && (
+			<span className={cn("inline-flex items-center gap-[3px] font-sans", children ? (small ? "ml-1 border-l pl-1" : "ml-1.5 border-l pl-1.5") : undefined)}>
+				{suffix.icon && <Icon name={suffix.icon} aria-hidden className={small ? "size-3" : "size-3.5"} />}
+				{suffix.text}
+			</span>
+		)}
 	</span>
 );
+
+/**
+ * Which of a series an item is, as its row shows it after its title: its target's, found by its
+ * number, else its title. None for a new item.
+ */
+function suffixOf(step: ChangeStep, item: { title: string; ref?: string; new?: boolean; suffix?: TargetSuffix }): TargetSuffix | undefined {
+	if (item.suffix || item.new) return item.suffix;
+	return (item.ref ? step.targets.find((t) => t.ref === item.ref) : undefined)?.suffix ?? step.targets.find((t) => t.title === item.title && (!item.ref || !t.ref))?.suffix;
+}
 
 /** The verb on its tone, after its icon on a tinted tile: "Settle", "Add a label". */
 function Verb({ step, label }: { step: ChangeStep; label: string }) {
@@ -184,13 +201,13 @@ export function Changes({ changes, label = "What changes", ruled = true }: { cha
 	);
 }
 
-/** Several items: one row each, its number then its name in bold. */
-const SubjectRows = ({ subjects, fresh }: { subjects: { title: string; ref?: string; new?: boolean }[]; fresh?: boolean }) => (
+/** Several items: one row each, its number (and which of a series it is) then its name in bold. */
+const SubjectRows = ({ step, subjects, fresh }: { step: ChangeStep; subjects: { title: string; ref?: string; new?: boolean; suffix?: TargetSuffix }[]; fresh?: boolean }) => (
 	<ul aria-label="Items" className="mt-3 grid gap-1.5">
 		{subjects.map((s, i) => (
 			<li key={i} className="flex min-w-0 items-center gap-2 rounded-[10px] bg-muted px-2.5 py-2 text-sm">
-				{s.ref && (
-					<Ref small fresh={fresh || s.new}>
+				{(s.ref || suffixOf(step, s)) && (
+					<Ref small fresh={fresh || s.new} suffix={suffixOf(step, s)}>
 						{s.ref}
 					</Ref>
 				)}
@@ -239,8 +256,8 @@ export function StepHead({ step, pluginName, small }: { step: ChangeStep; plugin
 				<Verb step={step} label={summary.verb} />
 				{(many || one) && (
 					<Title small={small}>
-						{!many && one?.ref && (
-							<Ref fresh={one.new} className="mr-2 align-[4px]">
+						{!many && one && (one.ref || suffixOf(step, one)) && (
+							<Ref fresh={one.new} suffix={suffixOf(step, one)} className="mr-2 align-[4px]">
 								{one.ref}
 							</Ref>
 						)}
@@ -256,7 +273,11 @@ export function StepHead({ step, pluginName, small }: { step: ChangeStep; plugin
 		<div className="min-w-0">
 			<Verb step={step} label={verbOf(step)} />
 			<Title small={small}>
-				{row?.ref && <Ref className="mr-2 align-[4px]">{row.ref}</Ref>}
+				{row && (row.ref || row.suffix) && (
+					<Ref suffix={row.suffix} className="mr-2 align-[4px]">
+						{row.ref}
+					</Ref>
+				)}
 				{name ?? (step.rowCount > 1 ? count(step.rowCount) : pluginName)}
 			</Title>
 		</div>
@@ -277,13 +298,13 @@ export function StepPeek({ step, pluginName, small }: { step: ChangeStep; plugin
 		const fresh = summary.subjects.every((s) => s.new);
 		return (
 			<div className="min-w-0">
-				{many && <SubjectRows subjects={summary.subjects} fresh={fresh} />}
+				{many && <SubjectRows step={step} subjects={summary.subjects} fresh={fresh} />}
 				{many && !shared ? (
 					<ul className="mt-3 space-y-2">
 						{summary.subjects.map((s, i) =>
 							s.context?.length ? (
 								<li key={i} className="min-w-0">
-									<span className="block truncate text-xs text-muted-foreground">{s.ref ? `${s.ref} ${s.title}` : s.title}</span>
+									<span className="block truncate text-xs text-muted-foreground">{[s.ref, s.title, suffixOf(step, s) && `· ${suffixOf(step, s)!.text}`].filter(Boolean).join(" ")}</span>
 									<Chips chips={s.context} fresh={s.new} label={`About ${s.title}`} className="mt-1" />
 								</li>
 							) : null,
@@ -304,7 +325,7 @@ export function StepPeek({ step, pluginName, small }: { step: ChangeStep; plugin
 		<div className="min-w-0">
 			{step.rowCount > 1 && (
 				<>
-					<SubjectRows subjects={shown} />
+					<SubjectRows step={step} subjects={shown} />
 					{more > 0 && <p className="mt-1.5 text-xs text-muted-foreground">and {more} more</p>}
 				</>
 			)}
@@ -437,12 +458,12 @@ function NowAfter({ changes }: { changes: SummaryChange[] }) {
 }
 
 /** One card per item: its number, then its name in bold, on a muted header, then `children`. */
-function SubjectCard({ subject, children }: { subject: SummarySubject; children: ReactNode }) {
+function SubjectCard({ subject, suffix, children }: { subject: SummarySubject; /** Which of a series it is. */ suffix?: TargetSuffix; children: ReactNode }) {
 	return (
 		<section className="overflow-hidden rounded-xl border bg-card">
 			<header className="flex items-start gap-2.5 border-b bg-muted py-[9px] pr-2.5 pl-3">
-				{subject.ref && (
-					<Ref small className="mt-px">
+				{(subject.ref || suffix) && (
+					<Ref small suffix={suffix} className="mt-px">
 						{subject.ref}
 					</Ref>
 				)}
@@ -546,11 +567,13 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 	const shown = step.targets.slice(0, 50);
 	// A row's own number: the one its row shows, else the plugin's summary's for the same item.
 	const refOf = (t: { title: string; ref?: string }) => t.ref ?? subjects.find((x) => !x.new && x.title === t.title)?.ref;
+	// Its number's pill, with which of a series it is.
+	const refPill = (t: ChangeTarget, className?: string) => (refOf(t) || t.suffix ? <Ref small suffix={t.suffix} className={className}>{refOf(t)}</Ref> : null);
 	const on =
 		step.rowCount === 1 && shown[0] ? (
 			<>
 				{" "}
-				on {refOf(shown[0]) && <Ref small className="mr-1 align-[1px]">{refOf(shown[0])}</Ref>}
+				on {refPill(shown[0], "mr-1 align-[1px]")}
 				<B>{shown[0].title}</B>
 			</>
 		) : step.rowCount > 1 ? (
@@ -599,7 +622,7 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 				<ul aria-label="What it acts on" className="overflow-hidden rounded-xl border bg-card text-sm text-foreground">
 					{shown.map((t) => (
 						<li key={t.id} className="flex min-h-10 min-w-0 items-center gap-2 border-t py-1 pr-1.5 pl-3 first:border-t-0">
-							{refOf(t) && <Ref small>{refOf(t)}</Ref>}
+							{refPill(t)}
 							<span className="min-w-0 flex-1 truncate" title={t.title}>
 								{t.title}
 							</span>
@@ -645,7 +668,7 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 			<Section key="new" title={creating ? undefined : made}>
 				<div className="grid gap-2.5">
 					{fresh.map((s, i) => (
-						<SubjectCard key={i} subject={s}>
+						<SubjectCard key={i} subject={s} suffix={suffixOf(step, s)}>
 							<NewFacts subject={s} />
 						</SubjectCard>
 					))}
@@ -661,7 +684,7 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 				) : (
 					<div className="grid gap-2.5">
 						{kept.map((s, i) => (
-							<SubjectCard key={i} subject={s}>
+							<SubjectCard key={i} subject={s} suffix={suffixOf(step, s)}>
 								<div className="px-3 pb-2.5">
 									<Facts subject={s} />
 								</div>

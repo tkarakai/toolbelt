@@ -298,7 +298,9 @@ export type ChangePreview =
  * A row an agent's change acts on, as the approval shows it: its id, title, number, and whether what its
  * details drawer showed when the agent asked was kept (View details, `approvalDetails`).
  */
-export type ChangeTarget = { id: string; title: string; /** Its own number, as its row shows it before the title (a cell's `prefix`: "#12"). */ ref?: string; details: boolean; /** How many marks point at it or into its details. */ marks?: number };
+/** The pill a row shows right after its title (its title cell's `suffix`): which of a series it is, "Dec 2026". */
+export type TargetSuffix = { text: string; icon?: string; tooltip?: string };
+export type ChangeTarget = { id: string; title: string; /** Its own number, as its row shows it before the title (a cell's `prefix`: "#12"). */ ref?: string; /** The pill after its title, drawn with its number. */ suffix?: TargetSuffix; details: boolean; /** How many marks point at it or into its details. */ marks?: number };
 
 /**
  * Where a mark sits in kept details (`ApprovalDetails`): a form field, a timeline entry, a list

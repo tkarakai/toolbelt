@@ -480,6 +480,16 @@ describe("the renderer draws marks and read-only values", () => {
 			const fill = <Change.StepDetails step={{ ...base, kind: "fill", label: "task", targets: [{ id: "79", title: "Milk", ref: "#79", details: true }], fields: { values: [{ label: "Labels", value: "Completion: Achieved" }] } }} pluginName="OnTrack" index={2} />;
 			expect(text(fill)).toContain("2. Change Labels The agent wants to change Labels on #79 Milk in OnTrack.");
 			expect(text(<Change.StepHead step={{ ...base, targets: [{ id: "79", title: "Milk", ref: "#79", details: true }] }} pluginName="OnTrack" />)).toContain("#79 Milk");
+			// Which of a series a row is (its title cell's suffix) rides on its number's pill, wherever the number shows.
+			const series = { text: "Dec 2026", icon: "repeat", tooltip: "Monthly · occurrence 4" };
+			const occurrence: ChangeStep = { ...base, targets: [{ id: "79", title: "Milk", ref: "#79", suffix: series, details: true }] };
+			expect(text(<Change.StepHead step={occurrence} pluginName="OnTrack" />)).toContain("#79 Dec 2026 Milk");
+			expect(text(<Change.StepHead step={{ ...occurrence, preview: { state: "ready", summary, unmatched: [] } }} pluginName="OnTrack" />)).toContain("#79 Dec 2026 Milk");
+			const described = text(<Change.StepDetails step={{ ...occurrence, preview: { state: "ready", summary, unmatched: [] } }} pluginName="OnTrack" />);
+			expect(described).toContain("on #79 Dec 2026 Milk in OnTrack");
+			expect(renderToStaticMarkup(<Change.StepHead step={occurrence} pluginName="OnTrack" />)).toContain('title="Monthly · occurrence 4"');
+			const pair: ChangeStep = { ...base, targets: [occurrence.targets[0]!, { id: "80", title: "Bread", ref: "#80", details: true }], rowCount: 2 };
+			expect(text(<Change.StepSummary step={{ ...pair, preview: { state: "ready", summary: { ...summary, subjects: [{ title: "Milk", ref: "#79" }, { title: "Bread", ref: "#80" }] }, unmatched: [] } }} pluginName="OnTrack" />)).toMatch(/#79 Dec 2026 Milk .*#80 Bread/);
 			// Nothing described: the sentence alone.
 			const bare = text(<Change.StepDetails step={base} pluginName="OnTrack" />);
 			expect(bare).not.toContain("which");

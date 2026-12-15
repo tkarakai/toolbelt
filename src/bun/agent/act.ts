@@ -11,7 +11,7 @@ import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { factsNamed, isDeclared, listsOf, passes, whenText } from "../../shared/declared";
 import { HUES, PREVIEW_LIMITS, type Cell, type Column, type Declarations, type Facts, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
 import { LIMITS } from "../../shared/package";
-import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark } from "../../shared/agents";
+import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark, TargetSuffix } from "../../shared/agents";
 import { labelled, unbracket } from "./names";
 import { cellText, choices, fieldText, fillable, fieldKind, oneLine, personOnly, redact, type Declared } from "./serialize";
 
@@ -629,7 +629,7 @@ export function keepDetails(tree: Node, rows: { id: string; title: string }[], n
 			const columns = "row" in found ? Object.fromEntries(found.columns.map((c) => [c.key, c.title || c.key])) : { title: "Title", meta: "When" };
 			kept.set(r.id, { details: { kind: "row", row: value, cut }, digest: detailsDigest(found), columns });
 		}
-		return { id: r.id, title: name?.title || r.title || r.id, ...(name?.ref ? { ref: name.ref } : {}), details: !!found };
+		return { id: r.id, title: name?.title || r.title || r.id, ...(name?.ref ? { ref: name.ref } : {}), ...(name?.suffix ? { suffix: name.suffix } : {}), details: !!found };
 	});
 	const open = options.dialog !== undefined ? openDialog(tree) : null;
 	if (open && open.id === options.dialog) {
@@ -1202,9 +1202,12 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 /** A cell's words alone. */
 const plainTitle = (cell: Cell | undefined) => (cell && typeof cell === "object" ? oneLine(cell.text ?? "") : cellText(cell, 0, false));
 
-/** Every table row's id, title (its first cell's text) and number (that cell's prefix), child rows included. */
-export function rowTitles(tree: Node): { id: string; title: string; ref?: string }[] {
-	const out: { id: string; title: string; ref?: string }[] = [];
+/**
+ * Every table row's id, title (its first cell's text), number (that cell's prefix) and the pill
+ * after its title (that cell's suffix: which of a series it is, "Dec 2026"), child rows included.
+ */
+export function rowTitles(tree: Node): { id: string; title: string; ref?: string; suffix?: TargetSuffix }[] {
+	const out: { id: string; title: string; ref?: string; suffix?: TargetSuffix }[] = [];
 	const walk = (n: unknown): void => {
 		if (!n || typeof n !== "object") return;
 		if (Array.isArray(n)) return n.forEach(walk);
@@ -1215,7 +1218,9 @@ export function rowTitles(tree: Node): { id: string; title: string; ref?: string
 				for (const r of list) {
 					const cell = first ? r.cells[first] : undefined;
 					const ref = cell && typeof cell === "object" && cell.prefix?.text ? oneLine(cell.prefix.text) : undefined;
-					out.push({ id: r.id, title: plainTitle(cell), ...(ref ? { ref } : {}) });
+					const tag = cell && typeof cell === "object" ? cell.suffix : undefined;
+					const suffix: TargetSuffix | undefined = tag?.text ? { text: oneLine(tag.text), ...(tag.icon ? { icon: tag.icon } : {}), ...(tag.tooltip ? { tooltip: oneLine(tag.tooltip) } : {}) } : undefined;
+					out.push({ id: r.id, title: plainTitle(cell), ...(ref ? { ref } : {}), ...(suffix ? { suffix } : {}) });
 					if (r.children) rows(r.children);
 				}
 			};

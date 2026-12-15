@@ -29,6 +29,9 @@ describe("what an approval keeps for View details", () => {
 	test("a target goes by its row's words alone, its number apart: never its sub line, which changes by itself", () => {
 		const numbered = table([{ id: "117", cells: { title: { text: "Flowers", prefix: { text: "#117" }, sub: "Settled today, 2:05 PM" } } }]);
 		expect(keepDetails(numbered, [{ id: "117", title: "[#117] Flowers — Settled today, 2:05 PM" }], NOW).targets).toEqual([{ id: "117", title: "Flowers", ref: "#117", details: true }]);
+		// The pill after its title says which of a series it is.
+		const occurrence = table([{ id: "118", cells: { title: { text: "Rent", prefix: { text: "#118" }, suffix: { text: "Dec 2026", icon: "repeat", tooltip: "Monthly · occurrence 4" } } } }]);
+		expect(keepDetails(occurrence, [{ id: "118", title: "Rent" }], NOW).targets).toEqual([{ id: "118", title: "Rent", ref: "#118", suffix: { text: "Dec 2026", icon: "repeat", tooltip: "Monthly · occurrence 4" }, details: true }]);
 	});
 
 	test("a row's pane, else its details and stats, else its cells under their column titles", () => {

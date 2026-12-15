@@ -2131,7 +2131,7 @@ export class AgentCore {
 				const id = b.rows.find((r) => a.rows.includes(r));
 				if (id === undefined) continue;
 				const t = b.step.targets.find((x) => x.id === id) ?? a.step.targets.find((x) => x.id === id);
-				const row = `"${t ? `${t.ref ? `${t.ref} ` : ""}${t.title}` : id}" {id: ${id}}`;
+				const row = `"${t ? `${t.ref ? `${t.ref} ` : ""}${t.title}${t.suffix ? ` (${t.suffix.text})` : ""}` : id}" {id: ${id}}`;
 				const [n, m] = [a.index + 1, b.index + 1];
 				if (a.step.effect === "destructive")
 					return `Steps ${n} and ${m} get in each other's way: step ${n} (${said(a)}) deletes ${row} or changes it for good, so step ${m} (${said(b)}) would have nothing to act on. ${nothing} Leave step ${m} out, put it before step ${n}, or run it in a call of its own afterwards if the row is still there.`;
