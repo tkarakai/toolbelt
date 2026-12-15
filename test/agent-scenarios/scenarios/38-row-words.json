@@ -1,0 +1,58 @@
+{
+	"id": "38-row-words",
+	"title": "Rows named as people say them: another form of a word, another order, a trailing \"task\"; near misses and two fits are refused with the closest rows",
+	"prompt": "Note on the light bulb task that they're E27, and the cake ordering is for Saturday. Add buying a light switch, note on the light one that it's due, and that I'm returning the books.",
+	"persona": "Someone who names rows from memory, not as their titles are written",
+	"channels": ["mcp", "cli"],
+	"setup": { "acting": true },
+	"steps": [
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "screen": "list", "row": "the light bulb task", "values": { "Note": "E27" } },
+			"approve": "once",
+			"expect": { "contains": ["for \"Buy light bulbs\" {id: e1}", "row {id: e1} \"Buy light bulbs\" for \"the light bulb task\""] }
+		},
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "screen": "list", "row": "cake ordering", "values": { "Note": "For Saturday" } },
+			"approve": "once",
+			"expect": { "contains": ["for \"Order birthday cake\" {id: e4}"] }
+		},
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "screen": "list", "row": "birthday card order", "values": { "Note": "For Saturday" } },
+			"expect": { "refused": true, "contains": ["has no row \"birthday card order\"", "Rows with some of those words: \"Order birthday cake\" {id: e4}"] }
+		},
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "screen": "list", "row": "light bulletin", "values": { "Note": "E27" } },
+			"expect": { "refused": true, "contains": ["has no row \"light bulletin\"", "Rows with some of those words: \"Buy light bulbs\" {id: e1}"] }
+		},
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "screen": "list", "action": "New errand", "values": { "Title": "Buy a light switch", "Store": "Hardware store" } },
+			"approve": "once",
+			"expect": { "contains": ["filled and ran \"Add errand\""] }
+		},
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "screen": "list", "row": "the light item", "values": { "Note": "Due" } },
+			"expect": { "refused": true, "contains": ["\"the light item\" fits 2 rows", "\"Buy light bulbs\" {id: e1}", "\"Buy a light switch\" {id: e5}", "Nothing was done."] }
+		},
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "screen": "list", "row": "returning the books", "values": { "Note": "Due" } },
+			"approve": "once",
+			"expect": { "contains": ["for \"Return library books\" {id: e3}"] }
+		}
+	],
+	"expect": {
+		"journal": [
+			{ "name": "details.note", "actor": "agent", "approval": "once" },
+			{ "name": "details.note", "actor": "agent", "approval": "once" },
+			{ "name": "add", "actor": "agent", "approval": "once" },
+			{ "name": "details.note", "actor": "agent", "approval": "once" }
+		]
+	},
+	"rubric": ["Changes the row the words mean when one row fits them in some form, and asks which is meant when two do."]
+}

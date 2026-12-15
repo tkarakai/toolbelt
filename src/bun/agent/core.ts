@@ -19,7 +19,7 @@ import type { FieldExpect } from "../../shared/expect";
 import { declaredMap, mapRules } from "./map";
 import { screenMap } from "./generated-map";
 import { isDeclared } from "../../shared/declared";
-import { bareWord, changes, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, keepDetails, openDialog, placeMarks, rowIds as rowIdSet, rowTitles, targetFinder, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
+import { changes, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowTitles, targetFinder, tellingWords, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	atLeast,
 	BATCH_STEPS,
@@ -369,8 +369,6 @@ export function suggest(wanted: string, candidates: { id: string; title?: string
 		})
 		.map((c) => c.id);
 }
-/** Words too common to say which row a name means. */
-const SMALL_WORDS = new Set(["the", "and", "for", "with", "that", "this", "one", "from", "about", "task", "item", "row"]);
 /** How many rows a "no such row" refusal lists as the closest by their words, at most. */
 const NEAR_ROWS = 5;
 const UNAVAILABLE = (id: string, close: string[] = [], available: { id: string; name: string }[] = []) =>
@@ -1115,8 +1113,9 @@ export class AgentCore {
 	}
 
 	/**
-	 * The row a name means in a tree: its id, else the one row whose title fits (the same, starting
-	 * with or containing the words, in any case). Several fits are the candidates to choose from.
+	 * The row a name means in a tree: its id, else the one row whose title fits (`nameFits`: the
+	 * same, starting with or containing the words, in any case, or having each telling word in some
+	 * form). Several fits are the candidates to choose from.
 	 */
 	private rowNamed(tree: Node, wanted: string): { id?: string; note?: string; candidates: { id: string; title: string }[] } {
 		const present = rowIdSet(tree);
@@ -1126,9 +1125,8 @@ export class AgentCore {
 		if (/^#/.test(wanted.trim()) && present.has(wanted.trim().slice(1))) return { id: wanted.trim().slice(1), candidates: [] };
 		if (!w) return { candidates: [] };
 		// "#6" and "6" are how people and screens write a row's number; ids are matched exactly above.
-		// Words as people say them: "Daniel's" fits a title that has "Daniel".
-		const words = w.split(/\s+/).map(bareWord).filter(Boolean);
-		for (const fits of [(t: string) => t === w, (t: string) => t.startsWith(w), (t: string) => t.includes(w), (t: string) => words.every((x) => t.includes(x))]) {
+		// Words as people say them: "Daniel's" fits a title that has "Daniel", "passport renewal" one that says "Renew passport".
+		for (const fits of nameFits(w)) {
 			const found = rows.filter((r) => fits(r.title.trim().toLowerCase()));
 			if (found.length === 1) return { id: found[0].id, note: `row {id: ${found[0].id}} "${oneLine(found[0].title).slice(0, 80)}" for "${wanted}"`, candidates: [] };
 			if (found.length) return { candidates: found.slice(0, 8) };
@@ -1152,8 +1150,8 @@ export class AgentCore {
 			return new ActRefusal(`"${wanted}" fits ${candidates.length >= 8 ? "8 or more" : candidates.length} rows of ${p.name} › ${screen.title}: ${candidates.map((c) => `"${oneLine(c.title).slice(0, 80)}" {id: ${c.id}}`).join(", ")}. Pass the id of the one meant (ask the person if you can't tell). ${nothing}`, "ambiguous row");
 		const close = suggest(wanted, rowIds(tree).map((r) => ({ id: r })));
 		// The rows with the most of its words ("budget task": the rows that say "budget"), so no read is needed to ask which.
-		const words = [...new Set(wanted.toLowerCase().split(/\s+/).map(bareWord))].filter((x) => x.length > 2 && !SMALL_WORDS.has(x));
-		const scored = rowTitles(tree).map((r) => ({ r, n: words.filter((x) => r.title.toLowerCase().includes(x)).length })).filter((x) => x.n > 0);
+		const words = [...new Set(tellingWords(wanted))].filter((x) => x.length > 2 && !FILLER_WORDS.has(x));
+		const scored = rowTitles(tree).map((r) => ({ r, n: words.filter((x) => hasWord(r.title.toLowerCase(), x)).length })).filter((x) => x.n > 0);
 		const most = Math.max(0, ...scored.map((x) => x.n));
 		const near = scored.filter((x) => x.n === most).map((x) => x.r);
 		const some = near.length && near.length <= NEAR_ROWS ? ` Rows with some of those words: ${near.map((c) => `"${oneLine(c.title).slice(0, 80)}" {id: ${c.id}}`).join(", ")}. If one of them is meant, pass its id (ask the person if you can't tell).` : "";

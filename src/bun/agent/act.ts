@@ -27,19 +27,91 @@ const list = (names: string[]) => (names.length ? names.join(", ") : "none");
 /** A word without a possessive ending, so "Daniel's" fits a title that says "Daniel". */
 export const bareWord = (word: string) => word.replace(/['’]s?$/, "");
 
+/** Words a name is said with that say nothing of which row it is: "the passport task", "my notes on it". */
+export const FILLER_WORDS = new Set(["a", "an", "the", "my", "our", "this", "that", "of", "for", "to", "on", "in", "from", "about", "with", "and", "one", "task", "tasks", "item", "items", "row", "rows", "entry", "entries"]);
+
+/** Endings a word takes as it's used: a plural, a tense. */
+const INFLECTIONS = new Set(["", "s", "es", "ed", "d", "ing", "e", "y", "ies", "ied"]);
+/** Endings that make another word of the same stem: "renewal", "cancellation", "payment". */
+const DERIVATIONS = new Set(["al", "als", "ion", "ions", "ation", "ations", "ment", "ments", "er", "ers", "ance", "ence"]);
+/** No ending, or a last letter that is one only beside a longer ending. */
+const BARE = new Set(["", "e", "y"]);
+/** The letters a stem keeps before an inflection, and before a derivation (which a short stem doesn't carry: "state" isn't "station"). */
+const STEM = { inflected: 3, derived: 5 };
+
 /**
- * The names a wanted one fits, best fit first: the same, the same in any case, else those starting
- * with it, else those containing it, else those containing each of its words in any order ("DNS
- * switch" for "#12 Switch DNS to the new host"; a possessive goes without its ending), as a row
- * goes by words from its title. One result is a match; several are the candidates to choose from.
+ * Whether two lower-case words are forms of one word: the same, or one stem (the letters they
+ * share from the start) with a common ending each: "renewal" and "renew", "tasks" and "task",
+ * "cancellation" and "cancel", "scheduling" and "schedule". The stem keeps three letters before an
+ * inflection and five before a derivation, so "renew" isn't "review" and "state" isn't "station";
+ * a doubled last letter belongs to the ending ("planning", "plan"); and a last "e" or "y" is an
+ * ending only beside a longer one ("schedule" and "scheduling", "reply" and "replies"), so "plan"
+ * isn't "plane", "part" isn't "party" and "store" isn't "story". Rules over letters, not a
+ * dictionary: the same words always give the same answer.
  */
-export function pickNamed(names: string[], wanted: string): string[] {
+export function sameWord(a: string, b: string): boolean {
+	if (a === b) return true;
+	let p = 0;
+	while (p < a.length && p < b.length && a[p] === b[p]) p++;
+	const ending = (w: string) => {
+		const rest = w.slice(p);
+		return rest.length > 1 && rest[0] === w[p - 1] && !INFLECTIONS.has(rest) && !DERIVATIONS.has(rest) ? rest.slice(1) : rest;
+	};
+	if (p < STEM.inflected) return false;
+	const [x, y] = [ending(a), ending(b)];
+	if (BARE.has(x) && BARE.has(y)) return false;
+	const kind = (e: string) => (INFLECTIONS.has(e) ? STEM.inflected : DERIVATIONS.has(e) ? STEM.derived : Infinity);
+	return p >= Math.max(kind(x), kind(y));
+}
+
+const lettersOf = (s: string) => s.match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * Whether a name has a word said for it: the word as written anywhere in it, or one of its words
+ * in another form (`sameWord`). Both in lower case.
+ */
+export function hasWord(name: string, word: string): boolean {
+	if (name.includes(word)) return true;
+	const said = lettersOf(word).join("");
+	return said.length > 0 && lettersOf(name).some((w) => sameWord(w, said));
+}
+
+/**
+ * The words that say which row a name means, in lower case: without possessive endings, and
+ * without the filler ("the", "task") when anything else is left.
+ */
+export function tellingWords(wanted: string): string[] {
+	const words = wanted.trim().toLowerCase().split(/\s+/).map(bareWord).filter(Boolean);
+	const telling = words.filter((x) => !FILLER_WORDS.has(x));
+	return telling.length ? telling : words;
+}
+
+/**
+ * How a name can fit what was said for it, strictest first, both in lower case: the same, starting
+ * with it, containing it, containing each of its words in any order ("DNS switch" for "#12 Switch
+ * DNS to the new host"; a possessive goes without its ending), and last having each of its telling
+ * words in some form ("passport renewal" and "the passport task" for "Renew passport"). The first
+ * way that fits any name decides: one name is the match, several are the candidates to choose
+ * from, so a looser way never picks among names a stricter one found.
+ */
+export function nameFits(wanted: string): ((name: string) => boolean)[] {
+	const w = wanted.trim().toLowerCase();
+	const words = w.split(/\s+/).map(bareWord).filter(Boolean);
+	const telling = tellingWords(w);
+	return [(n) => n === w, (n) => n.startsWith(w), (n) => n.includes(w), (n) => words.every((x) => n.includes(x)), (n) => telling.every((x) => hasWord(n, x))];
+}
+
+/**
+ * The names a wanted one fits, best fit first (`nameFits`), as a row goes by words from its title.
+ * One result is a match; several are the candidates to choose from. Without `forms` a word fits
+ * only as written: for values where any text is taken, so a new one isn't read as an old one.
+ */
+export function pickNamed(names: string[], wanted: string, forms = true): string[] {
 	const w = norm(wanted);
 	if (!w) return [];
 	if (names.includes(wanted)) return [wanted];
-	const words = w.split(/\s+/).map(bareWord).filter(Boolean);
-	for (const fits of [(n: string) => norm(n) === w, (n: string) => norm(n).startsWith(w), (n: string) => norm(n).includes(w), (n: string) => words.every((x) => norm(n).includes(x))]) {
-		const found = names.filter(fits);
+	for (const fits of nameFits(w).slice(0, forms ? undefined : -1)) {
+		const found = names.filter((n) => fits(norm(n)));
 		if (found.length) return [...new Set(found)];
 	}
 	return [];
@@ -643,9 +715,9 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 		case "tags": {
 			const keyOf = (given: string) => tagKeyOf(field, given);
 			const noKey = (keyName: string) => ({ refused: `${name} has no tag ${JSON.stringify(keyName)}. Its tags: ${field.keys.map((k) => labelled(k.label, k.key)).join(", ")}.` });
-			/** A tag's value as the key knows it: exactly, in any case, or the one value starting with it, containing it ("#6" for "#6 Renew passport") or containing each of its words in any order. */
+			/** A tag's value as the key knows it: exactly, in any case, or the one value starting with it, containing it ("#6" for "#6 Renew passport"), containing each of its words in any order or, unless the tag takes any text, having each in some form ("passport renewal"). */
 			const valueOf = (key: (typeof field.keys)[number], value: string): { value: string } | { refused: string } => {
-				const known = pickNamed(key.values ?? [], value);
+				const known = pickNamed(key.values ?? [], value, !key.freeform);
 				if (known.length === 1) return { value: known[0] };
 				if (!key.values?.length || key.freeform) return { value };
 				return known.length

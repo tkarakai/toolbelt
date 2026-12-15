@@ -291,7 +291,7 @@ may use, or nothing.
 
 ```ts
 export const ui = declarePlugin({
-  purpose: "Tasks you manage yourself. A shopping list, a reminder or a note to self is a task.",
+  purpose: "Tasks you manage yourself: an Inbox to review, To do, Working on and Settled.",
   surfaces: {
     "screen:tasks": {
       purpose: "Every task, in a section per state; a task's drawer edits it.",
@@ -328,7 +328,14 @@ definePlugin({ declared: ui, render: { "screen:tasks": () => page() }, onEvent }
 What is declared:
 
 - **`purpose`**, for the plugin and for each screen: one line for agents, at most 200 characters.
-  The plugin's says what it holds and what else it is good for ("a shopping list is a task").
+  The plugin's says what it holds; agents read it in the list of plugins, before any map.
+  ToolBelt tells agents that what a person asks for goes in the plugin that fits it closest "as
+  that plugin keeps such things (its map says how)". Say how where the thing is made: in the
+  `describe` of the field that names a new row ("Starting or keeping a list means adding one task named for
+  the list, now and empty. A reminder or a note to self is one task too"). Without it a small
+  model asked to start a shopping list looks for a shopping plugin, asks whether it should be a
+  task or what goes on it, or makes something else (a label). In the plugin's `purpose` the
+  same words made a model read screens before the map for unrelated requests.
 - **Places.** An action is `on` one or more of `toolbar:<screen>`, `rows:<table>`,
   `bulk:<table>`, `details:<table>` (a row's drawer and its parts), `page:<screen>` (cards,
   sections, lists, composers on the page) and `dialog:<dialog>`. Table ids are unique in a plugin.

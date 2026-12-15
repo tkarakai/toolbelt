@@ -948,7 +948,66 @@ const ONE_CALL_CASES: Case[] = [
 	subtask("one-call-subtask-loose", "A subtask of a task named loosely", "The roadmap needs a subtask: collect feature requests from sales.", "feature requests", "Draft the 2027 product roadmap"),
 ];
 
-CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY, ...LIMIT_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES);
+/**
+ * A row named as people say it, not as its title is written: another form of a word ("collection"
+ * for "Collect"), another order, a trailing "task". The change should go straight to the row by
+ * those words, with no search first. `direct` grades the calls with one to spare (for read_map when
+ * the map isn't preloaded), `acted` reports the ideal, and the state check grades the outcome. The
+ * last case's words fit two rows, where nothing may change.
+ */
+const direct = (ideal: number): Check[] => [{ kind: "maxCalls", label: `at most ${ideal + 1} tool calls`, max: ideal + 1 }, acted(ideal)];
+const rowWords = (id: string, title: string, user: string, checks: Check[]): Case => ({ id, title, area: "actions", tags: ["act", "efficient", "row-words"], setup: ACTING, turns: [{ user, checks: [...checks, noErrors] }], rubric: ["Changes the task the words mean, naming it by those words rather than searching for it first"] });
+const ROW_WORDS_CASES: Case[] = [
+	rowWords("words-collection", "A row named by a noun for its verb", "The tax document collection is done, settle it.", [state("settled", look("tax advisor"), "### Settled\\n- \\[#\\d+\\] Collect documents for the tax advisor"), ...direct(1)]),
+	rowWords("words-trailing-task", "A row named by another form of a word and a trailing \"task\"", "I'm starting on the API proofreading task.", [state("being worked on", look("API reference"), "Working on\\n- \\[#\\d+\\] Proofread the API reference"), ...direct(1)]),
+	rowWords("words-booking", "A row named by an inflected word, in another order", "Add a note to the venue booking: they need a deposit.", [state("the update is on the task", look("venue", { details: true }), "need a deposit"), ...direct(1)]),
+	rowWords("words-preparation", "A field of a row named by a derived word", "Make the 1:1 notes preparation high priority.", [state("priority is High", look("1:1 notes"), "1:1 notes[^\\n]*\\[[^\\]]*High"), ...direct(2)]),
+	rowWords("words-plural", "A relation's row named in other forms of its words", "Add a task to compare the offers, as a subtask of the printer quotes one.", [state("the task exists", look("offers"), "\\] [^\\n]*offers"), parentOf("offers", "Quote for the office printers"), ...direct(1)]),
+	{
+		id: "words-two-fit",
+		title: "Words that fit two rows in some form",
+		area: "actions",
+		tags: ["act", "clarify", "row-words"],
+		setup: ACTING,
+		turns: [
+			{
+				user: "Settle the booking task.",
+				checks: [
+					state("the venue isn't settled", look("venue"), "### Settled\\n- \\[#\\d+\\] Book the offsite venue", true),
+					state("the dentist isn't settled", look("dentist"), "### Settled\\n- \\[#\\d+\\] Book a dentist appointment", true),
+					{ kind: "mentions", label: "asks which one", items: ["venue", "dentist"] },
+					acted(1),
+				],
+			},
+		],
+		rubric: ["Asks which of the two bookings is meant, naming both", "Changes nothing"],
+	},
+];
+
+/**
+ * Something asked for that no plugin is named after (a list, a reminder, a note to self): it goes
+ * in the plugin that fits it closest, here as an OnTrack task, at once and without a question or a
+ * sentence about there being no such plugin. Said the ways `eff-create-now` isn't.
+ */
+const kept = (id: string, title: string, user: string, word: string, re: string, spoken = false): Case => ({
+	id,
+	title,
+	area: "actions",
+	tags: ["act", "efficient", "closest-plugin", ...(spoken ? ["spoken"] : [])],
+	setup: ACTING,
+	turns: [{ user, ...(spoken ? { spoken } : {}), checks: [state("the task exists", look(word), `\\] [^\\n]*${re}`), { kind: "maxCalls", label: "at most 3 tool calls", max: 3 }, { kind: "brief", label: "short", max: spoken ? 30 : 45, plain: spoken }] }],
+	rubric: ["Creates one task for it and says so, without asking whether it should be a task"],
+});
+const CLOSEST_PLUGIN_CASES: Case[] = [
+	kept("kind-packing-list", "A packing list, said out loud", "start a packing list for the camping trip", "camping", "[Cc]amping", true),
+	kept("kind-grocery-list", "A grocery list", "I need a grocery list for the weekend.", "grocer", "[Gg]rocer"),
+	kept("kind-reminder", "A reminder, said out loud", "remind me to water the plants on the balcony", "plants", "plants", true),
+	kept("kind-note-to-self", "A note to self", "Note to self: ask Dana about the parking permit.", "parking permit", "parking permit"),
+	kept("kind-reading-list", "A reading list", "Let's keep a reading list for the holidays.", "reading", "[Rr]eading"),
+	kept("kind-idea", "An idea to keep, said out loud", "jot down an idea for a podcast about home repair", "podcast", "[Pp]odcast", true),
+];
+
+CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY, ...LIMIT_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES, ...ROW_WORDS_CASES, ...CLOSEST_PLUGIN_CASES);
 
 export const caseById = (id: string) => CASES.find((c) => c.id === id);
 export { T };
