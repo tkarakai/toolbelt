@@ -14,6 +14,7 @@ import type { RemoteAccessRequest, RemoteAccessState } from "../../shared/remote
 import type { AgentsRequest, AgentsState, ApprovalDetails, AuditFilter, AuditPage } from "../../shared/agents";
 import { chimeFor } from "./chime";
 import { playAction } from "./action-sound";
+import { closeAnsweredNotifications, syncPush } from "./push";
 import type { Node } from "../../shared/protocol";
 import type { PluginInfo, ToolbeltRPC, UpdateState } from "../../shared/rpc";
 import {
@@ -170,10 +171,17 @@ function connect(): Transport {
       (handlers as Record<string, (p: unknown) => void>)[name]?.(payload),
     connected: (again) => {
       void checkBuild();
+      // Whether this page is in front decides if the Mac sends it push notifications.
+      socket!.send("viewHidden", { hidden: document.visibilityState === "hidden" });
+      void syncPush();
       // The first connection resyncs too if the plugin list hasn't arrived yet.
       if (again || !state.pluginsKnown) resync();
     },
-    suspended: (hidden) => (hidden ? suspendSurfaces() : resync()),
+    suspended: (hidden) => {
+      socket!.send("viewHidden", { hidden });
+      if (hidden) suspendSurfaces();
+      else resync();
+    },
     label: () =>
       deviceLabel(
         installContext(navigator.userAgent, navigator.maxTouchPoints),
@@ -569,6 +577,7 @@ let agents: AgentsState | null = null;
 const agentsListeners = new Set<() => void>();
 function setAgents(next: AgentsState) {
   agents = next;
+  closeAnsweredNotifications(next.approvals.map((a) => a.id));
   agentsListeners.forEach((l) => l());
 }
 /** Runs a Settings → Agent Access operation; the new state also arrives as a message. */

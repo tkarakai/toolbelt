@@ -21,7 +21,7 @@ export function registerServiceWorker() {
 /** Whether this device can show a badge on ToolBelt's home-screen icon. */
 export const badgeSupported = () => remoteClient && "setAppBadge" in navigator;
 
-/** iOS shows badges only with notification permission; no notification is ever sent. */
+/** iOS shows badges only with notification permission (which alone sends nothing). */
 export const badgePermission = (): NotificationPermission | "unsupported" =>
 	typeof Notification === "undefined" ? "unsupported" : Notification.permission;
 
@@ -504,7 +504,7 @@ export function InstallCard() {
 	if (install.standalone && !badgeClosed && badgeSupported() && permission === "default" && settings?.badgePlugins.length)
 		return (
 			<Card title="Show a badge on ToolBelt’s icon?" onClose={() => (remember(BADGE_OFFER_DISMISSED), setBadgeClosed(true))}>
-				<p className="text-sm text-muted-foreground">Your Mac’s Remote Control settings total some plugins’ badges on the icon. iOS asks to allow notifications for that; ToolBelt never sends any.</p>
+				<p className="text-sm text-muted-foreground">Your Mac’s Remote Control settings total some plugins’ badges on the icon. iOS asks to allow notifications for that; ToolBelt sends one only when an agent asks and you turned them on in Settings → Agent Access.</p>
 				<div className="flex justify-end gap-2">
 					<Button variant="outline" size="sm" onClick={() => (remember(BADGE_OFFER_DISMISSED), setBadgeClosed(true))}>Not now</Button>
 					<Button size="sm" onClick={() => void Notification.requestPermission().then((p) => (setPermission(p), remember(BADGE_OFFER_DISMISSED)))}>

@@ -29,6 +29,8 @@ import {
 import { resolveSandbox } from "./sandbox";
 import type { DevelopmentRequest } from "../shared/development";
 import { approvalChimes } from "./approval-chime";
+import { ApprovalNotifier, pushRequest } from "./approval-notify";
+import { loadVapid, sendPush } from "./web-push";
 import { PluginHost, configDir, type PersonActor } from "./host";
 import { VoiceRoutes } from "./voice-routes";
 import { ChangeJournal } from "./journal";
@@ -232,6 +234,30 @@ const soundViews = () => {
   const mac = winRPC ?? popRPC;
   return [...views].filter((v) => v === mac || remoteViews.has(v));
 };
+// Notifications as an agent asks (off by default): macOS's on the Mac, push on paired devices.
+// The VAPID key lives beside settings.json, shared by normal and plugin development mode like the devices file.
+const vapid = loadVapid(join(settingsDir(), "remote-push.json"));
+vapid.catch((error) => console.error("push key:", error));
+/** Whether a paired device has ToolBelt in front now: a connection whose page isn't hidden. */
+const deviceShowing = (id: string) => [...views].some((v) => remoteDeviceIds.get(v) === id && !hiddenViews.has(v));
+const notifier = new ApprovalNotifier({
+  settings: () => settings.agents.notify,
+  mac: (notice) => Utils.showNotification(notice),
+  chime: () => settings.agents.chime.enabled,
+  targets: () => (settings.remote.enabled ? remoteAccess.registry.pushTargets().map((t) => ({ ...t, showing: deviceShowing(t.id) })) : []),
+  push: async (target, notice, ttl) => sendPush(await vapid, target.push, notice, { ttl }),
+  gone: (id) => remoteAccess.registry.setPush(id, null),
+  changed: () => refreshNotify(true),
+});
+const notifyDevices = () => ({ remote: settings.remote.enabled, subscribed: notifier.devices(remoteAccess.registry.pushTargets()) });
+let notifyShown = "";
+/** Settings → Agent Access shows who gets push notifications: refreshed when that changes. */
+function refreshNotify(force = false) {
+  const now = JSON.stringify(notifyDevices());
+  if (!force && now === notifyShown) return;
+  notifyShown = now;
+  agents.core.refresh();
+}
 const agents = createAgentInterface({
   host,
   // read_history reads the journal and per-record history.
@@ -268,7 +294,9 @@ const agents = createAgentInterface({
     views.forEach((v) => v.send.agentsState(state));
     const chime = chimes(state);
     if (chime) soundViews().forEach((v) => v.send.chime(chime));
+    notifier.update(state);
   },
+  notifyDevices,
   // An approved change ran: every screen plays the action sound.
   acted: () => {
     const { enabled, sound } = settings.agents.actionSound;
@@ -328,6 +356,8 @@ const paneSource = (view: View) => {
 };
 /** Paired devices' names, by their connection's view. */
 const remoteDevices = new WeakMap<View, string>();
+/** Paired devices' ids, by their connection's view. */
+const remoteDeviceIds = new WeakMap<View, string>();
 /** The view that sent each recent plugin event: its navigation goes back there. */
 const eventViews = new EventRoutes<View>();
 /** Voice sessions (`ui.voice`) and the view holding each. */
@@ -469,6 +499,7 @@ function requestHandlers(view: () => View): RequestHandlers {
         history: (request) => historyService.handle(request, actorOf(view())),
         rowHistory: ({ plugin, surface, row, before, actors }) => host.rowHistory(plugin, surface, row, typeof before === "number" ? before : undefined, actorFilters(actors)),
         buildId: () => (remoteViews.has(view()) ? buildIdOf(remoteRoot) : null),
+        push: (params) => pushRequest({ vapid, registry: remoteAccess.registry, changed: () => refreshNotify(true) }, remoteDeviceIds.get(view()), params),
         setAppearance: ({ theme, mode }) => {
           settings = {
             ...settings,
@@ -614,12 +645,16 @@ const remoteAccess = new RemoteAccess({
     if (badgeChanged) views.forEach((v) => v.send.settingsChanged({}));
   },
   root: remoteRoot,
-  changed: (state) => views.forEach((v) => v.send.remoteAccessState(state)),
+  changed: (state) => {
+    views.forEach((v) => v.send.remoteAccessState(state));
+    refreshNotify();
+  },
   handlers: {
     opened: (client) => {
       const view: View = { send: remoteSender<ViewRPC["send"]>(client) };
       remoteViews.add(view);
       if (client.device) remoteDevices.set(view, client.device.name);
+      if (client.device) remoteDeviceIds.set(view, client.device.id);
       views.add(view);
       opened.set(view, client.opened);
       remoteClients.set(client.id, { view, handlers: requestHandlers(() => view) });
@@ -648,6 +683,11 @@ const remoteAccess = new RemoteAccess({
       } else if (name === "inView") {
         const entry = remoteClients.get(client.id);
         if (entry) inView.report(entry.view, payload);
+      } else if (name === "viewHidden") {
+        // A device's page in the background: it gets no trees, and push notifications reach it.
+        const entry = remoteClients.get(client.id);
+        const hidden = (payload as { hidden?: unknown } | null)?.hidden === true;
+        if (entry) void (hidden ? hiddenViews.add(entry.view) : hiddenViews.delete(entry.view));
       }
     },
   },

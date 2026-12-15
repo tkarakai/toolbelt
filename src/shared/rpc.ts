@@ -65,6 +65,12 @@ export type ToolbeltRPC = {
 			history: { params: import("./history").HistoryRequest; response: import("./history").HistoryResponse };
 			/** Older records of a row a `history` node shows on that surface ("Show more"), newest first, only `actors`' when given; every person's screen. */
 			rowHistory: { params: Surface & { row: string; before?: number; actors?: import("./history").HistoryActorFilter[] }; response: import("./history").RowHistoryPage };
+			/**
+			 * This paired device's push notifications (docs/remote-access.md, "Push notifications"):
+			 * `key` reads the Mac's VAPID key, `subscribe` keeps where to send them, `unsubscribe` stops
+			 * them. Paired devices only; it fails elsewhere.
+			 */
+			push: { params: { operation: "key" } | { operation: "subscribe"; subscription: unknown } | { operation: "unsubscribe" }; response: { key: string; subscribed: boolean } };
 			/** The UI build the server is serving (remote connections), null inside the app. */
 			buildId: { params: {}; response: string | null };
 			setAppearance: { params: { theme?: string; mode?: string }; response: true };

@@ -48,6 +48,8 @@ import {
 } from "../src/bun/development";
 import { previewSandbox, previewSandboxNotice } from "../src/bun/sandbox";
 import { approvalChimes } from "../src/bun/approval-chime";
+import { ApprovalNotifier, pushRequest } from "../src/bun/approval-notify";
+import { loadVapid, sendPush } from "../src/bun/web-push";
 
 // Settings live in memory here (the preview doesn't touch the app's settings file).
 // The preview's pretend remote access listens away from the app's port.
@@ -152,6 +154,21 @@ const historyService = new HistoryService({
 });
 // The agent interface, as the app has it; its socket lives in the preview's config folder.
 const chimes = approvalChimes();
+// Notifications as the app sends them: the Mac's are logged; paired connections
+// (PREVIEW_REQUIRE_PAIRING) that turned push on get real pushes, from the preview's own key.
+const vapid = loadVapid(join(process.env.TOOLBELT_CONFIG_DIR!, "remote-push.json"));
+/** Paired connections whose page is in the background. */
+const hiddenClients = new Set<number>();
+const notifier = new ApprovalNotifier({
+  settings: () => settings.agents.notify,
+  mac: (notice) => console.log(`[notification] ${notice.title}: ${notice.body}${notice.silent ? " (silent)" : ""}`),
+  chime: () => settings.agents.chime.enabled,
+  targets: () =>
+    remoteAccess.registry.pushTargets().map((t) => ({ ...t, showing: [...clients()].some((c) => c.device?.id === t.id && !hiddenClients.has(c.id)) })),
+  push: async (target, notice, ttl) => sendPush(await vapid, target.push, notice, { ttl }),
+  gone: (id) => remoteAccess.registry.setPush(id, null),
+  changed: () => agents.core.refresh(),
+});
 const agents = createAgentInterface({
   host,
   // read_history reads the journal and per-record history.
@@ -183,7 +200,9 @@ const agents = createAgentInterface({
     // Each preview tab stands for a screen of its own.
     const chime = chimes(state);
     if (chime) broadcast("chime", chime);
+    notifier.update(state);
   },
+  notifyDevices: () => ({ remote: true, subscribed: notifier.devices(remoteAccess.registry.pushTargets()) }),
   acted: () => {
     const { enabled, sound } = settings.agents.actionSound;
     if (enabled) broadcast("acted", { sound });
@@ -571,6 +590,7 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
   history: (p, client) => historyService.handle(p, previewActor(client)),
   rowHistory: (p) => host.rowHistory(p.plugin, p.surface, p.row, typeof p.before === "number" ? p.before : undefined, actorFilters(p.actors)),
   buildId: () => buildIdOf("dist"),
+  push: (p, client) => pushRequest({ vapid, registry: remoteAccess.registry, changed: () => agents.core.refresh() }, client.device?.id, p),
   updateState: () => update,
   checkForUpdates: () => {
     setUpdate({ checking: true });
@@ -618,8 +638,10 @@ const server = startRemoteServer({
     if (name === "selectionChanged") broadcast("selectionChanged", payload);
     else if (name === "voiceAudio" || name === "voicePlayed" || name === "voiceStop") voice.message(client, name, payload);
     else if (name === "inView") inView.report(client, payload);
+    else if (name === "viewHidden") void ((payload as { hidden?: unknown } | null)?.hidden === true ? hiddenClients.add(client.id) : hiddenClients.delete(client.id));
   },
   closed: (client) => {
+    hiddenClients.delete(client.id);
     voice.viewClosed(client);
     inView.viewClosed(client);
     for (const k of client.opened) {

@@ -7,6 +7,8 @@
 //   502/504 while ToolBelt isn't listening (quit, or remote access off), and ToolBelt answers
 //   503 while it can't read the owner: those count as unreachable too;
 // - /rpc and /.well-known/ are never touched.
+// It also shows the push notifications the Mac sends as an agent asks for approval, once the
+// device turned them on (src/ui/lib/push.ts); tapping one opens ToolBelt.
 const SHELL = "toolbelt-shell";
 const ASSETS = "toolbelt-assets";
 
@@ -74,4 +76,34 @@ self.addEventListener("fetch", (event) => {
 	if (request.mode === "navigate") return event.respondWith(page(request));
 	if (url.pathname.startsWith("/assets/")) return event.respondWith(asset(request));
 	event.respondWith(other(request));
+});
+
+// A push from the Mac (src/bun/approval-notify.ts): { title, body, tag, url }. Every push shows a
+// notification; browsers end subscriptions that receive pushes without one.
+self.addEventListener("push", (event) => {
+	let notice = {};
+	try {
+		notice = event.data ? event.data.json() : {};
+	} catch {}
+	event.waitUntil(
+		self.registration.showNotification(typeof notice.title === "string" ? notice.title : "ToolBelt", {
+			body: typeof notice.body === "string" ? notice.body : "An agent is waiting for your answer",
+			tag: typeof notice.tag === "string" ? notice.tag : undefined,
+			icon: "./pwa/icon-192.png",
+			data: { url: typeof notice.url === "string" ? notice.url : "./" },
+		}),
+	);
+});
+
+// Tapping a notification brings ToolBelt forward, where the approval waits.
+self.addEventListener("notificationclick", (event) => {
+	event.notification.close();
+	const url = new URL(event.notification.data?.url ?? "./", self.registration.scope);
+	if (url.origin !== self.location.origin) return;
+	event.waitUntil(
+		self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+			const open = windows.find((w) => "focus" in w);
+			return open ? open.focus() : self.clients.openWindow(url.href);
+		}),
+	);
 });

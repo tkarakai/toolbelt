@@ -6,8 +6,10 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { PAIRING_MAX_FAILURES, PAIRING_TTL_MS, type PairingView } from "../shared/remote";
+import { pushSubscription, type PushSubscriptionData } from "./web-push";
 
-type Stored = { id: string; name: string; tokenHash: string; pairedAt: number; lastSeen: number };
+/** `push`: where to send the device's push notifications, once it turned them on. */
+type Stored = { id: string; name: string; tokenHash: string; pairedAt: number; lastSeen: number; push?: PushSubscriptionData };
 export type DeviceRef = { id: string; name: string };
 export type Pairing = Omit<PairingView, "paired"> & { paired: string[]; failures: number };
 
@@ -33,7 +35,30 @@ export class DeviceRegistry {
 	}
 
 	list() {
-		return this.devices.map(({ id, name, pairedAt, lastSeen }) => ({ id, name, pairedAt, lastSeen }));
+		return this.devices.map(({ id, name, pairedAt, lastSeen, push }) => ({ id, name, pairedAt, lastSeen, push: !!push }));
+	}
+
+	/** Devices that turned push notifications on, with where to send them. */
+	pushTargets(): { id: string; name: string; push: PushSubscriptionData }[] {
+		return this.devices.flatMap(({ id, name, push }) => (push ? [{ id, name, push }] : []));
+	}
+
+	/**
+	 * Keeps (or with null, forgets) where a device's push notifications go. False when the device
+	 * isn't paired; a subscription that isn't valid throws.
+	 */
+	setPush(id: string, subscription: unknown): boolean {
+		const device = this.devices.find((d) => d.id === id);
+		if (!device) return false;
+		const push = subscription === null ? undefined : pushSubscription(subscription);
+		if (subscription !== null && !push) throw new Error("That isn’t a push subscription ToolBelt can send to");
+		if (JSON.stringify(device.push) === JSON.stringify(push)) return true;
+		// One device per subscription: a browser that paired again takes it over.
+		if (push) for (const other of this.devices) if (other !== device && other.push?.endpoint === push.endpoint) delete other.push;
+		if (push) device.push = push;
+		else delete device.push;
+		this.save();
+		return true;
 	}
 
 	/** The paired device a token belongs to, or null. */
@@ -148,7 +173,11 @@ function load(file: string): Stored[] {
 				/^[0-9a-f]{64}$/.test(d.tokenHash) &&
 				typeof d.pairedAt === "number" &&
 				typeof d.lastSeen === "number",
-		);
+		).map((d) => {
+			const { push, ...rest } = d;
+			const valid = push === undefined ? null : pushSubscription(push);
+			return valid ? { ...rest, push: valid } : rest;
+		});
 	} catch {
 		return [];
 	}

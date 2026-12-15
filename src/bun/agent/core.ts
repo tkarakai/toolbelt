@@ -47,6 +47,7 @@ import {
 	type ChangeTarget,
 	type TargetSuffix,
 	type GrantDuration,
+	type NotifyDevice,
 	type ShownView,
 	type ViewApproval,
 	type ViewGrant,
@@ -157,6 +158,11 @@ export type AgentCoreOptions = {
 	 * plays the action sound on every screen (`src/bun/approval-chime.ts`).
 	 */
 	acted?(): void;
+	/**
+	 * Push notifications' reach for Settings: whether remote access is on, and the paired devices
+	 * that turned them on (`src/bun/approval-notify.ts`). None without it.
+	 */
+	notifyDevices?(): { remote: boolean; subscribed: NotifyDevice[] };
 	/** How long the agent keeps a surface open after its last read (ms). Default 60 s. */
 	holdMs?: number;
 	/** How long a read waits for a surface's first render (ms). Default 4 s. */
@@ -3304,7 +3310,13 @@ export class AgentCore {
 			shown: [...this.shown.values()].map(({ previous: _p, set: _v, ...s }) => s),
 			chime: this.o.settings().chime,
 			actionSound: this.o.settings().actionSound,
+			notify: { ...this.o.settings().notify, ...(this.o.notifyDevices?.() ?? { remote: false, subscribed: [] }) },
 		};
+	}
+
+	/** Something outside the core that Settings → Agent Access shows changed (a device's notifications). */
+	refresh() {
+		this.emit();
 	}
 
 	private emitTimer: ReturnType<typeof setTimeout> | undefined;
@@ -3328,6 +3340,12 @@ export class AgentCore {
 				const actionSound = agentSettings({ actionSound: { ...settings.actionSound, ...(typeof request.enabled === "boolean" ? { enabled: request.enabled } : {}), ...(request.sound !== undefined ? { sound: request.sound } : {}) } }).actionSound;
 				if (request.sound !== undefined && actionSound.sound !== request.sound) throw new Error("Unknown sound");
 				this.o.save({ ...settings, actionSound });
+				this.emit();
+				return this.state();
+			}
+			case "setNotify": {
+				const notify = agentSettings({ notify: { ...settings.notify, ...(typeof request.mac === "boolean" ? { mac: request.mac } : {}), ...(typeof request.devices === "boolean" ? { devices: request.devices } : {}) } }).notify;
+				this.o.save({ ...settings, notify });
 				this.emit();
 				return this.state();
 			}
