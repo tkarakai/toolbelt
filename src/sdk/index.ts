@@ -143,6 +143,7 @@ export type {
   ChoiceSource,
   FieldType,
   TableDeclaration,
+  ListDeclaration,
   FilterDeclaration,
   SurfaceDeclaration,
   DialogDeclaration,
@@ -388,8 +389,12 @@ export type EventInfo = { id: string; instance: string; origin: Origin; agent?: 
 /**
  * What `onEvent` returns: nothing (handled), `false` (not handled) or `{ data }`: JSON of at most
  * `LIMITS.resultBytes` for whoever sent the event, such as created ids or a started job's id.
+ * `{ unchanged: true }` (capability `event.unchanged`): the request was understood and nothing
+ * changed, because it was so already (the relation is there, the task is in that state). ToolBelt
+ * journals no change for it and tells an agent "already so" instead of "done". Not for a request
+ * the plugin can't perform: that is `false`, or an `InvalidInput` saying what to do instead.
  */
-export type EventResult = void | false | { data?: unknown };
+export type EventResult = void | false | { data?: unknown; unchanged?: boolean };
 
 /** What `onRevert` is about: the revert's id (toasts and records sent while it runs carry it) and who asked (the person). */
 export type RevertInfo = { id: string; origin: "person" };
@@ -880,7 +885,7 @@ export function definePlugin(
     return null;
   };
 
-  const result = (id: string, outcome: { handled: boolean; error?: string; data?: unknown; records?: RecordChange[]; conflict?: { value?: unknown } }) =>
+  const result = (id: string, outcome: { handled: boolean; error?: string; data?: unknown; records?: RecordChange[]; conflict?: { value?: unknown }; unchanged?: boolean }) =>
     send({ type: "result", id, ...outcome });
   /**
    * The records collected while an event ran, checked as the host checks them (those that don't
@@ -957,6 +962,8 @@ export function definePlugin(
       const outcome = await handling.run(id, () => def.onEvent!(msg.surface, msg.name, payload, ctx, info));
       if (outcome === false) return result(id, { handled: false, ...takeRecords(false, msg.name) });
       const data = outcome && typeof outcome === "object" ? outcome.data : undefined;
+      // Understood, and so already: no change, so no records either.
+      if (outcome && typeof outcome === "object" && outcome.unchanged === true) return result(id, { handled: true, ...(capabilities.has("event.unchanged") ? { unchanged: true } : {}), ...(data !== undefined && !resultDataProblem(data) ? { data } : {}), ...takeRecords(false, msg.name) });
       const problem = resultDataProblem(data);
       if (problem) return result(id, { handled: true, error: `onEvent's result: ${problem}`, ...takeRecords(true, msg.name) });
       result(id, { handled: true, ...(data !== undefined ? { data } : {}), ...takeRecords(true, msg.name) });

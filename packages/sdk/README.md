@@ -62,7 +62,16 @@ person's own words) and returns builders that draw the screens from it (`ui.tool
 `definePlugin({ declared: ui, … })` in place of `actions` and `forms`. ToolBelt computes the
 plugin's map for agents from the declaration alone and rejects a render that doesn't match it;
 `fakeHost().rejected` lists such renders with the reason, and `renderProblem`/`declarationProblem`
-are exported for tests. See docs/plugins.md, "Declaring the interaction map". `Context.capabilities` contains negotiated
+are exported for tests. See docs/plugins.md, "Declaring the interaction map".
+
+A row's collection of things with actions of their own (a task's relations, its updates) is
+declared as a list (capability `agent.lists`): `lists` on its table, `adds: <list>` on the tags
+field or the action that adds to it, and the items' actions on `items:<list>`; the `list` or
+`timeline` node that holds the items names the list in `of`, and each item gets
+`ui.itemActions(list)`. Agents read it as a list and never set it. `onEvent` returns
+`{ unchanged: true }` (capability `event.unchanged`) when things were already as the event
+wanted: ToolBelt tells the agent nothing changed and records nothing. See docs/plugins.md,
+"Lists on a row". `Context.capabilities` contains negotiated
 host support. Declare used features required or implement an actual fallback when optional
 capabilities are absent. Keep stdout protocol-only; use stderr for diagnostics.
 

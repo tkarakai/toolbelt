@@ -5,7 +5,7 @@
 // (`declarePlugin`, `fakeHost`) and the host, which computes the map from the same declaration
 // (src/bun/agent/map.ts).
 import { treeParts, type Holder } from "./actions";
-import type { ActionDeclaration, Choice, ChoiceSource, Declarations, FactDeclaration, Facts, FactValue, Field, FormFieldDeclaration, Node, Rule, Vocabularies, VocabularyEntry, When } from "./protocol";
+import type { ActionDeclaration, Choice, ChoiceSource, Declarations, FactDeclaration, Facts, FactValue, Field, FormFieldDeclaration, ListDeclaration, Node, Rule, Vocabularies, VocabularyEntry, When } from "./protocol";
 
 const quote = (s: string) => JSON.stringify(s.length > 64 ? `${s.slice(0, 63)}…` : s);
 const has = (o: object | undefined, id: string) => !!o && Object.hasOwn(o, id);
@@ -74,7 +74,7 @@ const factsText = (facts: Facts | undefined) =>
 		: "none";
 
 /** The places an action may be `on`, by kind. */
-export const PLACES = ["toolbar", "rows", "bulk", "details", "page", "dialog"] as const;
+export const PLACES = ["toolbar", "rows", "bulk", "details", "page", "dialog", "items"] as const;
 export type PlaceKind = (typeof PLACES)[number];
 export const placeOf = (place: string): { kind: PlaceKind; id: string } | null => {
 	const at = place.indexOf(":");
@@ -97,12 +97,21 @@ export function tablesOf(d: Declared): Map<string, string> {
 	return out;
 }
 
+/** List id → the table that declares it, that table's surface, and the list. */
+export function listsOf(d: Declared): Map<string, { table: string; surface: string; list: ListDeclaration }> {
+	const out = new Map<string, { table: string; surface: string; list: ListDeclaration }>();
+	for (const [surface, s] of Object.entries(d.surfaces)) for (const [table, t] of Object.entries(s.tables ?? {})) for (const [id, list] of Object.entries(t.lists ?? {})) out.set(id, { table, surface, list });
+	return out;
+}
+
 /** The facts the holder of a place declares; null for a place that names nothing declared. */
 function placeFacts(d: Declared, place: string, tables: Map<string, string>): Record<string, FactDeclaration> | null {
 	const at = placeOf(place);
 	if (!at) return null;
 	if (at.kind === "toolbar" || at.kind === "page") return has(d.surfaces, `screen:${at.id}`) ? (d.surfaces[`screen:${at.id}`].facts ?? {}) : null;
 	if (at.kind === "dialog") return has(d.dialogs, at.id) ? (d.dialogs![at.id].facts ?? {}) : null;
+	// An item carries no facts: every item of a list offers its actions.
+	if (at.kind === "items") return listsOf(d).has(at.id) ? {} : null;
 	const surface = tables.get(at.id);
 	if (surface === undefined) return null;
 	return at.kind === "bulk" ? (d.surfaces[surface].facts ?? {}) : (d.surfaces[surface].tables![at.id].facts ?? {});
@@ -143,6 +152,13 @@ export function declarationProblem(d: Declarations, screens: string[]): string |
 			tables.set(table, surface);
 		}
 	}
+	const lists = new Map<string, string>();
+	for (const s of Object.values(d.surfaces))
+		for (const [table, t] of Object.entries(s.tables ?? {}))
+			for (const list of Object.keys(t.lists ?? {})) {
+				if (lists.has(list)) return `list ${quote(list)} is declared by tables ${quote(lists.get(list)!)} and ${quote(table)}: list ids are unique in a plugin`;
+				lists.set(list, table);
+			}
 	// A list of rules has rules, and none of them is empty.
 	for (const [id, a] of Object.entries(d.actions)) {
 		const problem = listProblem(a.when);
@@ -196,12 +212,17 @@ export function declarationProblem(d: Declarations, screens: string[]): string |
 		const what = `action ${quote(id)}`;
 		for (const place of a.on ?? []) {
 			const facts = placeFacts(d, place, tables);
-			if (!facts) return `${what} is on ${quote(place)}, which names no declared ${placeOf(place) ? (placeOf(place)!.kind === "dialog" ? "dialog" : placeOf(place)!.kind === "toolbar" || placeOf(place)!.kind === "page" ? "screen" : "table") : "place (toolbar:<screen>, rows:<table>, bulk:<table>, details:<table>, page:<screen> or dialog:<dialog>)"}`;
+			if (!facts) return `${what} is on ${quote(place)}, which names no declared ${placeOf(place) ? (placeOf(place)!.kind === "dialog" ? "dialog" : placeOf(place)!.kind === "items" ? "list" : placeOf(place)!.kind === "toolbar" || placeOf(place)!.kind === "page" ? "screen" : "table") : "place (toolbar:<screen>, rows:<table>, bulk:<table>, details:<table>, page:<screen>, dialog:<dialog> or items:<list>)"}`;
 			const problem = whenProblem(a.when, facts);
 			if (problem) return `${what}'s rule ${problem} (${place})`;
 		}
 		if (a.when && !a.on?.length && !alternates.has(id) && !submits.has(id)) return `${what} has a rule (when) but no place (on)`;
 		if (a.opens !== undefined && !has(d.dialogs, a.opens)) return `${what} opens dialog ${quote(a.opens)}, which isn't declared in dialogs`;
+		if (a.adds !== undefined) {
+			if (!lists.has(a.adds)) return `${what} adds to list ${quote(a.adds)}, which no table declares`;
+			const there = [`details:${lists.get(a.adds)}`, `rows:${lists.get(a.adds)}`];
+			if (!(a.on ?? []).some((place) => there.includes(place))) return `${what} adds to list ${quote(a.adds)} and must be on a row of its table (details:${lists.get(a.adds)})`;
+		}
 		for (const alt of a.alternates ?? []) {
 			if (!has(d.actions, alt)) return `${what} has the alternate ${quote(alt)}, which isn't declared in actions`;
 			if (d.actions[alt].alternates?.length) return `${what}'s alternate ${quote(alt)} has alternates of its own: one level only`;
@@ -222,6 +243,12 @@ export function declarationProblem(d: Declarations, screens: string[]): string |
 			if (f.label === undefined || f.type === undefined) return `${what} needs a label and a type (or agent: false)`;
 			if ((f.type === "select" || f.type === "combobox") && f.options === undefined) return `${what} is a ${f.type} and needs options`;
 			if (f.type === "tags" && f.keys === undefined) return `${what} is a tags field and needs keys: { vocabulary }`;
+			if (f.adds !== undefined) {
+				if (f.type !== "tags") return `${what} adds to a list and must be a tags field`;
+				if (!lists.has(f.adds)) return `${what} adds to list ${quote(f.adds)}, which no table declares`;
+				const elsewhere = holders.find((h) => h.where.startsWith("table ") && h.where !== `table ${quote(lists.get(f.adds!)!)}`);
+				if (elsewhere) return `${what} adds to list ${quote(f.adds)} of table ${quote(lists.get(f.adds)!)}, but its form is in ${elsewhere.where}`;
+			}
 			const refs: (ChoiceSource | undefined)[] = [f.options, f.keys, f.values];
 			for (const ref of refs) {
 				if (!ref || Array.isArray(ref)) continue;
@@ -275,9 +302,11 @@ function choicesProblem(shown: { value: string; label: string }[], declared: Cho
 
 const fillable = (f: Field) => !((f.type === "text" && (f.secret !== undefined || f.sensitive)) || (f.type === "environment" && f.secretPrefix !== undefined));
 
-/** Why a rendered field isn't what its declaration says; null when it is. */
-function fieldProblem(f: Field, decl: FormFieldDeclaration, vocabularies: Vocabularies): string | null {
+/** Why a rendered field isn't what its declaration says; null when it is. `saved`: its form saves as it changes (`write`). */
+function fieldProblem(f: Field, decl: FormFieldDeclaration, vocabularies: Vocabularies, saved: boolean): string | null {
 	if (f.type !== decl.type) return `is a ${f.type} field, declared ${decl.type}`;
+	// A field that adds to a list holds nothing on a saved row: it is its Add button, and only that field is one.
+	if (f.type === "tags" && saved && !!f.addOnly !== (decl.adds !== undefined)) return f.addOnly ? "is only an Add button (addOnly), so its declaration must say which list it adds to (adds)" : `is declared to add to list ${quote(decl.adds!)} and must be drawn as its Add button (addOnly)`;
 	// A field drawn without a label (set in under another, a lone button) keeps its declared one for the map.
 	if (decl.label !== undefined && f.label !== "" && !fitsTemplate(decl.label, f.label)) return `is labelled ${quote(f.label)}, declared ${quote(decl.label)}`;
 	if (f.type === "select" || f.type === "combobox") {
@@ -372,6 +401,8 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 						? `bulk:${o.table}`
 						: o.kind === "detail"
 							? `details:${o.table}`
+							: o.of !== undefined && o.item && (o.kind === "item" || o.kind === "entry")
+							? `items:${o.of}`
 							: o.holder.kind === "dialog"
 								? `dialog:${o.holder.dialog}`
 								: o.holder.kind === "row"
@@ -388,6 +419,19 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 		// Where its holder's facts decide it (a dialog's buttons, a row's drawer, the page's parts), they pass its rule.
 		const ruled = o.holder.kind === "dialog" ? "the dialog's" : place.startsWith("details:") ? "its row's" : place.startsWith("page:") ? "the page's" : null;
 		if (ruled && !passes(a.when, o.holder.facts)) return `action ${quote(o.name)} (${o.place}) is offered though ${ruled} facts (${factsText(o.holder.facts)}) don't pass its rule: ${whenText(a.when!)}`;
+	}
+
+	// A row's lists: each drawn in the drawer of a row of the table that declares it, every item offering exactly the list's actions.
+	const lists = listsOf(d);
+	for (const l of parts.lists) {
+		const decl = lists.get(l.of);
+		if (!decl) return `${l.node} holds items of list ${quote(l.of)}, which no table declares`;
+		if (l.holder.kind !== "row" || l.holder.table !== decl.table) return `${l.node} holds items of list ${quote(l.of)}, which belongs in the drawer of a row of table ${quote(decl.table)}`;
+		const wanted = declaredOn(`items:${l.of}`).map(([id]) => id);
+		for (const item of l.items) {
+			const shown = [...new Set(item.actions.filter(usable))];
+			if (!sameSet(shown, wanted)) return `item ${quote(item.id)} of list ${quote(l.of)} (${l.node}) ${difference(shown, wanted).replace(/"([^"]*)"/g, 'action "$1"')}`;
+		}
 	}
 
 	// Pages: facts, toolbar, filters and controls.
@@ -482,7 +526,7 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 			if (decl?.agent === false || !fillable(field)) continue;
 			if (!decl) return `${f.place} shows field ${quote(id)}, which isn't declared`;
 			if (!passes(decl.when, h.facts)) return `${f.place} shows field ${quote(id)} though its holder's facts (${factsText(h.facts)}) don't pass its rule: ${whenText(decl.when!)}`;
-			const problem = fieldProblem(field, decl, vocabularies);
+			const problem = fieldProblem(field, decl, vocabularies, form!.effect === "write");
 			if (problem) return `field ${quote(id)} of ${f.place} ${problem}`;
 			shown.push(id);
 		}

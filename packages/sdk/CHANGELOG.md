@@ -1,6 +1,9 @@
 # SDK changelog
 
 ## Unreleased
+- `HOST_VERSION` is 0.37.0, the ToolBelt release that ships `agent.lists` and `event.unchanged`: plugin release tooling probes packages as it by default.
+- Declared mode: lists on a row (capability `agent.lists`). A table declares `lists` (`{ label, item, describe? }` each; ids unique in a plugin) for a row's collection of things with actions of their own. `adds: <list>` on a tags field says the field adds what it is sent and holds nothing: in a form that saves as it changes `ui.form` draws it as its Add button (`addOnly`, no longer written by hand), in a dialog it queues items for the submit. An action may declare `adds` too. The new place `items:<list>` holds the actions each item offers; their events carry `rowId` and `item`. The `list` node gains `of` and `group`, the `timeline` node `of`, naming the list whose items they hold; `ui.itemActions(list, values?)` gives an item's actions. `declarePlugin` and the host refuse a list, `adds` or place that doesn't hold together, and a render whose items don't offer exactly their list's actions. Agents read a list as a list, add through its field or action, and run an item's action with `row` and `item`. New type `ListDeclaration`. Older hosts refuse the declaration: require the capability.
+- `onEvent` may return `{ unchanged: true }` (capability `event.unchanged`): handled, and nothing changed because things were already as the event wanted. The result carries `unchanged` and no records; ToolBelt tells an agent so and journals nothing. `fakeHost().event()` returns it. On hosts without the capability it is sent as plain handled.
 
 ## 0.26.0 — 2026-12-15
 - `HOST_VERSION` is 0.36.0, the ToolBelt release that takes a list of rules as a declared `when`: plugin release tooling probes packages as it by default, so a plugin that uses a list requires host `>=0.36.0`.

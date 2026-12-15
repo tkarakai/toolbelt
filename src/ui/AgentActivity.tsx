@@ -28,7 +28,7 @@ const APPROVALS: Record<NonNullable<AuditEntry["approval"]>, string> = {
 	cancelled: "withdrawn by the agent",
 	changed: "the screen changed first",
 };
-const RESULTS: Record<NonNullable<AuditEntry["result"]>, string> = { ok: "done", "not-handled": "not handled", error: "failed", "no-answer": "no answer from the plugin" };
+const RESULTS: Record<NonNullable<AuditEntry["result"]>, string> = { ok: "done", unchanged: "already so", "not-handled": "not handled", error: "failed", "no-answer": "no answer from the plugin" };
 /** An action or fill's entry in a line: what, how many rows, its effect, how it was allowed and what the plugin did. */
 const change = (e: AuditEntry) =>
 	e.action || e.form

@@ -15,7 +15,7 @@ import type { NavigationSelection } from "../../shared/navigation";
 import type { EventSettled, EventTag, PreviewAnswer } from "../host";
 import { checkEvent, isRefused } from "../../shared/actions";
 import { LIMITS } from "../../shared/package";
-import type { FieldExpect } from "../../shared/expect";
+import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { declaredMap, mapRules } from "./map";
 import { screenMap } from "./generated-map";
 import { isDeclared } from "../../shared/declared";
@@ -2165,7 +2165,8 @@ export class AgentCore {
 		if (rows !== undefined && params.row !== undefined) throw new ActRefusal("Pass row for one row or rows for several, not both.", "malformed call");
 		const values = params.values;
 		if (values !== undefined && (!values || typeof values !== "object" || Array.isArray(values) || !Object.keys(values).length)) throw new ActRefusal('values must be an object: {"<field id or label>": value, …}.', "malformed call");
-		const input = { action, row: text("row"), rows: rows as string[] | undefined, table: text("table"), dialog: text("dialog"), target: text("target"), text: text("text") };
+		const input = { action, row: text("row"), rows: rows as string[] | undefined, item: text("item"), table: text("table"), dialog: text("dialog"), target: text("target"), text: text("text") };
+		if (input.item !== undefined && input.rows) throw new ActRefusal("item names one item of one row's list: pass row, not rows.", "malformed call");
 		let a = await this.actingInstance(session, p, screen, params.view as ViewInput | undefined);
 		// Rows can be named by id or by title.
 		const rowNotes: string[] = [];
@@ -2331,11 +2332,18 @@ export class AgentCore {
 		const after = await this.afterRender(p, a, sent.rendered() > 0);
 		sent.off();
 		const label = picked.offering.action.label;
-		const on = picked.rows.length === 1 ? ` on "${picked.rows[0].title || picked.rows[0].id}" {id: ${picked.rows[0].id}}` : picked.rows.length > 1 ? ` on ${picked.rows.length} rows` : dialog ? ` in dialog "${dialog.title}"` : "";
+		const on = picked.item
+			? ` on the item "${oneLine(picked.item.text).slice(0, 120)}" of ${picked.item.list}, row {id: ${input.row}}`
+			: picked.rows.length === 1 ? ` on "${picked.rows[0].title || picked.rows[0].id}" {id: ${picked.rows[0].id}}` : picked.rows.length > 1 ? ` on ${picked.rows.length} rows` : dialog ? ` in dialog "${dialog.title}"` : "";
 		const where = `${p.name} › ${screen.title}`;
 		const s = sent.settled;
+		// Understood, and so already: not done, not a failure.
+		const unchanged = s.outcome === "ok" && s.unchanged === true && effect !== "view";
+		if (unchanged) audit.result = "unchanged";
 		const head =
-			s.outcome === "ok"
+			unchanged
+				? `Already so: "${label}"${on} had nothing to change in ${where}. Nothing changed.`
+				: s.outcome === "ok"
 				? `Done: ran "${label}"${on} in ${where}.`
 				: s.outcome === "not-handled"
 					? `Not done: ${p.name} didn't handle "${label}"${on}${s.error ? ` (${s.error})` : ""}.`
@@ -2347,15 +2355,17 @@ export class AgentCore {
 		const shown = previewing?.shown;
 		// An action that opened a dialog, with the values for it: fill the dialog and run its one button.
 		if (values !== undefined && s.outcome === "ok") return this.fillAndRun(session, p, screen, params, values as Record<string, unknown>, hooks, audit, { id: name, label, names });
-		const lines = [head, this.approvalText(approval, p, session, effect), ...(shown ? previewText(p.name, shown) : []), ...names, ...this.sideEffects(p, [sent.record], [s.data]), ...this.changeLines(before, after, picked.rows.map((r) => r.id)), ...this.dialogLines(before, after.tree, declared, picked.offering.action.label)];
+		const focus = picked.item && input.row !== undefined ? [input.row] : picked.rows.map((r) => r.id);
+		const lines = [head, this.approvalText(approval, p, session, effect), ...(shown && !unchanged ? previewText(p.name, shown) : []), ...names, ...this.sideEffects(p, [sent.record], [s.data]), ...(unchanged ? [] : this.changeLines(before, after, focus)), ...this.dialogLines(before, after.tree, declared, picked.offering.action.label)];
 		const diff = after.tree ? changes(before, after.tree, this.now()) : { lines: [], more: 0 };
 		const at = Date.now();
 		return {
 			text: lines.join("\n"),
 			...(s.outcome !== "ok" ? { isError: true, kind: "error" as const } : {}),
 			data: {
-				outcome: s.outcome === "ok" ? "done" : s.outcome,
+				outcome: unchanged ? "unchanged" : s.outcome === "ok" ? "done" : s.outcome,
 				...(s.error ? { error: s.error } : {}),
+				...(picked.item ? { item: picked.item } : {}),
 				plugin: p.id,
 				screen: screen.id,
 				action: { id: name, label, effect },
@@ -2464,7 +2474,7 @@ export class AgentCore {
 		const raw = params.steps;
 		if (!Array.isArray(raw) || !raw.length) throw new ActRefusal("steps must be a list of changes: each an action (with row, values or text) or, without action, values for a row.", "malformed call");
 		if (raw.length > BATCH_STEPS) throw new ActRefusal(`A batch takes at most ${BATCH_STEPS} steps. Nothing was done: split it into batches of ${BATCH_STEPS} or fewer.`, "too many steps");
-		const RUN = ["screen", "action", "row", "rows", "values", "text", "table", "dialog", "target", "view"];
+		const RUN = ["screen", "action", "row", "rows", "item", "values", "text", "table", "dialog", "target", "view"];
 		const FILL = ["screen", "form", "row", "values", "old_values", "view"];
 		const steps = raw.map((step, i) => {
 			if (!step || typeof step !== "object" || Array.isArray(step)) throw new ActRefusal(`Step ${i + 1} must be an object: an action (with row, values or text) or, without action, values for a row.`, "malformed call");
@@ -2596,7 +2606,10 @@ export class AgentCore {
 			}
 			audit.result = "ok";
 			const approval = !planned.length ? "No approval needed: every step changes only your acting copy." : asking ? `The person allowed ${planned.length === 1 ? "the change" : planned.length === 2 ? "both changes" : `all ${planned.length} changes`} in ToolBelt, at once.` : this.approvalText("grant", p, session, "write");
-			return { text: [`Done: all ${steps.length} steps ran in ${p.name}. ${approval}`, ...this.batchDone(results)].join("\n"), data: this.batchData(results) };
+			// A step that was so already ran, and changed nothing: said, and never as done.
+			const so = results.filter((r) => (r?.result.data as { outcome?: string } | undefined)?.outcome === "unchanged").length;
+			const head = so === steps.length ? `Already so: none of the ${steps.length} steps had anything to change in ${p.name}. Nothing changed.` : `Done: all ${steps.length} steps ran in ${p.name}${so ? ` (${so} had nothing to change: already so)` : ""}.`;
+			return { text: [`${head} ${approval}`, ...this.batchDone(results)].join("\n"), data: { ...this.batchData(results), ...(so === steps.length ? { outcome: "unchanged" } : {}) } };
 		} finally {
 			release();
 		}
@@ -2655,12 +2668,29 @@ export class AgentCore {
 		audit.effect = effect;
 		let approval: "none" | "grant" | "once" = "none";
 		let before = a.tree;
+		const read0 = [...rowNotes, ...picked.notes];
+		const forRow = picked.row ? ` for "${picked.row.title || picked.row.id}" {id: ${picked.row.id}}` : "";
+		// Already so: a saved field that holds the value now isn't asked for or sent. (A field that adds to a
+		// list holds nothing: the plugin says what is there. A batch's step is sent as it is: an earlier
+		// step may have changed the field by the time it runs.)
+		const same = effect === "write" && !this.inBatch() ? picked.entries.filter((e) => e.adds === undefined && sameFieldValue(e.field, e.value, e.field.value)) : [];
+		const sameText = same.map((e) => `${e.label} [${e.field.id}] is ${JSON.stringify(e.shown)}`);
+		const sending = { ...picked, entries: picked.entries.filter((e) => !same.includes(e)) };
+		if (same.length && !sending.entries.length) {
+			audit.approval = "none";
+			audit.result = "unchanged";
+			const at = Date.now();
+			return {
+				text: [`Already so${forRow}: ${sameText.join("; ")}. Nothing changed.`, ...a.notes, ...(read0.length ? [`Names read as: ${read0.join("; ")}.`] : [])].join("\n"),
+				data: { outcome: "unchanged", plugin: p.id, screen: screen.id, form: { id: picked.form, title: picked.title, effect }, row: picked.row ?? null, fields: same.map((e) => ({ id: e.field.id, label: e.label, value: e.shown, outcome: "unchanged" })), approval: "none", events: [], at, atIso: new Date(at).toISOString() },
+			};
+		}
 		if (effect === "write") {
 			if (this.writeGrant(session, p.id) && !this.inBatch()) approval = "grant";
 			else {
 				const kept = keepDetails(a.tree, picked.row ? [picked.row] : [], this.now());
 				// ToolBelt marks each field it sets in View details: from what it shows now to the new value.
-				const { placed } = placeMarks(fillMarks(picked, this.now()), kept);
+				const { placed } = placeMarks(fillMarks(sending, this.now()), kept);
 				kept.marks = placed;
 				const step: ChangeStep = {
 					kind: "fill",
@@ -2669,11 +2699,11 @@ export class AgentCore {
 					effect,
 					targets: kept.targets.map((t) => ({ ...t, ...(placed.get(t.id)?.length ? { marks: placed.get(t.id)!.length } : {}) })),
 					rowCount: picked.row ? 1 : 0,
-					fields: { title: picked.title, values: picked.entries.map((e) => ({ label: e.label, value: e.shown })) },
+					fields: { title: picked.title, values: sending.entries.map((e) => ({ label: e.label, value: e.shown })) },
 				};
 				approval = await this.approveChange(session, p, screen, step, true, "fill_form", params.open_window === true, hooks, audit, kept, undefined, {
 					rows: picked.row ? [picked.row.id] : [],
-					sets: picked.entries.map((e) => ({ field: e.field.id, label: e.label, checked: !!e.expect && !e.expect.keys })),
+					sets: sending.entries.map((e) => ({ field: e.field.id, label: e.label, checked: !!e.expect && !e.expect.keys })),
 				});
 				let now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
 				// A row an earlier step of this batch changed: it may read differently, or have left the view.
@@ -2694,54 +2724,79 @@ export class AgentCore {
 			}
 		}
 		audit.approval = approval;
-		const done: { label: string; id: string; shown: string; field: Field; settled: EventSettled }[] = [];
+		const done: { label: string; id: string; shown: string; field: Field; settled: Pick<EventSettled, "outcome" | "error" | "data" | "conflict" | "unchanged">; adds?: string }[] = [];
 		const records: SentEvent[] = [];
 		let failure: string | null = null;
 		const sents: { off: () => void; rendered: () => number }[] = [];
-		for (const e of picked.entries) {
+		for (const e of sending.entries) {
 			let sent: Awaited<ReturnType<AgentCore["sendAgentEvent"]>>;
 			try {
 				sent = await this.sendAgentEvent(session, p, a, "field", e.payload, effect, approval, e.expect);
 			} catch (error) {
+				// One item of several to add: it failed alone, and the others still go.
+				if (e.adds !== undefined && error instanceof AgentRefusal) {
+					done.push({ label: e.label, id: e.field.id, shown: e.shown, field: e.field, settled: { outcome: "not-handled", error: error.message }, adds: e.adds });
+					continue;
+				}
 				if (!done.length) throw error;
 				failure = `${e.label} wasn't sent: ${error instanceof Error ? error.message : String(error)}`;
 				break;
 			}
 			sents.push(sent);
 			records.push(sent.record);
-			done.push({ label: e.label, id: e.field.id, shown: e.shown, field: e.field, settled: sent.settled });
+			done.push({ label: e.label, id: e.field.id, shown: e.shown, field: e.field, settled: sent.settled, ...(e.adds !== undefined ? { adds: e.adds } : {}) });
 			(audit.events ??= []).push(sent.id);
-			if (sent.settled.outcome !== "ok") break;
+			// Fields are set in order and stop at the first that fails; items added to a list don't depend on each other.
+			if (sent.settled.outcome !== "ok" && e.adds === undefined) break;
 		}
 		const worst = done.find((d) => d.settled.outcome !== "ok")?.settled;
-		audit.result = worst?.outcome ?? (failure ? "error" : "ok");
+		const changed = done.filter((d) => d.settled.outcome === "ok" && !d.settled.unchanged);
+		const already = done.filter((d) => d.settled.outcome === "ok" && d.settled.unchanged);
+		audit.result = worst?.outcome ?? (failure ? "error" : changed.length ? "ok" : "unchanged");
 		if (worst?.error) audit.error = worst.error;
 		const after = await this.afterRender(p, a, sents.some((x) => x.rendered() > 0));
 		sents.forEach((x) => x.off());
 		const where = `${p.name} › ${screen.title}`;
-		const set = done.filter((d) => d.settled.outcome === "ok").map((d) => `${d.label} [${d.id}] = ${JSON.stringify(d.shown)}`);
-		const left = picked.entries.length - done.length;
-		const head = !worst && !failure
-			? `Done: set ${set.length} field${set.length === 1 ? "" : "s"} of "${picked.title}"${picked.row ? ` for "${picked.row.title || picked.row.id}" {id: ${picked.row.id}}` : ""} in ${where}: ${set.join("; ")}.`
-			: [
-					set.length ? `Set ${set.join("; ")}.` : "No field was set.",
-					worst ? `${done.find((d) => d.settled === worst)!.label}: ${worst.conflict ? conflictText(done.find((d) => d.settled === worst)!, worst.conflict, this.now()) : worst.outcome === "not-handled" ? `${p.name} didn't handle it` : worst.outcome === "error" ? `${p.name} reported an error: ${worst.error ?? "no details"}` : `no answer within ${NO_ANSWER_S} seconds (it may still act)`}.` : failure!,
-					...(left > 0 ? [`The other ${left} field${left === 1 ? " wasn't" : "s weren't"} sent.`] : []),
-				].join(" ");
-		const read = [...rowNotes, ...picked.notes];
-		const names = [...a.notes, ...(read.length ? [`Names read as: ${read.join("; ")}.`] : [])];
-		const lines = [head, effect === "view" ? "No approval needed: the form is a draft in your acting copy; its action makes the change." : this.approvalText(approval, p, session, effect), ...names, ...this.sideEffects(p, records, done.map((d) => d.settled.data)), ...this.changeLines(before, after, picked.row ? [picked.row.id] : [])];
+		const why = (s: (typeof done)[number]["settled"]) => (s.outcome === "no-answer" ? `no answer within ${NO_ANSWER_S} seconds; it may still be added` : oneLine(s.error ?? `${p.name} didn't take it`).replace(/[.\s]+$/, ""));
+		const set = changed.map((d) => `${d.label} [${d.id}] = ${JSON.stringify(d.shown)}`);
+		const left = sending.entries.length - done.length;
+		const adding = sending.entries.length > 0 && sending.entries.every((e) => e.adds !== undefined);
+		const failed = done.filter((d) => d.settled.outcome !== "ok");
+		const soText = [...sameText, ...already.map((d) => `${d.label} [${d.id}] is ${JSON.stringify(d.shown)}`)];
+		const head = adding
+			? !failed.length && !already.length
+				? `Done: added to ${sending.entries[0]!.adds}${forRow} in ${where}: ${changed.map((d) => d.shown).join("; ")}.`
+				: !failed.length && !changed.length
+					? `Already there${forRow}: ${already.map((d) => d.shown).join("; ")}. Nothing changed.`
+					: [
+							`${sending.entries[0]!.adds}${forRow} in ${where}:`,
+							...(changed.length ? [`Added: ${changed.map((d) => d.shown).join("; ")}.`] : []),
+							...(already.length ? [`Already there: ${already.map((d) => d.shown).join("; ")}.`] : []),
+							...failed.map((d) => `Failed: ${d.shown} (${why(d.settled)}).`),
+							...(failed.length ? [`${changed.length ? "The rest stays as said" : "Nothing changed"}. Sending the same items again is harmless: one that is there is reported as already there.`] : []),
+						].join("\n")
+			: !worst && !failure
+				? set.length
+					? `Done: set ${set.length} field${set.length === 1 ? "" : "s"} of "${picked.title}"${forRow} in ${where}: ${set.join("; ")}.${soText.length ? ` Already so: ${soText.join("; ")}.` : ""}`
+					: `Already so${forRow}: ${soText.join("; ")}. Nothing changed.`
+				: [
+						set.length ? `Set ${set.join("; ")}.` : "No field was set.",
+						worst ? `${done.find((d) => d.settled === worst)!.label}: ${worst.conflict ? conflictText(done.find((d) => d.settled === worst)!, worst.conflict, this.now()) : worst.outcome === "not-handled" ? `${p.name} didn't handle it${worst.error ? ` (${oneLine(worst.error)})` : ""}` : worst.outcome === "error" ? `${p.name} reported an error: ${worst.error ?? "no details"}` : `no answer within ${NO_ANSWER_S} seconds (it may still act)`}.` : failure!,
+						...(left > 0 ? [`The other ${left} field${left === 1 ? " wasn't" : "s weren't"} sent.`] : []),
+					].join(" ");
+		const names = [...a.notes, ...(read0.length ? [`Names read as: ${read0.join("; ")}.`] : [])];
+		const lines = [head, effect === "view" ? "No approval needed: the form is a draft in your acting copy; its action makes the change." : this.approvalText(approval, p, session, effect), ...names, ...this.sideEffects(p, records, done.map((d) => d.settled.data)), ...(changed.length || worst || failure ? this.changeLines(before, after, picked.row ? [picked.row.id] : []) : [])];
 		const at = Date.now();
 		return {
 			text: lines.join("\n"),
 			...(worst || failure ? { isError: true, kind: "error" as const } : {}),
 			data: {
-				outcome: worst || failure ? "partial" : "done",
+				outcome: worst || failure ? "partial" : changed.length ? "done" : "unchanged",
 				plugin: p.id,
 				screen: screen.id,
 				form: { id: picked.form, title: picked.title, effect },
 				row: picked.row ?? null,
-				fields: done.map((d) => ({ id: d.id, label: d.label, value: d.shown, outcome: d.settled.conflict ? "conflict" : d.settled.outcome, ...(d.settled.error ? { error: d.settled.error } : {}), ...(d.settled.conflict ? { now: d.settled.conflict.value === undefined ? null : oneLine(fieldText({ ...d.field, value: d.settled.conflict.value } as Field, this.now())).trim() } : {}) })),
+				fields: done.map((d) => ({ id: d.id, label: d.label, value: d.shown, outcome: d.settled.conflict ? "conflict" : d.settled.unchanged ? "unchanged" : d.settled.outcome, ...(d.settled.error ? { error: d.settled.error } : {}), ...(d.settled.conflict ? { now: d.settled.conflict.value === undefined ? null : oneLine(fieldText({ ...d.field, value: d.settled.conflict.value } as Field, this.now())).trim() } : {}) })),
 				approval,
 				namesRead: names,
 				changes: after.tree ? changes(before, after.tree, this.now()) : { lines: [], more: 0 },
@@ -3119,7 +3174,7 @@ export class AgentCore {
 				// One tool for every change: steps make it a batch, an action runs, values alone set fields.
 				...tool("change"),
 				run: async (session, params, hooks) => {
-					const one = ["screen", "action", "row", "rows", "values", "text", "old_values", "table", "dialog", "target", "form", "view"].filter((k) => params[k] !== undefined);
+					const one = ["screen", "action", "row", "rows", "item", "values", "text", "old_values", "table", "dialog", "target", "form", "view"].filter((k) => params[k] !== undefined);
 					if (params.steps !== undefined) {
 						if (one.length) throw new AgentRefusal(`Pass steps, or one change (${one.join(", ")}), not both: put it in steps as one more step. Nothing was done.`);
 						return this.act(session, "run_batch", params, (audit) => this.runBatch(session, params, hooks, audit));
@@ -3130,7 +3185,7 @@ export class AgentCore {
 						return this.act(session, "run_action", params, (audit) => this.runAction(session, params, hooks, audit));
 					}
 					if (params.values === undefined) throw new AgentRefusal("A change is an action (with row, values or text), values with row to set a row's fields, or steps for several. Nothing was done.");
-					const not = ["rows", "text", "table", "dialog", "target"].filter((k) => params[k] !== undefined);
+					const not = ["rows", "item", "text", "table", "dialog", "target"].filter((k) => params[k] !== undefined);
 					if (not.length) throw new AgentRefusal(`${not.join(", ")} ${not.length > 1 ? "go" : "goes"} with an action. Without action, values set the fields of row. Nothing was done.`);
 					return this.act(session, "fill_form", params, (audit) => this.fillForm(session, params, hooks, audit));
 				},

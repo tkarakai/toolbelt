@@ -1,0 +1,304 @@
+{
+	"id": "39-lists",
+	"title": "A list on a row: adding items, each item's action, and what changed nothing",
+	"prompt": "Mopping waits for the leaves and goes together with the mirror and the tomatoes. Then: not together with the tomatoes after all, and it should wait for the mirror instead of the leaves.",
+	"persona": "Someone talking to a small local model that reads a declared map once and then acts",
+	"channels": [
+		"mcp"
+	],
+	"setup": {
+		"declared": true
+	},
+	"steps": [
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"row": "mop",
+				"values": {
+					"Links": {
+						"After": "leaves",
+						"Together with": [
+							"mirror",
+							"tomatoes"
+						]
+					}
+				}
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"Done: added to Links for \"Mop the kitchen floor\" {id: c1} in Chores › Chores: After → Rake the leaves; Together with → Clean the bathroom mirror; Together with → Water the tomatoes."
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"row": "mop",
+				"values": {
+					"Links": {
+						"After": [
+							"leaves",
+							"tomatoes"
+						],
+						"Together with": "mirror"
+					}
+				}
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"Already there: After → Rake the leaves; Together with → Clean the bathroom mirror.",
+					"Failed: After → Water the tomatoes (It waits for \"Rake the leaves\" already: remove that After item first).",
+					"Nothing changed. Sending the same items again is harmless"
+				],
+				"refused": true
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"row": "mop",
+				"values": {
+					"Links": {
+						"Together with": "mirror"
+					}
+				}
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"Already there for \"Mop the kitchen floor\" {id: c1}: Together with → Clean the bathroom mirror. Nothing changed."
+				],
+				"absent": [
+					"Done",
+					"Changes in your acting copy"
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"row": "mop",
+				"values": {
+					"Links": {
+						"After": null
+					}
+				}
+			},
+			"expect": {
+				"refused": true,
+				"contains": [
+					"Links only adds to the list Links: it never removes or replaces an item, and takes no null.",
+					"run the item's own action (Unlink) with row and item",
+					"Nothing was done."
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"row": "mop",
+				"values": {
+					"Links": {
+						"After": "tomatoes"
+					}
+				},
+				"old_values": {
+					"Links": {
+						"After": "leaves"
+					}
+				}
+			},
+			"expect": {
+				"refused": true,
+				"contains": [
+					"takes no old_values",
+					"Nothing was done."
+				]
+			}
+		},
+		{
+			"call": "read_screen",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"row": "mop"
+			},
+			"expect": {
+				"contains": [
+					"List Links: 3 items (each offers: Unlink; pass row and item)",
+					"- After → Rake the leaves  {item: after:Rake the leaves}",
+					"- Together with → Water the tomatoes  {item: with:Water the tomatoes}"
+				],
+				"absent": [
+					"- Links:"
+				]
+			}
+		},
+		{
+			"call": "read_screen",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"row": "mop",
+				"max_rows": 1
+			},
+			"expect": {
+				"contains": [
+					"List Links: 3 items (each offers: Unlink; pass row and item)",
+					"(showing 1 of 3: an item not shown still goes by its words)"
+				],
+				"absent": [
+					"Water the tomatoes"
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Unlink",
+				"row": "mop"
+			},
+			"expect": {
+				"refused": true,
+				"contains": [
+					"Unlink acts on one item of the list Links: pass row and item",
+					"\"After → Rake the leaves\" {item: after:Rake the leaves}"
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Unlink",
+				"row": "mop",
+				"item": "together"
+			},
+			"expect": {
+				"refused": true,
+				"contains": [
+					"\"together\" fits 2 items of Links on row \"c1\"",
+					"Pass the one meant by more of its words or by its id"
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Unlink",
+				"row": "mop",
+				"item": "the garage"
+			},
+			"expect": {
+				"refused": true,
+				"contains": [
+					"\"the garage\" fits no item of Links on row \"c1\". Its 3 items:"
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Unlink",
+				"row": "mop",
+				"item": "tomatoes"
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"Done: ran \"Unlink\" on the item \"Together with → Water the tomatoes\" of Links, row {id: c1} in Chores › Chores.",
+					"item {item: with:Water the tomatoes} \"Together with → Water the tomatoes\" for \"tomatoes\""
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"steps": [
+					{
+						"screen": "list",
+						"action": "Unlink",
+						"row": "mop",
+						"item": "after the leaves"
+					},
+					{
+						"screen": "list",
+						"row": "mop",
+						"values": {
+							"Links": {
+								"After": "mirror"
+							}
+						}
+					}
+				]
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"Done: all 2 steps ran in Chores.",
+					"ran \"Unlink\" on the item \"After → Rake the leaves\" of Links",
+					"added to Links for \"Mop the kitchen floor\" {id: c1} in Chores › Chores: After → Clean the bathroom mirror."
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"row": "mop",
+				"values": {
+					"Room": "Kitchen"
+				}
+			},
+			"expect": {
+				"contains": [
+					"Already so for \"Mop the kitchen floor\" {id: c1}: Room [room] is \"Kitchen\". Nothing changed."
+				],
+				"absent": [
+					"Done"
+				]
+			}
+		},
+		{
+			"call": "read_history",
+			"args": {
+				"plugin": "chores"
+			},
+			"expect": {
+				"contains": [
+					"5 changes, newest first.",
+					"added Links: \"Together with: Water the tomatoes\"",
+					"failed: It waits for \"Rake the leaves\" already"
+				],
+				"absent": [
+					"Room"
+				]
+			}
+		}
+	],
+	"rubric": [
+		"Adds to the list through its field and removes an item with the item's action, never by sending null.",
+		"Moves an item by removing it and adding the new one as two steps of one change."
+	]
+}

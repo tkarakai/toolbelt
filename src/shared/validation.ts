@@ -643,6 +643,8 @@ const node: Schema = (v, p) => {
       ),
       empty: optional(empty),
       open: optional(action),
+      of: optional(text),
+      group: optional(text),
       inset: optional(bool),
     }),
     stats: object({
@@ -755,6 +757,7 @@ const node: Schema = (v, p) => {
         actions,
         selected: optional(text),
         empty: optional(empty),
+        of: optional(text),
         edit: optional(action),
       })(v, p);
       const ids = (v as any).entries.map((e: { id: string }) => e.id);
@@ -920,6 +923,7 @@ const actionDeclarationFields: Schema = object({
   alternates: optional(array(word)),
   text: optional(bool),
   confirm: optional(bool),
+  adds: optional(word),
 });
 /** An action's declaration. `revert` is the older spelling of `revertible`: both may be given, but not differently. */
 const actionDeclaration: Schema = (v, p) => {
@@ -939,6 +943,7 @@ const formField: Schema = object({
   time: optional(bool),
   none: optional(word),
   when: optional(when),
+  adds: optional(word),
 });
 const filterDeclaration: Schema = object({ label: word, options: union(array(choiceOf), vocabularyRef) });
 const surfaceDeclaration: Schema = object({
@@ -947,7 +952,7 @@ const surfaceDeclaration: Schema = object({
   filters: optional(ids(filterDeclaration)),
   filtersFrom: optional(word),
   controls: optional(ids(filterDeclaration)),
-  tables: optional(ids(object({ row: optional(shortText), facts: factDeclarations, forms: optional(array(word)) }))),
+  tables: optional(ids(object({ row: optional(shortText), facts: factDeclarations, forms: optional(array(word)), lists: optional(ids(object({ label: word, item: shortText, describe: optional(shortText) }))) }))),
   forms: optional(array(word)),
 });
 const dialogDeclaration: Schema = object({ title: optional(word), forms: optional(array(word)), submit: optional(array(word)), facts: factDeclarations, agent: optional(bool), describe: optional(shortText) });
@@ -1277,7 +1282,7 @@ export function validateMessage(
     vocabularies: object({ type: literal("vocabularies"), vocabularies }),
     result: (v, p) => {
       // `records` are checked on their own (`checkRecords`): records that don't fit are dropped, never the result.
-      object({ type: literal("result"), id: eventId, handled: bool, error: optional(text), data: any, records: any, conflict: optional(object({ value: any })) })(v, p);
+      object({ type: literal("result"), id: eventId, handled: bool, error: optional(text), data: any, records: any, conflict: optional(object({ value: any })), unchanged: optional(bool) })(v, p);
       if (resultDataProblem((v as { data?: unknown }).data)) fail(`${p}.data`);
       if (resultDataProblem((v as { conflict?: { value?: unknown } }).conflict?.value)) fail(`${p}.conflict.value`);
     },

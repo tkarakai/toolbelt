@@ -148,7 +148,19 @@ type Offer = {
 	list?: string;
 	dialog?: string;
 	holder: Holder;
+	/** An item's own action: the item, and the declared list its node names (`of`). */
+	item?: ListedItem;
+	of?: string;
 };
+
+/** An item of a list in a row's drawer (a `list` node's item, a `timeline`'s entry) as agents name it: its id and its words. */
+export type ListedItem = { id: string; text: string };
+
+/** A list item's words: its section's heading (`group`), then its number and title: "Part of → #130 Donation list". */
+export const listItemText = (item: { title: string; prefix?: { text: string } }, group?: string) => `${group ? `${group} → ` : ""}${item.prefix?.text ? `${item.prefix.text} ` : ""}${item.title}`.replace(/\s+/g, " ").trim();
+
+/** A timeline entry's words: its text on one line. */
+export const entryText = (e: TimelineEntry) => `${e.title ? `${e.title}: ` : ""}${e.text}`.replace(/\s+/g, " ").trim();
 
 /**
  * What holds an action or a form: the page itself, a row (its drawer, or its own actions) of a
@@ -172,6 +184,8 @@ type Offered = {
 	forms: { id: string; holder: Holder; place: string }[];
 	/** Every row drawer the tree carries (a lazy one that wasn't sent isn't here). */
 	panes: { table: string; row: string; facts?: Facts }[];
+	/** Every `list` and `timeline` node that names a declared list (`of`): its items in order, each with the action ids it offers. */
+	lists: { of: string; node: string; holder: Holder; items: (ListedItem & { actions: string[] })[] }[];
 };
 
 const cellText = (cell: Cell | undefined): string =>
@@ -180,7 +194,7 @@ const quote = (s: string) => JSON.stringify(s.length > 64 ? `${s.slice(0, 63)}�
 
 /** Everything a tree offers the person: actions, fields, tables and pages. */
 function offered(tree: Node): Offered {
-	const out: Offered = { offers: [], fields: [], tables: [], pages: [], actionIds: new Map(), formIds: new Map(), controlIds: new Map(), forms: [], panes: [] };
+	const out: Offered = { offers: [], fields: [], tables: [], pages: [], actionIds: new Map(), formIds: new Map(), controlIds: new Map(), forms: [], panes: [], lists: [] };
 	const uses = (ids: Map<string, string>, id: string, place: string) => void (ids.has(id) || ids.set(id, place));
 	const usesActions = (actions: Action[] | undefined, place: string) => withAlternatives(actions ?? []).forEach((a) => uses(out.actionIds, a.id, place));
 	type Ctx = { pane?: { row: string; title: string; table: string; facts?: Facts }; dialog?: Dialog; page?: Facts };
@@ -292,11 +306,13 @@ function offered(tree: Node): Offered {
 				return table(node, ctx);
 			case "list":
 				if (node.open) uses(out.actionIds, node.open.id, inDrawer(ctx, `list ${quote(node.id)}`));
+				if (node.of !== undefined) out.lists.push({ of: node.of, node: `list ${quote(node.id)}`, holder: holderOf(ctx), items: node.items.map((it) => ({ id: it.id, text: listItemText(it, node.group), actions: withAlternatives(it.actions ?? []).map((a) => a.id) })) });
 				for (const it of node.items) {
+					const listed = node.of !== undefined ? { of: node.of, item: { id: it.id, text: listItemText(it, node.group) } } : {};
 					for (const a of withAlternatives(it.actions ?? []))
-						offer(ctx, { name: a.id, kind: "item", action: a, place: `item ${quote(it.title)} in list ${quote(node.id)}`, base: ctx.pane ? { list: node.id, item: it.id } : { rowId: it.id }, rows: [{ id: it.id, title: it.title }], list: node.id });
+						offer(ctx, { name: a.id, kind: "item", action: a, place: `item ${quote(it.title)} in list ${quote(node.id)}`, base: ctx.pane ? { list: node.id, item: it.id } : { rowId: it.id }, rows: [{ id: it.id, title: it.title }], list: node.id, ...listed });
 					if (node.open)
-						offer(ctx, { name: node.open.id, kind: "open", action: node.open, place: `item ${quote(it.title)} in list ${quote(node.id)}`, base: { list: node.id, item: it.id }, text: false, rows: [{ id: it.id, title: it.title }], list: node.id });
+						offer(ctx, { name: node.open.id, kind: "open", action: node.open, place: `item ${quote(it.title)} in list ${quote(node.id)}`, base: { list: node.id, item: it.id }, text: false, rows: [{ id: it.id, title: it.title }], list: node.id, ...listed });
 				}
 				return;
 			case "form":
@@ -321,9 +337,10 @@ function offered(tree: Node): Offered {
 				return;
 			case "timeline":
 				usesActions([...(node.edit ? [node.edit] : []), ...(node.actions ?? [])], inDrawer(ctx, `timeline ${quote(node.id)}`));
+				if (node.of !== undefined) out.lists.push({ of: node.of, node: `timeline ${quote(node.id)}`, holder: holderOf(ctx), items: node.entries.map((e) => ({ id: e.id, text: entryText(e), actions: entryActions(node, e).map((a) => a.id) })) });
 				for (const e of node.entries)
 					for (const a of entryActions(node, e))
-						offer(ctx, { name: a.id, kind: "entry", action: a, place: `entry ${quote(e.id)} of timeline ${quote(node.id)}`, base: { timeline: node.id, entryId: e.id }, text: a === node.edit || !!a.input });
+						offer(ctx, { name: a.id, kind: "entry", action: a, place: `entry ${quote(e.id)} of timeline ${quote(node.id)}`, base: { timeline: node.id, entryId: e.id }, text: a === node.edit || !!a.input, ...(node.of !== undefined ? { of: node.of, item: { id: e.id, text: entryText(e) } } : {}) });
 				return;
 			case "composer":
 				offer(ctx, { name: node.action.id, kind: "composer", action: node.action, place: `composer ${quote(node.id)}`, base: { composer: node.id }, text: true });
@@ -605,6 +622,8 @@ export type Offering = {
 	list?: string;
 	/** The open dialog it's in. */
 	dialog?: string;
+	/** An item's own action in a row's drawer: the row, the item, and the declared list it is of. */
+	item?: ListedItem & { of: string; row: string };
 };
 
 /** A field as a tree offers it: its form, where it is (a row's drawer, a dialog) and its definition. */
@@ -627,6 +646,7 @@ export function offerings(tree: Node): { actions: Offering[]; fields: FieldOffer
 			...(o.table !== undefined ? { table: o.table } : {}),
 			...(o.list !== undefined ? { list: o.list } : {}),
 			...(o.dialog !== undefined ? { dialog: o.dialog } : {}),
+			...(o.item && o.of !== undefined && o.holder.kind === "row" ? { item: { ...o.item, of: o.of, row: o.holder.row } } : {}),
 		})),
 		fields: found.fields.map((f) => ({ ...f })),
 	};

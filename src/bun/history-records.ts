@@ -420,7 +420,7 @@ export type RecordSummary = { records: number; revertible: number; reverted: num
  * events), all with the same outcome. Records the plugin reported (only for a handled event:
  * outcome `ok` or `error`) win; otherwise a field event of a `write` form that went through
  * (`ok`) gets the host's own record, from the first event's value to the last one's (none when
- * they're the same). `name`: what reverts them (the action id, or `form.field`).
+ * they're the same); a field that only adds gets one `add` record for each event. `name`: what reverts them (the action id, or `form.field`).
  */
 export function recordsOf(entry: Pick<JournalEntry, "name" | "effect" | "surface">, events: readonly EventSettled[]): NewRecord[] {
 	const handled = events.filter((e) => e.outcome === "ok" || e.outcome === "error");
@@ -442,6 +442,9 @@ export function recordsOf(entry: Pick<JournalEntry, "name" | "effect" | "surface
 		}));
 	const fields = events.filter((e) => e.outcome === "ok" && e.field).map((e) => e.field!);
 	if (!fields.length) return [];
+	// A field that only adds: each event added what it sent. Nothing to revert it with.
+	if (fields[0].adds)
+		return fields.map((f) => ({ surface: entry.surface, name: `${f.form}.${f.field}`, source: "field", row: f.row ?? "", kind: "add", field: f.label, to: f.to.text, sensitive: false, revertible: false }));
 	const first = fields[0];
 	const last = fields.at(-1)!;
 	if (JSON.stringify(first.from.value) === JSON.stringify(last.to.value)) return [];

@@ -126,7 +126,7 @@ export type ActionDeclaration = {
 	 * map"). How the map and the button name it; `{placeholders}` are filled when it is drawn.
 	 */
 	label?: string;
-	/** Where it appears: `toolbar:<screen>`, `rows:<table>`, `bulk:<table>`, `details:<table>`, `page:<screen>` or `dialog:<dialog>`. */
+	/** Where it appears: `toolbar:<screen>`, `rows:<table>`, `bulk:<table>`, `details:<table>`, `page:<screen>`, `dialog:<dialog>` or `items:<list>` (on each item of a row's list). */
 	on?: string[];
 	/**
 	 * Which holders offer it, by their facts: every listed fact must be one of its values; of a
@@ -142,6 +142,8 @@ export type ActionDeclaration = {
 	text?: boolean;
 	/** It asks the person first, every time. */
 	confirm?: boolean;
+	/** It adds an item to this list of its row (an id of a table's `lists`): a composer that takes the item's text, say. */
+	adds?: string;
 };
 
 /** A fact's value on a holder: one of the fact's declared values, or true/false for a fact that declares none. */
@@ -173,8 +175,18 @@ export type FieldType = (typeof FIELD_TYPES)[number];
 /** Where a field's choices come from: fixed ones, a vocabulary's entries, or a table's rows (named by the person's words; never listed). */
 export type ChoiceSource = Choice[] | { vocabulary: string } | { rows: string };
 
-/** A declared table: what a row is, the facts its rows carry, and the forms in a row's drawer. */
-export type TableDeclaration = { row?: string; facts?: Record<string, FactDeclaration>; forms?: string[] };
+/**
+ * A list on a row (capability `agent.lists`): a collection of items, each with an identity and
+ * actions of its own (a task's relations, its updates). It is read as a list and never set: items
+ * are added through the field or action that declares `adds`, and changed or removed with the
+ * actions declared `on: "items:<list>"`. `label` names it, `item` says what one item is, as an
+ * agent reads it ("<relation> → <task>"), `describe` what the list and its items' rules are.
+ * The drawer draws its items in `list` and `timeline` nodes that name it (`of`).
+ */
+export type ListDeclaration = { label: string; item: string; describe?: string };
+
+/** A declared table: what a row is, the facts its rows carry, the forms in a row's drawer, and the lists a row holds (ids unique in a plugin). */
+export type TableDeclaration = { row?: string; facts?: Record<string, FactDeclaration>; forms?: string[]; lists?: Record<string, ListDeclaration> };
 
 /** A declared filter or page control: its label and fixed options, or the entries of a vocabulary as options. */
 export type FilterDeclaration = { label: string; options: Choice[] | { vocabulary: string } };
@@ -258,6 +270,13 @@ export type FormFieldDeclaration = {
 	none?: string;
 	/** Shown only while its holder's facts pass. */
 	when?: When;
+	/**
+	 * `tags`: the field adds items to this list (an id of a table's `lists`) and does nothing
+	 * else: it never holds the list, reads back or removes. In a row's drawer (a `write` form) it
+	 * is drawn as its Add button (`addOnly`) and each item is sent on its own; in a dialog that
+	 * makes a row, the items queued go with its submit.
+	 */
+	adds?: string;
 };
 
 /**
@@ -1377,6 +1396,14 @@ export type Node =
 			 */
 			open?: Action;
 			/**
+			 * Declared mode (capability `agent.lists`): its items are items of this declared list of
+			 * the row whose drawer it is in (`TableDeclaration.lists`), each offering the actions
+			 * declared `on: "items:<list>"`. `group` heads its items where one list is drawn in
+			 * several sections (a relation's name): agents read an item as "<group> → <title>".
+			 */
+			of?: string;
+			group?: string;
+			/**
 			 * Capability `ui.list-inset`: items without an `icon` keep its space empty, so their text
 			 * starts where an icon's would end: the list reads as indented under its heading.
 			 * Older hosts ignore it.
@@ -1475,6 +1502,8 @@ export type Node =
 			actions?: Action[];
 			selected?: string;
 			empty?: { title: string; description?: string; icon?: string };
+			/** Declared mode (capability `agent.lists`): its entries are the items of this declared list of the row whose drawer it is in. */
+			of?: string;
 			/**
 			 * Edit an entry's text in place (capability `ui.composer`): this action (its key, its
 			 * button, or a double-click) turns the entry into an editor; ⌘↵ or leaving it saves
@@ -1654,9 +1683,11 @@ export type PluginMessage =
 	 * `RECORD_LIMITS.records`): what the change did, row by row (per-record history); hosts
 	 * without it ignore them. `conflict` (not handled, capability `agent.field-expect`): the event's
 	 * `expect` no longer held; `value` is the field's value now (JSON, at most `LIMITS.resultBytes`),
-	 * absent when the field isn't shown anymore.
+	 * absent when the field isn't shown anymore. `unchanged` (handled, capability `event.unchanged`):
+	 * the request was understood and nothing changed, because it was so already (a relation the
+	 * row has, a state it is in). It is no change: nothing is journaled and an agent is told so.
 	 */
-	| { type: "result"; id: string; handled: boolean; error?: string; data?: unknown; records?: RecordChange[]; conflict?: { value?: unknown } }
+	| { type: "result"; id: string; handled: boolean; error?: string; data?: unknown; records?: RecordChange[]; conflict?: { value?: unknown }; unchanged?: boolean }
 	/**
 	 * The answer to a host `preview`: light Markdown prose (`text`, at most `PREVIEW_LIMITS.text`
 	 * characters), a structured `summary` (`SUMMARY_LIMITS`) and `marks` (at most

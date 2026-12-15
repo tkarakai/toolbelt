@@ -128,6 +128,8 @@ export type DeclaredPlugin = {
   rowActions(table: string, values?: Record<string, string | number>): Action[];
   /** A table's `bulkActions`. */
   bulkActions(table: string): Action[];
+  /** The actions every item of a row's list offers (`on: "items:<list>"`), for a `list` node's items or a `timeline`'s `actions` and `edit`. */
+  itemActions(list: string, values?: Record<string, string | number>): Action[];
   /** The ids of the actions a row with these facts offers. */
   offers(table: string, facts?: Facts): string[];
   /** A row with its facts, offering exactly the actions whose rule they pass. */
@@ -262,7 +264,8 @@ export function declarePlugin(declaration: PluginDeclaration): DeclaredPlugin {
         break;
       case "tags": {
         const keys: TagKey[] = entries(d.keys!.vocabulary).map((e) => ({ key: e.id, label: e.label, ...(e.flag ? { flag: true } : d.values ? {} : { values: entryChoices(e).map((c) => c.value), ...(e.freeform ? { freeform: true } : {}) }) }));
-        built = { ...base, type: "tags", value: [], keys };
+        // A field that adds to a list is only its Add button where its form saves as it changes (a row's drawer).
+        built = { ...base, type: "tags", value: [], keys, ...(d.adds !== undefined && declaration.forms?.[formId]?.effect === "write" ? { addOnly: true } : {}) };
         break;
       }
       case "options":
@@ -289,6 +292,10 @@ export function declarePlugin(declaration: PluginDeclaration): DeclaredPlugin {
     toolbar: (screen, facts) => placed(`toolbar:${screen}`).filter((id) => passes(actions[id].when, facts)).map((id) => action(id)),
     rowActions: (id, values) => (table(id), placed(`rows:${id}`).map((a) => action(a, values))),
     bulkActions: (id) => (table(id), placed(`bulk:${id}`).map((a) => action(a))),
+    itemActions: (id, values) => {
+      if (!Object.values(declaration.surfaces).some((s) => Object.values(s.tables ?? {}).some((t) => t.lists && Object.hasOwn(t.lists, id)))) throw new Error(`list ${JSON.stringify(id)} isn't declared`);
+      return placed(`items:${id}`).map((a) => action(a, values));
+    },
     offers,
     row: (id, row) => {
       const t = table(id);
