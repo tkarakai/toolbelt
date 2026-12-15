@@ -78,8 +78,7 @@ export function useUIState<T>(name: string, initial: T): [T, Set<T>] {
   return [value, set];
 }
 
-/** A saved choice's value outside React (what `usePersisted` reads). */
-export function readPersisted<T>(key: string, initial: T): T {
+function readPersisted<T>(key: string, initial: T): T {
   try {
     const raw = localStorage.getItem(storageKey(key));
     return raw === null ? initial : (JSON.parse(raw) as T);

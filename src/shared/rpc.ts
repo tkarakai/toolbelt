@@ -147,6 +147,8 @@ export type ToolbeltRPC = {
 			developmentState: import("./development").DevelopmentState;
 			remoteAccessState: import("./remote").RemoteAccessState;
 			agentsState: import("./agents").AgentsState;
+			/** An approval just appeared: play this sound (once per device; `src/bun/approval-chime.ts`). */
+			chime: { id: string; sound: import("./agents").ChimeSound };
 			/** A restore, a deleted history or the history cap changed: the History screen reloads. */
 			historyChanged: {};
 			/** From the app menu: a command for the window (toggleSidebar…). */

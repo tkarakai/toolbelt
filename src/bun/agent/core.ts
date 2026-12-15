@@ -21,6 +21,7 @@ import { screenMap } from "./generated-map";
 import { isDeclared } from "../../shared/declared";
 import { changes, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
+	agentSettings,
 	atLeast,
 	BATCH_STEPS,
 	DEFAULT_GRANT,
@@ -3290,6 +3291,7 @@ export class AgentCore {
 			})),
 			approvals: [...this.approvals.values()].map(({ resolve: _r, session: _s, kept: _k, inspect: _i, ...a }) => a),
 			shown: [...this.shown.values()].map(({ previous: _p, set: _v, ...s }) => s),
+			chime: this.o.settings().chime,
 		};
 	}
 
@@ -3310,6 +3312,13 @@ export class AgentCore {
 				this.o.save({ ...settings, enabled: request.enabled === true });
 				enable(request.enabled === true);
 				return this.state();
+			case "setChime": {
+				const chime = agentSettings({ chime: { ...settings.chime, ...(typeof request.enabled === "boolean" ? { enabled: request.enabled } : {}), ...(request.sound !== undefined ? { sound: request.sound } : {}) } }).chime;
+				if (request.sound !== undefined && chime.sound !== request.sound) throw new Error("Unknown sound");
+				this.o.save({ ...settings, chime });
+				this.emit();
+				return this.state();
+			}
 			case "setAccess": {
 				const access = { ...settings.access };
 				if (request.access === null) delete access[request.plugin];

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { PANE_ROWS, PluginHost } from "../src/bun/host";
 import { PERSON } from "../src/shared/protocol";
 import { AgentCore } from "../src/bun/agent/core";
-import { declaredAccess, type AgentSettings } from "../src/shared/agents";
+import { CHIME_DEFAULTS, declaredAccess, type AgentSettings } from "../src/shared/agents";
 import { lazyPane, type Node, type Row } from "../src/sdk";
 import { fakeHost } from "../src/sdk/testing";
 import { CAPABILITIES } from "../src/shared/package";
@@ -199,7 +199,7 @@ test("agents read a row's drawer, and the first rows' with details, by asking fo
 	host.start();
 	try {
 		for (let i = 0; i < 250 && host.list()[0]?.state !== "running"; i++) await Bun.sleep(20);
-		let settings: AgentSettings = { enabled: true, access: {}, grants: [], writeGrants: [] };
+		let settings: AgentSettings = { enabled: true, access: {}, grants: [], writeGrants: [], chime: CHIME_DEFAULTS };
 		const core = new AgentCore({
 			host,
 			settings: () => settings,
@@ -263,7 +263,7 @@ test("a batch filling forms in several rows' drawers keeps every drawer until it
 	host.start();
 	try {
 		for (let i = 0; i < 250 && host.list()[0]?.state !== "running"; i++) await Bun.sleep(20);
-		let settings: AgentSettings = { enabled: true, access: {}, grants: [], writeGrants: [] };
+		let settings: AgentSettings = { enabled: true, access: {}, grants: [], writeGrants: [], chime: CHIME_DEFAULTS };
 		const core = new AgentCore({
 			host,
 			settings: () => settings,

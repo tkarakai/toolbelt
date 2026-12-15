@@ -884,11 +884,19 @@ other agents' and the person's screens never show them.
   window and paired devices (a bottom sheet on a phone), as view approvals are; plugins never draw
   it. It shows what the host resolved in the acting instance (`ChangeRequest` in
   `src/shared/agents.ts`, one `ChangeStep` per step) and what the plugin's preview says, never text
-  the agent supplied. As any approval's dialog appears, view or change, each view plays a short,
-  soft chime once for it, the sound that device's Settings chose (`src/ui/lib/chime.ts`, synthesized with Web Audio; no sound file),
-  unless that device's **Approvals** switch in Settings → Agent Access is off. A page may start
-  sound only after the person has pressed or typed in it, so a view nobody has touched yet stays
-  silent rather than chiming late:
+  the agent supplied. **The chime:** as an approval reaches the front of the queue (the one every
+  screen shows, view or change), the app sends `chime` (`{ id, sound }`, from
+  `approvalChimes` in `src/bun/approval-chime.ts`) once to every connected device: each paired
+  device's connection and, on the Mac, the window if it is open, else the menu bar popover's view,
+  so the Mac sounds once. The chime is one setting for every device, `chime` in the agent settings
+  (`{ enabled, sound }`, on with Glass by default; `setChime`), shown in Settings → Agent Access →
+  Approvals. `src/ui/lib/chime.ts` synthesizes the sounds with Web Audio (no sound files): FM and
+  additive voices, each note a detuned pair whose brightness fades as it rings, a little stereo
+  spread, a generated room and a gentle compressor. A view chimes once per approval id: a window
+  opened for the approval may load after the message, so `ViewApprovalDialog` chimes by itself
+  when both the page and the approval are under `OPENED_MS` (4 s) old. The Mac's web views may
+  start sound at once; a browser on a paired device only after the person has pressed or typed in
+  the page, and a chime that would sound only after that touch is dropped rather than played late:
   - **The header**: "<agent> asks to change <plugin>" and a countdown ring with the seconds left.
   - **The headline** of each step (`StepSummary`: `StepHead` for the verb and name, `StepPeek` for
     what's under it): from the plugin's structured summary when it
@@ -1157,11 +1165,10 @@ Settings → Agent Access has three sub-tabs (`src/ui/Agents.tsx`), the chosen o
 - **Access:** a status card with the master switch, its state (on, off, starting, error) and
   the socket, and four tiles: active sessions, readable plugins, requests today with refusals
   and failures (counted by an audit query from midnight, up to 1,000), and the last activity.
-  The sessions, requests and last-activity tiles open Activity. Under it, **Approvals**: this
-  device's switch for the approval chime (on by default) and its **Sound** (`CHIMES` in
-  `src/ui/lib/chime.ts`: Glass, the default, Bell, Ding-dong, Arpeggio, Marimba, Double tap and
-  Ping), which plays when chosen or with its play button; both are saved in the view's local
-  storage (`toolbelt.approval-chime`, `toolbelt.approval-chime-sound`). Then **Plugin access**:
+  The sessions, requests and last-activity tiles open Activity. Under it, **Approvals**: the
+  approval chime's switch and **Sound** (`CHIMES` in `src/ui/lib/chime.ts`: Glass, the default,
+  Bell, Ding-dong, Arpeggio, Marimba, Bloom and Ping), which plays when chosen or with its play
+  button; both are saved by the app for every device (`setChime`). Then **Plugin access**:
   what each plugin declares and the person's choice ("Read and act" offered only for plugins that
   declare `act`), then **Changing your view**: the agents allowed to change the person's view,
   until when, each with Revoke, then **Making changes**: write grants by agent and plugin, until

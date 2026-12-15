@@ -4,9 +4,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentSettings, declaredAccess, effectiveAccess, grantEnd } from "../src/shared/agents";
+import { agentSettings, CHIME_DEFAULTS, declaredAccess, effectiveAccess, grantEnd } from "../src/shared/agents";
 import { parseManifest, type Manifest, type Node, type ViewDeclaration, type ViewState } from "../src/shared/protocol";
-import type { AgentSettings } from "../src/shared/agents";
+import type { AgentSettings, AgentsState } from "../src/shared/agents";
 import type { PluginInfo } from "../src/shared/plugin-state";
 import { MASK, maskSecrets, redact, treeJson, treeText } from "../src/bun/agent/serialize";
 import { fieldSpec } from "../src/bun/agent/map";
@@ -77,8 +77,8 @@ describe("access levels", () => {
 	});
 	test("saved settings are checked", () => {
 		const grant = { client: "claude-code", granted: 1, until: 2, duration: "hour" };
-		expect(agentSettings({ enabled: "yes", access: { a: "read", b: "all", c: "none" }, grants: [grant, { ...grant, duration: "forever" }, { ...grant, duration: "session" }, { client: 3 }] })).toEqual({ enabled: false, access: { a: "read", c: "none" }, grants: [grant] as never, writeGrants: [] });
-		expect(agentSettings(undefined)).toEqual({ enabled: false, access: {}, grants: [], writeGrants: [] });
+		expect(agentSettings({ enabled: "yes", access: { a: "read", b: "all", c: "none" }, grants: [grant, { ...grant, duration: "forever" }, { ...grant, duration: "session" }, { client: 3 }] })).toEqual({ enabled: false, access: { a: "read", c: "none" }, grants: [grant] as never, writeGrants: [], chime: CHIME_DEFAULTS });
+		expect(agentSettings(undefined)).toEqual({ enabled: false, access: {}, grants: [], writeGrants: [], chime: CHIME_DEFAULTS });
 	});
 	test("every view grant ends", () => {
 		const at = new Date(2026, 10, 25, 9, 30).getTime();
@@ -677,7 +677,7 @@ const tmp = () => mkdtempSync(join(tmpdir(), "tb-agent-"));
 
 function makeCore(host: AgentHost, access: Record<string, "none" | "read" | "act"> = {}, extra: { maxAgentInstances?: number } = {}) {
 	const dir = tmp();
-	let settings: AgentSettings = { enabled: true, access, grants: [], writeGrants: [] };
+	let settings: AgentSettings = { enabled: true, access, grants: [], writeGrants: [], chime: CHIME_DEFAULTS };
 	const core = new AgentCore({
 		host,
 		settings: () => settings,
@@ -1001,7 +1001,7 @@ describe("agent core", () => {
 		const dir = tmp();
 		const core = new AgentCore({
 			host,
-			settings: () => ({ enabled: true, access: {}, grants: [], writeGrants: [] }),
+			settings: () => ({ enabled: true, access: {}, grants: [], writeGrants: [], chime: CHIME_DEFAULTS }),
 			save: () => {},
 			app: () => ({ name: "ToolBelt Dev", version: "9.9.9", channel: "dev", developmentProfile: null, location: "/w/a/build.noindex/Toolbelt-dev.app" }),
 			installed: () => [
@@ -1040,6 +1040,17 @@ describe("agent core", () => {
 		core.handle({ operation: "setAccess", plugin: "tasks", access: null }, () => {});
 		expect(settings().access).toEqual({});
 	});
+
+	test("setChime saves one chime for every device, and refuses a sound it doesn't have", () => {
+		const { core, settings } = makeCore(fakeHost([manifest("tasks")]));
+		expect((core.handle({ operation: "read" }, () => {}) as AgentsState).chime).toEqual({ enabled: true, sound: "glass" });
+		core.handle({ operation: "setChime", sound: "bell" }, () => {});
+		core.handle({ operation: "setChime", enabled: false }, () => {});
+		expect(settings().chime).toEqual({ enabled: false, sound: "bell" });
+		expect((core.handle({ operation: "read" }, () => {}) as AgentsState).chime).toEqual({ enabled: false, sound: "bell" });
+		expect(() => core.handle({ operation: "setChime", sound: "klaxon" as never }, () => {})).toThrow("Unknown sound");
+		expect(settings().chime.sound).toBe("bell");
+	});
 });
 
 describe("rows of a series in what agents are told", () => {
@@ -1064,7 +1075,7 @@ describe("agent views and the person's view", () => {
 	function viewCore(o: { window?: boolean; approvalMs?: number; render?: (view?: ViewState) => Node; devices?: PersonDevice[] } = {}) {
 		const host = fakeHost([manifest("tasks")], (_p, _s, view) => (o.render ? o.render(view) : page(3, view?.search ? { summary: `searched ${view.search}` } : {})), declared);
 		const dir = tmp();
-		let settings: AgentSettings = { enabled: true, access: {}, grants: [], writeGrants: [] };
+		let settings: AgentSettings = { enabled: true, access: {}, grants: [], writeGrants: [], chime: CHIME_DEFAULTS };
 		const person = { views: new Map<string, ViewState>(), navigated: [] as string[], selections: [] as (NavigationSelection | undefined)[], window: o.window ?? true, opened: 0 };
 		let viewListener: ((plugin: string, surface: string, view: ViewState) => void) | undefined;
 		const subscribe = host.subscribe;
@@ -1410,7 +1421,7 @@ describe("agent socket", () => {
 	test("the CLI reads through the socket; the factory starts only when enabled", { timeout: 20_000 }, async () => {
 		const host = fakeHost([manifest("tasks")]);
 		const dir = tmp();
-		let settings: AgentSettings = { enabled: false, access: {}, grants: [], writeGrants: [] };
+		let settings: AgentSettings = { enabled: false, access: {}, grants: [], writeGrants: [], chime: CHIME_DEFAULTS };
 		const agents = createAgentInterface({
 			host,
 			settings: () => settings,

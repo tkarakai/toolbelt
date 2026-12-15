@@ -12,6 +12,7 @@ import { createSocketTransport, type ConnectionStatus } from "./connection";
 import { deviceLabel, installContext } from "./install";
 import type { RemoteAccessRequest, RemoteAccessState } from "../../shared/remote";
 import type { AgentsRequest, AgentsState, ApprovalDetails, AuditFilter, AuditPage } from "../../shared/agents";
+import { chimeFor } from "./chime";
 import type { Node } from "../../shared/protocol";
 import type { PluginInfo, ToolbeltRPC, UpdateState } from "../../shared/rpc";
 import {
@@ -120,6 +121,7 @@ const handlers: { [K in keyof Messages]: (p: Messages[K]) => void } = {
   developmentState: (s) => setDevelopment(s),
   remoteAccessState: (s) => setRemoteAccess(s),
   agentsState: (s) => setAgents(s),
+  chime: ({ id, sound }) => chimeFor(id, sound),
   historyChanged: () => historyListeners.forEach((l) => l()),
   command: ({ name }) => commandListeners.forEach((l) => l(name)),
   voice: (m) => voiceListener?.(m),

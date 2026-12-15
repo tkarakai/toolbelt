@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { AllowButton } from "@/components/allow-button";
 import { agentsRequest, useAgents } from "@/lib/store";
 import { allowAnswer, approvalChoices, defaultChoice, denyAnswer, viewSentence, type ApprovalChoice } from "@/lib/approval-choice";
-import { chimeFor } from "@/lib/chime";
+import { chimeOnOpen } from "@/lib/chime";
 import { ChangeApprovalDialog, useSecondsLeft } from "./ChangeApproval";
 import type { ChangeRequest, GrantDuration, ViewApproval } from "../shared/agents";
 
@@ -41,9 +41,9 @@ const Countdown = ({ left }: { left: number }) => (
 export function ViewApprovalDialog() {
 	const state = useAgents();
 	const approval = state?.approvals[0];
-	// A chime as each question appears, so the person notices it (lib/chime.ts).
+	// The app chimes every screen as an approval appears; a screen opened just for it chimes itself.
 	useEffect(() => {
-		if (approval) chimeFor(approval.id);
+		if (approval && state) chimeOnOpen(approval, state.chime);
 	}, [approval?.id]);
 	if (!approval) return null;
 	if (approval.change) return <ChangeApprovalDialog key={approval.id} approval={approval as ViewApproval & { change: ChangeRequest }} />;

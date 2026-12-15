@@ -47,6 +47,7 @@ import {
   profileSandbox,
 } from "../src/bun/development";
 import { previewSandbox, previewSandboxNotice } from "../src/bun/sandbox";
+import { approvalChimes } from "../src/bun/approval-chime";
 
 // Settings live in memory here (the preview doesn't touch the app's settings file).
 // The preview's pretend remote access listens away from the app's port.
@@ -150,6 +151,7 @@ const historyService = new HistoryService({
   host,
 });
 // The agent interface, as the app has it; its socket lives in the preview's config folder.
+const chimes = approvalChimes();
 const agents = createAgentInterface({
   host,
   // read_history reads the journal and per-record history.
@@ -176,7 +178,12 @@ const agents = createAgentInterface({
   profileRoot: root,
   cliScript: join(import.meta.dir, "../src/cli/toolbelt.ts"),
   bun: process.execPath,
-  changed: (state) => broadcast("agentsState", state),
+  changed: (state) => {
+    broadcast("agentsState", state);
+    // Each preview tab stands for a screen of its own.
+    const chime = chimes(state);
+    if (chime) broadcast("chime", chime);
+  },
   // The preview's browser tabs stand in for the person's screens.
   person: {
     devices: () => [{ name: "the browser preview", kind: "mac" as const, showing: true }],

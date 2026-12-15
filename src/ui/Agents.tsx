@@ -13,11 +13,11 @@ import { cn } from "./lib/utils";
 import { pillClass, textClass } from "./renderer/colors";
 import { agentAudit, agentsRequest, useAgents } from "./lib/store";
 import { usePersisted } from "./lib/uistate";
-import { CHIME_KEY, CHIME_SOUND_KEY, CHIMES, playChime } from "./lib/chime";
+import { CHIMES, playChime } from "./lib/chime";
 import { connectCommands, type CommandTab } from "./lib/agent-commands";
 import { AgentActivity } from "./AgentActivity";
 import { useActivityLink } from "./lib/activity-link";
-import { OPERATION_LABELS, type AgentAccess, type AgentPlugin, type AgentsState } from "../shared/agents";
+import { OPERATION_LABELS, type AgentAccess, type AgentPlugin, type AgentsState, type ApprovalChime, type ChimeSound } from "../shared/agents";
 
 const ACCESS_LABEL: Record<AgentAccess, string> = { none: "No access", read: "Read only", act: "Read and act" };
 
@@ -66,7 +66,7 @@ export function AgentsSettings() {
 			</div>
 			<TabsContent value="access" className="space-y-8">
 				<StatusGroup state={state} go={remember} />
-				<ApprovalsGroup />
+				<ApprovalsGroup chime={state.chime} />
 				<PluginAccessGroup plugins={state.plugins} />
 				<ViewGrantsGroup state={state} />
 				<WriteGrantsGroup state={state} />
@@ -329,27 +329,24 @@ const until = (g: AgentsState["grants"][number]) =>
 	g.session ? "Until it disconnects" : `Until ${new Date(g.until).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
 
 /** Agents the person let change what their screens show, and for how long. */
-/** Whether this device chimes when an agent asks for approval, and which sound (lib/chime.ts). */
-function ApprovalsGroup() {
-	const [chime, setChime] = usePersisted<boolean>(CHIME_KEY, true);
-	const [stored, setSound] = usePersisted<string>(CHIME_SOUND_KEY, CHIMES[0].id);
-	const sound = CHIMES.some((c) => c.id === stored) ? stored : CHIMES[0].id;
+/** Whether every connected screen chimes as an agent asks for approval, and with which sound (lib/chime.ts). */
+function ApprovalsGroup({ chime }: { chime: ApprovalChime }) {
 	return (
 		<SettingsGroup title="Approvals">
-			<SettingsRow title="Play a sound when an agent asks" description="A soft chime as an agent’s approval appears on this device’s screen.">
-				<Switch checked={chime} onCheckedChange={setChime} aria-label="Play a sound when an agent asks" />
+			<SettingsRow title="Play a sound when an agent asks" description="A chime on every ToolBelt screen that’s open, on this Mac and paired devices, as an agent’s approval appears.">
+				<Switch checked={chime.enabled} onCheckedChange={(enabled) => void run({ operation: "setChime", enabled })} aria-label="Play a sound when an agent asks" />
 			</SettingsRow>
-			<SettingsRow title="Sound" description="Choosing one plays it.">
+			<SettingsRow title="Sound" description="The same on every device. Choosing one plays it.">
 				<div className="flex items-center gap-2">
-					<Button size="icon-sm" variant="ghost" aria-label="Play the sound" onClick={() => playChime(sound)}>
+					<Button size="icon-sm" variant="ghost" aria-label="Play the sound" onClick={() => playChime(chime.sound)}>
 						<Play />
 					</Button>
 					<Select
-						value={sound}
-						disabled={!chime}
+						value={chime.sound}
+						disabled={!chime.enabled}
 						onValueChange={(id) => {
-							setSound(id);
 							playChime(id);
+							void run({ operation: "setChime", sound: id as ChimeSound });
 						}}
 					>
 						<SelectTrigger size="sm" aria-label="Approval sound" className="w-36">
