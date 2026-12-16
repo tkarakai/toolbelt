@@ -45,6 +45,8 @@ Usage:
                              id, or the person's words for it)
       --set FIELD=VALUE      for an action that opens a dialog: fill it and submit it; repeatable
                              (the same field again adds a value: --set Tag=a --set Tag=b)
+      --submit               for an action that opens a dialog: submit it as it is (a dialog
+                             that asks nothing, or nothing more than its --set values)
       --table ID             the table, when row ids repeat across tables
       --target ID            one of the action's targets
       --text TEXT            text for an action that takes it
@@ -112,7 +114,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
 	screens: ["plugin"],
 	read: ["max-rows", "table", "offset", "parent", "details", "no-details", "row", "person", "acting", ...VIEW_FLAGS],
 	show: ["row", "open-window", ...VIEW_FLAGS],
-	act: ["row", "item", "set", "table", "target", "text", "dialog", "open-window", "person", ...VIEW_FLAGS],
+	act: ["row", "item", "set", "submit", "table", "target", "text", "dialog", "open-window", "person", ...VIEW_FLAGS],
 	fill: ["set", "old", "row", "open-window", "person", ...VIEW_FLAGS],
 	batch: ["steps", "open-window"],
 	search: ["plugin"],
@@ -560,7 +562,7 @@ async function main() {
 				plugin: rest[0],
 				screen: rest[1],
 				action: rest.slice(2).join(" "),
-				...(filled ? { values: filled } : {}),
+				...(filled ? { values: filled } : flags.has("submit") ? { values: {} } : {}),
 				...(rows.length === 1 ? { row: rows[0] } : rows.length > 1 ? { rows } : {}),
 				...(typeof flags.get("item") === "string" ? { item: flags.get("item") } : {}),
 				...(typeof flags.get("table") === "string" ? { table: flags.get("table") } : {}),

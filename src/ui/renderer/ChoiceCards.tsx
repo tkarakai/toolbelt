@@ -23,7 +23,9 @@ const CHOICE_TONE: Record<string, { card: string; dot: string }> = {
 export function ChoiceCards({ id, field, onChange }: { id: string; field: Extract<Field, { type: "select" }>; onChange: (v: string) => void }) {
 	const readOnly = useContext(ReadOnly);
 	const box = useRef<HTMLDivElement>(null);
-	const picked = field.options.some((o) => o.value === field.value) ? field.value : field.options[0]?.value;
+	// A value no option has (`ui.select-unpicked`, "" by convention): nothing is picked yet, and the first card takes the focus.
+	const picked = field.options.some((o) => o.value === field.value) ? field.value : undefined;
+	const focusable = picked ?? field.options[0]?.value;
 	const pick = (value: string, focus = false) => {
 		if (readOnly) return;
 		if (value !== field.value) onChange(value);
@@ -46,7 +48,7 @@ export function ChoiceCards({ id, field, onChange }: { id: string; field: Extrac
 						role="radio"
 						aria-checked={on}
 						data-value={o.value}
-						tabIndex={on ? 0 : -1}
+						tabIndex={o.value === focusable ? 0 : -1}
 						onClick={() => pick(o.value)}
 						onKeyDown={(e) => {
 							if (e.key === "ArrowDown" || e.key === "ArrowRight") (e.preventDefault(), step(o.value, 1));

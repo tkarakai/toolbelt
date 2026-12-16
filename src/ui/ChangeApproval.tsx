@@ -7,7 +7,7 @@
 // with View details for what each item showed when the agent asked. A batch (`run_batch`) shows
 // its steps in order and is allowed or denied as a whole.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, Bot, ChevronLeft, ChevronRight, ChevronUp, Info, LoaderCircle, Minus, Plus } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, Bot, Check, ChevronLeft, ChevronRight, ChevronUp, Info, LoaderCircle, Minus, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -20,7 +20,7 @@ import { dotClass, pillClass } from "./renderer/colors";
 import { Markdown, ReadOnlyDetails, TagPill } from "./renderer/Render";
 import { MarkNote } from "./renderer/read-only";
 import type { ApprovalDetails, ChangePreview, ChangeRequest, ChangeStep, ChangeTarget, PlacedMark, TargetSuffix, ViewApproval } from "../shared/agents";
-import type { PreviewSummary, SummaryChange, SummaryChip, SummaryRow, SummarySubject } from "../shared/protocol";
+import type { PreviewSummary, SummaryChange, SummaryChip, SummaryChoice, SummaryRow, SummarySubject } from "../shared/protocol";
 
 async function run(request: Parameters<typeof agentsRequest>[0]) {
 	try {
@@ -199,6 +199,50 @@ export function Changes({ changes, label = "What changes", ruled = true }: { cha
 	);
 }
 
+/**
+ * What was picked in the dialog that decides how far the change reaches (`agent.summary-choices`):
+ * the dialog's question, the answer in bold with what it does, and what it reaches under it, nested
+ * as the rows are, in red when they go too.
+ */
+export function Choices({ choices, ruled = true }: { choices?: SummaryChoice[]; ruled?: boolean }) {
+	if (!choices?.length) return null;
+	return (
+		<div className={cn("grid min-w-0 gap-3.5", ruled ? "mt-3.5 border-t pt-3" : "mt-3")}>
+			{choices.map((c, i) => {
+				const danger = c.tone === "danger";
+				return (
+					<section key={i} aria-label={c.question} className="min-w-0">
+						<p className="text-[0.8125rem] leading-snug break-words text-muted-foreground">{c.question}</p>
+						<div className="mt-1.5 flex min-w-0 items-start gap-[7px]">
+							<span aria-hidden className={cn("mt-px flex size-5 shrink-0 items-center justify-center rounded-md", pillClass(danger ? "danger" : c.tone === "change" ? "warning" : "muted"))}>
+								{danger ? <X className="size-[13px]" strokeWidth={2.6} /> : <Check className="size-[13px]" strokeWidth={2.6} />}
+							</span>
+							<div className="min-w-0">
+								<p className={cn("text-base leading-[1.3] font-semibold break-words", danger && TINT.removeText)}>{c.answer}</p>
+								{c.description && <p className="mt-0.5 text-[0.8125rem] leading-snug break-words text-muted-foreground">{c.description}</p>}
+							</div>
+						</div>
+						{c.items?.length ? (
+							<ul aria-label={`What ${c.answer} reaches`} className="mt-2 ml-[27px] grid gap-1">
+								{c.items.map((it, j) => (
+									<li key={j} className={cn("flex min-w-0 items-center gap-1.5 text-sm leading-tight", danger && TINT.removeText)} style={it.depth ? { paddingLeft: `${Math.min(it.depth, 8) * 18}px` } : undefined}>
+										{it.ref && <Ref small>{it.ref}</Ref>}
+										<span className="min-w-0 truncate" title={it.title}>
+											{it.title}
+										</span>
+										<Series suffix={it.suffix} />
+									</li>
+								))}
+								{c.more ? <li className="text-xs text-muted-foreground">and {c.more} more</li> : null}
+							</ul>
+						) : null}
+					</section>
+				);
+			})}
+		</div>
+	);
+}
+
 /** Several items: one row each, its number, its name in bold, then which of a series it is. */
 const SubjectRows = ({ step, subjects, fresh }: { step: ChangeStep; subjects: { title: string; ref?: string; new?: boolean; suffix?: TargetSuffix }[]; fresh?: boolean }) => (
 	<ul aria-label="Items" className="mt-3 grid gap-1.5">
@@ -315,6 +359,7 @@ export function StepPeek({ step, pluginName, small }: { step: ChangeStep; plugin
 				) : (
 					<Chips chips={(many ? shared : one?.context) ?? []} fresh={fresh} label={many ? "About them" : "About it"} />
 				)}
+				<Choices choices={summary.choices} ruled={!small} />
 				<Changes changes={summary.changes} ruled={!small} />
 				{summary.scope && <Scope>{summary.scope}</Scope>}
 			</div>
@@ -654,7 +699,9 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 	const deleting = !changes.length && !fresh.length && kept.length > 0 && (step.effect === "destructive" || tone === "danger" || tone === "remove");
 	// Only additions (an update, a label, a relation) add to the item; only removals take from it.
 	const only = (kind: SummaryChange["kind"]) => changes.every((c) => c.kind === kind);
-	const leads = creating ? `which adds ${these(fresh.length)}` : changes.length ? `which ${only("add") ? "adds to" : only("remove") ? "removes from" : "changes"} ${these(subjects.length)}` : deleting ? `which deletes ${these(kept.length)}` : undefined;
+	// What a choice that deletes more takes with them (`agent.summary-choices`): "which deletes these 6 tasks".
+	const goingToo = (summary?.choices ?? []).filter((c) => c.tone === "danger").reduce((n, c) => n + (c.items?.length ?? 0) + (c.more ?? 0), 0);
+	const leads = creating ? `which adds ${these(fresh.length)}` : changes.length ? `which ${only("add") ? "adds to" : only("remove") ? "removes from" : "changes"} ${these(subjects.length)}` : deleting ? `which deletes ${these(kept.length + goingToo)}` : undefined;
 	const lead = leads && (
 		<p className="mt-2.5 mb-2 ml-3 flex items-center gap-1.5 text-[0.8125rem] leading-tight text-muted-foreground">
 			<ArrowDown aria-hidden className={cn("size-3.5 shrink-0", TONE[tone].text)} strokeWidth={2.5} />
@@ -700,6 +747,15 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 						))}
 					</div>
 				)}
+			</Section>,
+		);
+	// What was picked in the dialog, under what it acts on (`agent.summary-choices`).
+	if (summary?.choices?.length)
+		sections.push(
+			<Section key="choices" title="Picked in the dialog">
+				<div className="rounded-[10px] border bg-card px-3 pb-3">
+					<Choices choices={summary.choices} ruled={false} />
+				</div>
 			</Section>,
 		);
 	return (

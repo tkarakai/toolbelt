@@ -373,7 +373,8 @@ What is declared:
   a live value by its id), `type` and what it takes: `options` (a list, or
   `{ vocabulary }`), `freeform`, a tags field's `keys: { vocabulary }` and `values: { rows:
   <table> }` when its values are other rows, `time: false`, `none`, a recurrence field's `choices`
-  (`ui.recurrence-choices`), and `when`. A table lists the
+  (`ui.recurrence-choices`), `when`, and `required` (`agent.required-fields`): a question with no
+  default, which must have a value before the dialog's button runs. A table lists the
   `forms` of its rows' drawers, a screen the forms on its page.
 - **Lists on a row**: a table's `lists`, a tags field's or an action's `adds`, and actions on
   `items:<list>` ([below](#lists-on-a-row)).
@@ -594,7 +595,8 @@ definePlugin({
   change touches, and `details` groups of label/value rows shown under Details); `changes` are
   what it sets (`set`, with `from` and `to`), adds or removes, the same for every subject; `noun`
   names several subjects ("2 tasks") and `item` one ("The new task"); `scope` is one closing
-  line. A chip or a details row that says there is none ("No due date") is `muted`; a details
+  line; `choices` (`agent.summary-choices`, below) are what was picked in the dialog that decides
+  how far it reaches. A chip or a details row that says there is none ("No due date") is `muted`; a details
   row may carry `chips` drawn in place of its `value` (a task's labels), with `value` still its
   words. `item`, `muted` and row `chips` are drawn by ToolBelt 0.28.0 or newer; older hosts
   ignore them. Leave `ref` off an item that has no number yet (one being created). Chip and change `color` is a
@@ -989,7 +991,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices` and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices` and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -2018,6 +2020,27 @@ definePlugin({
   label. A declared recurrence field lists the same `choices` (each `{ value, label, description?
   }`), and a render must send exactly those, as with `none`. Older hosts refuse the property:
   require the capability.
+- `ui.select-unpicked` (ToolBelt 0.40.0 or newer): a `select` whose `value` is no option's (`""`
+  by convention) has nothing picked yet: cards show no card picked (the first takes the keyboard),
+  a dropdown shows "Choose…". Agents read it as "nothing picked yet". Older hosts show the first
+  card picked: require the capability.
+- `agent.required-fields` (ToolBelt 0.40.0 or newer): a declared form field's `required: true` is a
+  question with no default, such as whether deleting a task deletes the tasks under it. While the
+  dialog shows the field (see its `when`) and it is empty (nothing picked, no text, no date, no
+  tags), ToolBelt refuses an agent's press of the dialog's button before the person is asked,
+  naming the field and its choices and telling the agent to take the answer from the person's
+  words or ask them. The map reads it "required, no default: from the person's words, else ask
+  them". The plugin keeps its own button disabled until the field is filled, and still checks on
+  submit. Start such a select with nothing picked (`ui.select-unpicked`). Older hosts refuse the
+  property: require the capability.
+- `agent.summary-choices` (ToolBelt 0.40.0 or newer): an approval preview's summary may carry
+  `choices` (at most 4): what was picked in the dialog that decides how far the change reaches,
+  each `{ question, answer, description?, tone?, items?, more? }`. ToolBelt draws each under the
+  item's facts, in the summary and under "Picked in the dialog" in the details: the dialog's
+  `question`, the `answer` in bold with its `description`, and the `items` it reaches (`{ title,
+  ref?, suffix?, depth? }`, at most 50, `depth` nesting them, `more` counting the rest), in red
+  with a cross for `tone: "danger"`. Agents read it as "question → answer (description): items".
+  On a host without the capability the SDK leaves `choices` out.
 - `ui.filter-sections`: a filter option's `section` groups the menu the way the plugin
   structures its values. Consecutive options with the same `section` form a group, groups are
   divided by a separator, and a named section shows its name above its options (options without

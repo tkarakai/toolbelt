@@ -251,6 +251,7 @@ export class CliAdapter implements ChannelAdapter {
 					...rows.flatMap((r) => ["--row", r]),
 					...(args.item !== undefined ? ["--item", String(args.item)] : []),
 					...Object.entries((args.values ?? {}) as Record<string, unknown>).flatMap(([k, v]) => ["--set", `${k}=${Array.isArray(v) ? v.join(", ") : String(v)}`]),
+					...(args.values !== undefined && !Object.keys(args.values as object).length ? ["--submit"] : []),
 					...(args.table !== undefined ? ["--table", String(args.table)] : []),
 					...(args.dialog !== undefined ? ["--dialog", String(args.dialog)] : []),
 					...(args.target !== undefined ? ["--target", String(args.target)] : []),

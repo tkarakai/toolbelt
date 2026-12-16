@@ -36,7 +36,7 @@ const chore = (id: string, name: string, room: string, state: Chore["state"] = "
 let chores: Chore[] = [chore("c1", "Mop the kitchen floor", "kitchen"), chore("c2", "Rake the leaves", "yard", "doing"), chore("c3", "Clean the bathroom mirror", "bath", "done"), chore("c4", "Water the tomatoes", "yard", "open", "daily")];
 let next = 5;
 let prefs = { remind: false, before: 60 };
-const drafts = new Map<string, { kind: "new"; name: string; room: string; repeats: boolean; every: string } | { kind: "postpone"; id: string; until: string }>();
+const drafts = new Map<string, { kind: "new"; name: string; room: string; repeats: boolean; every: string } | { kind: "postpone"; id: string; until: string } | { kind: "retire"; id: string; notes: string }>();
 const BREAK = process.env.TOOLBELT_TEST_CHORES_BREAK ?? "";
 
 const LINKS = [
@@ -80,6 +80,9 @@ export const ui = declarePlugin({
 		"postpone:day": { effect: "write", label: "A day" },
 		"postpone:week": { effect: "write", label: "A week" },
 		remove: { effect: "destructive", label: "Remove", on: "rows:chores", confirm: "Remove this chore?", tone: "destructive" },
+		// A dialog whose one question shows only when the chore has notes, and then has no default.
+		retire: { effect: "view", label: "Retire…", on: "rows:chores", when: { state: "done" }, opens: "retire", describe: "Opens the Retire dialog, whose Retire removes the chore for good." },
+		"retire-chore": { effect: "destructive", label: "Retire" },
 		"reset-streak": { effect: "write", agent: false, label: "Reset streak", on: "rows:chores" },
 		"finish-all": { effect: "write", label: "Finish", on: "bulk:chores" },
 		"add-note": { effect: "write", label: "Add note", on: "details:chores", text: true },
@@ -94,6 +97,7 @@ export const ui = declarePlugin({
 	dialogs: {
 		"new-chore": { title: "New chore", forms: ["draft", "repeat"], submit: ["add", "add-again"], facts: { repeats: { label: "Repeats is on" }, duplicate: { label: "a chore has that name already" } } },
 		postpone: { title: "Postpone {chore}", forms: ["postpone"], submit: "save" },
+		retire: { title: "Retire {chore}?", forms: ["retire"], submit: "retire-chore", facts: { noted: { label: "the chore has notes" } } },
 	},
 	forms: {
 		draft: {
@@ -112,6 +116,7 @@ export const ui = declarePlugin({
 			},
 		},
 		postpone: { effect: "view", fields: { until: { label: "Until", type: "datetime", time: false } } },
+		retire: { effect: "view", fields: { notes: { label: "Its notes", type: "select", options: [{ value: "keep", label: "Keep them" }, { value: "drop", label: "Drop them" }], when: { noted: true }, required: true } } },
 		chore: {
 			effect: "write",
 			fields: {
@@ -207,8 +212,22 @@ function list(view: View): Node {
 					})
 				: draft?.kind === "postpone"
 					? ui.dialog("postpone", { values: { chore: chores.find((c) => c.id === draft.id)?.name ?? "" }, submit: { label: "Postpone" }, children: [ui.form("postpone", { values: { until: draft.until } })] })
-					: undefined,
+					: draft?.kind === "retire"
+						? retireDialog(draft)
+						: undefined,
 	};
+}
+
+/** Retire's dialog: its notes question only when the chore has notes, nothing picked at first, and Retire waits for a pick. */
+function retireDialog(draft: { id: string; notes: string }) {
+	const c = chores.find((x) => x.id === draft.id);
+	const noted = !!c?.notes.length;
+	return ui.dialog("retire", {
+		values: { chore: c?.name ?? "" },
+		facts: { noted },
+		submit: { label: "Retire", disabled: noted && !draft.notes },
+		children: [ui.form("retire", { facts: { noted }, values: { notes: draft.notes } })],
+	});
 }
 
 const settings = (): Node => ({
@@ -230,8 +249,14 @@ definePlugin({
 		const draft = drafts.get(instance);
 		if (name === "new-chore") drafts.set(instance, { kind: "new", name: "", room: rooms[0].id, repeats: false, every: "daily" });
 		else if (name === "postpone" && c) drafts.set(instance, { kind: "postpone", id: c.id, until: "" });
+		else if (name === "retire" && c) drafts.set(instance, { kind: "retire", id: c.id, notes: "" });
+		else if (name === "retire-chore" && draft?.kind === "retire") {
+			if (find(draft.id)?.notes.length && !draft.notes) throw new InvalidInput("Pick what happens to its notes.");
+			chores = chores.filter((x) => x.id !== draft.id);
+			drafts.delete(instance);
+		}
 		else if (name === "dialog-close") drafts.delete(instance);
-		else if (name === "field" && (payload.form === "draft" || payload.form === "repeat" || payload.form === "postpone")) {
+		else if (name === "field" && (payload.form === "draft" || payload.form === "repeat" || payload.form === "postpone" || payload.form === "retire")) {
 			if (draft) (draft as Record<string, unknown>)[payload.field] = payload.value;
 		} else if (name === "field" && payload.form === "chore" && c) (c as Record<string, unknown>)[payload.field] = payload.value;
 		else if (name === "field" && payload.form === "links" && c) {

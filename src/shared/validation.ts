@@ -972,6 +972,7 @@ const formField: Schema = object({
     if ((v as unknown[]).length > RECURRENCE_LIMITS.choices) fail(p);
   }),
   when: optional(when),
+  required: optional(bool),
   adds: optional(word),
 });
 const filterDeclaration: Schema = object({ label: word, options: union(array(choiceOf), vocabularyRef) });
@@ -1077,6 +1078,12 @@ const summaryRow: Schema = (v, p) => {
   object({ value: capped((v as { long?: boolean }).long ? SUMMARY_LIMITS.long : SUMMARY_LIMITS.text) })(v, p);
 };
 const summaryGroup: Schema = object({ title: optional(summaryText), rows: most(SUMMARY_LIMITS.rows, summaryRow) });
+const summaryChoiceItem: Schema = object({ title: summaryText, ref: optional(capped(32)), suffix: optional(object({ text: capped(64), icon: summaryIcon })), depth: optional((v, p) => {
+    count(v, p);
+    if ((v as number) > 32) fail(p);
+  }) });
+/** A choice of a summary (`SummaryChoice`): what was picked in the dialog, and what it reaches. */
+const summaryChoice: Schema = object({ question: summaryText, answer: summaryText, description: optional(summaryText), tone: optional(enumeration("danger", "change")), items: optional(most(SUMMARY_LIMITS.items, summaryChoiceItem)), more: optional(count) });
 const summarySubject: Schema = object({ title: summaryText, ref: optional(capped(32)), new: optional(bool), context: optional(most(SUMMARY_LIMITS.chips, summaryChip)), details: optional(most(SUMMARY_LIMITS.groups, summaryGroup)) });
 /** An approval preview's structured summary (`PreviewSummary`). */
 const previewSummary: Schema = object({
@@ -1088,6 +1095,7 @@ const previewSummary: Schema = object({
   subjects: most(SUMMARY_LIMITS.subjects, summarySubject),
   changes: most(SUMMARY_LIMITS.changes, summaryChange),
   scope: optional(capped(SUMMARY_LIMITS.long)),
+  choices: optional(most(SUMMARY_LIMITS.choices, summaryChoice)),
 });
 const previewAnswer: Schema = object({ text: optional(capped(PREVIEW_LIMITS.text)), summary: optional(previewSummary), marks: optional(previewMarks), unavailable: optional(shortText) });
 function previewMarks(v: unknown, p: string) {

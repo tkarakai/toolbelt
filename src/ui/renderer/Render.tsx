@@ -4394,7 +4394,8 @@ function FieldControlOf({ id, field, onChange, onOpen, onCreate, fill }: { id: s
 				// Read-only, Radix's own `disabled` too: it opens on pointerdown, which a disabled fieldset doesn't stop.
 				<Select value={field.value} onValueChange={onChange} disabled={readOnly}>
 					<SelectTrigger id={id} className={fill ? "w-full max-w-sm" : "w-48"}>
-						<SelectValue />
+						{/* A value no option has (`ui.select-unpicked`): nothing is picked yet. */}
+						<SelectValue placeholder="Choose…" />
 					</SelectTrigger>
 					<SelectContent>
 						{field.options.map((o) => (

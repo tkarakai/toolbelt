@@ -33,9 +33,12 @@ describe("choice cards", () => {
 		expect(picked).toContain("border-destructive");
 		expect(html.slice(0, html.indexOf('data-value="delete"'))).not.toContain("border-destructive");
 	});
-	test("an unknown value picks the first card, so one is always picked", () => {
-		const html = renderToStaticMarkup(<ChoiceCards id="f-subtasks" field={field("gone")} onChange={() => {}} />);
-		expect(html).toMatch(/aria-checked="true"[^>]*data-value="keep"/);
+	test("a value no option has picks nothing (ui.select-unpicked): no card is checked, and the first takes the keyboard", () => {
+		const html = renderToStaticMarkup(<ChoiceCards id="f-subtasks" field={field("")} onChange={() => {}} />);
+		expect(html).not.toContain('aria-checked="true"');
+		expect(html).toMatch(/aria-checked="false"[^>]*data-value="keep"[^>]*tabindex="0"/);
+		expect(html).toMatch(/data-value="delete"[^>]*tabindex="-1"/);
+		expect(html).not.toContain("border-destructive");
 	});
 	test("agents read each choice with what it does", () => {
 		expect(fieldKind(field())).toBe("one of: Keep them [keep] — #44 and #45 move to the top level; Delete them too [delete] — All 6 go with #42: 7 tasks in all");

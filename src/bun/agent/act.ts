@@ -9,10 +9,11 @@ import { createHash } from "node:crypto";
 import { fieldValueFits, offerings, type FieldOffering, type Offering } from "../../shared/actions";
 import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { factsNamed, isDeclared, listsOf, passes, whenText } from "../../shared/declared";
-import { HUES, PREVIEW_LIMITS, type Cell, type Column, type Declarations, type Facts, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
+import { HUES, PREVIEW_LIMITS, type Cell, type Column, type Declarations, type Facts, type Field, type Node, type PreviewMark, type Row, type Section, type When } from "../../shared/protocol";
 import { LIMITS } from "../../shared/package";
 import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark, TargetSuffix } from "../../shared/agents";
 import { labelled, unbracket } from "./names";
+import { ruleText } from "./map";
 import { cellText, choices, fieldText, fillable, fieldKind, oneLine, personOnly, recurrenceChoices, redact, type Declared } from "./serialize";
 
 /** Why a pick failed: the message for the agent, a fixed reason for the audit log (no text). */
@@ -206,6 +207,59 @@ export function dialogFields(tree: Node, declared: Declared): string | null {
 	const lists = forms.map((form) => [...new Set(fields.filter((f) => f.form === form).map((f) => oneLine(f.field.label || f.field.id)))].join(", "));
 	return `dialog ${JSON.stringify(oneLine(dialog.title))}: ${lists.join("; ")}`;
 }
+
+/**
+ * Of the keys given, those naming a field (by id or label) that dialog `dialog` declares with a
+ * `when`, on the field or on its form, which it doesn't show now: each with its rule in words.
+ */
+export function hiddenFields(declared: Declared, dialog: string, keys: string[]): { key: string; only: string }[] {
+	const d = declared as Declarations;
+	if (!isDeclared(d)) return [];
+	const spec = d.dialogs?.[dialog];
+	if (!spec) return [];
+	const fields = (spec.forms ?? []).flatMap((form) =>
+		Object.entries(d.forms[form]?.fields ?? {}).map(([id, f]) => ({ id, label: f.label, rules: [d.forms[form]?.when, f.when].filter((w): w is When => w !== undefined) })),
+	);
+	return keys.flatMap((key) => {
+		const k = norm(unbracket(key, fields.map((f) => f.id)));
+		const found = fields.find((f) => f.rules.length && (norm(f.id) === k || (f.label !== undefined && norm(f.label) === k)));
+		return found ? [{ key, only: found.rules.map((w) => ruleText(w, spec.facts)).filter(Boolean).join(" and ") || "its dialog's facts allow it" }] : [];
+	});
+}
+
+/** A field with nothing in it: no choice picked, no text, no date, no tags. */
+export function isEmptyField(f: Field): boolean {
+	switch (f.type) {
+		case "select":
+			return !f.options.some((o) => o.value === f.value);
+		case "text":
+		case "textarea":
+		case "combobox":
+		case "datetime":
+			return typeof f.value !== "string" || !f.value.trim();
+		case "tags":
+			return !f.value.length;
+		default:
+			return (f as { value?: unknown }).value === null || (f as { value?: unknown }).value === undefined;
+	}
+}
+
+/**
+ * The fields of dialog `dialog` its plugin declares `required` (`agent.required-fields`) that it
+ * shows now with nothing in them: what keeps its button from running. A field the dialog doesn't
+ * show (its `when` fails) isn't asked for.
+ */
+export function missingRequired(tree: Node, declared: Declared, dialog: string): Field[] {
+	const d = declared as Declarations;
+	if (!isDeclared(d)) return [];
+	return offerings(tree)
+		.fields.filter((f): f is FieldOffering & { field: Field } => !f.control && f.dialog === dialog)
+		.filter((f) => d.forms[f.form]?.fields?.[f.field.id]?.required === true && isEmptyField(f.field))
+		.map((f) => f.field);
+}
+
+/** What a required field takes, for the refusal that asks for it: its choices' labels, or nothing. */
+export const requiredText = (f: Field) => `${labelled(oneLine(f.label || f.id), f.id)}${f.type === "select" ? ` (one of: ${f.options.map((o) => JSON.stringify(o.label)).join(", ")})` : ""}`;
 
 /** `item`: an item of one of the row's lists (declared mode), by its id or the person's words for it; with `row`. */
 export type ActionInput = { action: string; row?: string; rows?: string[]; item?: string; table?: string; dialog?: string; target?: string; text?: string };
@@ -1087,10 +1141,17 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 		} else if (input.form === undefined) {
 			const names = pool.map((f) => labelled(titleOf(f), f.form));
 			if (input.row !== undefined && !rowIds(tree).has(input.row)) return { missingRow: input.row };
+			// A field the open dialog declares but doesn't show now (its `when` fails): why it isn't there, and how to go on without it.
+			const hidden = having.length ? [] : dialog ? hiddenFields(declared, dialog.id, Object.keys(input.values)) : [];
+			if (hidden.length)
+				return {
+					refused: `${hidden.map((h) => `${quote(h.key)} isn't asked in dialog ${quote(dialog!.title)} now: it shows only when ${h.only}`).join("; ")}. Leave ${hidden.length === 1 ? "it" : "them"} out${hidden.length === Object.keys(input.values).length ? "; values {} presses the dialog's button with nothing filled" : ""}. Nothing was done.`,
+					reason: "field not shown",
+				};
 			return {
 				refused: having.length > 1
 					? `More than one form here has those fields: ${having.map((f) => labelled(titleOf(f), f.form)).join(", ")}. Pass form. Nothing was done.`
-					: `No form ${input.row !== undefined ? `in row ${quote(input.row)}'s drawer` : dialog ? "in the open dialog" : "on this screen"} has all of the fields ${Object.keys(input.values).map(quote).join(", ")}.${names.length ? ` Forms here: ${pool.map((f) => `${labelled(titleOf(f), f.form)} (${fieldsOf(f).filter((x) => fillable(x.field) && !personOnly(declared, f.form, x.field.id)).map((x) => x.field.label || x.field.id).join(", ")})`).join("; ")}.` : input.row === undefined ? " A row's form needs row." : ""} Nothing was done.`,
+					: `No form ${input.row !== undefined ? `in row ${quote(input.row)}'s drawer` : dialog ? "in the open dialog" : "on this screen"} has all of the fields ${Object.keys(input.values).map(quote).join(", ")}.${names.length ? ` Forms here: ${pool.map((f) => `${labelled(titleOf(f), f.form)} (${fieldsOf(f).filter((x) => fillable(x.field) && !personOnly(declared, f.form, x.field.id)).map((x) => x.field.label || x.field.id).join(", ")})`).join("; ")}.` : input.row === undefined && !dialog ? " A row's form needs row." : ""} Nothing was done.`,
 				reason: having.length > 1 ? "ambiguous form" : "unknown form",
 			};
 		}

@@ -701,8 +701,15 @@ model seconds:
   give the same answer, and a fit is one row or a refusal.
 - **A dialog in one call.** `run_action` with `values` on an action that opens a dialog (`New
   task…`, `Watch…`) opens it, fills its form and runs its one changing button, asking the person
-  once. `values` on an action that opens no dialog is refused. A dialog with several changing
-  buttons is left open, and the result says which to run.
+  once. `values: {}` presses the button with nothing filled (a dialog that asks nothing). `values`
+  on an action that opens no dialog is refused. A dialog with several changing buttons is left
+  open, and the result says which to run. Without `values` the call only opens the dialog, and its
+  result starts "Not done yet: … only opened dialog …; nothing was changed", never "Done".
+- **Required questions.** A dialog field declared `required` (`agent.required-fields`) that the
+  dialog shows and that is empty refuses the press before the person is asked, naming the field
+  and its choices: the answer comes from the person's words, or the agent asks them. A value for a
+  field the dialog declares but doesn't show now (its `when` fails) is refused with the rule in
+  words ("it shows only when the task has subtasks") and how to go on without it (`values: {}`).
 - **A dialog's fields.** The plugin's map lists each action that opens a dialog with the fields
   it takes (see The interaction map), so `values` use their names without a refused guess.
 - **Several rows.** `rows` with an action that isn't a bulk action runs it on each row in turn
