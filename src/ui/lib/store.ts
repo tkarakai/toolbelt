@@ -354,6 +354,8 @@ export function askPanes(plugin: string, surface: string, asker: symbol, rows: R
 
 /** A surface's latest tree, if this view has one (for keyboard shortcuts outside React). */
 export const treeOf = (plugin: string, surface: string): Node | null => state.trees[key(plugin, surface)] ?? null;
+/** Re-renders as trees arrive, for reading surfaces other components watch with `treeOf`. */
+export const useTreesChanged = () => void useSyncExternalStore(subscribe, () => state.trees);
 
 /** Watch a surface while mounted; returns its latest UI tree (or null until the first one). */
 export function useSurface(plugin: string, surface: string): Node | null {

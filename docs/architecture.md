@@ -154,6 +154,9 @@ sessions (`lost`); a plugin that stops, fails or exits ends its session for the 
 (`src/ui/lib/voice.ts`) captures 16 kHz PCM16 through an AudioWorklet in 60 ms chunks and plays
 the plugin's clips through Web Audio; `src/ui/renderer/voice.tsx` draws the microphone button and
 the voice strip. Microphone audio is never logged; the diagnostic log shows a chunk's length.
+The voice link (`?voice`, `src/ui/VoiceLink.tsx` with the rules in `src/ui/lib/voice-link.ts`)
+starts a browser's conversation without a tap where the browser allows it, and otherwise asks for
+one (remote-access.md, "Talking from the Lock Screen").
 
 **The screen in view** (`in-view`, [plugins.md](plugins.md#the-screen-in-view)). The main window
 and each paired device send `inView` (`reportInView` in `src/ui/lib/store.ts`, from `App.tsx`)

@@ -31,6 +31,7 @@ agent asks for approval (see Push notifications).
 | Narrow layout, touch gestures | `src/ui/App.tsx`, `components/mobile-tab-bar.tsx`, `components/tab-sidebar.tsx`, `lib/touch.ts`, `lib/hide-on-scroll.ts`, `hooks/use-mobile.ts`, `renderer/Render.tsx` |
 | Connection banner, badge, service worker, install card | `src/ui/remote-client.tsx` |
 | Install help rules (device, browser, steps) | `src/ui/lib/install.ts` |
+| Voice link: rules, starting, This device help | `src/ui/lib/voice-link.ts`, `src/ui/VoiceLink.tsx`, `src/ui/RemoteAccess.tsx` |
 | Settings → Remote Control | `src/ui/RemoteAccess.tsx` |
 | Web app shell | `src/ui/public/sw.js`, `manifest.webmanifest`, `index.html`, copies in `electrobun.config.ts` |
 
@@ -504,6 +505,51 @@ permission when the Mac has chosen badge plugins (iOS only asks from an installe
 the client asks the server for its build (`buildId`); on a mismatch it updates the service
 worker and reloads once per build. The server sends `index.html`, `sw.js` and the manifest with
 `no-cache` and `/assets/` as immutable.
+
+## Talking from the Lock Screen
+
+A web page can't put a control on the iPhone's Lock Screen or the Action button, but a Shortcut can,
+and a Shortcut can open an address. ToolBelt's address with `?voice` opens it already talking.
+Settings → Remote Control → **This device**, on a phone or tablet, shows the address with **Copy voice
+address** while a floating plugin takes voice. On an iPhone or iPad it also shows how to set up the
+Shortcut, with **Open Shortcuts** (`shortcuts://create-shortcut`):
+
+1. In Shortcuts, make a shortcut with one **Open URLs** action: `https://<machine>.<tailnet>.ts.net:<port>/?voice`.
+   Its name is what Siri answers to ("Talk to ToolBelt").
+2. Put it on the **Action button** (Settings → Action Button → Shortcut, iPhone 15 Pro and later), on
+   the Lock Screen (touch and hold it → Customize → Lock Screen → replace a control with
+   **Shortcut**, iOS 18 and later), or in Control Center. [Apple: Action button](https://support.apple.com/guide/shortcuts/apdfea15680b/ios),
+   [Control Center](https://support.apple.com/guide/shortcuts/run-shortcuts-from-control-center-apd06a9201d4/ios).
+3. In Safari, set **Microphone** to **Allow** for the address (aA or More → Website Settings), so
+   the conversation starts without a tap.
+
+What the person does: press the button (or tap the control, or ask Siri), unlock with Face ID when
+iOS asks (a shortcut that opens an address always asks), and talk. iOS opens the address in the
+default browser, never in the Home Screen app, so Safari pairs once on its own. That suits voice:
+Safari keeps the per-site microphone **Allow**, while the Home Screen app asks for the microphone
+again on every launch ([webkit.org/b/327237](https://bugs.webkit.org/show_bug.cgi?id=327237)).
+A tab left from an earlier run went to the background when the phone locked, which ended its
+conversation, so the new one holds the microphone.
+
+**Starting.** At startup, before the router reads the address, `captureVoiceLink` takes `voice` out of
+it, so a reload doesn't start talking again, and hides the install card for that visit. The request
+waits for pairing, the plugin list and the floating plugins' trees, and lapses if the page is hidden
+before it starts. `voiceTarget` picks the plugin: the one named, else the floating plugin whose sheet showed
+last (on a phone) or whose window is in front, then the others in sidebar order, the first whose floating tree has a
+composer with `voice`. A running plugin ahead in that order whose tree hasn't arrived holds the choice
+for up to 15 seconds after the plugin list. With nothing to talk to, a toast says why (and opens the
+named plugin when it exists). Then the window or sheet opens and `startVoice` runs unprompted: it
+opens the microphone without a tap, and WebKit lets Web Audio start once the microphone captures
+([webkit.org/b/180680](https://bugs.webkit.org/show_bug.cgi?id=180680)), so the opening tone and
+answers play. Where the browser holds the microphone or the speaker back until a tap (permission set
+to Ask, or Web Audio still suspended after 1.5 seconds), a **Talk to <plugin>?** dialog asks for one;
+**Start talking** starts from within that tap, and a real refusal then says how to allow it.
+
+**Not adopted: a native app.** Only an iOS app can be a Lock Screen control itself (a WidgetKit
+`ControlWidget` running an App Intent) or record from one (`AudioRecordingIntent`, which requires a
+Live Activity). Developer reports say such recording still has to start in the foreground, so it
+wouldn't reliably skip unlocking either. It would need an App Store app with its own pairing, audio
+pipeline and review, against this document's non-goal of a native iPhone app.
 
 ## Push notifications
 

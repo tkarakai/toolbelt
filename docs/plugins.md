@@ -879,8 +879,11 @@ it answers in.
 
 - **Starting.** A microphone button sits beside the box (and in the ask bar); ⌘⇧ and the window's
   shortcut letter (⌘⇧K for ⌘K) opens the window and starts talking from anywhere but Settings. The
-  first time, macOS (or the phone's browser) asks for the microphone. ToolBelt plays a short rising
-  tone and the plugin gets `voice.start` with the session, the composer and the device.
+  first time, macOS (or the phone's browser) asks for the microphone. On a paired device, ToolBelt's
+  address with `?voice` (or `?voice=<plugin id>`) opens the window and starts talking at once, from a
+  phone's Lock Screen through a Shortcut ([remote-access.md](remote-access.md#talking-from-the-lock-screen)).
+  ToolBelt plays a short rising tone and the plugin gets `voice.start` with the session, the composer
+  and the device.
 - **The voice strip** replaces the box while a conversation is on: the level, what it's doing, Mute
   and End. In the minimized bar, the window's buttons stay beside it. `voice.state` says what: `listening`, `holding` (waiting through a pause: "Still
   listening…"), `thinking`, `speaking` or `waiting` (for the person, such as an approval); `hint`

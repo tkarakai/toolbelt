@@ -12,11 +12,12 @@ import { Checkbox } from "./components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./components/ui/dropdown-menu";
 import { SettingsGroup, SettingsRow } from "./components/settings-layout";
-import { remoteAccessRequest, thisDevice, usePlugins, useRemoteAccess, openUrl } from "./lib/store";
+import { remoteAccessRequest, thisDevice, treeOf, usePlugins, useRemoteAccess, useTreesChanged, openUrl } from "./lib/store";
 import { inApp, remoteClient } from "./lib/device";
 import { badgePermission, badgeSupported, CopyAddressButton, InstallSteps, StepText, useInstall } from "./remote-client";
 import { pillClass, textClass } from "./renderer/colors";
 import { cn } from "./lib/utils";
+import { voiceComposerOf, voiceLink, voiceLinkSteps } from "./lib/voice-link";
 import { pairingLink, validPort, type PairedDevice, type RemoteAccessRequest, type RemoteAccessState, type RemoteConnection } from "../shared/remote";
 
 const ADMIN_DNS = "https://login.tailscale.com/admin/dns";
@@ -147,7 +148,58 @@ function ThisDeviceGroup() {
 					{help.copyAddress && <CopyAddressButton />}
 				</div>
 			) : null}
+			<VoiceLinkHelp />
 		</SettingsGroup>
+	);
+}
+
+/**
+ * The voice link (`lib/voice-link.ts`): an address that opens ToolBelt already listening, and on
+ * an iPhone or iPad how to run it from the Action button, the Lock Screen or Siri. Shown while a
+ * floating plugin's window has a composer that takes voice.
+ */
+function VoiceLinkHelp() {
+	const plugins = usePlugins();
+	const context = useInstall().context;
+	useTreesChanged();
+	if (!plugins.some((p) => p.manifest.floating && voiceComposerOf(treeOf(p.manifest.id, "floating")))) return null;
+	const url = voiceLink(location.origin);
+	const steps = voiceLinkSteps(context);
+	const copy = async () => {
+		try {
+			await navigator.clipboard.writeText(url);
+			toast.success("Voice address copied");
+		} catch {
+			toast.error("Couldn’t copy the address");
+		}
+	};
+	return (
+		<div className="space-y-3 px-5 py-4">
+			<div className="space-y-1">
+				<h3 className="text-sm font-medium">{steps ? "Start talking from the Lock Screen" : "Start talking from a link"}</h3>
+				<p className="text-xs text-muted-foreground">
+					{steps
+						? "A shortcut opens ToolBelt already listening to the plugin you talked to last. iOS asks you to unlock first."
+						: "This address opens ToolBelt already listening to the plugin you talked to last. Put it on your home screen or in an automation app."}
+				</p>
+			</div>
+			{steps && <InstallSteps steps={steps} />}
+			<p className="break-all rounded-md bg-muted px-3 py-2 font-mono text-xs text-foreground">{url}</p>
+			<div className="flex flex-wrap gap-2">
+				<Button size="sm" onClick={() => void copy()}>
+					<Copy />
+					Copy voice address
+				</Button>
+				{steps && (
+					<Button size="sm" variant="outline" asChild>
+						<a href="shortcuts://create-shortcut">
+							<ExternalLink />
+							Open Shortcuts
+						</a>
+					</Button>
+				)}
+			</div>
+		</div>
 	);
 }
 

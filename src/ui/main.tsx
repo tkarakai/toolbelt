@@ -13,6 +13,7 @@ import { installToastKeys } from "@/lib/plugin-toast";
 import { inApp, installKeyboardDetection, popoverAllowed, remoteClient } from "@/lib/device";
 import { installInputModality } from "@/lib/input-modality";
 import { BadgeSync, captureInstallPrompt, ConnectionBanner, InstallCard, registerServiceWorker } from "./remote-client";
+import { arrivedToTalk, captureVoiceLink } from "./VoiceLink";
 
 /** Keeps this view's colors in step with ToolBelt's appearance settings. */
 function ThemeSync() {
@@ -33,6 +34,7 @@ installKeyboardDetection();
 installInputModality();
 registerServiceWorker();
 captureInstallPrompt();
+if (!isPopover) captureVoiceLink();
 
 // No web-page right-click menu (Back, Reload, Inspect Element) — this is an app. It stays where
 // it's useful: in text fields (cut, copy, paste) and on selected text (copy, look up).
@@ -53,7 +55,8 @@ createRoot(document.getElementById("root")!).render(
 			{!isPopover && <Toaster position="bottom-right" mobileOffset={{ bottom: "calc(var(--mobile-tab-bar, env(safe-area-inset-bottom)) + 12px)", left: 12, right: 12 }} />}
 			{!remoteClient && !isPopover && <UpdatedToast />}
 			{!inApp && <ConnectionBanner />}
-			{!inApp && !isPopover && <InstallCard />}
+			{/* Opened to talk (the voice link): home-screen help would cover the conversation. */}
+			{!inApp && !isPopover && !arrivedToTalk() && <InstallCard />}
 			{remoteClient && <BadgeSync />}
 		</TooltipProvider>
 	</StrictMode>,
