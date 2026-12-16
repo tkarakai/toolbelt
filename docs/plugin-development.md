@@ -122,7 +122,8 @@ was constructed for a development profile, so normal profiles never take this pa
 
 A card's **Reload** is the normal prepare-aware restart. **Reset data…** in a local plugin's
 actions menu deletes its managed data after confirmation and reinstalls it from its recorded
-archive, so it initializes fresh with the same watch choice. If that archive no longer exists
+archive, so it initializes fresh with the same watch choice. Like removing it with its data, this
+also drops the service permissions it's part of, which you allow again in Settings → Plugins. If that archive no longer exists
 the plugin stays removed and its record is forgotten. Use separate profiles for independent
 scenarios or upgrade tests; installing an older then a newer archive in one profile exercises
 migrations.
