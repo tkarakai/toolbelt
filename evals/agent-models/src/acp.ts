@@ -247,7 +247,9 @@ export async function runCaseAcp(c: Case, candidate: Candidate, om: OmlxModel, o
 			record.ms = Date.now() - t0;
 			record.answer = answer.trim();
 			record.thinkingChars = thinking;
-			record.calls = order.map((id) => {
+			const programs = order.filter((id) => calls.get(id)!.name === "run_code");
+			if (programs.length) record.programs = programs.map((id) => ({ code: String(calls.get(id)!.args.code ?? ""), output: calls.get(id)!.output, isError: calls.get(id)!.isError, ms: calls.get(id)!.ms }));
+			record.calls = order.filter((id) => !programs.includes(id)).map((id) => {
 				const { t0: _, ...call } = calls.get(id)!;
 				// The MCP result's error flag doesn't survive ACP; ToolBelt's refusals read like this.
 				if (!call.isError && /^(Error -?\d+:|ToolBelt refused|Unknown |No (plugin|screen)|Invalid )/i.test(call.output)) call.isError = true;

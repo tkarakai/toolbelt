@@ -486,3 +486,48 @@ D's think score here (5/9) is lower than in the sixth evaluation (7/9): the offe
 - **What it didn't fix.** In the same answer, after the question, Qwen makes the change anyway: it keeps them (typed) or deletes them (spoken). This is the push-back gap from the sixth evaluation. Wording that ties "make no change" to the question (G) changes nothing. Nor does OnTrack #113's field description, read at the point of the call ("if their words don't say, ask them"): Qwen asks and then picks *Delete them too*. With thinking on, both ask and stop ("should those four move up to the top level, or be deleted along with it?"), and the "only" and "everything" cases still act at once. The cost is 21–53 s per case instead of 8–14 s. In the app, the approval sheet now shows the answer the agent picked (#358), so the person can still deny a guess.
 - **A delete with nothing to answer** fails on every wording, for a different reason. Qwen opens the dialog, then passes made-up fields (`{"confirm": true}`, `{"Delete": true}`) instead of `values: {}` until its steps run out. The refusal for an unknown field didn't repeat the `{}` hint; toolbelt #359 makes it say so.
 - **Next.** One option is a guard in the Model API agent: a change call made after the answer already asked the person a question isn't sent. The other is thinking on for answers that change something.
+
+## Eighth evaluation: code mode
+
+Code mode gives the model one tool that runs a JavaScript program instead of one tool call per step. The program calls ToolBelt's tools (`await tools.change({...})`), and only what it returns goes back to the model. The question was whether it makes the Direct agent cheaper on the local model: fewer model requests and less time per answer, with answers as good. It doesn't. Qwen writes one tool call per program, so the requests stay the same and the results get worse where a step depends on another.
+
+**Setup.** Qwen3.8-27B-4bit on oMLX 0.8.6rc2, thinking off, through the Model API agent (`--agent model-api`), with OnTrack's map preloaded. The agent was toolbelt-agent 0.15.0 plus a code-mode setting, `TOOLBELT_MODEL_API_CODE_MODE` (branch `spike/code-mode` in toolbelt-agent, not merged). Baseline and code mode used the same build: only the setting differed. The setting has three values:
+
+- `off`: today's agent, with ToolBelt's tools.
+- `only`: the model's one tool is `run_code`. ToolBelt's tools can only be called from its programs.
+- `both`: ToolBelt's tools and `run_code` side by side.
+
+Programs run in pi-durable's Codemode, a QuickJS sandbox (WebAssembly, in a worker thread). A program has a 5-minute and 64 MB limit, and no files, network, timers or process. Each ToolBelt call a program makes goes the same way as a direct call: a separate MCP `change` that ToolBelt holds for the person's approval, with the agent's own checks applied to it (the ask judge, the repeated-call and repeated-read guards). So a program can't get past an approval or batch around one. For several changes under one approval, the model uses `change` with `steps` or `rows`, as it does today.
+
+**Cases.** Three sets, each run three times per variant:
+
+- the 28 change cases (`act-*`, `say-settle`, `say-follow-up`, `eff-*`, `one-call-*`);
+- 24 cases where one step may depend on another (`list-*`, `words-*`, `kind-*`);
+- 12 question cases that may need several reads, run twice per variant.
+
+The eval keeps a program apart from the ToolBelt calls it made (`programs` in a turn's record), so call checks count ToolBelt calls the same way in both variants. `bun src/compare.ts <runs…>` gives the table below. Model requests are the answer's own requests to the chat model: the ask judge's requests to d3-mini aren't counted.
+
+| Cases | Variant | Passed | Model requests per answer | ToolBelt calls per answer | Tokens written per answer | Refused calls |
+|---|---|---|---|---|---|---|
+| 28 change cases ×3 | off | **84/84** | 2.36 | 1.36 | 117 | 15 |
+| | only | 81/84 | 2.31 | 1.31 | 120 | 15 (+0 syntax errors) |
+| 24 list/words/kind ×3 | off | **69/72** | **2.94** | 2.08 | **172** | **26** |
+| | only | 64/72 | 3.42 | 2.40 | 209 | 47 (+3 syntax errors) |
+| | both (×1) | 21/24 | 2.96 | 2.15 | 167 | 8 |
+| 12 questions ×2 | off | 24/24 | 3.29 | 2.63 | 261 | 4 |
+| | only | 24/24 | **2.83** | 2.38 | 236 | 0 |
+
+- **Programs are tool calls with more syntax.** Every one of the 320 programs written for the change, list, words and kind cases called exactly one tool, nearly always as `return await tools.change({...})`. When a change needed a look first ("make the security questionnaire due tomorrow" after a question), Qwen wrote two programs, a search and then the change, just as it makes two calls today. So the requests per answer didn't move on the change cases, and they rose on the list cases.
+- **What went worse.** On the list cases that add several relations, one of which can't be added, Qwen retried the refused `change` with different field shapes in program after program. Three of those programs didn't parse (an unclosed parenthesis), an error a tool call can't have. Code mode refused 62 calls where the baseline refused 41. The spoken and brief answers missed their word limits a little more often (`eff-create-now`, `kind-reminder`).
+- **`both`:** Qwen never chose `run_code` (0 of 26 answers), so it ran as the baseline.
+- **Questions: a small gain, mostly from luck.** Code mode used 0.46 fewer requests per answer. Only 8 of its 44 programs chained calls: the morning brief read status, tasks and updates in one `Promise.all` (2 requests instead of 3.5). Most of the rest came from the route the model took: in one baseline repeat of "which tasks are overdue", a guessed filter was refused and the model read the map first, which code mode happened to avoid; the other repeat made one call, as code mode did.
+- **Time.** Answer times can't be compared across these runs: the server decoded at 77 tokens a second during the baseline and at 100 during code mode. A baseline control run on the change cases at 113 tokens a second answered in a median of 4.0 s against code mode's 4.7 s. With the same number of requests and slightly more tokens written per answer, code mode isn't faster.
+- **The tool's name matters.** Named `codemode` (pi-durable's name), the tool went unused: Qwen called `change` by itself, and then a tool named `tools` with the right code inside, until its steps ran out. A refusal that showed the right call didn't change that at temperature 0. Renamed `run_code`, the same cases passed. Behind the tool's name, the code-mode text also has to come after ToolBelt's instructions, which name its tools as things to call.
+
+**Why it doesn't pay off here.** Code mode saves a request when one call's result decides the next, and the model would otherwise need a turn to read it. ToolBelt's interface already does that inside one call. `change` takes a dialog's values and submits them, rows by the person's words (and a refusal when the words fit several), `rows` and `steps` under one approval, and a new task under another named in words. So a change takes about one call, and an answer has a floor of two requests: the call and the reply. Where the interface leaves a real chain (several reads for one answer), Qwen rarely writes one.
+
+**Decision.** Code mode isn't shipped. The spike stays on the `spike/code-mode` branch in toolbelt-agent. Worth trying again with a stronger coding model or with thinking on, and for read-heavy questions. Today's evidence doesn't support the other ideas tried in this exploration:
+- **A typed API from the map:** Qwen got the arguments as right as with tool calls, and the cost is in the number of calls.
+- **Saved programs for frequent requests** ("add subtask"): ToolBelt's single `change` call already is one.
+
+- **Run folders:** `results/cm-base`, `cm-only`, `cm-base-control`, `cm-base-q`, `cm-only-q`, `cm-both`. Summaries: `summaries/v8-code-mode-*.json`.

@@ -66,6 +66,7 @@ bun src/cli.ts regrade results/<run>      # apply changed checks to stored trans
 bun run eval -- --models Qwen3.8-27B-4bit --prompt prompts/view-guidance.md     # a prompt variant
 bun run eval -- --models Qwen3.8-27B-4bit --lenient       # an interface variant (lenient.ts)
 bun src/calls.ts results/<run> --errors      # tool calls per conversation, refused ones only
+bun src/compare.ts results/<a> results/<b> [--cases a,b] [--by-case]   # variants side by side, per answer
 bun src/probe.ts                             # what the model sees: instructions, tools, reads, sizes
 ```
 
@@ -136,6 +137,15 @@ answer: a chat past half its context is summarized then, while nobody waits. The
 option the agent starts with the map of the only plugin it can change things in (OnTrack here), so
 the map is preloaded; `--in-view none` names no plugin, the agent preloads nothing and the model
 reads the map itself (`read_map`). Run a change to maps or instructions both ways.
+
+A Model API agent with code mode (a `run_code` tool whose JavaScript programs call ToolBelt's
+tools; `EVAL_AGENT_ENV_TOOLBELT_MODEL_API_CODE_MODE=only` with a build that has it) is recorded with
+its programs kept apart: a turn's `programs` hold the model's `run_code` calls (code, output,
+failed), and `calls` the ToolBelt calls the programs made, so call checks count the same in both.
+`bun src/compare.ts` sets such runs side by side: passed conversations, model requests per answer
+(the chat model's only, not the ask judge's), ToolBelt calls, programs, refused calls, tokens
+written and time. Compare times only between runs at a similar decode speed (the report's decode
+column): the server's speed drifts between runs.
 
 `EVAL_AGENT_ENV_<NAME>=value` adds `NAME=value` to the agent's environment, after the lines above
 (so it can replace them): for example `CLAUDE_CONFIG_DIR`, or `HTTPS_PROXY` pointing at a logging
