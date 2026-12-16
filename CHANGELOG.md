@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The Repeats popover is simpler: it opens on the controls that build the rule. The box for typing a rule ("every 2nd tue") is gone; the controls make every rule it could read. A plugin's answers that aren't a schedule, such as "As soon as I settle it", are no longer listed again above the controls: pick them in the Repeats menu, where they already were. Agents still describe rules in words.
 
 ## 0.39.0 — 2026-12-16
 - A plugin's Repeats field can offer answers that aren't a schedule, listed above the rules with a line saying what each means, such as "As soon as I settle it" for a shopping list whose next one is made the moment you settle this one. Picking one closes the popover at once; the button then reads it. Agents can pick it by its name too. OnTrack needs an update to use it.

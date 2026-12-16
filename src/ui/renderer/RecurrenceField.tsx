@@ -1,22 +1,20 @@
 // The `recurrence` field (capability `ui.recurrence-field`): a button that reads the repeat rule in
 // words ("Every 2 weeks on Monday and Thursday") or the field's none label, and a popover to
-// change it. In the popover people can type a rule ("every 2nd tue", "dec 10 yearly"), pick a
-// preset, or build one with controls (how often, which days, when it ends), and see the next
-// dates it falls on, counted from the field's anchor. The popover edits a draft: the plugin
+// change it. In the popover people pick a preset or build a rule with controls (how often, which
+// days, when it ends) and see the next dates it falls on, counted from the field's anchor. The popover edits a draft: the plugin
 // hears the rule (or null) once, when it closes with a change; Esc closes it without one. ⌫ on
 // the button clears it. A field's `choices` (capability `ui.recurrence-choices`) are answers that
-// aren't rules ("As soon as I settle it"): listed first in the popover and in the builder's
-// Repeats menu; picking one sends its `value`.
+// aren't rules ("As soon as I settle it"), listed in the builder's Repeats menu, above the
+// frequencies; picking one sends its `value`, and the preview line shows its description.
 import { useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, CornerDownLeft, Repeat, X } from "lucide-react";
+import { CornerDownLeft, Repeat, X } from "lucide-react";
 import type { Field } from "../../shared/protocol";
-import { describeRecurrence, occurrences, parseRecurrence, RECURRENCE_FREQS, RECURRENCE_LIMITS, WEEKDAYS, type Recurrence, type RecurrenceFreq, type Weekday } from "../../shared/recurrence";
+import { describeRecurrence, occurrences, RECURRENCE_FREQS, RECURRENCE_LIMITS, WEEKDAYS, type Recurrence, type RecurrenceFreq, type Weekday } from "../../shared/recurrence";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { KeyHint } from "@/components/key-hint";
 import { DateTimeField } from "./DateTimeField";
 import { ReadOnly } from "./read-only";
 import { isoDate } from "./datetime";
@@ -53,15 +51,12 @@ export function RecurrenceField({ id, field, onChange, fill }: { id: string; fie
 	const readOnly = useContext(ReadOnly);
 	const [open, setOpen] = useState(false);
 	const [draft, setDraft] = useState<Value>(field.value);
-	// A key typed on the closed button starts the typed rule with it.
-	const [seed, setSeed] = useState("");
 	// Esc closes without sending the draft.
 	const discard = useRef(false);
 	const canClear = field.none !== undefined;
 	const shown = recurrenceWords(field, field.value);
 	const close = (next: Value = draft) => {
 		setOpen(false);
-		setSeed("");
 		const keep = !discard.current;
 		discard.current = false;
 		if (keep && !same(next, field.value) && (next !== null || canClear)) onChange(next);
@@ -96,11 +91,6 @@ export function RecurrenceField({ id, field, onChange, fill }: { id: string; fie
 								e.preventDefault();
 								setDraft(field.value);
 								setOpen(true);
-							} else if (e.key.length === 1 && e.key !== " ") {
-								e.preventDefault();
-								setSeed(e.key);
-								setDraft(field.value);
-								setOpen(true);
 							}
 						}}
 					>
@@ -109,7 +99,7 @@ export function RecurrenceField({ id, field, onChange, fill }: { id: string; fie
 					</Button>
 				</PopoverTrigger>
 				<PopoverContent align="start" className="w-auto max-w-[calc(100vw-2rem)] p-0" onEscapeKeyDown={() => (discard.current = true)}>
-					<RecurrencePanel field={field} draft={draft} seed={seed} onDraft={setDraft} onDone={close} />
+					<RecurrencePanel field={field} draft={draft} onDraft={setDraft} onDone={close} />
 				</PopoverContent>
 			</Popover>
 			{canClear && !readOnly && (
@@ -130,13 +120,11 @@ export function RecurrenceField({ id, field, onChange, fill }: { id: string; fie
 	);
 }
 
-/** The popover's content: choices, the typed rule, presets and the builder over a draft value, and the preview. */
-export function RecurrencePanel({ field, draft, seed, onDraft, onDone }: { field: RecurrenceInput; draft: Value; seed: string; onDraft: (r: Value) => void; onDone: (r?: Value) => void }) {
+/** The popover's content: presets and the builder over a draft value, and the preview. */
+export function RecurrencePanel({ field, draft, onDraft, onDone }: { field: RecurrenceInput; draft: Value; onDraft: (r: Value) => void; onDone: (r?: Value) => void }) {
 	const today = isoDate(new Date());
 	const anchor = field.anchor ?? today;
 	const anchorDate = anchor.slice(0, 10);
-	const [text, setText] = useState(seed);
-	const typed = text.trim() ? parseRecurrence(text) : null;
 	const canClear = field.none !== undefined;
 	const rule = ruleOf(draft);
 	const chosen = choiceOf(field, draft);
@@ -145,69 +133,6 @@ export function RecurrencePanel({ field, draft, seed, onDraft, onDone }: { field
 
 	return (
 		<div className="flex w-[30rem] max-w-full flex-col">
-			{/* Choices that aren't rules, first: picking one sends it, like a preset. */}
-			{field.choices?.length ? (
-				<div role="group" aria-label="Choices" className="flex flex-col gap-0.5 border-b p-1.5">
-					{field.choices.map((c) => {
-						const on = draft === c.value;
-						return (
-							<button
-								key={c.value}
-								type="button"
-								aria-pressed={on}
-								onClick={() => onDone(c.value)}
-								className="flex items-start gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-							>
-								<span className="min-w-0 flex-1">
-									<span className={cn("block text-sm", on && "font-medium")}>{c.label}</span>
-									{c.description && <span className="block text-xs text-muted-foreground">{c.description}</span>}
-								</span>
-								<Check aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground", !on && "invisible")} />
-							</button>
-						);
-					})}
-				</div>
-			) : null}
-			{/* Typing */}
-			<div className="border-b p-2">
-				<Input
-					autoFocus
-					value={text}
-					aria-label={`Type ${field.label}`}
-					placeholder="Type a rule: every 2nd tue, every other fri, dec 10 yearly…"
-					onChange={(e) => setText(e.target.value)}
-					onFocus={(e) => {
-						const el = e.currentTarget;
-						setTimeout(() => el.setSelectionRange(el.value.length, el.value.length), 0);
-					}}
-					onKeyDown={(e) => {
-						if (e.nativeEvent.isComposing) return;
-						if (e.key === "Enter" && !e.metaKey) {
-							e.preventDefault();
-							if (typed) onDone(typed);
-							else if (!text.trim()) onDone();
-						}
-					}}
-					className="border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
-				/>
-				<div aria-live="polite" className="flex h-5 items-center gap-1.5 px-2.5 text-xs text-muted-foreground">
-					{text.trim() ? (
-						typed ? (
-							<>
-								<span className="truncate font-medium text-foreground">{describeRecurrence(typed)}</span>
-								<KeyHint keys="↵" className="ml-auto" />
-							</>
-						) : text.trim().length < 4 ? (
-							<span>Keep typing: every 2nd tue, quarterly, dec 10 yearly…</span>
-						) : (
-							<span className="text-destructive">Can't read that rule</span>
-						)
-					) : (
-						<span>Or build it below</span>
-					)}
-				</div>
-			</div>
-
 			<div className="flex min-h-0">
 				{field.presets?.length ? (
 					<div role="group" aria-label="Quick picks" className="flex w-40 shrink-0 flex-col gap-0.5 border-r p-1.5">
