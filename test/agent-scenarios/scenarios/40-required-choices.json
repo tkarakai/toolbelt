@@ -46,6 +46,24 @@
 				"plugin": "chores",
 				"screen": "list",
 				"action": "Retire…",
+				"row": "mirror",
+				"values": {
+					"confirm": true
+				}
+			},
+			"expect": {
+				"refused": true,
+				"contains": [
+					"Dialog \"Retire Clean the bathroom mirror?\" asks nothing now, so \"confirm\" isn't a field of it. Pass values {} to press its button with nothing filled."
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Retire…",
 				"row": "mirror"
 			},
 			"expect": {
