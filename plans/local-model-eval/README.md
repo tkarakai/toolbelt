@@ -416,3 +416,47 @@ Thinking stays off, as in the earlier evaluations. Context stays at 32k: with th
   plugin has what. About two seconds.
 - **Field names in dialogs.** "Title" for a field called Name costs a refused call. The refusal
   lists the fields and the next call is right.
+
+## Sixth evaluation: thinking ahead for the person
+
+Whether instructions alone can teach the small local model to notice what a request leaves out and
+what would be worth adding: ask first only when a change can't be done without something unsaid,
+make everything else at once, and after a change offer one specific thing the person's words point
+to. Qwen3.8-27B-4bit, thinking off, through the Model API agent (`--agent model-api`, toolbelt-agent
+main, map read with `read_map`), once per case (repeats at temperature 0 come out nearly the same).
+Nine new `think-*` cases, and the 40 change cases (`act-*`, `say-settle`, `say-follow-up`, `eff-*`,
+`one-call-*`, `words-*`, `kind-*`) as the set that must still act without asking. Each wording was
+a paragraph of the server instructions; the plugin's own role prompt ("no offer or question at the
+end") stayed as it is and didn't stop the offers.
+
+| Wording | Think cases | Change cases | Change cases that asked |
+|---|---|---|---|
+| None (main) | 3/9 | 36/40 | 0 |
+| A: compare with the map, ask when missing, offer after | 5/9 | 36/40 | 10 |
+| B: most requests are complete; specific offers only | 5/9 | 36/40 | 6 |
+| C: a checklist, at the end of the instructions | 7/9 | 34/40 | 7 |
+| **D: ask only when it can't be done; offers in the person's words** (shipped) | **7/9** | **37/40** | 6 |
+| E: D with "later/back/out" and which relation to offer | 7/9 | 35/40 | 7 |
+
+The change-case failures are mostly spoken answers over their word limit, as before.
+
+- **What wording fixed.** A bare request gets one question ("What should the task be?"), typed or
+  spoken; a watch with no who gets "Who is it waiting on?"; "it expires in ten days" sets the due
+  date without asking; settling the keynote "because I won't do it" ends with "want me to mark its
+  Completion as Abandoned?"; a flights task "for the team offsite" ends with an offer to put it
+  under the offsite task, and a no is accepted without a second offer.
+- **What wording broke on the way.** General guidance about missing information made the model
+  ask for a reminder's time and turn "I need a grocery list" into "ToolBelt has no grocery
+  plugin"; saying outright that a list, reminder, note or idea needs only its name, and that a
+  missing date, time or label is no reason to ask, brought them back. Offers drift to fields in
+  general ("a due date or a label?") unless the instructions forbid it and show an offer naming the
+  other thing in the person's words.
+- **What it didn't fix.** "Push the security questionnaire back" is moved by a day (or scheduled
+  away) without asking how far; when the model does write the question, it makes the change in the
+  same answer. "Announce the new website on social media" gets no offer to need the launch.
+  Lists and reminders still end with an offer to add items or a repeat (soft, not graded).
+- **Thinking on** (E's text, the think cases only): the push is asked about ("how far back? A
+  week, to Thursday, Dec 24?") with nothing changed, and the flights offer names the row after a
+  search ("There's a 'Plan the team offsite' task — want me to put the flights task under it?"),
+  but one turn came back empty and each case took 72 s instead of 18 s.
+

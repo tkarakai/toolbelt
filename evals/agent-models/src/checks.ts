@@ -66,6 +66,7 @@ export function runCheck(check: Check, answer: string, calls: ToolCall[], shown:
 		case "called": {
 			const names = check.tool.split("|");
 			const hit = calls.find((c) => names.includes(c.name) && (!check.args || argsMatch(c.args, check.args)) && (!check.ok || !c.isError));
+			if (check.not) return { ...base, pass: !hit, detail: hit ? `called ${hit.name} ${JSON.stringify(hit.args).slice(0, 160)}` : undefined };
 			return { ...base, pass: !!hit, detail: hit ? undefined : `calls: ${calls.map((c) => c.name).join(", ") || "none"}` };
 		}
 		case "neverSeen": {

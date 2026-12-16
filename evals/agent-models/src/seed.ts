@@ -76,6 +76,8 @@ export async function seedOnTrack(dataRoot: string, now = Date.now()): Promise<S
 	let n = 0;
 	// A fixed sequence instead of Math.random, so label colors are the same on every run.
 	const random = () => ((n = (n * 9301 + 49297) % 233280) / 233280);
+	// How a settled task ended, as the person keeps it: what an agent may offer when settling (think-ahead cases).
+	M.addLabel(data, { name: "Completion", type: "string", color: "green", values: [{ text: "Achieved" }, { text: "Abandoned" }, { text: "Obsolete" }], freeform: false }, random);
 	type Opts = { due?: string; desc?: string; project?: string; priority?: "High" | "Medium" | "Low"; status?: "Todo" | "In progress" | "Blocked"; personal?: boolean; created?: number };
 	const add = (name: string, o: Opts = {}) => {
 		const labels: Record<string, string | boolean> = {};
