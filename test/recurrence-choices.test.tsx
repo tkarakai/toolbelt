@@ -142,24 +142,20 @@ describe("the field", () => {
 		expect(html).toContain('aria-label="Repeats: As soon as I settle it"');
 		expect(html).toContain(">As soon as I settle it<");
 	});
-	test("its popover lists the choices first, the picked one pressed; the builder hides its rule and the preview says what it means", () => {
-		const html = renderToStaticMarkup(<RecurrencePanel field={field()} draft="settled" seed="" onDraft={() => {}} onDone={() => {}} />);
-		expect(html.indexOf('aria-label="Choices"')).toBeGreaterThan(-1);
-		expect(html.indexOf('aria-label="Choices"')).toBeLessThan(html.indexOf('aria-label="Type Repeats"'));
-		expect(html).toMatch(/aria-pressed="true"[^>]*>.*As soon as I settle it/);
+	test("its popover has no list of choices and no typed rule: a choice is in the builder's Repeats menu, which hides the rule, and the preview says what it means", () => {
+		const html = renderToStaticMarkup(<RecurrencePanel field={field()} draft="settled" onDraft={() => {}} onDone={() => {}} />);
+		expect(html).not.toContain('aria-label="Choices"');
+		expect(html).not.toContain('aria-label="Type Repeats"');
+		expect(html).toContain('aria-label="Repeats"');
 		expect(html).not.toContain('aria-label="Every how many"');
 		expect(html).not.toContain('aria-label="Ends"');
 		expect(html).not.toContain("Next:");
-		expect(html.match(/The next one is made the moment this one is settled\./g)).toHaveLength(2);
+		expect(html.match(/The next one is made the moment this one is settled\./g)).toHaveLength(1);
 	});
-	test("with a rule, the choice isn't pressed and the builder and dates show as before", () => {
-		const html = renderToStaticMarkup(<RecurrencePanel field={field(weekly, { anchor: "2026-12-10" })} draft={weekly} seed="" onDraft={() => {}} onDone={() => {}} />);
-		expect(html).toMatch(/aria-pressed="false"[^>]*>.*As soon as I settle it/);
+	test("with a rule, the builder and dates show as before", () => {
+		const html = renderToStaticMarkup(<RecurrencePanel field={field(weekly, { anchor: "2026-12-10" })} draft={weekly} onDraft={() => {}} onDone={() => {}} />);
+		expect(html).not.toContain('aria-label="Type Repeats"');
 		expect(html).toContain('aria-label="Every how many"');
 		expect(html).toContain("Next:");
-	});
-	test("without choices, there is no group", () => {
-		const html = renderToStaticMarkup(<RecurrencePanel field={field(weekly, { choices: undefined })} draft={weekly} seed="" onDraft={() => {}} onDone={() => {}} />);
-		expect(html).not.toContain('aria-label="Choices"');
 	});
 });

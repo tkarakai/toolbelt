@@ -1,6 +1,7 @@
 # SDK changelog
 
 ## Unreleased
+- The `recurrence` field's popover no longer has a box for typing a rule, and no longer lists `choices` above the builder: they are in its Repeats menu, before the frequencies. Nothing changes in the field's contract; `parseRecurrence` stays, and agents still fill the field with typed text.
 
 ## 0.29.0 — 2026-12-16
 - `HOST_VERSION` is 0.39.0, the ToolBelt release that ships `ui.recurrence-choices`.

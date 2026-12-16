@@ -1093,12 +1093,12 @@ export type Field = (
 	| { type: "duration"; id: string; label: string; value: number | null; min?: number; max?: number; presets?: { label?: string; value: number | null }[]; none?: string; description?: string }
 	/**
 	 * A repeat rule (capability `ui.recurrence-field`): a `Recurrence` (see `src/shared/recurrence.ts`),
-	 * or `null` for none, read in words ("Every 2 weeks on Monday and Thursday"). Its editor takes
-	 * typed rules ("every 2nd tue", "dec 10 yearly") or builds one with controls, and previews
+	 * or `null` for none, read in words ("Every 2 weeks on Monday and Thursday"). Its editor picks
+	 * a preset or builds a rule with controls, and previews
 	 * the next dates counted from `anchor` (a local date, maybe with a time; today when absent).
 	 * `presets` are quick picks. With `none` ("Doesn't repeat"), the value can be `null`.
 	 * `choices` (capability `ui.recurrence-choices`) are answers that aren't rules ("As soon as I
-	 * settle it"), listed above the rules; the value is then the picked choice's `value`.
+	 * settle it"), listed in the builder's Repeats menu; the value is then the picked choice's `value`.
 	 * Sent as the rule, a choice's `value` (or `null`) once, when the editor closes with a change.
 	 * Older hosts refuse the field, so require the capability before sending it.
 	 */
