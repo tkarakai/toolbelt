@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { fieldValueFits, offerings, type FieldOffering, type Offering } from "../../shared/actions";
 import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { factsNamed, isDeclared, listsOf, passes, whenText } from "../../shared/declared";
-import { HUES, PREVIEW_LIMITS, type Cell, type Column, type Declarations, type Facts, type Field, type Node, type PreviewMark, type Row, type Section } from "../../shared/protocol";
+import { HUES, PREVIEW_LIMITS, type Cell, type Column, type Declarations, type Facts, type Field, type Node, type PreviewMark, type Row, type Section, type When } from "../../shared/protocol";
 import { LIMITS } from "../../shared/package";
 import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark, TargetSuffix } from "../../shared/agents";
 import { labelled, unbracket } from "./names";
@@ -210,18 +210,20 @@ export function dialogFields(tree: Node, declared: Declared): string | null {
 
 /**
  * Of the keys given, those naming a field (by id or label) that dialog `dialog` declares with a
- * `when`, which it doesn't show now: each with its rule in words.
+ * `when`, on the field or on its form, which it doesn't show now: each with its rule in words.
  */
 export function hiddenFields(declared: Declared, dialog: string, keys: string[]): { key: string; only: string }[] {
 	const d = declared as Declarations;
 	if (!isDeclared(d)) return [];
 	const spec = d.dialogs?.[dialog];
 	if (!spec) return [];
-	const fields = (spec.forms ?? []).flatMap((form) => Object.entries(d.forms[form]?.fields ?? {}));
+	const fields = (spec.forms ?? []).flatMap((form) =>
+		Object.entries(d.forms[form]?.fields ?? {}).map(([id, f]) => ({ id, label: f.label, rules: [d.forms[form]?.when, f.when].filter((w): w is When => w !== undefined) })),
+	);
 	return keys.flatMap((key) => {
-		const k = norm(unbracket(key, fields.map(([id]) => id)));
-		const found = fields.find(([id, f]) => f.when !== undefined && (norm(id) === k || (f.label !== undefined && norm(f.label) === k)));
-		return found ? [{ key, only: ruleText(found[1].when!, spec.facts) || "its dialog's facts allow it" }] : [];
+		const k = norm(unbracket(key, fields.map((f) => f.id)));
+		const found = fields.find((f) => f.rules.length && (norm(f.id) === k || (f.label !== undefined && norm(f.label) === k)));
+		return found ? [{ key, only: found.rules.map((w) => ruleText(w, spec.facts)).filter(Boolean).join(" and ") || "its dialog's facts allow it" }] : [];
 	});
 }
 
@@ -1149,7 +1151,7 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 			return {
 				refused: having.length > 1
 					? `More than one form here has those fields: ${having.map((f) => labelled(titleOf(f), f.form)).join(", ")}. Pass form. Nothing was done.`
-					: `No form ${input.row !== undefined ? `in row ${quote(input.row)}'s drawer` : dialog ? "in the open dialog" : "on this screen"} has all of the fields ${Object.keys(input.values).map(quote).join(", ")}.${names.length ? ` Forms here: ${pool.map((f) => `${labelled(titleOf(f), f.form)} (${fieldsOf(f).filter((x) => fillable(x.field) && !personOnly(declared, f.form, x.field.id)).map((x) => x.field.label || x.field.id).join(", ")})`).join("; ")}.` : input.row === undefined ? " A row's form needs row." : ""} Nothing was done.`,
+					: `No form ${input.row !== undefined ? `in row ${quote(input.row)}'s drawer` : dialog ? "in the open dialog" : "on this screen"} has all of the fields ${Object.keys(input.values).map(quote).join(", ")}.${names.length ? ` Forms here: ${pool.map((f) => `${labelled(titleOf(f), f.form)} (${fieldsOf(f).filter((x) => fillable(x.field) && !personOnly(declared, f.form, x.field.id)).map((x) => x.field.label || x.field.id).join(", ")})`).join("; ")}.` : input.row === undefined && !dialog ? " A row's form needs row." : ""} Nothing was done.`,
 				reason: having.length > 1 ? "ambiguous form" : "unknown form",
 			};
 		}

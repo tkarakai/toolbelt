@@ -2,7 +2,7 @@
 // declared `required`, refused while empty before the person is asked, and a select with nothing
 // picked yet. The agent's side end to end is scenario 40-required-choices.
 import { describe, expect, test } from "bun:test";
-import { isEmptyField, missingRequired } from "../src/bun/agent/act";
+import { hiddenFields, isEmptyField, missingRequired } from "../src/bun/agent/act";
 import { fieldText } from "../src/bun/agent/serialize";
 import { CAPABILITIES } from "../src/shared/package";
 import type { Declarations, Field, Node } from "../src/shared/protocol";
@@ -24,6 +24,17 @@ const dialog = (fields: Field[]): Node => ({ type: "page", children: [], dialog:
 describe("required dialog fields", () => {
 	test("the capabilities are offered", () => {
 		for (const c of ["agent.required-fields", "ui.select-unpicked", "agent.summary-choices"]) expect(CAPABILITIES).toContain(c as never);
+	});
+
+	test("a field hidden by a `when` on itself or on its form is explained with the rule", () => {
+		const onField = declared();
+		const onForm = declared() as unknown as { forms: { delete: { when?: unknown; fields: { subtasks: { when?: unknown } } } } };
+		onForm.forms.delete.when = { branch: [true] };
+		delete onForm.forms.delete.fields.subtasks.when;
+		for (const d of [onField, onForm as unknown as Declarations]) {
+			expect(hiddenFields(d, "delete", ["subtasks"])).toEqual([{ key: "subtasks", only: "the task has subtasks" }]);
+			expect(hiddenFields(d, "delete", ["name"])).toEqual([]);
+		}
 	});
 
 	test("a declaration may mark a field required, with true or false only", () => {
