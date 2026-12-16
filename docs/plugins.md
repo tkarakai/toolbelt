@@ -994,7 +994,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices` and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1487,6 +1487,34 @@ its own id with the same payload (`rowId`, `rowIds` or `dialog`). It honors its 
 is allowed: alternatives cannot have `menu` or `checked`, and a switch (`checked`) cannot have
 a menu. Hosts without `ui.split-action` ignore `menu` and show only the main button, so make
 the main action a safe default or require the capability.
+
+### Swipe actions
+
+`Action.swipe` (capability `ui.row-swipe`, ToolBelt 0.41.0 or newer) puts a table row action
+under a sideways swipe on touch screens, the usual phone gesture: `"leading"` for a swipe to the
+right (uncovering the row's left end), `"trailing"` for a swipe to the left. The plugin says which
+actions belong there; ToolBelt decides how they look and behave:
+
+- A row reveals the swipe actions it offers (its `actions`, or in declared mode the ones whose
+  `when` its facts pass), in the table's order, nearest the edge first, at most three a side.
+  Disabled actions and switches are left out. Alternatives on a split button's `menu` aren't
+  revealed; the button runs the action itself.
+- The first action on a side is that side's default: swiping the row all the way runs it, unless
+  it's destructive (`tone: "destructive"`), which only reveals.
+- A revealed button does what the row menu's item does: `confirm` asks first, `targets` ask which
+  one, `focus` goes into the details, a dialog opens. The event is the row action's usual
+  `{ rowId }` event, so the plugin needs nothing more.
+- The first action is drawn in the primary color, a destructive one in red, the others muted, each
+  with its `icon` over its `label`: give swipe actions an icon and a short label.
+- Swiping is a shortcut, never the only way: every swipe action stays in the row's ⋯ menu, its
+  long-press menu and its details. Mouse, trackpad and keyboard are unchanged, and tables that
+  scroll sideways (`overflow: "scroll"` wider than the screen) don't take swipes.
+
+Choose actions that move the row on: on the leading side its next step ("Start working on it",
+"Reopen"), on the trailing side finishing or putting it off ("Settle", "Schedule…", "Watch…").
+Keep the default safe to run in one gesture, preferably revertible. In declared mode `swipe` is
+part of how a button is drawn, like `icon` and `inline`, and stays out of the map agents read.
+Older hosts ignore `swipe`, so it needs no fallback.
 
 ### Navigating to a screen
 
@@ -2044,6 +2072,9 @@ definePlugin({
   ref?, suffix?, depth? }`, at most 50, `depth` nesting them, `more` counting the rest), in red
   with a cross for `tone: "danger"`. Agents read it as "question → answer (description): items".
   On a host without the capability the SDK leaves `choices` out.
+- `ui.row-swipe` (ToolBelt 0.41.0 or newer): a table row action's `swipe` (`"leading"` or
+  `"trailing"`) reveals it under a sideways swipe on touch screens, and the side's first action
+  runs on a full swipe ([swipe actions](#swipe-actions)). Older hosts ignore it.
 - `ui.filter-sections`: a filter option's `section` groups the menu the way the plugin
   structures its values. Consecutive options with the same `section` form a group, groups are
   divided by a separator, and a named section shows its name above its options (options without

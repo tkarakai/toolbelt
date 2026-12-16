@@ -29,7 +29,7 @@ const declaration = (): PluginDeclaration => ({
 	actions: {
 		add: { effect: "view", label: "New chore", on: "toolbar:list", opens: "new", primary: true, icon: "plus" },
 		clear: { effect: "destructive", label: "Clear {count} done", on: "toolbar:list", when: { anyDone: true }, confirm: "Remove them?" },
-		finish: { effect: "write", label: "Finish", on: "rows:chores", when: { state: "open" } },
+		finish: { effect: "write", label: "Finish", on: "rows:chores", when: { state: "open" }, swipe: "trailing" },
 		reopen: { effect: "write", label: "Reopen", on: "rows:chores", when: { state: "done" } },
 		skip: { effect: "write", label: "Skip", on: "rows:chores", when: { state: "open", recurring: true } },
 		later: { effect: "view", label: "Later…", on: "rows:chores", when: { state: "open" }, alternates: ["later:day"] },
@@ -132,6 +132,9 @@ describe("declarePlugin", () => {
 		expect(ui.action("clear", { count: 3 })).toEqual({ id: "clear", label: "Clear 3 done", confirm: "Remove them?" });
 		expect(ui.rowActions("chores").map((a) => a.id)).toEqual(["finish", "reopen", "skip", "later", "remove", "secret"]);
 		expect(ui.rowActions("chores").find((a) => a.id === "later")!.menu).toEqual([{ id: "later:day", label: "A day" }]);
+		// Which side a swipe reveals it on is how it's drawn: on the row's button, not in the map.
+		expect(ui.rowActions("chores").find((a) => a.id === "finish")).toEqual({ id: "finish", label: "Finish", swipe: "trailing" });
+		expect(ui.declarations.actions.finish).toEqual({ effect: "write", label: "Finish", on: ["rows:chores"], when: { state: ["open"] } });
 		expect(ui.bulkActions("chores")).toEqual([{ id: "finish-all", label: "Finish" }]);
 		expect(ui.offers("chores", { state: "open", recurring: false })).toEqual(["finish", "later", "remove", "secret"]);
 		expect(ui.row("chores", { id: "a", cells: {}, facts: { state: "done", recurring: true } }).actions).toEqual(["reopen", "remove", "secret"]);

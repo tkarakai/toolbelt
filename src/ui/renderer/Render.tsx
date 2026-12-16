@@ -35,6 +35,7 @@ import { selectionKey } from "../../shared/navigation";
 import { flatSections, sectionAncestors, sectionGroup } from "../../shared/sections";
 import { inPane, payloadFor, type ActionAddress } from "../../shared/actions";
 import { changesView, ENTER_MS, ENTERING, enterStyle, LEAVING, leavingProps, useRowMotion } from "./row-motion";
+import { useRowSwipe } from "./row-swipe";
 import { cn } from "@/lib/utils";
 import { Icon, isFileIcon } from "@/lib/icon";
 import { moveOnListeners, openUrl, useCommand } from "@/lib/store";
@@ -1666,10 +1667,12 @@ type Item =
 	| { kind: "row"; id: string; v: Visible; muted: boolean };
 
 const TableRow = memo(
-	function TableRow({ domPrefix, v, muted, leaving, doc, columns, roomy, actions, selected, echo, expanded, menuOpen, choosing, checked, onSelect, onActivate, onToggle, onMenu, onChoose, onCheck, onDragStart, dragDeep, dragging, run, ready }: { domPrefix: string; v: Visible; muted?: boolean; leaving?: boolean; doc?: boolean; sig: string; columns: Column[]; roomy: string; actions: Action[]; selected: boolean; echo?: boolean; expanded: boolean; menuOpen: boolean; choosing: string | null; checked?: boolean; onSelect: (id: string) => void; /** A tap or double click on a narrow table: returns whether it was handled (stable). */ onActivate: (id: string, kind: "tap" | "double") => boolean; onToggle: (id: string) => void; onMenu: (id: string | null) => void; onChoose: (c: { row: string; action: string } | null) => void; onCheck?: (id: string) => void;onDragStart?: (e: React.PointerEvent, row: Row, onStill?: () => void) => void; dragDeep?: boolean; dragging?: boolean; run: Run; ready: { current: boolean } }) {
+	function TableRow({ domPrefix, v, muted, leaving, doc, columns, roomy, actions, selected, echo, expanded, menuOpen, choosing, checked, onSelect, onActivate, onToggle, onMenu, onChoose, onCheck, onDragStart, dragDeep, dragging, onSwipe, run, ready }: { domPrefix: string; v: Visible; muted?: boolean; leaving?: boolean; doc?: boolean; sig: string; columns: Column[]; roomy: string; actions: Action[]; selected: boolean; echo?: boolean; expanded: boolean; menuOpen: boolean; choosing: string | null; checked?: boolean; onSelect: (id: string) => void; /** A tap or double click on a narrow table: returns whether it was handled (stable). */ onActivate: (id: string, kind: "tap" | "double") => boolean; onToggle: (id: string) => void; onMenu: (id: string | null) => void; onChoose: (c: { row: string; action: string } | null) => void; onCheck?: (id: string) => void;onDragStart?: (e: React.PointerEvent, row: Row, onStill?: () => void) => void; dragDeep?: boolean; dragging?: boolean; /** Swipe actions (`ui.row-swipe`): from a press, while the table can take swipes. */ onSwipe?: (e: React.PointerEvent<HTMLTableRowElement>, row: string, actions: Action[]) => void; run: Run; ready: { current: boolean } }) {
 		const { row, depth } = v;
 		const hasChildren = !!row.children?.length;
 		const held = useRef(false);
+		// A row with swipe actions leaves sideways moves to them; vertical ones still scroll.
+		const swipes = !!onSwipe && actions.some((a) => a.swipe);
 		// View details: a mark on the row, or on one of its cells.
 		const marks = useContext(Marks);
 		const rowMark = markAt(marks, (at) => "row" in at && at.row === row.id && at.column === undefined);
@@ -1703,6 +1706,7 @@ const TableRow = memo(
 				}}
 				onDoubleClick={() => !onActivate(row.id, "double") && hasChildren && onToggle(row.id)}
 				onPointerDown={(e) => {
+					onSwipe?.(e, row.id, actions);
 					const draggable = onDragStart && !row.context && (depth === 0 || dragDeep);
 					// Touch: a long press lifts a row that can move (released in place, its menu opens),
 					// else opens its actions menu. A press that moves first is a scroll.
@@ -1738,6 +1742,7 @@ const TableRow = memo(
 					row.context && !selected && "italic text-muted-foreground/80",
 					fresh && !leaving && ENTERING,
 					leaving && LEAVING,
+					swipes && "[&>td]:touch-pan-y",
 				)}
 			>
 				{onCheck && (
@@ -1790,7 +1795,7 @@ const TableRow = memo(
 			</tr>
 		);
 	},
-	(a, b) => a.sig === b.sig && a.doc === b.doc && a.dragging === b.dragging && a.onDragStart === b.onDragStart && a.leaving === b.leaving && a.muted === b.muted && a.selected === b.selected && a.echo === b.echo && a.expanded === b.expanded && a.menuOpen === b.menuOpen && a.choosing === b.choosing && a.checked === b.checked && a.onCheck === b.onCheck && a.columns === b.columns && a.roomy === b.roomy && a.actions === b.actions && a.run === b.run,
+	(a, b) => a.sig === b.sig && a.doc === b.doc && a.dragging === b.dragging && a.onDragStart === b.onDragStart && a.leaving === b.leaving && a.muted === b.muted && a.selected === b.selected && a.echo === b.echo && a.expanded === b.expanded && a.menuOpen === b.menuOpen && a.choosing === b.choosing && a.checked === b.checked && a.onCheck === b.onCheck && a.columns === b.columns && a.roomy === b.roomy && a.actions === b.actions && a.onSwipe === b.onSwipe && a.run === b.run,
 );
 
 /**
@@ -2758,6 +2763,25 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 		if (focusIsIdle(wrap.current)) wrap.current?.focus({ preventScroll: true });
 	}, [node.rows.length > 0]);
 
+	// Swipe actions (`ui.row-swipe`), unless the table scrolls sideways: a sideways swipe scrolls it.
+	const rowOf = useCallback((id: string) => {
+		const it = tapLive.current.items.find((x) => x.kind === "row" && x.id === id);
+		return it?.kind === "row" ? it.v.row : null;
+	}, []);
+	const swipes = !Number.isFinite(available) || layout.total <= available + 1;
+	const swipe = useRowSwipe({
+		wrap,
+		enabled: swipes,
+		actionsOf: (id) => {
+			const row = rowOf(id);
+			return row && actionsFor(row);
+		},
+		onRun: (a, id) => {
+			const row = rowOf(id);
+			if (row) trigger(a, row);
+		},
+	});
+
 	const sendMore = (section: Section) => void (section.more && emit(section.more.id, { table: node.id, section: section.id }));
 	if (!node.rows.length) return node.empty ? <EmptyState {...node.empty} /> : null;
 
@@ -2802,9 +2826,10 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
                     }}
 					onScroll={(e) => uiState.set(surface, `${node.id}${stateKey}:scroll`, e.currentTarget.scrollTop)}
 					onClickCapture={(e) => suppressRowClick.current && (e.stopPropagation(), e.preventDefault())}
-					className="min-h-0 min-w-0 flex-1 scroll-pt-9 overflow-auto outline-none"
+					className="relative min-h-0 min-w-0 flex-1 scroll-pt-9 overflow-auto outline-none"
 					style={doc ? { paddingInline: DOC_INSET } : undefined}
 				>
+					{swipe.panel}
 					<table role="presentation" className="border-separate border-spacing-0 text-left" style={{ tableLayout: "fixed", width: Number.isFinite(available) ? Math.max(available, layout.total) : "100%" }}>
 							<colgroup>
 								{bulk.length > 0 && <col style={{ width: CHECK_WIDTH }} />}
@@ -2906,6 +2931,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 										onDragStart={node.reorder ? startRowDrag : undefined}
 										dragDeep={!!node.reorderOnto}
 										dragging={rowDrag?.rowId === it.v.row.id}
+										onSwipe={swipes && !it.leaving ? swipe.press : undefined}
 										run={runRow}
 										ready={ready}
 									/>

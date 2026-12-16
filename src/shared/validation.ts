@@ -128,6 +128,7 @@ const actionFields = {
   focus: optional(text),
   focusKey: optional(text),
   input: optional(object({ placeholder: optional(text) })),
+  swipe: optional(enumeration("leading", "trailing")),
 };
 /** A split button's alternatives: plain actions, one level deep. */
 const alternative = object({

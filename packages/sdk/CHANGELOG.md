@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+- `HOST_VERSION` is 0.41.0, the ToolBelt release that ships `ui.row-swipe`.
+- A table row action may say which side a sideways swipe on touch screens reveals it on: `Action.swipe`, `"leading"` (swiped right) or `"trailing"` (swiped left), capability `ui.row-swipe`. Each row reveals the swipe actions it offers, in the table's order, up to three a side; the first on a side runs on a full swipe unless it's destructive. The event is the action's usual one. In declared mode `swipe` is drawn like `icon` and `inline` (`ActionDefinition` takes it) and isn't sent in the declarations. Older hosts ignore it.
 
 ## 0.30.0 — 2026-12-16
 - `HOST_VERSION` is 0.40.0, the ToolBelt release that ships `ui.select-unpicked`, `agent.required-fields` and `agent.summary-choices`.

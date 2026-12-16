@@ -156,6 +156,9 @@ settle it"), listed in its Repeats menu above the frequencies; the field then ho
 `agent.required-fields` adds a declared field's `required`: a question with no default, refused
 empty before the person is asked. `agent.summary-choices` adds an approval summary's `choices`:
 what was picked in the dialog, with the items it reaches, nested.
+`ui.row-swipe` adds a table row action's `swipe` (`"leading"` or `"trailing"`): on touch screens
+a sideways swipe on the row reveals it, and pulling the row all the way runs the side's first
+one unless it's destructive. In declared mode it's part of how the button is drawn, like `icon`.
 `ui.tag-multiple` lets a `tags` key hold several values (`TagKey.multiple`).
 `ui.tag-create` puts a `tags` field's `create` action under each Add value picker: it sends
 `{ form, field, key }`, plus the typed search as `text`, for the plugin to make a new value.

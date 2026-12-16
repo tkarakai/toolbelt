@@ -530,6 +530,15 @@ test("a tags field can be add-only, and an action can name the key its focus ope
   expect(() => validateTree(card("~parent"))).not.toThrow();
   expect(() => validateTree(card(7))).toThrow();
 });
+test("a row action can say which side a swipe reveals it on", () => {
+  const swiping = (swipe: unknown) => ({ ...table("x"), actions: [{ id: "settle", label: "Settle", icon: "check", swipe }] });
+  expect(() => validateTree(swiping("leading"))).not.toThrow();
+  expect(() => validateTree(swiping("trailing"))).not.toThrow();
+  expect(() => validateTree(swiping("left"))).toThrow();
+  expect(() => validateTree(swiping(true))).toThrow();
+  // Split-button alternatives are actions too.
+  expect(() => validateTree({ ...table("x"), actions: [{ id: "later", label: "Later", menu: [{ id: "later:day", label: "A day", swipe: "up" }] }] })).toThrow();
+});
 test("a card can pin nodes and time its description; a tags field can dress its Add; a history node can say when its row was made", () => {
   const card = (extra: Record<string, unknown>) => ({ type: "card", id: "updates", title: "Updates", collapsible: true, children: [], ...extra });
   expect(() => validateTree(card({ description: "Last updated", descriptionAt: 1_765_000_000_000 }))).not.toThrow();

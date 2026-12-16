@@ -186,6 +186,16 @@
   background: transparent;
   border-color: color-mix(in oklab, var(--selected-foreground) 35%, transparent);
 }
+/* A row swiped past its full-swipe point (renderer/row-swipe.tsx): the first action takes the whole
+   side, its label riding at the row's edge, and the others fold away. */
+[data-swipe-side][data-full] > [data-swipe-action]:not(:first-child) {
+  flex-grow: 0;
+  opacity: 0;
+  border-width: 0;
+}
+[data-swipe-side][data-full] > [data-swipe-action]:first-child {
+  justify-content: flex-end;
+}
 /* Search hits. */
 mark.hit {
   /* Warm amber; the halo is a shadow, not padding, so monospace text keeps its spacing. */

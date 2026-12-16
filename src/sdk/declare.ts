@@ -57,7 +57,7 @@ export type ActionDefinition = Omit<ActionDeclaration, "on" | "when" | "confirm"
   on?: string | readonly string[];
   when?: WhenDefinition;
   confirm?: string;
-} & Pick<Action, "icon" | "tone" | "inline" | "primary" | "group" | "key" | "focus" | "focusKey" | "input">;
+} & Pick<Action, "icon" | "tone" | "inline" | "primary" | "group" | "key" | "focus" | "focusKey" | "input" | "swipe">;
 
 export type FieldDefinition = Omit<FormFieldDeclaration, "when"> & { when?: WhenDefinition };
 export type FormDefinition = Omit<FormDeclaration, "fields" | "when"> & { fields?: Record<string, FieldDefinition>; when?: WhenDefinition };
@@ -155,7 +155,7 @@ const wireFacts = (facts: Record<string, FactDefinition> | undefined): { facts?:
     : {};
 
 /** How a button is drawn: kept by the SDK, not sent. */
-const DRAWN = ["icon", "tone", "inline", "primary", "group", "key", "focus", "focusKey", "input"] as const;
+const DRAWN = ["icon", "tone", "inline", "primary", "group", "key", "focus", "focusKey", "input", "swipe"] as const;
 
 /**
  * Declares everything a plugin's screens offer and returns what draws them. Throws when the

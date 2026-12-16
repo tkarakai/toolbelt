@@ -798,6 +798,7 @@ function TouchGestures() {
         ["Swipe a notification left or right", "Dismiss it, or tap its X", "move-horizontal"],
         ["Tap a row", "See its details, or open its group", "hand"],
         ["Touch and hold a row", "Its actions; rows that can move lift, then drag them", "hand-grab"],
+        ["Swipe a row left or right", "Its quick actions, where the tool has some. Swipe all the way to run the first", "arrow-left-right"],
         ["Touch and hold a tool or a filter", "Lift it, then drag it to a new place", "grip-vertical"],
         ["Tap a group heading", "Collapse or expand the group", "chevrons-down-up"],
     ];

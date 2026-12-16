@@ -2,6 +2,7 @@
 
 ## Unreleased
 - You can start a voice conversation from your iPhone's Lock Screen, the Action button or Siri: a Shortcut opens ToolBelt already listening. Settings → Remote Control → This device, on the phone, shows how to set it up and the address to use (`…/?voice`; `?voice=<plugin>` talks to a given plugin, otherwise the one you talked to last); on the Mac, the same tab shows it as Voice address, under Address. Its last step runs the shortcut once during setup, to pair Safari and allow its microphone. iOS asks you to unlock first, and the address opens in Safari, which pairs once on its own. With the microphone set to Allow for the site in Safari's Website Settings, ToolBelt starts listening without a tap; otherwise one tap on **Start talking** does.
+- On a phone or tablet, swiping a row left or right shows its quick actions, as in Mail: tap one, or swipe all the way to run the first. Plugins choose which actions go on each side; OnTrack needs an update to use them. A tap, a scroll or a touch elsewhere puts the row back. Every action is still in the row's ⋯ menu, its long-press menu and its details, and nothing changes with a mouse, trackpad or keyboard.
 
 ## 0.40.0 — 2026-12-16
 - An agent's approval shows what it picked in a dialog, worded as the dialog asks it, with the items its answer reaches under it: deleting a task in OnTrack shows "Keep them" or "Delete them too" right in the approval, the tasks under it nested below and in red when they go too. Before, it showed only under Look. OnTrack needs an update to use it.
