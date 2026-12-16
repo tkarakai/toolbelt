@@ -6,6 +6,7 @@ import { Download as DialogDownload, Trash2 as DialogTrash, History as DialogHis
 import { ManualUpdate } from "./components/manual-update";
 import { RepositoryLink } from "./components/repository-link";
 import { PluginInspectionDetails } from "./components/plugin-inspection";
+import { PluginServices, ReviewServices } from "./components/plugin-services";
 import { toast } from "sonner";
 import { Activity, TriangleAlert, CircleCheck, CircleX, Check, ChevronRight, Search, Plus, History as HistoryIcon } from "lucide-react";
 import { AboutSection, When } from "./components/about-section";
@@ -427,6 +428,7 @@ export function PluginManager({
                 </>}
                 {p.operation?.cancellable && adapter.cancel && <div className="flex justify-end"><Button size="sm" variant="outline" onClick={() => void adapter.cancel!(p.operation!.id).catch(e => setError(String(e)))}>Cancel download</Button></div>}
               </AboutSection>
+              <PluginServices plugin={p} plugins={live} grants={state.services?.grants ?? []} busy={busy || active} allow={adapter.allowService && ((consumer, service, provider, deleteData) => run(() => adapter.allowService!(consumer, service, provider, deleteData)))}/>
               <AboutSection title="Details" className="space-y-2">
                 {p.detail && <p className="text-sm text-muted-foreground">{p.detail}</p>}
                 <PluginInspectionDetails plugin={p}/>
@@ -601,6 +603,7 @@ export function PluginManager({
                   network. Checksums verify bytes; they do not establish
                   publisher trust.
                 </p>
+                <ReviewServices services={candidate.services}/>
                 <section aria-label="Release notes" className="min-w-0 space-y-3 border-t pt-4 [overflow-wrap:anywhere]">
                   <h4 className="text-sm font-semibold">Release notes</h4>
                   {candidate.notes?.trim() ? <Markdown text={candidate.notes}/> : <p className="text-sm text-muted-foreground">The publisher didn’t include notes for this release.</p>}

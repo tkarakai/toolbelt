@@ -505,6 +505,9 @@ registerPluginManagerAdapter({
   recover: async (id, choiceId) => {
     await managerRequest({ operation: "recover", id, choiceId });
   },
+  allowService: async (id, service, provider, deleteData) => {
+    await managerRequest({ operation: "serviceAllow", id, service, provider, deleteData });
+  },
 });
 
 // ── plugin development mode (docs/plugin-development.md) ──────────────────

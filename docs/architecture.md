@@ -17,6 +17,7 @@ JSON-lines and do not inject browser JavaScript, HTML or React components.
 | GitHub release selection, downloads and source identity | `src/bun/plugin-github.ts` |
 | Manager operations, update schedule and observable state | `src/bun/plugin-manager-service.ts` |
 | Seed installation and declared image assets | `src/bun/seed.ts`, `plugin-assets.ts` |
+| Plugin services: the broker, the person's permissions, Settings → Plugins → Services (capability `services`) | `src/bun/services.ts`, `service-grants.ts`, `src/shared/services.ts`, `src/ui/components/plugin-services.tsx` |
 | Plugin secrets in the login Keychain (capability `secrets`) | `src/bun/secrets.ts`, `keychain-worker.ts`, `src/ui/renderer/SecretField.tsx`, `EnvironmentEditor.tsx` |
 | Protocol, manifest/capabilities and runtime validation | `src/shared/protocol.ts`, `package.ts`, `validation.ts`, `rpc.ts`; agents' expected field values (`agent.field-expect`) in `expect.ts` |
 | Action resolver: event payloads and the check of every person's event | `src/shared/actions.ts`, `PluginProcess.personEvent` in `src/bun/host.ts` |
@@ -74,6 +75,7 @@ A development profile's `profile.json` records whether it is sandboxed.
 | `agent-audit.jsonl` | Every agent operation, append-only ([agent-interface.md](agent-interface.md)) |
 | `journal/changes-<YYYY-MM>.jsonl` | Every change made through a plugin's screens, one file per month, append-only and hash-chained across files; `journal/changes.jsonl`, from before monthly files, is the first file (see "Change journal") |
 | `history/<id>/` | Snapshots of the plugin's data folder: `pieces/`, `snapshots/`, `restore.json` (the latest restore) and, while one is taken, `staging/`; per-record history in `records.sqlite` (mode 0600, with its `-wal` and `-shm`) (mode 0700; see "History") |
+| `services.json` | Which plugin may use which plugin's services, and the deletions providers still owe callers (mode 0600; see "Services") |
 | `views.json` | The person's view (search, filters, sort, controls) of each plugin surface, saved by the host ([plugins.md](plugins.md#views)) |
 | `window.json` | The main window's place and size, saved as it's moved or resized and used when it opens again; a frame that no longer fits the displays is brought back onto one or dropped for the default (`src/bun/window-frame.ts`) |
 | `plugins/registry.json` | Source bindings, active selections, channel, enabled/removal/data state, history and update schedule |
@@ -903,6 +905,37 @@ person wait behind it so they stay in order. An event the renderer marked `secre
 that no longer is one is dropped. Diagnostic logs replace secret values with `[secret]`. Removing
 a plugin with its data deletes its service's items (`RuntimeHooks.deleteSecrets`, also on startup
 recovery of an interrupted deletion); failures are logged and don't stop the removal.
+
+## Services
+
+`ServiceBroker` (`src/bun/services.ts`), one per `PluginHost`, passes service calls between the
+plugins it runs (never probes). A consumer's `service-call` is answered at once when the service
+isn't in its manifest's `services.uses`, it has `LIMITS.serviceCalls` waiting, or its state isn't
+`available`; otherwise it goes to the provider with a fresh id and `caller` from the consumer's
+manifest (id, name, repository), whatever the message carried. The provider is the one the
+person allowed (`ServiceGrants`), or the plugin itself for a service it provides; it must be
+running in active mode with an SDK that said `services` in its hello, and its `api` must serve
+the consumer's (`apiServes`). Only the provider a call went to can answer it; an answer goes back
+under the consumer's own id. A call fails with `timeout` after `LIMITS.serviceMs`, and with
+`unavailable` when its provider stops, crashes or restarts (`gone`, called from
+`PluginProcess.stop`, `fail`, `exited` and each start); a consumer that goes has its calls dropped.
+Calls and forgets wait while the provider's events are held for a snapshot. An invalid or
+oversized `service-call` is answered with `invalid` or `too-large` and an invalid answer fails only
+its call (`PluginProcess.serviceRefused`); service messages from a plugin without the capability
+fail it, as other undeclared messages do.
+
+`refresh` runs whenever the plugin list changes and after each permission change: it tells every
+running consumer its `ServiceState` per used service when it differs from what that process was
+last told, and sends running providers the forgets they owe and haven't been sent since they
+started. `ServiceGrants` (`src/bun/service-grants.ts`) keeps permissions bound to both
+publishers' repositories (case-insensitive), one provider per consumer and service, in
+`services.json`, written whole to a temporary file, synced and renamed. Forgets are queued when
+the person stops a use with "also delete" (`serviceAllow` with `deleteData`), and when a plugin is
+removed with its data (`RuntimeHooks.forgetServices`, also on startup recovery of an interrupted
+deletion), which also drops its permissions and what it was owed as a provider. Each forget is
+counted when sent and dropped after `FORGET_ATTEMPTS`. Settings → Plugins reads the permissions and
+each consumer's states from `PluginManagerService.read` and changes them with `serviceAllow`; the
+install review shows the candidate's `services`.
 
 ## Remote access
 

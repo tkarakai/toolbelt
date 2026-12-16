@@ -28,6 +28,7 @@
 // (`~/Library/Application Support/Toolbelt/data/<id>/`).
 import type { Recurrence } from "./recurrence";
 import type { FieldExpect } from "./expect";
+import { servicesProblem, type ManifestServices, type ServiceCaller, type ServiceError, type ServiceState } from "./services";
 
 export const PROTOCOL_VERSION = 3;
 
@@ -561,6 +562,12 @@ export type Manifest = {
 	 * lower it in Settings → Agent Access.
 	 */
 	agent: { access: "none" | "read" | "act" };
+	/**
+	 * Services it provides to other plugins and uses from them (capability `services`; see
+	 * src/shared/services.ts and docs/plugins.md, "Services"). ToolBelt passes calls only between
+	 * the plugins the person allowed.
+	 */
+	services?: ManifestServices;
 };
 
 export type Tone = "default" | "muted" | "success" | "warning" | "danger" | "info";
@@ -1724,7 +1731,31 @@ export type HostMessage =
 	 * in the main window (`InView`), or null when it shows none of a plugin's screens (Settings,
 	 * History, no window open). Sent once the plugin is ready and whenever it changes.
 	 */
-	| { type: "in-view"; view: InView | null };
+	| { type: "in-view"; view: InView | null }
+	/**
+	 * Capability `services`, to a provider: a call to one of its services. `id` is ToolBelt's own;
+	 * `caller` is set by ToolBelt (never by the caller), and the provider keeps each caller's data
+	 * apart by `caller.plugin`. Answered by a `service-result` with the same `id`.
+	 */
+	| { type: "service-call"; id: string; service: string; method: string; params?: unknown; caller: ServiceCaller }
+	/**
+	 * Capability `services`, to a caller: the answer to its `service-call` with this `id`, the
+	 * provider's `data` or why it failed (`ServiceError`).
+	 */
+	| { type: "service-result"; id: string; ok: true; data?: unknown }
+	| { type: "service-result"; id: string; ok: false; error: ServiceError }
+	/**
+	 * Capability `services`, to a plugin whose manifest uses `service`: whether it can call it now
+	 * (`ServiceState`). Sent once the plugin is ready and whenever it changes.
+	 */
+	| { type: "service-state"; service: string; status: ServiceState }
+	/**
+	 * Capability `services`, to a provider: delete everything it keeps for `caller` (the person
+	 * removed that plugin with its data, or stopped allowing it and chose to delete what it left).
+	 * Answered by a `service-result` with the same `id`; ToolBelt asks again after a restart until
+	 * it's answered.
+	 */
+	| { type: "service-forget"; id: string; service: string; caller: ServiceCaller };
 
 export type PluginMessage =
 	/** `declarations`: its views, actions, forms and history (`Declarations`). */
@@ -1807,7 +1838,16 @@ export type PluginMessage =
 	/** Stop playing now and drop the audio not played yet. */
 	| { type: "voice-flush"; session: string }
 	/** End the conversation: the host closes the microphone and plays its closing tone. */
-	| { type: "voice-end"; session: string };
+	| { type: "voice-end"; session: string }
+	/**
+	 * Capability `services`: call `method` of a service the manifest `uses` (params JSON within
+	 * `LIMITS.serviceBytes`). `id` is the plugin's own, unique among its calls waiting; answered by
+	 * a host `service-result` with it.
+	 */
+	| { type: "service-call"; id: string; service: string; method: string; params?: unknown }
+	/** A provider's answer to a host `service-call` or `service-forget` with this `id`. */
+	| { type: "service-result"; id: string; ok: true; data?: unknown }
+	| { type: "service-result"; id: string; ok: false; error: ServiceError };
 
 /**
  * Events Toolbelt sends, by `name`. The renderer builds every payload with `payloadFor`
@@ -1933,6 +1973,8 @@ export function parseManifest(json: unknown): Manifest {
         }
     }
 	if (m.tabs !== undefined) need(m.tabs === "header" || m.tabs === "sidebar", "`tabs` must be header or sidebar");
+	const services = servicesProblem(m.services);
+	need(services === null, services!);
 	if (m.protocol === PROTOCOL_VERSION || m.agent !== undefined)
 		need(
 			!!m.agent && typeof m.agent === "object" && ["none", "read", "act"].includes((m.agent as { access?: unknown }).access as string),

@@ -7,6 +7,7 @@ import { localControlRequest } from "../src/bun/loopback";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { PluginHost, configDir } from "../src/bun/host";
+import { ServiceGrants } from "../src/bun/service-grants";
 import { ChangeJournal } from "../src/bun/journal";
 import { History, MAINTENANCE_MS, historyRoute } from "../src/bun/history";
 import { HistoryService, recordRestore } from "../src/bun/history-service";
@@ -104,6 +105,8 @@ const secrets = new SecretStore(
   profileKey(root, configDir(homedir(), {})),
 );
 const sourceDirs = (process.env.PREVIEW_PLUGIN_DIRS ?? "").split(":").filter(Boolean);
+// Which plugins may use which plugins' services, as the person allowed (src/bun/service-grants.ts).
+const serviceGrants = new ServiceGrants(join(root, "services.json"));
 const host = new PluginHost({
   agentCommand: () => agentCommand,
   sandbox,
@@ -117,6 +120,7 @@ const host = new PluginHost({
   views: personViews,
   journal,
   history,
+  serviceGrants,
   diagnostic: (plugin, kind, detail) => developmentLog.record(kind, { plugin, detail }),
 });
 const packages = new PackageManager(
@@ -130,6 +134,7 @@ const packages = new PackageManager(
     deleteSecrets: (p) => host.deleteSecrets({ id: p.id, name: p.manifest.name, repo: p.repo }),
     snapshot: (p) => history.beforeUpgrade(p.id, { version: p.version, schema: p.dataSchema ?? p.manifest.data.schema }),
     deleteHistory: (id) => history.delete(id),
+    forgetServices: (p) => serviceGrants.removed({ id: p.id, name: p.manifest.name, repo: p.repo }),
     restored: (record) => recordRestore(history, journal, record),
   },
   pkg.version,

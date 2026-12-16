@@ -32,6 +32,7 @@ import { approvalChimes } from "./approval-chime";
 import { ApprovalNotifier, pushRequest } from "./approval-notify";
 import { loadVapid, sendPush } from "./web-push";
 import { PluginHost, configDir, type PersonActor } from "./host";
+import { ServiceGrants } from "./service-grants";
 import { VoiceRoutes } from "./voice-routes";
 import { ChangeJournal } from "./journal";
 import { History, MAINTENANCE_MS, historyRoute } from "./history";
@@ -169,6 +170,8 @@ let agentCommand: string[] | null = null;
 // Plugin secrets live in the login Keychain; other profiles (ToolBelt Dev, TOOLBELT_CONFIG_DIR,
 // development mode) get Keychain services of their own.
 const secrets = new SecretStore(new KeychainBackend(), profileKey(profileRoot, configDir(homedir(), {})));
+// Which plugins may use which plugins' services, as the person allowed (src/bun/service-grants.ts).
+const serviceGrants = new ServiceGrants(join(profileRoot, "services.json"));
 const host = new PluginHost({
   agentCommand: () => agentCommand,
   sandbox,
@@ -181,6 +184,7 @@ const host = new PluginHost({
   views: personViews,
   journal,
   history,
+  serviceGrants,
   ...(developmentProfile
     ? {
         diagnostic: (plugin: string, kind: string, detail: unknown) =>
@@ -199,6 +203,7 @@ const packages = new PackageManager(
     deleteSecrets: (p) => host.deleteSecrets({ id: p.id, name: p.manifest.name, repo: p.repo }),
     snapshot: (p) => history.beforeUpgrade(p.id, { version: p.version, schema: p.dataSchema ?? p.manifest.data.schema }),
     deleteHistory: (id) => history.delete(id),
+    forgetServices: (p) => serviceGrants.removed({ id: p.id, name: p.manifest.name, repo: p.repo }),
     restored: (record) => recordRestore(history, journal, record),
   },
   pkg.version,

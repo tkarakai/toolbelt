@@ -1,5 +1,6 @@
 import { isLocalDate, RECURRENCE_LIMITS, recurrenceProblem } from "./recurrence";
 import { LIMITS, SECRET_NAME } from "./package";
+import { SERVICE_ERRORS, SERVICE_ID, SERVICE_METHOD } from "./services";
 import { DECLARED_LIMITS, FIELD_TYPES, HISTORY_LIMITS, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS, type Declarations, type Line, type LineAction, type Node, type PluginMessage, type RecordChange } from "./protocol";
 
 type Schema = (value: unknown, path: string) => void;
@@ -1294,6 +1295,36 @@ const voiceRate: Schema = (v, p) => {
 export function validateVoicePcm(value: unknown) {
   voicePcm(value, "pcm");
 }
+const serviceCallId: Schema = (v, p) => {
+  text(v, p);
+  if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(v as string)) fail(p);
+};
+const serviceId: Schema = (v, p) => {
+  text(v, p);
+  if (!SERVICE_ID.test(v as string)) fail(p);
+};
+const serviceMethod: Schema = (v, p) => {
+  text(v, p);
+  if (!SERVICE_METHOD.test(v as string)) fail(p);
+};
+/** Why a service call's `params` or its answer's `data` doesn't fit: not JSON, or over `LIMITS.serviceBytes`. */
+export function serviceDataProblem(data: unknown): string | null {
+  if (data === undefined) return null;
+  let json: string | undefined;
+  try {
+    json = JSON.stringify(data);
+  } catch {
+    json = undefined;
+  }
+  if (json === undefined) return "it isn't JSON";
+  const bytes = Buffer.byteLength(json);
+  return bytes > LIMITS.serviceBytes ? `it is ${bytes} bytes as JSON, over the ${LIMITS.serviceBytes}-byte limit` : null;
+}
+const serviceData = (key: string): Schema => (v, p) => {
+  const problem = serviceDataProblem(v);
+  if (problem) throw new Error(`Invalid protocol value at ${p}: ${key} ${problem.replace(/^it /, "")}`);
+};
+
 export function validateMessage(
   value: unknown,
 ): asserts value is PluginMessage {
@@ -1376,6 +1407,18 @@ export function validateMessage(
     "voice-duck": object({ type: literal("voice-duck"), session: voiceSession, on: bool }),
     "voice-flush": object({ type: literal("voice-flush"), session: voiceSession }),
     "voice-end": object({ type: literal("voice-end"), session: voiceSession }),
+    "service-call": object({ type: literal("service-call"), id: serviceCallId, service: serviceId, method: serviceMethod, params: optional(serviceData("params")) }),
+    "service-result": (v, p) => {
+      const m = v as { ok?: unknown };
+      if (m?.ok === true) object({ type: literal("service-result"), id: serviceCallId, ok: literal(true), data: optional(serviceData("data")) })(v, p);
+      else
+        object({
+          type: literal("service-result"),
+          id: serviceCallId,
+          ok: literal(false),
+          error: object({ code: enumeration(...SERVICE_ERRORS), message: (x, q) => (text(x, q), (x as string).length > 1000 && fail(q)) }),
+        })(v, p);
+    },
   };
   const schema = Object.hasOwn(schemas, v?.type) ? schemas[v?.type] : undefined;
   if (!schema) fail("message.type");

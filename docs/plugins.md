@@ -994,7 +994,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1012,6 +1012,9 @@ show data agents shouldn't see (command lines, environment values, credentials).
 lower the level, never raise it. Agents read the same trees people see, so keep secrets in the
 Keychain ([secrets](#secrets)) or mark them in forms with `sensitive` or `secret` environment
 entries; other text reaches agents unchanged, apart from values that look like tokens or passwords.
+
+`services: { "provides": [...], "uses": [...] }` lists the services the plugin provides to other
+plugins and uses from them, with the `services` capability ([services](#services)).
 
 `src/shared/package.ts` and `protocol.ts`, exported in the SDK, are authoritative for the
 complete metadata/node types and validation limits. Do not infer an API from source comments
@@ -1616,6 +1619,104 @@ plugin keeps its secrets; removing it **with its data** deletes them. This prote
 ending up in plain files, settings exports, logs, screenshots of settings, agent reads and remote
 devices. It is not a sandbox: plugins run with your privileges, a plugin can read its own secrets
 (and send them anywhere), and software running as you can ask the Keychain too.
+
+### Services
+
+A plugin can provide a service other plugins use through ToolBelt, such as a search index that
+finds tasks or notes by meaning, and use services other plugins provide. Declare the `services`
+capability (required or optional) and list them in `toolbelt.json`:
+
+```json
+"services": {
+  "provides": [{ "id": "retrieval", "api": "1.2.0", "title": "Find by meaning",
+                 "description": "Keeps an index of what you send it and finds the closest entries." }],
+  "uses": [{ "id": "retrieval", "api": "1.0", "purpose": "Find tasks by what they're about" }]
+}
+```
+
+Ids are lowercase letters, digits, dots and dashes (`SERVICE_ID`); a manifest lists at most 16 of
+each. A provider's `api` is `MAJOR.MINOR.PATCH`: a new major breaks callers, a new minor only adds.
+A consumer's `api` is the `MAJOR.MINOR` it was written for; a provider serves it when the major is
+the same and its minor at least as high (`apiServes`). `title` (at most 60 characters),
+`description` (at most 300) and `purpose` (at most 200) are what the person reads when they decide.
+
+Nothing passes until the person allows it. In Settings → Plugins, a plugin that uses a service
+picks, under Services, which installed provider it may use it from (one per service), or none;
+the provider lists the plugins allowed to use it. Stopping a plugin's use asks whether the
+provider should also delete what it keeps for that plugin. A plugin may use a service it
+provides itself without asking. The install review shows what a plugin provides and uses.
+
+Call a service with `ctx.services.call(service, method, params)`; it resolves with the
+provider's answer:
+
+```ts
+try {
+  const hits = await ctx.services.call<Hit[]>("retrieval", "search", { query, limit: 10 });
+} catch (e) {
+  if (e instanceof ServiceCallError) fallBackToWordSearch(e.code);
+}
+```
+
+`params` and the answer are JSON of at most 1 MiB each (`LIMITS.serviceBytes`); a plugin has at
+most 16 calls waiting (`LIMITS.serviceCalls`); ToolBelt fails a call the provider hasn't answered
+in 30 s (`LIMITS.serviceMs`). A failed call rejects with a `ServiceCallError` whose `code` is one
+of `SERVICE_ERRORS`:
+
+- ToolBelt's: `unavailable` (the provider allowed isn't running, none is installed, or none
+  serves the API version it needs; also every call in probe mode), `unauthorized` (the person
+  hasn't allowed it), `undeclared` (not in `services.uses`), `busy` (too many calls waiting),
+  `too-large`, `timeout`.
+- The provider's: `invalid` (it refused the params), `unknown` (no such method), `failed`, or a
+  code it throws itself, such as `busy` or `unavailable`. A provider can't answer `unauthorized`
+  or `undeclared`: ToolBelt reports those as `failed`.
+
+`ctx.services.state(service)` says whether it can call a service now: `available` (with the
+provider's id, name, version and API), `unauthorized` (a provider is installed but not allowed,
+with a `reason` to show) or `unavailable` (with a `reason`). ToolBelt says so once the plugin is
+ready and whenever it changes (a provider starts, stops, is updated or removed, or the person
+allows or stops allowing it); `onServiceState(service, status, ctx)` is called then. Before
+ToolBelt has said, and on hosts without the capability, it reads `unavailable`. The person
+decides whether a provider is there, so every use needs a fallback: show what works without it,
+and say what the person can do (the `reason`) where it matters.
+
+Provide a service with `services` in `definePlugin`, its methods by name:
+
+```ts
+definePlugin({
+  services: {
+    retrieval: {
+      methods: {
+        search: async (params, { caller }, ctx) => index(caller.plugin).search(parse(params)),
+        add: async (params, { caller }) => { await index(caller.plugin).add(parse(params)); },
+      },
+      forget: async (caller) => deleteIndex(caller.plugin),
+    },
+  },
+  …
+});
+```
+
+`caller` (`{ plugin, name, repo }`) is set by ToolBelt from the calling plugin's installation,
+never by the caller: keep each caller's data apart by `caller.plugin` (and `caller.repo`) and
+answer only from its own. Check `params` as untrusted input. Throw `InvalidInput` to refuse
+them (`invalid`) or a `ServiceCallError` with a code; any other error fails the call as `failed`.
+A missing method answers `unknown`. Calls arrive once the provider is ready, alongside its events
+and each other (the SDK doesn't queue them behind events), and wait while ToolBelt snapshots its
+data, as events do. Keep a caller's data where the plugin's history treats it as it should: a
+rebuildable index belongs in `history.exclude`.
+
+`forget(caller)` deletes everything kept for a caller. ToolBelt asks for it when the person
+removes the caller with its data, or stops its use and asks to delete what it left. Until the
+provider resolves it, ToolBelt asks again each time the provider starts (three times at most).
+
+Services run in the plugins' own processes: ToolBelt passes messages and adds the caller's
+identity, but it doesn't check what a method does with the data. Providers run with the person's
+privileges like any plugin; the permission says which plugins may send a provider their data and
+read its answers, not what the provider may do. The SDK's fake host (`@toolbelt/sdk/testing`)
+fakes both sides: `fakeHost(plugin, { services: { retrieval: { methods: { search } } } })`
+answers a consumer's calls and records them in `serviceCalls`, `serviceState(service, status)`
+changes what it's told, and `call(service, method, params, { caller })` and `forget(service,
+caller)` call a provider as ToolBelt does.
 
 ### Rich form fields
 
