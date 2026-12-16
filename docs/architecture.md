@@ -238,7 +238,7 @@ and wording are pure code in `renderer/datetime.ts`. `renderer/OptionsField.tsx`
 `options` list editor; it keeps row identity across renders (by key, or by text until the
 plugin keys a new item) so focus survives and moves animate, and it picks new items' colors with
 `shared/hues.ts`, which the SDK also exports. `renderer/RecurrenceField.tsx` draws the
-`recurrence` field: its popover edits a draft rule (typed, preset or built with controls, the
+`recurrence` field: its popover edits a draft rule (preset or built with controls, the
 builder's pure parts in `renderer/recurrence.ts`), or one of the field's `choices` that aren't
 rules, and sends it once on close; the rule's checks,
 expansion, wording and typed reading are `shared/recurrence.ts`, which validation, the agent

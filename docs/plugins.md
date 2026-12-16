@@ -1992,14 +1992,13 @@ definePlugin({
   period's dates (`byDay` Mon–Fri with `bySetPos: [-1]` is the last business day); `until` is an
   inclusive local date and `count` the number of occurrences, one or the other. The button reads
   the rule in words ("Every 2 weeks on Monday and Thursday", "Monthly on the 2nd Tuesday",
-  "Yearly on December 10"). Its popover takes a typed rule ("every 2nd tue", "every other fri",
-  "last business day of the month", "dec 10 yearly", "weekly until dec 31 2027"), `presets` as
+  "Yearly on December 10"). Its popover takes `presets` as
   quick picks (`{ label?, value }`, described when unlabeled), and controls that build one: how
   often, every how many, which weekdays, which days of the month or the year, and when it ends. It
   previews the next dates counted from `anchor` (a local date, maybe with a time; today when
   absent). With `none` ("Doesn't repeat"), `value` can be `null`, and ⌫ on the button clears it.
   The popover edits a draft: the `field` event's value is the rule (or `null`), sent once when it
-  closes with a change (Done, ↵ on a typed rule, a preset, or clicking away); Esc discards it. Validation refuses an invalid rule, naming the part. Older hosts refuse
+  closes with a change (Done, a preset, or clicking away); Esc discards it. Validation refuses an invalid rule, naming the part. Older hosts refuse
   the field: require the capability. The SDK exports the rule's helpers, so a plugin schedules
   exactly as the field previews: `occurrences(rule, anchor, { after?, limit? })` (dates in order,
   each keeping the anchor's time), `nextOccurrence(rule, anchor, after)`, `describeRecurrence`,
@@ -2011,12 +2010,10 @@ definePlugin({
   that aren't rules, such as "As soon as I settle it" for a series whose next item is made when the
   last is settled: `choices: { value, label, description? }[]`, 1 to 8 of them, no two with the same
   `value` or label (in any case). `value` may then be a choice's `value` (a string), and the field
-  sends it as the `field` event's value. The button reads the choice's `label`. The popover lists
-  the choices first, above the typed rule, each with its `description` under it in smaller, quieter
-  text; picking one closes the popover and sends it at once, like a preset. The builder's Repeats
-  menu lists them too, after the none option; while one is picked the builder hides its rule's
-  controls and the preview line shows the choice's `description` instead of the next dates. A typed
-  rule, a preset or a frequency replaces it; ⌫ and Clear still set `null` (only with `none`).
+  sends it as the `field` event's value. The button reads the choice's `label`. The builder's
+  Repeats menu lists them, after the none option and before the frequencies; while one is picked the builder hides its rule's
+  controls and the preview line shows the choice's `description` instead of the next dates. A preset
+  or a frequency replaces it; ⌫ and Clear still set `null` (only with `none`).
   Validation refuses a text `value` that is no choice's, naming `value`. Agents fill the field with
   a choice's value or label before reading the text as a rule, read the field's kind as the rule
   words plus "or one of: As soon as I settle it [settled] — …", and read a chosen value by its

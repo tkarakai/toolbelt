@@ -147,12 +147,11 @@ section's rail, so an item reads as its place in the bar.
 minutes, with presets and an optional none value (`null`). `ui.filter-sections` groups a
 filter's menu by each option's `section`.
 `ui.recurrence-field` adds the `recurrence` form field: a repeat rule (`Recurrence`, a subset of
-the iCalendar RRULE on local dates) typed ("every 2nd tue", "dec 10 yearly") or built with
-controls, previewing its next dates from an `anchor`. The SDK exports `occurrences`,
+the iCalendar RRULE on local dates) picked from presets or built with controls, previewing its next dates from an `anchor`. The SDK exports `occurrences`,
 `nextOccurrence`, `describeRecurrence`, `parseRecurrence`, `recurrenceProblem` and `isRecurrence`,
 so a plugin's dates match the field's preview. `ui.recurrence-choices` adds its `choices`
 (`RecurrenceChoice`: `{ value, label, description? }`), answers that aren't rules ("As soon as I
-settle it"), listed above the rules; the field then holds and sends the choice's `value`.
+settle it"), listed in its Repeats menu above the frequencies; the field then holds and sends the choice's `value`.
 `ui.select-unpicked` lets a `select` have nothing picked yet (a `value` no option has, `""`).
 `agent.required-fields` adds a declared field's `required`: a question with no default, refused
 empty before the person is asked. `agent.summary-choices` adds an approval summary's `choices`:
