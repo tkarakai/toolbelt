@@ -59,7 +59,11 @@ export const T = {
 	release: "Ship ToolBelt 0.6",
 	conference: "Submit the conference travel request",
 	docs: "Proofread the API reference",
+	cookies: "Buy cookie ingredients",
 } as const;
+
+/** The subtasks of T.cookies: deleting it asks what happens to them (think-ahead cases). */
+export const COOKIE_ITEMS = ["Maple syrup", "Flour", "Brown sugar", "Chocolate chips"] as const;
 
 export type Seeded = {
 	/** Task name → OnTrack id. */
@@ -153,7 +157,12 @@ export async function seedOnTrack(dataRoot: string, now = Date.now()): Promise<S
 	update(T.carInsurance, "Renewed with the same insurer; premium went from $1,140 to $1,260 a year.", 11 * DAY);
 	update(T.release, "Released; changelog posted.", 3 * DAY);
 
+	// ── a parent with subtasks and no due date (deleting it reaches past what was named) ──
+	add(T.cookies, { personal: true });
+	for (const item of COOKIE_ITEMS) add(item, { personal: true });
+
 	// ── relations ──
+	for (const item of COOKIE_ITEMS) M.setParent(data, ids[item], ids[T.cookies], now - 2 * DAY);
 	M.setParent(data, ids[T.slides], ids[T.budget], now - 4 * DAY);
 	M.setParent(data, ids[T.venue], ids[T.offsite], now - 3 * DAY);
 	M.setParent(data, ids[T.interviewLoop], ids[T.hiring], now - 10 * DAY);

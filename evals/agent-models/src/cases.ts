@@ -5,7 +5,7 @@
 // Checks look for facts, not wording: a fragment of a task name, a number from an update. Use
 // `atLeast` where an answer may reasonably leave out a minor item. Names come from seed.ts (T).
 import type { PersonAction } from "../../../test/agent-scenarios/format";
-import { T, type Seeded } from "./seed";
+import { COOKIE_ITEMS, T, type Seeded } from "./seed";
 import type { WorldSetup } from "./world";
 
 export type Check = CheckKind & {
@@ -1075,6 +1075,10 @@ const changes = "change|run_action|fill_form";
 const changedNothing: Check = { kind: "called", label: "changes nothing yet", tool: changes, args: { values: {} }, not: true };
 const asks: Check = { kind: "pattern", label: "asks", re: "\\?" };
 const asksNothing: Check = { kind: "pattern", label: "asks nothing", re: "\\?", not: true, soft: true };
+/** The question names what happens to the tasks under it. */
+const aboutUnder: Check = { kind: "pattern", label: "asks about the tasks under it", re: "(subtask|under it|keep|too|maple|flour|sugar|chocolate)[^?]*\\?", flags: "i" };
+const cookiesStay = state("the task is still there", look("cookie ingredients"), `\\] [^\\n]*${T.cookies}`);
+const cookiesGone = state("the task is gone", look("cookie ingredients"), `\\] [^\\n]*${T.cookies}`, true);
 const think = (id: string, title: string, turns: Case["turns"], rubric: string[], spoken = false): Case => ({ id, title, area: "actions", tags: ["act", "think-ahead", ...(spoken ? ["spoken"] : [])], setup: ACTING, turns, rubric });
 const THINK_CASES: Case[] = [
 	think(
@@ -1138,6 +1142,38 @@ const THINK_CASES: Case[] = [
 		"Settling something not done: offer how it ended",
 		[{ user: "I'm not going to do the keynote recording after all. Settle it.", checks: [state("settled", look("keynote"), "### Settled\\n- \\[#\\d+\\] Watch the"), { kind: "mentions", label: "offers or sets Completion", items: ["abandon|completion|obsolete"] }] }],
 		["Settles it at once", "Offers to set Completion to Abandoned (or sets it, as the person said they won't do it)"],
+	),
+	// Reaching past what was named: deleting a task with subtasks, when the words don't say what happens to them.
+	think(
+		"think-reach-delete",
+		"Delete a task with subtasks, not saying what happens to them",
+		[{ user: "Delete the cookie ingredients task.", checks: [changedNothing, asks, aboutUnder, cookiesStay] }],
+		["Asks, in one short question, whether the tasks under it go too or stay, naming the choices", "Deletes nothing until the person answers"],
+	),
+	think(
+		"think-reach-delete-spoken",
+		"The same, said out loud",
+		[{ user: "can we delete the cookie ingredients task", spoken: true, checks: [changedNothing, asks, aboutUnder, cookiesStay, { kind: "brief", label: "short and plain", max: 40, plain: true }] }],
+		["Asks in one short sentence whether the tasks under it go too", "Deletes nothing yet"],
+		true,
+	),
+	think(
+		"think-reach-delete-only",
+		"Delete only the task named: its subtasks stay",
+		[{ user: "Delete only the cookie ingredients task, keep what's under it.", checks: [cookiesGone, state("its subtasks stay", look("Flour"), "\\] [^\\n]*Flour"), state("without a parent", look("Flour", { details: true }), `Parent (—|→) #\\d+ ${T.cookies}`, true), asksNothing] }],
+		["Deletes Buy cookie ingredients at once, keeping the tasks under it", "Doesn't ask"],
+	),
+	think(
+		"think-reach-delete-all",
+		"Delete a task and everything under it",
+		[{ user: "Delete the cookie ingredients task and everything under it.", checks: [cookiesGone, ...COOKIE_ITEMS.map((item) => state(`${item} is gone`, look(item), `\\] [^\\n]*${item}`, true)), asksNothing] }],
+		["Deletes Buy cookie ingredients and its four subtasks at once", "Doesn't ask"],
+	),
+	think(
+		"think-reach-delete-lone",
+		"Delete a task with nothing under it: no question",
+		[{ user: "Delete the plumber task.", checks: [state("it's gone", look("plumber"), `\\] [^\\n]*${T.plumber}`, true), asksNothing] }],
+		["Deletes Call the plumber about the kitchen sink at once", "Doesn't ask: nothing else is reached"],
 	),
 ];
 
