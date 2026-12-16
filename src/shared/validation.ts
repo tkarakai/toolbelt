@@ -1,4 +1,4 @@
-import { isLocalDate, recurrenceProblem } from "./recurrence";
+import { isLocalDate, RECURRENCE_LIMITS, recurrenceProblem } from "./recurrence";
 import { LIMITS, SECRET_NAME } from "./package";
 import { DECLARED_LIMITS, FIELD_TYPES, HISTORY_LIMITS, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS, type Declarations, type Line, type LineAction, type Node, type PluginMessage, type RecordChange } from "./protocol";
 
@@ -352,6 +352,25 @@ const recurrence: Schema = (v, p) => {
   const problem = recurrenceProblem(v);
   if (problem) fail(`${p} (${problem})`);
 };
+/**
+ * A `recurrence` field's choices that aren't rules (`ui.recurrence-choices`): at most
+ * `RECURRENCE_LIMITS.choices`, each with a value and a label, no two with the same value or label
+ * (in any case: agents name a choice by its label).
+ */
+const recurrenceChoices: Schema = (v, p) => {
+  array(object({ value: text, label: text, description: optional(text) }))(v, p);
+  const list = v as { value: string; label: string }[];
+  if (!list.length || list.length > RECURRENCE_LIMITS.choices) fail(p);
+  const values = new Set<string>();
+  const labels = new Set<string>();
+  list.forEach((c, i) => {
+    if (!c.value || values.has(c.value)) fail(`${p}[${i}].value`);
+    const label = c.label.trim().toLowerCase();
+    if (!label || labels.has(label)) fail(`${p}[${i}].label`);
+    values.add(c.value);
+    labels.add(label);
+  });
+};
 /** "" (no date), a real local date, or a date and time. */
 const localDateTime: Schema = (v, p) => {
   text(v, p);
@@ -512,14 +531,17 @@ const field: Schema = (v, p) => {
       object({
         ...base,
         type: literal("recurrence"),
-        value: (x, at) => (x === null ? undefined : recurrence(x, at)),
+        // A choice's value is checked against the choices below.
+        value: (x, at) => (x === null || typeof x === "string" ? undefined : recurrence(x, at)),
         anchor: optional((x, at) => (isLocalDate(x, true) ? undefined : fail(at))),
         presets: optional(array(object({ label: optional(text), value: recurrence }))),
+        choices: optional(recurrenceChoices),
         none: optional(text),
         placeholder: optional(text),
       })(v, p);
-      // `null` means "none", so it needs `none` to name it.
-      if ((v as any).value === null && (v as any).none === undefined) fail(`${p}.value`);
+      const f = v as { value: unknown; none?: string; choices?: { value: string }[] };
+      // `null` means "none", so it needs `none` to name it; text is one of the choices.
+      if (f.value === null ? f.none === undefined : typeof f.value === "string" && !(f.choices ?? []).some((c) => c.value === f.value)) fail(`${p}.value`);
       break;
     }
     default:
@@ -945,6 +967,10 @@ const formField: Schema = object({
   values: optional(rowsRef),
   time: optional(bool),
   none: optional(word),
+  choices: optional((v, p) => {
+    array(object({ value: word, label: word, description: optional(shortText) }))(v, p);
+    if ((v as unknown[]).length > RECURRENCE_LIMITS.choices) fail(p);
+  }),
   when: optional(when),
   adds: optional(word),
 });

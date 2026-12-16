@@ -13,7 +13,7 @@ import { HUES, PREVIEW_LIMITS, type Cell, type Column, type Declarations, type F
 import { LIMITS } from "../../shared/package";
 import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark, TargetSuffix } from "../../shared/agents";
 import { labelled, unbracket } from "./names";
-import { cellText, choices, fieldText, fillable, fieldKind, oneLine, personOnly, redact, type Declared } from "./serialize";
+import { cellText, choices, fieldText, fillable, fieldKind, oneLine, personOnly, recurrenceChoices, redact, type Declared } from "./serialize";
 
 /** Why a pick failed: the message for the agent, a fixed reason for the audit log (no text). */
 export type Refusal = { refused: string; reason: string };
@@ -793,10 +793,19 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 			return fits(raw);
 		}
 		case "recurrence": {
+			// A choice that isn't a rule ("As soon as I settle it"), by its value or label, as a select's options go.
+			const listed = field.choices ?? [];
+			if (typeof raw === "string" && listed.length) {
+				if (listed.some((c) => c.value === raw)) return { value: raw };
+				const wanted = unbracket(raw, listed.map((c) => c.value));
+				const picked = listed.find((c) => norm(c.value) === norm(wanted) || norm(c.label) === norm(wanted));
+				if (picked) return { value: picked.value };
+			}
 			if (raw === null || (typeof raw === "string" && ["none", "null", "", norm(field.none ?? "none")].includes(norm(raw)))) return fits(null);
 			if (typeof raw === "string") {
 				const rule = parseRecurrence(raw);
-				return rule ? fits(rule) : { refused: `${name} can't read ${JSON.stringify(raw)} as a repeat rule. Try "every 2 weeks on mon", "monthly on the 2nd tue" or "dec 10 yearly", or pass a rule object.` };
+				const or = listed.length ? `, one of: ${recurrenceChoices(listed)}` : "";
+				return rule ? fits(rule) : { refused: `${name} can't read ${JSON.stringify(raw)} as a repeat rule. Try "every 2 weeks on mon", "monthly on the 2nd tue" or "dec 10 yearly"${or}, or pass a rule object.` };
 			}
 			const problem = recurrenceProblem(raw);
 			return problem ? { refused: `${name} takes ${fieldKind(field)}; ${problem}.` } : fits(raw);

@@ -1,7 +1,7 @@
 // Plugin trees as agents read them (docs/agent-interface.md): compact text, or the tree as JSON, both
 // with sensitive values masked and long tables paged. Pure: no host state.
 import { describeRecurrence } from "../../shared/recurrence";
-import type { Action, ActionDeclaration, Cell, Declarations, Dot, Field, FilledHistory, FormDeclaration, GroupLabel, HistoryNodeActor, Node, Row, Section, Tag } from "../../shared/protocol";
+import type { Action, ActionDeclaration, Cell, Declarations, Dot, Field, FilledHistory, FormDeclaration, GroupLabel, HistoryNodeActor, Node, RecurrenceChoice, Row, Section, Tag } from "../../shared/protocol";
 import { entryText, listItemText } from "../../shared/actions";
 import { labelled } from "./names";
 
@@ -126,6 +126,9 @@ export function choices(items: string[], more = "more"): string {
 	return `${items.slice(0, CHOICES_SHOWN / 2).join(", ")}, … ${items.length - CHOICES_SHOWN / 2} ${more}`;
 }
 
+/** A recurrence field's choices that aren't rules, each with what it means: "As soon as I settle it [settled] — …; …". */
+export const recurrenceChoices = (list: RecurrenceChoice[]) => list.map((c) => `${labelled(c.label, c.value)}${c.description ? ` — ${oneLine(c.description).replace(/\.$/, "")}` : ""}`).join("; ");
+
 /** A field's type, and its choices where it has them, for an agent filling it. */
 export function fieldKind(f: Field): string {
 	if (!fillable(f)) return "not offered to agents";
@@ -142,7 +145,7 @@ export function fieldKind(f: Field): string {
 		case "duration":
 			return `minutes${f.none ? ` or null (${f.none})` : ""}`;
 		case "recurrence":
-			return `a repeat rule in words, such as "every 2 weeks on mon", "monthly on the 2nd tue" or "dec 10 yearly"${f.none ? `, or null (${f.none})` : ""}`;
+			return `a repeat rule in words, such as "every 2 weeks on mon", "monthly on the 2nd tue" or "dec 10 yearly"${f.choices?.length ? `, or one of: ${recurrenceChoices(f.choices)}` : ""}${f.none ? `, or null (${f.none})` : ""}`;
 		case "tags":
 			return `tags, set with {"<tag>": "<value>"}: ${f.keys.map((k) => `${labelled(k.label, k.key)}${k.flag ? " (true or false)" : !k.values?.length ? "" : k.values.length > CHOICES_SHOWN ? ` (one of ${k.values.length}, such as ${JSON.stringify(k.values[0])}${k.freeform ? ", or any" : ""})` : ` (${k.values.join(", ")}${k.freeform ? ", or any" : ""})`}`).join(", ")}`;
 		case "options":
@@ -309,7 +312,7 @@ export function fieldText(f: Field, now: number): string {
 		case "duration":
 			return f.value === null ? (f.none ?? "none") : `${f.value} min`;
 		case "recurrence":
-			return f.value === null ? (f.none ?? f.placeholder ?? "none") : describeRecurrence(f.value);
+			return f.value === null ? (f.none ?? f.placeholder ?? "none") : typeof f.value === "string" ? (f.choices?.find((c) => c.value === f.value)?.label ?? f.value) : describeRecurrence(f.value);
 		case "environment":
 			return (
 				f.value

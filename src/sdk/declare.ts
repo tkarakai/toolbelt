@@ -260,7 +260,7 @@ export function declarePlugin(declaration: PluginDeclaration): DeclaredPlugin {
         built = { ...base, type: "duration", value: d.none !== undefined ? null : 0, ...(d.none !== undefined ? { none: d.none } : {}) };
         break;
       case "recurrence":
-        built = { ...base, type: "recurrence", value: null, ...(d.none !== undefined ? { none: d.none } : {}) };
+        built = { ...base, type: "recurrence", value: null, ...(d.none !== undefined ? { none: d.none } : {}), ...(d.choices?.length ? { choices: d.choices } : {}) };
         break;
       case "tags": {
         const keys: TagKey[] = entries(d.keys!.vocabulary).map((e) => ({ key: e.id, label: e.label, ...(e.flag ? { flag: true } : d.values ? {} : { values: entryChoices(e).map((c) => c.value), ...(e.freeform ? { freeform: true } : {}) }) }));

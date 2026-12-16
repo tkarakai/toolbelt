@@ -372,7 +372,8 @@ What is declared:
 - **Forms and fields**: each field's `label` (a template; the map names a field whose label holds
   a live value by its id), `type` and what it takes: `options` (a list, or
   `{ vocabulary }`), `freeform`, a tags field's `keys: { vocabulary }` and `values: { rows:
-  <table> }` when its values are other rows, `time: false`, `none`, and `when`. A table lists the
+  <table> }` when its values are other rows, `time: false`, `none`, a recurrence field's `choices`
+  (`ui.recurrence-choices`), and `when`. A table lists the
   `forms` of its rows' drawers, a screen the forms on its page.
 - **Lists on a row**: a table's `lists`, a tags field's or an action's `adds`, and actions on
   `items:<list>` ([below](#lists-on-a-row)).
@@ -413,7 +414,7 @@ same code `fakeHost` runs):
   actions it offers (`row "7" of table "tasks" offers "accept", which its facts (state: "todo")
   don't: declared when state is "inbox"`; a list of rules is quoted as `either (state is "inbox")
   or (state is "snoozed" or "settled", accepted is false)`), the toolbar for the page's facts, bulk actions, a
-  dialog's title, facts, forms and submit actions (exactly those whose rule passes its facts), each form's fields (type, label, options, a tags
+  dialog's title, facts, forms and submit actions (exactly those whose rule passes its facts), each form's fields (type, label, options, `none` and a recurrence field's `choices`, a tags
   field's keys against the vocabulary now; a field drawn with an empty label keeps its declared
   one), filters and controls, the forms on a page, and a row's drawer when it is sent: with a
   rule, a drawer offers its action exactly when the row's facts pass it (`the drawer of row "c1"
@@ -988,7 +989,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed` and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices` and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -2004,6 +2005,22 @@ definePlugin({
   from the anchor's (weeks from Monday); a period's dates default to the anchor's weekday, day or
   date; a day a month doesn't have (the 31st, Feb 29) falls on its last day; the anchor itself is
   an occurrence only when it matches. Agents fill the field with typed text or a rule object.
+- `ui.recurrence-choices` (ToolBelt 0.39.0 or newer): a `recurrence` field's `choices` are answers
+  that aren't rules, such as "As soon as I settle it" for a series whose next item is made when the
+  last is settled: `choices: { value, label, description? }[]`, 1 to 8 of them, no two with the same
+  `value` or label (in any case). `value` may then be a choice's `value` (a string), and the field
+  sends it as the `field` event's value. The button reads the choice's `label`. The popover lists
+  the choices first, above the typed rule, each with its `description` under it in smaller, quieter
+  text; picking one closes the popover and sends it at once, like a preset. The builder's Repeats
+  menu lists them too, after the none option; while one is picked the builder hides its rule's
+  controls and the preview line shows the choice's `description` instead of the next dates. A typed
+  rule, a preset or a frequency replaces it; ⌫ and Clear still set `null` (only with `none`).
+  Validation refuses a text `value` that is no choice's, naming `value`. Agents fill the field with
+  a choice's value or label before reading the text as a rule, read the field's kind as the rule
+  words plus "or one of: As soon as I settle it [settled] — …", and read a chosen value by its
+  label. A declared recurrence field lists the same `choices` (each `{ value, label, description?
+  }`), and a render must send exactly those, as with `none`. Older hosts refuse the property:
+  require the capability.
 - `ui.filter-sections`: a filter option's `section` groups the menu the way the plugin
   structures its values. Consecutive options with the same `section` form a group, groups are
   divided by a separator, and a named section shows its name above its options (options without

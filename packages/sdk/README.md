@@ -150,7 +150,9 @@ filter's menu by each option's `section`.
 the iCalendar RRULE on local dates) typed ("every 2nd tue", "dec 10 yearly") or built with
 controls, previewing its next dates from an `anchor`. The SDK exports `occurrences`,
 `nextOccurrence`, `describeRecurrence`, `parseRecurrence`, `recurrenceProblem` and `isRecurrence`,
-so a plugin's dates match the field's preview.
+so a plugin's dates match the field's preview. `ui.recurrence-choices` adds its `choices`
+(`RecurrenceChoice`: `{ value, label, description? }`), answers that aren't rules ("As soon as I
+settle it"), listed above the rules; the field then holds and sends the choice's `value`.
 `ui.tag-multiple` lets a `tags` key hold several values (`TagKey.multiple`).
 `ui.tag-create` puts a `tags` field's `create` action under each Add value picker: it sends
 `{ form, field, key }`, plus the typed search as `text`, for the plugin to make a new value.

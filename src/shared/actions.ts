@@ -437,7 +437,7 @@ function valueFits(field: Field | Control, value: unknown): boolean {
 		case "duration":
 			return value === null || (typeof value === "number" && Number.isFinite(value));
 		case "recurrence":
-			return value === null ? field.none !== undefined : isRecurrence(value);
+			return value === null ? field.none !== undefined : typeof value === "string" ? (field.choices ?? []).some((c) => c.value === value) : isRecurrence(value);
 		case "tags":
 			return Array.isArray(value) && value.every((t) => isRecord(t) && typeof t.key === "string" && (t.value === undefined || typeof t.value === "string"));
 		case "options":
