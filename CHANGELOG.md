@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.39.0 — 2026-12-16
 - A plugin's Repeats field can offer answers that aren't a schedule, listed above the rules with a line saying what each means, such as "As soon as I settle it" for a shopping list whose next one is made the moment you settle this one. Picking one closes the popover at once; the button then reads it. Agents can pick it by its name too. OnTrack needs an update to use it.
 - ToolBelt can notify you when an agent needs your approval: a macOS notification on the Mac, and a push notification on your phone or tablet even when ToolBelt isn't open there. Turn each on in Settings → Agent Access → Notifications; on a phone or tablet, also tap **Turn on for this device** there (on iPhone and iPad, in the Home Screen app). Tapping a notification opens ToolBelt. Mac notifications stay on the Mac; push notifications go through Apple or Google, encrypted so they can't read them.
 - When you tap the keyboard during a voice conversation, the box makes clear you're still in it: it says "Add to the conversation…" instead of the plugin's "Ask a follow-up…", takes the keyboard straight away, and in the chat panel keeps the voice strip's violet edge. "Listening" beside it still brings the strip back.
