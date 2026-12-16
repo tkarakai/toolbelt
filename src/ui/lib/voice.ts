@@ -70,14 +70,31 @@ const WORKLET = `class Capture16k extends AudioWorkletProcessor{constructor(){su
 let workletUrl: string | null = null;
 
 type Mic = { close(): void; mute(on: boolean): void };
-async function openMic(onFrame: (frame: Float32Array, rms: number) => void, onEnded: () => void): Promise<Mic> {
+/** An unprompted start (the voice link) that the browser lets go only after a tap. */
+class NeedsTap extends Error {}
+/** Waits for a promise to settle, at most `ms`. */
+const settles = (p: Promise<unknown>, ms: number) => Promise.race([p.catch(() => {}), new Promise<void>((r) => setTimeout(r, ms))]);
+async function openMic(onFrame: (frame: Float32Array, rms: number) => void, onEnded: () => void, unprompted: boolean): Promise<Mic> {
 	const c = audio();
-	await c.resume();
+	// Called before anything awaits, so a tap's gesture reaches it. Without a tap a browser leaves
+	// the promise pending, so an unprompted start doesn't wait for it here.
+	const resumed = c.resume();
+	if (unprompted) resumed.catch(() => {});
+	else await resumed;
 	const supported = navigator.mediaDevices?.getSupportedConstraints?.() as (MediaTrackSupportedConstraints & { voiceIsolation?: boolean }) | undefined;
 	if (!navigator.mediaDevices?.getUserMedia) throw new Error("unavailable");
 	const stream = await navigator.mediaDevices.getUserMedia({
 		audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, ...(supported?.voiceIsolation ? { voiceIsolation: true } : {}) } as MediaTrackConstraints,
 	});
+	// WebKit lets Web Audio start once the page captures the microphone (webkit.org/b/180680), so
+	// the answer can play without a tap; where it can't, the person taps once.
+	if (unprompted && c.state !== "running") {
+		await settles(c.resume(), 1500);
+		if ((c.state as AudioContextState) !== "running") {
+			stream.getTracks().forEach((t) => t.stop());
+			throw new NeedsTap();
+		}
+	}
 	workletUrl ??= URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
 	await c.audioWorklet.addModule(workletUrl);
 	const src = c.createMediaStreamSource(stream);
@@ -283,22 +300,38 @@ function micProblem(error: unknown) {
 	return "The microphone couldn't be opened.";
 }
 
-/** The person tapped a composer's microphone: open it here and start a session. */
-export async function startVoice(plugin: string, surface: string, composer: string) {
+/**
+ * What came of starting: talking (`on`), not (`off`: refused, or the microphone failed, which the
+ * person was told), or, for an unprompted start, held back until the person taps (`tap`).
+ */
+export type VoiceStart = "on" | "off" | "tap";
+
+/**
+ * The person tapped a composer's microphone: open it here and start a session. `unprompted`
+ * starts without a tap (the voice link): where the browser wants one first, nothing is said and
+ * it answers `tap`, for the caller to ask for one.
+ */
+export async function startVoice(plugin: string, surface: string, composer: string, { unprompted = false } = {}): Promise<VoiceStart> {
 	if (state.mine) {
-		if (state.mine.plugin === plugin && state.mine.surface === surface && state.mine.composer === composer) return;
+		if (state.mine.plugin === plugin && state.mine.surface === surface && state.mine.composer === composer) return "on";
 		stopVoice();
 	}
 	const mine: Mine = { plugin, surface, composer, session: null, phase: "starting" };
 	set({ mine });
 	try {
-		mic = await openMic(onFrame, () => stopVoice("lost"));
+		mic = await openMic(onFrame, () => stopVoice("lost"), unprompted);
 	} catch (error) {
 		if (state.mine === mine) set({ mine: null });
+		// Without a tap, a refusal is usually the browser wanting one; a tap asks again and says why.
+		const name = (error as { name?: string })?.name;
+		if (unprompted && (error instanceof NeedsTap || name === "NotAllowedError" || name === "SecurityError")) return "tap";
 		toast.error(micProblem(error));
-		return;
+		return "off";
 	}
-	if (state.mine !== mine) return mic?.close();
+	if (state.mine !== mine) {
+		mic?.close();
+		return "off";
+	}
 	let started: Awaited<ReturnType<typeof rpc.request.voiceStart>>;
 	try {
 		started = await rpc.request.voiceStart({ plugin, surface, composer });
@@ -307,12 +340,12 @@ export async function startVoice(plugin: string, surface: string, composer: stri
 	}
 	if (state.mine !== mine) {
 		if ("session" in started) rpc.send.voiceStop({ session: started.session, reason: "person" });
-		return;
+		return "off";
 	}
 	if ("refused" in started) {
 		teardown(false);
 		toast.error(`Can't talk: ${started.refused}.`);
-		return;
+		return "off";
 	}
 	const session = started.session;
 	player = new Player((clip, outcome, startedAt) => rpc.send.voicePlayed({ session, clip, outcome, startedAt, endedAt: Date.now(), at: Date.now() }));
@@ -330,6 +363,7 @@ export async function startVoice(plugin: string, surface: string, composer: stri
 		?.request("screen")
 		.then((w) => (state.mine?.session === session ? (wake = w) : void w.release()))
 		.catch(() => {});
+	return "on";
 }
 
 /** Mute or unmute this view's microphone; the conversation stays on. */

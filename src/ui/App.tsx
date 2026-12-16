@@ -23,6 +23,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ArrowLeft, Box, ChevronLeft, ChevronRight, ExternalLink, Check, FlaskConical, History as HistoryIcon, ListChecks, Menu, PanelLeft, Puzzle, RotateCw, Settings, X } from "lucide-react";
 import { defaultScreen, floatingOnly, PROTOCOL_VERSION, type Manifest } from "../shared/protocol";
 import { FloatingLayer, FloatingProvider, FloatingSidebarItems } from "./Floating";
+import { VoiceLink } from "./VoiceLink";
 import type { PluginInfo } from "../shared/rpc";
 import { Icon } from "@/lib/icon";
 import { PluginGlyph, PluginTile } from "@/lib/plugin-icon";
@@ -237,6 +238,7 @@ export default function App() {
 				)}
 			</SidebarInset>
 			<FloatingLayer />
+			<VoiceLink />
 			</FloatingProvider>
 		</SidebarProvider>
 	);

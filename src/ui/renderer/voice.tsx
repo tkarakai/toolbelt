@@ -10,23 +10,11 @@ import { cn } from "@/lib/utils";
 import { SurfaceContext } from "@/lib/uistate";
 import { muteVoice, startVoice, stopVoice, useVoice, useVoiceLevel, type VoiceHere } from "@/lib/voice";
 import { Button } from "@/components/ui/button";
+export { voiceComposerOf } from "@/lib/voice-link";
 import { ShortcutTooltip } from "@/components/shortcut-tooltip";
 
 type ComposerNode = Extract<Node, { type: "composer" }>;
 type Emit = (name: string, payload?: unknown) => void;
-
-/** The composer in a tree that takes voice (a floating window's), if any. */
-export function voiceComposerOf(tree: Node | null | undefined): ComposerNode | null {
-	if (!tree) return null;
-	if (tree.type === "composer") return tree.voice ? tree : null;
-	const kids = (tree as { children?: Node[] }).children;
-	if (Array.isArray(kids))
-		for (const c of kids) {
-			const hit = voiceComposerOf(c);
-			if (hit) return hit;
-		}
-	return null;
-}
 
 /** The plugin and surface a composer is rendered on (SurfaceContext is "plugin/surface"). */
 function useWhere() {
