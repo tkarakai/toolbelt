@@ -91,8 +91,11 @@ describe("voice link steps", () => {
 		expect(text).toContain("Open URLs");
 		expect(text).toContain("Action button");
 		expect(text).toContain("Lock Screen");
-		expect(text).toContain("unlock");
-		expect(steps.at(-1)!.hint).toContain("Allow");
+		// The last step is a first run during setup: pairing and the microphone, not when it's needed.
+		const last = steps.at(-1)!;
+		expect(stepText(last.text)).toBe("Run it once now: unlock, pair Safari, and set its microphone to Allow");
+		expect(stepText(last.hint!)).toContain("Website Settings → Microphone → Allow");
+		expect(stepText(last.hint!)).toContain("Pair a device");
 	});
 
 	test("an iPad has no Action button", () => {

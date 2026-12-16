@@ -87,8 +87,8 @@ export function voiceLinkSteps(context: InstallContext): InstallStep[] | null {
 				}
 			: { text: "Add it to **Control Center** or the Lock Screen as a **Shortcut** control" },
 		{
-			text: "Run it: unlock when asked, and ToolBelt opens in your browser, already listening",
-			hint: "Safari pairs once on its own. To start without a tap, set **Microphone** to **Allow** for this site: [:aA] (or [more:More]) → **Website Settings**.",
+			text: "**Run it once now:** unlock, pair Safari, and set its microphone to **Allow**",
+			hint: "Safari pairs on its own, apart from the Home Screen app: get a code from **Pair a device** on your Mac. For the microphone, tap [:aA] (or [more:More]) → **Website Settings** → **Microphone** → **Allow**. From then on it opens ToolBelt already listening, without a tap.",
 		},
 	];
 }

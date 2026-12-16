@@ -94,6 +94,7 @@ function AccessGroup({ state, confirm }: { state: RemoteAccessState; confirm: (c
 				<Switch checked={enabled} onCheckedChange={toggle} aria-label="Remote control" disabled={state.busy !== null} />
 			</SettingsRow>
 			{enabled && state.url && state.rule.state === "ours" && <AddressRow url={state.url} reachable={state.reachable} />}
+			{enabled && state.url && state.rule.state === "ours" && <VoiceAddressRow url={state.url} />}
 			<PortRow state={state} confirm={confirm} />
 		</SettingsGroup>
 	);
@@ -153,26 +154,62 @@ function ThisDeviceGroup() {
 	);
 }
 
+/** Whether a floating plugin's window has a composer that takes voice (the voice link has somewhere to go). */
+function useTakesVoice() {
+	const plugins = usePlugins();
+	useTreesChanged();
+	return plugins.some((p) => p.manifest.floating && voiceComposerOf(treeOf(p.manifest.id, "floating")));
+}
+
+async function copyVoiceAddress(url: string) {
+	try {
+		await navigator.clipboard.writeText(url);
+		toast.success("Voice address copied");
+	} catch {
+		toast.error("Couldn’t copy the address");
+	}
+}
+
+/**
+ * On the Mac (and other computers), beside Address: the voice link for the person's phone, which
+ * sets it up in Settings → Remote Control → This device (`VoiceLinkHelp`). Shown while a floating
+ * plugin takes voice.
+ */
+function VoiceAddressRow({ url }: { url: string }) {
+	const takesVoice = useTakesVoice();
+	// A phone or tablet has the whole setup under This device instead.
+	const computer = useInstall().context.device === "desktop";
+	if (!takesVoice || !computer) return null;
+	const voice = voiceLink(url);
+	return (
+		<SettingsRow
+			title="Voice address"
+			description={
+				<>
+					<span className="block break-all font-mono text-foreground">{voice}</span>
+					On your phone, it opens ToolBelt already listening to the plugin you talked to last. Put it in a Shortcut to start talking from the Lock Screen or the Action button: on your iPhone, Settings → Remote Control → This device shows how.
+				</>
+			}
+		>
+			<Button size="sm" variant="outline" onClick={() => void copyVoiceAddress(voice)}>
+				<Copy />
+				Copy voice address
+			</Button>
+		</SettingsRow>
+	);
+}
+
 /**
  * The voice link (`lib/voice-link.ts`): an address that opens ToolBelt already listening, and on
  * an iPhone or iPad how to run it from the Action button, the Lock Screen or Siri. Shown while a
  * floating plugin's window has a composer that takes voice.
  */
 function VoiceLinkHelp() {
-	const plugins = usePlugins();
 	const context = useInstall().context;
-	useTreesChanged();
-	if (!plugins.some((p) => p.manifest.floating && voiceComposerOf(treeOf(p.manifest.id, "floating")))) return null;
+	const takesVoice = useTakesVoice();
+	if (!takesVoice) return null;
 	const url = voiceLink(location.origin);
 	const steps = voiceLinkSteps(context);
-	const copy = async () => {
-		try {
-			await navigator.clipboard.writeText(url);
-			toast.success("Voice address copied");
-		} catch {
-			toast.error("Couldn’t copy the address");
-		}
-	};
 	return (
 		<div className="space-y-3 px-5 py-4">
 			<div className="space-y-1">
@@ -186,7 +223,7 @@ function VoiceLinkHelp() {
 			{steps && <InstallSteps steps={steps} />}
 			<p className="break-all rounded-md bg-muted px-3 py-2 font-mono text-xs text-foreground">{url}</p>
 			<div className="flex flex-wrap gap-2">
-				<Button size="sm" onClick={() => void copy()}>
+				<Button size="sm" onClick={() => void copyVoiceAddress(url)}>
 					<Copy />
 					Copy voice address
 				</Button>

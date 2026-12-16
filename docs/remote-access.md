@@ -512,7 +512,9 @@ A web page can't put a control on the iPhone's Lock Screen or the Action button,
 and a Shortcut can open an address. ToolBelt's address with `?voice` opens it already talking.
 Settings → Remote Control → **This device**, on a phone or tablet, shows the address with **Copy voice
 address** while a floating plugin takes voice. On an iPhone or iPad it also shows how to set up the
-Shortcut, with **Open Shortcuts** (`shortcuts://create-shortcut`):
+Shortcut, with **Open Shortcuts** (`shortcuts://create-shortcut`). On the Mac (or any computer), the
+same tab shows **Voice address** under Address, with **Copy voice address** and a pointer to the
+phone's This device section:
 
 1. In Shortcuts, make a shortcut with one **Open URLs** action: `https://<machine>.<tailnet>.ts.net:<port>/?voice`.
    Its name is what Siri answers to ("Talk to ToolBelt").
@@ -520,8 +522,10 @@ Shortcut, with **Open Shortcuts** (`shortcuts://create-shortcut`):
    the Lock Screen (touch and hold it → Customize → Lock Screen → replace a control with
    **Shortcut**, iOS 18 and later), or in Control Center. [Apple: Action button](https://support.apple.com/guide/shortcuts/apdfea15680b/ios),
    [Control Center](https://support.apple.com/guide/shortcuts/run-shortcuts-from-control-center-apd06a9201d4/ios).
-3. In Safari, set **Microphone** to **Allow** for the address (aA or More → Website Settings), so
-   the conversation starts without a tap.
+3. **Run it once now:** unlock, pair Safari (its own pairing, apart from the Home Screen app: a code
+   from **Pair a device**), and set its **Microphone** to **Allow** (aA or More → Website Settings).
+   Pairing and the permission then happen during setup, and later runs start listening without a
+   tap.
 
 What the person does: press the button (or tap the control, or ask Siri), unlock with Face ID when
 iOS asks (a shortcut that opens an address always asks), and talk. iOS opens the address in the
