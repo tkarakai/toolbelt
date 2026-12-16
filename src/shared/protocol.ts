@@ -806,6 +806,15 @@ export type Action = {
 	 * cancels.
 	 */
 	input?: { placeholder?: string };
+	/**
+	 * A table row action that a sideways swipe on the row reveals on touch screens (capability
+	 * `ui.row-swipe`): `"leading"` when the row is swiped right (its next step, say), `"trailing"`
+	 * when swiped left (finishing or putting it off). Each row reveals the swipe actions it
+	 * offers, in the table's order, nearest the edge first, up to three a side; the first one
+	 * also runs when the row is swiped all the way, unless it's destructive. Revealed buttons do
+	 * what the row menu's items do, and the action stays in the menu. Older hosts ignore it.
+	 */
+	swipe?: "leading" | "trailing";
 };
 
 /**

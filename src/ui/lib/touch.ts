@@ -4,6 +4,8 @@
 // - Long press: holding a finger still on a row opens its actions menu, or lifts it for dragging
 //   where the list can be reordered. A press that moves first is a scroll and never a drag.
 // - Edge swipe: a swipe from the screen's left edge brings in the tools sheet.
+// - Row swipe: a sideways swipe on a table row reveals its swipe actions (the decisions are here,
+//   the gesture is `renderer/row-swipe.tsx`).
 // - Sheet drag: sheets follow the finger from their grabber, header or content scrolled to its top,
 //   and close (or change height) when flung or pulled far enough.
 import { useCallback, useEffect, useRef } from "react";
@@ -105,6 +107,85 @@ export function dragFrame(drag: number, heights: number[], from: number): { heig
 	return { height: h, offset: 0 };
 }
 
+/** Movement before a press on a row counts as a swipe or a scroll (px). */
+export const SWIPE_SLOP = 10;
+/** The width of one revealed swipe action (px). */
+export const SWIPE_BUTTON = 76;
+/** The most actions a row reveals on one side; the rest stay in its menu. */
+export const SWIPE_MAX = 3;
+/** A row pulled past this share of its width, and `FULL_GAP` past its revealed actions, runs the
+ *  side's first action when let go. */
+export const FULL_SHARE = 0.6;
+export const FULL_GAP = 56;
+
+/** Which side's actions a sideways swipe reveals: `leading` (the row moves right, uncovering its
+ *  left end) or `trailing` (it moves left). */
+export type SwipeSide = "leading" | "trailing";
+
+/**
+ * What a touch on a row becomes, once it has moved (dx, dy): "swipe" when mostly sideways, "scroll"
+ * otherwise (for the rest of the gesture), "wait" until it has moved `SWIPE_SLOP`.
+ */
+export function swipeIntent(dx: number, dy: number): "swipe" | "scroll" | "wait" {
+	if (Math.hypot(dx, dy) < SWIPE_SLOP) return "wait";
+	return Math.abs(dx) > Math.abs(dy) * 1.2 ? "swipe" : "scroll";
+}
+
+/** A row action as swiping sees it. */
+type Swipeable = { swipe?: SwipeSide; disabled?: boolean; tone?: string; checked?: boolean };
+
+/** The actions a row reveals on `side`, nearest the edge first: those it offers with that `swipe`,
+ *  leaving out disabled ones and switches, at most `SWIPE_MAX`. */
+export const swipeActions = <A extends Swipeable>(actions: A[], side: SwipeSide): A[] =>
+	actions.filter((a) => a.swipe === side && !a.disabled && a.checked === undefined).slice(0, SWIPE_MAX);
+
+/** Whether pulling a side all the way runs its first action: not when it's destructive. */
+export const fullSwipes = (actions: Swipeable[]) => actions.length > 0 && actions[0]!.tone !== "destructive";
+
+/** What a row's two sides hold: how many actions each reveals, and whether its first runs when
+ *  the row is pulled all the way. */
+export type SwipeSides = Record<SwipeSide, { count: number; full: boolean }>;
+
+const sideOf = (offset: number): SwipeSide => (offset > 0 ? "leading" : "trailing");
+
+/** How far a row must be pulled towards a side for a full swipe (px), for a row `width` px wide. */
+export const fullAt = (count: number, width: number) => Math.max(count * SWIPE_BUTTON + FULL_GAP, width * FULL_SHARE);
+
+/**
+ * Where a row is drawn for a finger `raw` px from where the gesture started (positive: right):
+ * freely up to its revealed actions (to its whole width where a full swipe is possible), then with
+ * resistance. A side with no actions resists from the start.
+ */
+export function swipeOffset(raw: number, sides: SwipeSides, width: number): number {
+	const side = sides[sideOf(raw)];
+	const max = side.full ? width : side.count * SWIPE_BUTTON;
+	const a = Math.abs(raw);
+	return Math.sign(raw) * (a <= max ? a : max + Math.sqrt(a - max) * 2);
+}
+
+/** Whether a row drawn `offset` px aside is past the point where letting go runs the side's first action. */
+export function isFullSwipe(offset: number, sides: SwipeSides, width: number): boolean {
+	const side = sides[sideOf(offset)];
+	return offset !== 0 && side.full && Math.abs(offset) >= fullAt(side.count, width);
+}
+
+/**
+ * Where a row settles when the finger lifts with the row `offset` px aside, moving at `velocity`
+ * px/ms (positive: right): "full" runs the side's first action, "open" keeps its actions showing,
+ * "closed" puts it back. A deliberate fling opens or closes; otherwise it opens when pulled past
+ * half its actions.
+ */
+export function swipeRelease(offset: number, velocity: number, sides: SwipeSides, width: number): { to: "open" | "closed" | "full"; side: SwipeSide } {
+	const side = sideOf(offset);
+	const { count } = sides[side];
+	if (offset === 0 || count === 0) return { to: "closed", side };
+	if (isFullSwipe(offset, sides, width)) return { to: "full", side };
+	const along = velocity * Math.sign(offset);
+	if (along <= -FLING) return { to: "closed", side };
+	if (along >= FLING && Math.abs(offset) >= FLING_MIN / 2) return { to: "open", side };
+	return { to: Math.abs(offset) >= (count * SWIPE_BUTTON) / 2 ? "open" : "closed", side };
+}
+
 /** A light tap of feedback where the device supports it (Android; iOS ignores vibrate). */
 export function haptic() {
 	try {
@@ -122,13 +203,26 @@ type Hold = {
 	delay?: number;
 };
 
-/** Long presses that hold page scrolling off until their finger lifts. */
+/** Gestures (long presses, row swipes) holding page scrolling off until their finger lifts. */
 let holding = 0;
 // Always registered, never added mid-touch: WebKit decides when a touch starts whether a
 // non-passive touchmove listener can cancel it. Without one, it scrolls on its own and every
 // touchmove arrives uncancelable, so a lifted row stays put while the list moves under it.
 if (typeof window !== "undefined")
 	window.addEventListener("touchmove", (ev) => holding > 0 && ev.cancelable && ev.preventDefault(), { passive: false });
+
+/** Holds page scrolling off until every finger lifts: the gesture under way moves something else. */
+export function holdPageScroll() {
+	holding++;
+	const release = (ev: TouchEvent) => {
+		if (ev.type === "touchend" && ev.touches.length) return;
+		holding--;
+		window.removeEventListener("touchend", release);
+		window.removeEventListener("touchcancel", release);
+	};
+	window.addEventListener("touchend", release);
+	window.addEventListener("touchcancel", release);
+}
 
 /**
  * Starts watching a touch press for a long press. Mouse and pen presses are ignored (returns
@@ -142,15 +236,7 @@ export function watchHold(e: { pointerType: string; pointerId: number; clientX: 
 	const timer = setTimeout(() => {
 		held = true;
 		// Scrolling stays held off until every finger lifts: a drag may still be moving.
-		holding++;
-		const release = (ev: TouchEvent) => {
-			if (ev.type === "touchend" && ev.touches.length) return;
-			holding--;
-			window.removeEventListener("touchend", release);
-			window.removeEventListener("touchcancel", release);
-		};
-		window.addEventListener("touchend", release);
-		window.addEventListener("touchcancel", release);
+		holdPageScroll();
 		haptic();
 		onHold();
 	}, delay);

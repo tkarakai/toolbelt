@@ -328,7 +328,7 @@ out in place over 200 ms before the gap closes. A dropped row slides from under 
 rows hidden by collapsing go at once while the rest slide. Changes of view stay instant: sort
 changes, refreshes within 600 ms of typing in a field outside dialogs or of using a
 `data-view-control` (search, filters, segmented controls, column headers), the first paint,
-reduced motion and refreshes that remove more than 30 rows. Native popover positioning and lifecycle live in `native-popover.ts`.
+reduced motion and refreshes that remove more than 30 rows. On touch screens `renderer/row-swipe.tsx` slides a swiped row's cells aside (their `translate`, leaving the row's transform to row motion) to reveal the row actions marked `swipe`, drawn over the row in the table's scroller ([remote-access.md](remote-access.md#touch)). Native popover positioning and lifecycle live in `native-popover.ts`.
 
 On the desktop the pane header (`PaneHeader` in `App.tsx`) is tinted (`--pane-chrome`) and draws its
 bottom line as an inset shadow, so a child can paint over it. The icon and name sit on a darker
@@ -923,7 +923,7 @@ browser, `lib/connection.ts` reconnects with backoff, follows the server's heart
 surfaces while the page is hidden; remote and touch devices get the main window only and hide
 key hints until a physical keyboard is used. Narrow windows get a phone layout (bottom tab bar,
 details and dialogs as bottom sheets, stacked toolbars) and touch input gets gestures (long
-press, edge swipe, swipe to dismiss), all in the host renderer: see
+press, edge swipe, swipe to dismiss, row swipe actions), all in the host renderer: see
 [remote-access.md](remote-access.md), "Renderer adaptation" and "Touch". A paired device that
 turned push notifications on gets one as an agent asks for approval while it isn't showing
 ToolBelt (`src/bun/approval-notify.ts`, `web-push.ts`; remote-access.md, "Push notifications").

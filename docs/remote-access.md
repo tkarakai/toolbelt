@@ -405,6 +405,24 @@ unchanged.
   whose finger first wobbles down still counts as sideways. A press on a toast's button (X,
   Undo) never starts a swipe, a touch on a toast never scrolls the page, and the 20 px X takes
   taps 12 px around it on coarse pointers.
+- **Row swipe** (`renderer/row-swipe.tsx`, decisions in `touch.ts`): a sideways swipe on a table
+  row slides its cells aside and uncovers the actions the plugin marked `swipe`
+  ([plugins.md](plugins.md#swipe-actions)): `leading` ones when swiped right, `trailing` ones when
+  swiped left, up to three a side, each 76 px wide with its icon over its label, the first in the
+  primary color (a destructive one tinted red, the rest muted). `swipeIntent` decides once the
+  finger has moved 10 px: mostly sideways is a swipe, held as one until the finger lifts (page
+  scrolling held off), anything else scrolls for the rest of the touch; a finger that rested 450 ms
+  first is a long press, and a touch in the left 24 px is the edge swipe's. Cells carry
+  `touch-action: pan-y`, so vertical scrolling stays the browser's own. The row follows the finger
+  up to its actions, then resists. Let go past half the actions (or flung, 0.5 px/ms), it stays
+  open; pulled past 60% of the row and 56 px beyond its actions, the side's first action takes the
+  whole side and letting go runs it (Android vibrates as the point is crossed), unless it's
+  destructive. Settling takes 200 ms ease-out and closing 150 ms, none with reduced motion. One row
+  is open at a time: a tap on it, a touch elsewhere, scrolling or resizing puts it back, and that
+  tap neither selects nor opens anything. A revealed button runs the action as the row menu does
+  (confirm, targets, `focus`). The cells move rather than the row, whose transform is row motion's,
+  and the buttons sit over the row in the table's scroller. Tables that scroll sideways take no
+  swipes; that scroll keeps the gesture.
 - **Sheet drag** (`useSheetDrag`, one implementation for every sheet): the tools sheet (swiped
   left), the details sheet and the floating plugin's sheet (swiped down) follow the finger and
   close when pulled past 30% of their (smaller) height, or flung (0.5 px/ms, measured over the
@@ -435,8 +453,9 @@ unchanged.
 - On touch screens, Settings → Keyboard starts with a **Touch gestures** list; the keyboard
   reference follows, for a connected keyboard.
 
-Not adopted: swiping between tabs or across rows (tables scroll sideways and rows already have
-long press), and pull to refresh (plugins push updates themselves).
+Not adopted: swiping between tabs (tab bars and tables scroll sideways), swipe actions on list
+items (they show their actions as buttons already), and pull to refresh (plugins push updates
+themselves).
 
 ## Secrets stay on the Mac
 
