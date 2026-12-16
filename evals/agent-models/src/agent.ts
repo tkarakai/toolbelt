@@ -35,6 +35,11 @@ export type TurnRecord = {
 	answer: string;
 	thinkingChars: number;
 	calls: ToolCall[];
+	/**
+	 * Code mode's programs (the Direct agent's `run_code` tool): the model's calls of it, kept apart
+	 * from `calls`, which hold the ToolBelt calls the programs made, so call checks mean the same.
+	 */
+	programs?: { code: string; output: string; isError: boolean; ms: number }[];
 	/** Tool calls the model made that ToolBelt refused or that didn't validate. */
 	toolErrors: number;
 	status: "done" | "unanswered" | "timeout" | "error";

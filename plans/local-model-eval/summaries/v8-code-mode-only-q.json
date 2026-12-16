@@ -1,0 +1,118 @@
+{
+	"meta": {
+		"startedAt": "2026-12-16T06:50:02.173Z",
+		"omlx": "0.8.6rc2",
+		"candidates": [
+			{
+				"id": "Qwen3.8-27B-4bit@model-api",
+				"model": "Qwen3.8-27B-4bit",
+				"thinking": "off"
+			}
+		],
+		"cases": [
+			"plate-today",
+			"overdue",
+			"waiting-on",
+			"launch-blockers",
+			"budget-status",
+			"hiring",
+			"high-no-due",
+			"personal-week",
+			"finance-project",
+			"blocked-high",
+			"passport-status",
+			"morning-brief"
+		],
+		"repeat": 2,
+		"options": {
+			"agent": "model-api",
+			"plugin": "/Users/tamas/worktrees/toolbelt-agent/code-mode-136",
+			"models": "Qwen3.8-27B-4bit",
+			"cases": "plate-today,overdue,waiting-on,launch-blockers,budget-status,hiring,high-no-due,blocked-high,morning-brief,personal-week,finance-project,passport-status",
+			"repeat": "2",
+			"out": "results/cm-only-q",
+			"all": false,
+			"max-turns": "12",
+			"timeout": "600",
+			"max-output": "8192",
+			"model-api": "/Users/tamas/worktrees/toolbelt-agent/code-mode-136/dist/package/model-api.js"
+		},
+		"models": [
+			{
+				"id": "Qwen3.8-27B-4bit",
+				"model_path": "/Users/tamas/.lmstudio/models/mlx-community/Qwen3.8-27B-4bit",
+				"loaded": true,
+				"is_loading": false,
+				"loading_started_at": null,
+				"estimated_size": 16857268416,
+				"resident_estimated_size": 29282858439,
+				"distributed": false,
+				"cluster": null,
+				"actual_size": 29295284696,
+				"external_engine": "splash",
+				"pinned": false,
+				"engine_type": "vlm",
+				"model_type": "vlm",
+				"config_model_type": "qwen3_5",
+				"realtime_stt": false,
+				"realtime_voice": false,
+				"model_context_length": 262144,
+				"is_helper": false,
+				"thinking_default": true,
+				"preserve_thinking_default": true,
+				"reasoning_efforts": [
+					"low",
+					"medium",
+					"xhigh"
+				],
+				"source_type": "local",
+				"source_repo_id": null,
+				"model_format": null,
+				"source_path": null,
+				"last_access": 1797403801.993523,
+				"max_context_window": 262144,
+				"reasoning_levels": [
+					"off",
+					"low",
+					"medium",
+					"xhigh"
+				],
+				"is_favorite": false,
+				"is_hidden": false,
+				"max_tokens": 64000
+			}
+		]
+	},
+	"candidates": [
+		{
+			"candidate": "Qwen3.8-27B-4bit@model-api",
+			"model": "Qwen3.8-27B-4bit",
+			"thinking": "off",
+			"runs": 24,
+			"passRate": 1,
+			"checkScore": 1,
+			"judgeScore": null,
+			"unfaithful": 0,
+			"turnMsMedian": 10178,
+			"turnMsP90": 12724,
+			"callsPerTurn": 2.375,
+			"toolErrors": 0,
+			"failedTurns": 0,
+			"ttftMedian": 2.48,
+			"prefillTps": 251.16,
+			"decodeTps": 67.84,
+			"thinkingTokensPerTurn": 0,
+			"maxContext": 8475,
+			"toolCharsPerTurn": 4326.541666666667,
+			"viewReads": 0.3235294117647059,
+			"detailReads": 0.47058823529411764,
+			"softScore": 0,
+			"memory": 29295284696,
+			"loadMs": 129,
+			"byArea": {
+				"ontrack": 1,
+				"cross-plugin": 1
+			}
+		}
+	]
+}
