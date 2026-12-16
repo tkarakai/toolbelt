@@ -454,7 +454,7 @@ describe("the renderer draws marks and read-only values", () => {
 			expect(html).toMatch(/padding-left:18px[^>]*>(?:<[^>]+>)*#82/);
 			expect(html).toContain("text-red-700");
 			const details = text(<Change.StepDetails step={step} pluginName="OnTrack" />);
-			for (const part of ["which deletes this item", "Picked in the dialog", "Delete them too", "Find a store"]) expect(details).toContain(part);
+			for (const part of ["which deletes these 7 items", "Picked in the dialog", "Delete them too", "Find a store"]) expect(details).toContain(part);
 			// Keeping them: the same block, neither red nor a cross.
 			const kept = renderToStaticMarkup(<TooltipProvider><Change.StepSummary step={{ ...step, preview: { ...step.preview!, state: "ready", unmatched: [], summary: { ...(step.preview as { summary: PreviewSummary }).summary, verb: "Delete", choices: [{ question: "#79 has 2 tasks under it. What happens to them?", answer: "Keep them", description: "Its 2 subtasks move to the top level.", items: [{ title: "Find a store", ref: "#81" }] }] } } }} pluginName="OnTrack" /></TooltipProvider>);
 			const block = kept.slice(kept.indexOf('aria-label="#79 has'));

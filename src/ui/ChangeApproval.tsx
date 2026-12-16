@@ -699,7 +699,9 @@ export function StepDetails({ step, pluginName, client = "The agent", onLook, in
 	const deleting = !changes.length && !fresh.length && kept.length > 0 && (step.effect === "destructive" || tone === "danger" || tone === "remove");
 	// Only additions (an update, a label, a relation) add to the item; only removals take from it.
 	const only = (kind: SummaryChange["kind"]) => changes.every((c) => c.kind === kind);
-	const leads = creating ? `which adds ${these(fresh.length)}` : changes.length ? `which ${only("add") ? "adds to" : only("remove") ? "removes from" : "changes"} ${these(subjects.length)}` : deleting ? `which deletes ${these(kept.length)}` : undefined;
+	// What a choice that deletes more takes with them (`agent.summary-choices`): "which deletes these 6 tasks".
+	const goingToo = (summary?.choices ?? []).filter((c) => c.tone === "danger").reduce((n, c) => n + (c.items?.length ?? 0) + (c.more ?? 0), 0);
+	const leads = creating ? `which adds ${these(fresh.length)}` : changes.length ? `which ${only("add") ? "adds to" : only("remove") ? "removes from" : "changes"} ${these(subjects.length)}` : deleting ? `which deletes ${these(kept.length + goingToo)}` : undefined;
 	const lead = leads && (
 		<p className="mt-2.5 mb-2 ml-3 flex items-center gap-1.5 text-[0.8125rem] leading-tight text-muted-foreground">
 			<ArrowDown aria-hidden className={cn("size-3.5 shrink-0", TONE[tone].text)} strokeWidth={2.5} />
