@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.30.0 — 2026-12-16
 - `HOST_VERSION` is 0.40.0, the ToolBelt release that ships `ui.select-unpicked`, `agent.required-fields` and `agent.summary-choices`.
 - A `select` may have nothing picked yet (capability `ui.select-unpicked`): a `value` no option has (`""`). Cards show none picked, a dropdown "Choose…", agents "nothing picked yet". Older hosts show the first card picked.
 - A declared form field may be `required: true` (capability `agent.required-fields`): a question with no default. ToolBelt refuses an agent's press of its dialog's button while the field is shown and empty, before the person is asked, and the map marks it. Older hosts refuse the property: require the capability.
