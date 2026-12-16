@@ -1002,6 +1002,38 @@ function oldValues(field: Field, raw: unknown, old: { whole?: unknown; tags?: Ma
  * put in its field's shape before anything is sent. A form in a row's drawer needs `row`. Page
  * controls are view state, not forms; secret and sensitive fields aren't offered to agents.
  */
+/**
+ * What a picked entry changes: for a tags field, the tags it adds and removes (its value is the
+ * whole list, built on the tags the field held); for any other field, the value it sends.
+ */
+function entryChange(e: PickedForm["entries"][number]): unknown {
+	const base = { field: e.payload.field, adds: e.adds ?? null };
+	if (e.field.type !== "tags" || e.adds !== undefined || !Array.isArray(e.payload.value)) return { ...base, value: e.payload.value };
+	const keyOf = (t: unknown) => JSON.stringify([(t as { key?: unknown }).key, (t as { value?: unknown }).value ?? null]);
+	const now = (Array.isArray(e.field.value) ? e.field.value : []).map(keyOf);
+	const after = (e.payload.value as unknown[]).map(keyOf);
+	const less = (a: string[], b: string[]) => {
+		const left = [...b];
+		return a.filter((x) => {
+			const i = left.indexOf(x);
+			if (i < 0) return true;
+			left.splice(i, 1);
+			return false;
+		}).sort();
+	};
+	return { ...base, added: less(after, now), removed: less(now, after) };
+}
+
+/**
+ * The same fill, picked again: the same form and row, and each field changed the same way. A tags
+ * field counts what it adds and removes, so a tag an earlier step of a batch set on the field is
+ * no difference: the fill sent then keeps it.
+ */
+export function sameFill(a: PickedForm, b: PickedForm): boolean {
+	if (a.form !== b.form || a.row?.id !== b.row?.id || a.entries.length !== b.entries.length) return false;
+	return JSON.stringify(a.entries.map(entryChange)) === JSON.stringify(b.entries.map(entryChange));
+}
+
 export function pickForm(tree: Node, declared: Declared, input: FormInput, now: number): PickedForm | Refusal | MissingRow {
 	const fields = offerings(tree).fields.filter((f): f is FieldOffering & { field: Field } => !f.control);
 	const notes: string[] = [];
