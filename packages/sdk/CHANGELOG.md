@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.29.0 — 2026-12-16
 - `HOST_VERSION` is 0.39.0, the ToolBelt release that ships `ui.recurrence-choices`.
 - A `recurrence` field may offer choices that aren't rules (`choices: RecurrenceChoice[]`, each `{ value, label, description? }`, 1 to 8, capability `ui.recurrence-choices`), such as "As soon as I settle it": listed first in its popover and in the builder's Repeats menu, each with its description. Its `value` may then be a choice's `value`, which the `field` event sends. A declared recurrence field carries the same `choices`, `ui.form` draws them, and `renderProblem` refuses a render whose choices differ. Agents fill a choice by its value or label. New type `RecurrenceChoice`; `RECURRENCE_LIMITS.choices` is 8. Older hosts refuse the property: require the capability.
 
