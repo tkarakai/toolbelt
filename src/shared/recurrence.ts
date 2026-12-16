@@ -43,6 +43,8 @@ export const RECURRENCE_LIMITS = {
 	count: 9999,
 	/** Periods looked through before giving up on finding more occurrences. */
 	periods: 20000,
+	/** The most `choices` a `recurrence` field offers besides rules (`ui.recurrence-choices`). */
+	choices: 8,
 } as const;
 
 // ── local dates ─────────────────────────────────────────────────────────

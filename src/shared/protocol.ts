@@ -162,6 +162,13 @@ export type When = Rule | Rule[];
 export type Choice = { value: string; label: string };
 
 /**
+ * A `recurrence` field's answer that isn't a rule (capability `ui.recurrence-choices`), such as
+ * "As soon as I settle it": its `value` is what the field holds and sends, `label` what the
+ * button and the list read, `description` a line under it saying what it means.
+ */
+export type RecurrenceChoice = { value: string; label: string; description?: string };
+
+/**
  * A fact a holder declares: its `values` (each with a label where the id isn't the word people
  * use), or none for a true/false fact. `label` names it in the map where its id doesn't read well;
  * `describe` says what a computed one means.
@@ -268,6 +275,8 @@ export type FormFieldDeclaration = {
 	time?: boolean;
 	/** `duration`, `recurrence`: the label of "none", when the value may be null. */
 	none?: string;
+	/** `recurrence`: its choices that aren't rules (capability `ui.recurrence-choices`), as the field sends them. */
+	choices?: RecurrenceChoice[];
 	/** Shown only while its holder's facts pass. */
 	when?: When;
 	/**
@@ -1088,10 +1097,12 @@ export type Field = (
 	 * typed rules ("every 2nd tue", "dec 10 yearly") or builds one with controls, and previews
 	 * the next dates counted from `anchor` (a local date, maybe with a time; today when absent).
 	 * `presets` are quick picks. With `none` ("Doesn't repeat"), the value can be `null`.
-	 * Sent as the rule (or `null`) once, when the editor closes with a change.
+	 * `choices` (capability `ui.recurrence-choices`) are answers that aren't rules ("As soon as I
+	 * settle it"), listed above the rules; the value is then the picked choice's `value`.
+	 * Sent as the rule, a choice's `value` (or `null`) once, when the editor closes with a change.
 	 * Older hosts refuse the field, so require the capability before sending it.
 	 */
-	| { type: "recurrence"; id: string; label: string; value: Recurrence | null; anchor?: string; presets?: { label?: string; value: Recurrence }[]; none?: string; placeholder?: string; description?: string }
+	| { type: "recurrence"; id: string; label: string; value: Recurrence | string | null; anchor?: string; presets?: { label?: string; value: Recurrence }[]; choices?: RecurrenceChoice[]; none?: string; placeholder?: string; description?: string }
 ) & {
 	/**
 	 * Focus this field when it appears in an open dialog (also when the plugin swaps one form for
@@ -1824,7 +1835,7 @@ export type EventPayloads = {
 	 * A form field changed, or a page control (`segmented`, `choice`: `form` and `field` are the
 	 * control's id, `value` the option picked). `value` has the field type's shape: text for
 	 * `text`, `textarea`, `datetime`, `select` and `combobox`; a boolean for `switch`; a hue for
-	 * `color`; minutes or null for `duration`; a `Recurrence` or null for `recurrence`; `TagValue[]`
+	 * `color`; minutes or null for `duration`; a `Recurrence`, a choice's `value` or null for `recurrence`; `TagValue[]`
 	 * for `tags`; `OptionItem[]` (without `count`) for `options`; `EnvironmentEntry[]` for
 	 * `environment`. `rowId`: the row whose `pane`
 	 * holds the form. `secret`: a secret `text` field's name; its `value` is then whether the secret

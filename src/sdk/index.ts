@@ -112,6 +112,7 @@ export type {
   ActionDeclaration,
   FormDeclaration,
   FormFieldDeclaration,
+  RecurrenceChoice,
   PreviewMark,
   PreviewSummary,
   SummaryChip,

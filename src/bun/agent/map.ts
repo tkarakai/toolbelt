@@ -164,7 +164,7 @@ function declaredKind(d: FormFieldDeclaration, lists?: Map<string, { list: { lab
 			return `tags, set with {"<tag>": "<value>"}: ${inVocabulary(d.keys!.vocabulary)}${d.values ? `, each taking ${row(d.values.rows)}` : ""}`;
 		default:
 			// The same words a read gives a rendered field of this type.
-			return fieldKind({ type: d.type, id: "", label: "", value: null, ...(d.time === false ? { time: false } : {}), ...(d.none !== undefined ? { none: d.none } : {}) } as unknown as Field);
+			return fieldKind({ type: d.type, id: "", label: "", value: null, ...(d.time === false ? { time: false } : {}), ...(d.none !== undefined ? { none: d.none } : {}), ...(d.choices?.length ? { choices: d.choices } : {}) } as unknown as Field);
 	}
 }
 

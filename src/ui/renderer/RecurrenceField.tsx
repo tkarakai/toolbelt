@@ -4,9 +4,11 @@
 // preset, or build one with controls (how often, which days, when it ends), and see the next
 // dates it falls on, counted from the field's anchor. The popover edits a draft: the plugin
 // hears the rule (or null) once, when it closes with a change; Esc closes it without one. ⌫ on
-// the button clears it.
+// the button clears it. A field's `choices` (capability `ui.recurrence-choices`) are answers that
+// aren't rules ("As soon as I settle it"): listed first in the popover and in the builder's
+// Repeats menu; picking one sends its `value`.
 import { useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import { CornerDownLeft, Repeat, X } from "lucide-react";
+import { Check, CornerDownLeft, Repeat, X } from "lucide-react";
 import type { Field } from "../../shared/protocol";
 import { describeRecurrence, occurrences, parseRecurrence, RECURRENCE_FREQS, RECURRENCE_LIMITS, WEEKDAYS, type Recurrence, type RecurrenceFreq, type Weekday } from "../../shared/recurrence";
 import { cn } from "@/lib/utils";
@@ -21,8 +23,12 @@ import { isoDate } from "./datetime";
 import { dayBefore, dayMode, occurrenceLabel, readMonthDays, readWhole, ruleFor, unitWord, weekdayIndex, withDayMode, writeMonthDays, type DayMode } from "./recurrence";
 
 type RecurrenceInput = Extract<Field, { type: "recurrence" }>;
+/** What the field holds: a rule, a choice's value, or none. */
+type Value = Recurrence | string | null;
 
 const NONE = "__none";
+/** The builder's Repeats menu marks a choice's value with this, apart from the frequencies. */
+const CHOICE = "choice:";
 const FREQ_LABELS: Record<RecurrenceFreq, string> = { daily: "Daily", weekly: "Weekly", monthly: "Monthly", yearly: "Yearly" };
 const NTHS: { value: number; label: string }[] = [
 	{ value: 1, label: "1st" },
@@ -32,19 +38,28 @@ const NTHS: { value: number; label: string }[] = [
 	{ value: 5, label: "5th" },
 	{ value: -1, label: "last" },
 ];
-const same = (a: Recurrence | null, b: Recurrence | null) => JSON.stringify(a) === JSON.stringify(b);
+const same = (a: Value, b: Value) => JSON.stringify(a) === JSON.stringify(b);
+/** The rule a value is, when it is one (not a choice, not none). */
+const ruleOf = (v: Value): Recurrence | null => (v !== null && typeof v === "object" ? v : null);
+/** The choice a value is, when it is one. */
+const choiceOf = (field: RecurrenceInput, v: Value) => (typeof v === "string" ? field.choices?.find((c) => c.value === v) : undefined);
+/** A value in words: the rule described, or the choice's label. */
+export function recurrenceWords(field: RecurrenceInput, v: Value): string | null {
+	if (v === null) return null;
+	return typeof v === "string" ? (choiceOf(field, v)?.label ?? v) : describeRecurrence(v);
+}
 
-export function RecurrenceField({ id, field, onChange, fill }: { id: string; field: RecurrenceInput; onChange: (v: Recurrence | null) => void; fill?: boolean }) {
+export function RecurrenceField({ id, field, onChange, fill }: { id: string; field: RecurrenceInput; onChange: (v: Value) => void; fill?: boolean }) {
 	const readOnly = useContext(ReadOnly);
 	const [open, setOpen] = useState(false);
-	const [draft, setDraft] = useState<Recurrence | null>(field.value);
+	const [draft, setDraft] = useState<Value>(field.value);
 	// A key typed on the closed button starts the typed rule with it.
 	const [seed, setSeed] = useState("");
 	// Esc closes without sending the draft.
 	const discard = useRef(false);
 	const canClear = field.none !== undefined;
-	const shown = field.value ? describeRecurrence(field.value) : null;
-	const close = (next: Recurrence | null = draft) => {
+	const shown = recurrenceWords(field, field.value);
+	const close = (next: Value = draft) => {
 		setOpen(false);
 		setSeed("");
 		const keep = !discard.current;
@@ -74,7 +89,7 @@ export function RecurrenceField({ id, field, onChange, fill }: { id: string; fie
 						className="min-w-0 flex-1 justify-start gap-2 font-normal"
 						onKeyDown={(e) => {
 							if (e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing) return;
-							if ((e.key === "Backspace" || e.key === "Delete") && field.value && canClear) {
+							if ((e.key === "Backspace" || e.key === "Delete") && field.value !== null && canClear) {
 								e.preventDefault();
 								onChange(null);
 							} else if (e.key === "ArrowDown") {
@@ -106,7 +121,7 @@ export function RecurrenceField({ id, field, onChange, fill }: { id: string; fie
 					title="Clear (⌫)"
 					tabIndex={-1}
 					onClick={() => onChange(null)}
-					className={cn("text-muted-foreground transition-opacity duration-200", !field.value && "pointer-events-none opacity-0")}
+					className={cn("text-muted-foreground transition-opacity duration-200", field.value === null && "pointer-events-none opacity-0")}
 				>
 					<X />
 				</Button>
@@ -115,18 +130,44 @@ export function RecurrenceField({ id, field, onChange, fill }: { id: string; fie
 	);
 }
 
-function RecurrencePanel({ field, draft, seed, onDraft, onDone }: { field: RecurrenceInput; draft: Recurrence | null; seed: string; onDraft: (r: Recurrence | null) => void; onDone: (r?: Recurrence | null) => void }) {
+/** The popover's content: choices, the typed rule, presets and the builder over a draft value, and the preview. */
+export function RecurrencePanel({ field, draft, seed, onDraft, onDone }: { field: RecurrenceInput; draft: Value; seed: string; onDraft: (r: Value) => void; onDone: (r?: Value) => void }) {
 	const today = isoDate(new Date());
 	const anchor = field.anchor ?? today;
 	const anchorDate = anchor.slice(0, 10);
 	const [text, setText] = useState(seed);
 	const typed = text.trim() ? parseRecurrence(text) : null;
 	const canClear = field.none !== undefined;
+	const rule = ruleOf(draft);
+	const chosen = choiceOf(field, draft);
 	// The next dates from the anchor, from today on.
-	const next = useMemo(() => (draft ? occurrences(draft, anchor, { after: anchorDate < today ? dayBefore(today) : undefined, limit: 4 }) : []), [draft, anchor, anchorDate, today]);
+	const next = useMemo(() => (rule ? occurrences(rule, anchor, { after: anchorDate < today ? dayBefore(today) : undefined, limit: 4 }) : []), [rule, anchor, anchorDate, today]);
 
 	return (
 		<div className="flex w-[30rem] max-w-full flex-col">
+			{/* Choices that aren't rules, first: picking one sends it, like a preset. */}
+			{field.choices?.length ? (
+				<div role="group" aria-label="Choices" className="flex flex-col gap-0.5 border-b p-1.5">
+					{field.choices.map((c) => {
+						const on = draft === c.value;
+						return (
+							<button
+								key={c.value}
+								type="button"
+								aria-pressed={on}
+								onClick={() => onDone(c.value)}
+								className="flex items-start gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+							>
+								<span className="min-w-0 flex-1">
+									<span className={cn("block text-sm", on && "font-medium")}>{c.label}</span>
+									{c.description && <span className="block text-xs text-muted-foreground">{c.description}</span>}
+								</span>
+								<Check aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground", !on && "invisible")} />
+							</button>
+						);
+					})}
+				</div>
+			) : null}
 			{/* Typing */}
 			<div className="border-b p-2">
 				<Input
@@ -188,7 +229,9 @@ function RecurrencePanel({ field, draft, seed, onDraft, onDone }: { field: Recur
 			{/* Preview and finishing */}
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t p-2">
 				<div aria-live="polite" className="min-w-0 flex-1 px-1 text-xs text-muted-foreground">
-					{draft ? (
+					{chosen ? (
+						(chosen.description ?? chosen.label)
+					) : rule ? (
 						next.length ? (
 							<>
 								<span className="font-medium text-foreground">Next:</span> {next.map((d) => occurrenceLabel(d, today)).join(" · ")}
@@ -202,7 +245,7 @@ function RecurrencePanel({ field, draft, seed, onDraft, onDone }: { field: Recur
 				</div>
 				<div className="ml-auto flex items-center gap-1.5">
 					{canClear && (
-						<Button type="button" variant="ghost" size="sm" disabled={!draft} onClick={() => onDone(null)}>
+						<Button type="button" variant="ghost" size="sm" disabled={draft === null} onClick={() => onDone(null)}>
 							Clear
 						</Button>
 					)}
@@ -250,7 +293,9 @@ function SmallInput({ value, label, read, onValue, className }: { value: string;
 	);
 }
 
-function Builder({ field, draft, anchor, canClear, onDraft }: { field: RecurrenceInput; draft: Recurrence | null; anchor: string; canClear: boolean; onDraft: (r: Recurrence | null) => void }) {
+function Builder({ field, draft: value, anchor, canClear, onDraft }: { field: RecurrenceInput; draft: Value; anchor: string; canClear: boolean; onDraft: (r: Value) => void }) {
+	// A choice has no rule to build: only the Repeats menu shows.
+	const draft = ruleOf(value);
 	const set = (patch: Partial<Recurrence>) => draft && onDraft({ ...draft, ...patch });
 	const mode: DayMode | undefined = draft && (draft.freq === "monthly" || draft.freq === "yearly") ? dayMode(draft, anchor) : undefined;
 	const days = draft?.byDay?.filter((b) => b.nth === undefined).map((b) => b.day) ?? (draft?.freq === "weekly" ? [WEEKDAYS[weekdayIndex(anchor)]!] : []);
@@ -265,12 +310,22 @@ function Builder({ field, draft, anchor, canClear, onDraft }: { field: Recurrenc
 	return (
 		<div className="flex min-w-0 flex-1 flex-col gap-1.5 p-3">
 			<Row label="Repeats">
-				<Select value={draft?.freq ?? NONE} onValueChange={(v) => onDraft(v === NONE ? null : ruleFor(v as RecurrenceFreq, anchor, draft))}>
-					<SelectTrigger size="sm" className="w-36" aria-label="Repeats">
+				<Select
+					value={draft?.freq ?? (typeof value === "string" ? CHOICE + value : NONE)}
+					onValueChange={(v) => onDraft(v === NONE ? null : v.startsWith(CHOICE) ? v.slice(CHOICE.length) : ruleFor(v as RecurrenceFreq, anchor, draft))}
+				>
+					<SelectTrigger size="sm" className="min-w-36 max-w-full" aria-label="Repeats">
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						{(canClear || !draft) && <SelectItem value={NONE}>{field.none ?? "Doesn't repeat"}</SelectItem>}
+						{(canClear || value === null) && <SelectItem value={NONE}>{field.none ?? "Doesn't repeat"}</SelectItem>}
+						{field.choices?.map((c) => (
+							<SelectItem key={c.value} value={CHOICE + c.value}>
+								{c.label}
+							</SelectItem>
+						))}
+						{/* A value no choice has any more (the plugin dropped it) still reads as itself. */}
+						{typeof value === "string" && !field.choices?.some((c) => c.value === value) && <SelectItem value={CHOICE + value}>{value}</SelectItem>}
 						{RECURRENCE_FREQS.map((f) => (
 							<SelectItem key={f} value={f}>
 								{FREQ_LABELS[f]}

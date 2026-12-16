@@ -243,6 +243,11 @@ export function declarationProblem(d: Declarations, screens: string[]): string |
 			if (f.label === undefined || f.type === undefined) return `${what} needs a label and a type (or agent: false)`;
 			if ((f.type === "select" || f.type === "combobox") && f.options === undefined) return `${what} is a ${f.type} and needs options`;
 			if (f.type === "tags" && f.keys === undefined) return `${what} is a tags field and needs keys: { vocabulary }`;
+			if (f.choices !== undefined) {
+				if (f.type !== "recurrence") return `${what} has choices, which only a recurrence field takes (a select takes options)`;
+				const values = f.choices.map((c) => c.value);
+				if (!f.choices.length || values.some((x) => !x) || new Set(values).size !== values.length) return `${what} needs choices with values, each once`;
+			}
 			if (f.adds !== undefined) {
 				if (f.type !== "tags") return `${what} adds to a list and must be a tags field`;
 				if (!lists.has(f.adds)) return `${what} adds to list ${quote(f.adds)}, which no table declares`;
@@ -320,6 +325,11 @@ function fieldProblem(f: Field, decl: FormFieldDeclaration, vocabularies: Vocabu
 	}
 	if (f.type === "datetime" && (f.time !== false) !== (decl.time !== false)) return `${f.time === false ? "takes no time" : "takes a time"}, declared otherwise (time)`;
 	if ((f.type === "duration" || f.type === "recurrence") && (f.none !== undefined) !== (decl.none !== undefined)) return `${f.none !== undefined ? "can be none" : "can't be none"}, declared otherwise (none)`;
+	if (f.type === "recurrence" && (f.choices?.length || decl.choices?.length)) {
+		// Choices that aren't rules are declared as they are sent, as `none` is.
+		const problem = choicesProblem(f.choices ?? [], decl.choices ?? []);
+		if (problem) return `${problem} (its declared choices)`;
+	}
 	if (f.type === "tags") {
 		const name = decl.keys!.vocabulary;
 		const entries = vocabularies[name] ?? [];
