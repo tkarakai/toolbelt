@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.40.0 — 2026-12-16
 - An agent's approval shows what it picked in a dialog, worded as the dialog asks it, with the items its answer reaches under it: deleting a task in OnTrack shows "Keep them" or "Delete them too" right in the approval, the tasks under it nested below and in red when they go too. Before, it showed only under Look. OnTrack needs an update to use it.
 - A plugin can mark a dialog question as required, with no default, such as whether deleting a task deletes the tasks under it. An agent that leaves it unanswered is told to take the answer from your words or ask you, and you're never asked to approve a change that can't run. The question starts with nothing picked. OnTrack needs an update to use it.
 - An agent that only opens a dialog is told nothing was changed yet, rather than "Done", so it no longer says it deleted a task it didn't. It can press a dialog's button with nothing to fill in one call, and is told why a question it answered isn't asked here (such as when the task has no subtasks). The `toolbelt act` command gains `--submit` for the same.
