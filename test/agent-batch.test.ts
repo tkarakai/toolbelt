@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createWorld, until, type World } from "./agent-scenarios/harness";
 
-type Errand = { id: string; title: string; done: boolean; note: string; priority: string };
+type Errand = { id: string; title: string; done: boolean; note: string; priority: string; labels?: { key: string; value?: string }[] };
 type State = { errands: Errand[]; removed: string[]; drafts: string[]; counts: Record<string, number> };
 
 describe("run_batch", () => {
@@ -126,6 +126,27 @@ describe("run_batch", () => {
 		expect(r.text).toContain("Done: all 2 steps ran in Errands.");
 		const after = await state((x) => errand(x, "e5")?.note === "Paid (urgent)");
 		expect(errand(after, "e5")).toMatchObject({ note: "Paid (urgent)", priority: "high" });
+		core().closeSession(s);
+	});
+
+	test("two tags of one field set by steps an action separates: each step sets its own tag", async () => {
+		await breathe();
+		const s = core().openSession("tags-agent", "interactive");
+		const pending = core().call(s, "run_batch", {
+			plugin: "errands",
+			steps: [
+				{ form: "details", row: "e4", values: { Assignee: "Ann" }, old_values: { Assignee: null } },
+				{ action: "urgent", row: "e4" },
+				{ form: "details", row: "e4", values: { Area: "Home" }, old_values: { Area: null } },
+			],
+		});
+		const q = await asked();
+		world.agents.handle({ operation: "answer", id: q.id, allow: true, scope: "once" });
+		const r = await pending;
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain("Done: all 3 steps ran in Errands.");
+		const after = await state((x) => (errand(x, "e4")?.labels ?? []).length === 2);
+		expect(errand(after, "e4")).toMatchObject({ priority: "high", labels: [{ key: "assignee", value: "Ann" }, { key: "area", value: "Home" }] });
 		core().closeSession(s);
 	});
 

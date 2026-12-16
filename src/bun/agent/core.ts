@@ -19,7 +19,7 @@ import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { declaredMap, mapRules } from "./map";
 import { screenMap } from "./generated-map";
 import { isDeclared } from "../../shared/declared";
-import { changes, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
+import { changes, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	agentSettings,
 	atLeast,
@@ -2760,7 +2760,14 @@ export class AgentCore {
 				if (mine && now && again && "missingRow" in again) throw await this.movedAway(p, screen, a, now, again.missingRow, mine, "fill_form");
 				// A field old_values names changed while the person was deciding: say which.
 				if (again && "refused" in again && again.reason === "old value differs") throw new ActRefusal(mine ? `${again.refused} (${mine[0]!.toUpperCase()}${mine.slice(1)} changed this row first; the steps before this one stay done.)` : again.refused, again.reason, "changed");
-				const same = again && "entries" in again && again.form === picked.form && again.row?.id === picked.row?.id && (again.row?.title === picked.row?.title || !!mine) && JSON.stringify(again.entries.map((e) => e.payload)) === JSON.stringify(picked.entries.map((e) => e.payload));
+				// A row an earlier step of this batch changed may read differently, and a tags field may hold a
+				// tag that step set: the fill is the same when it changes each field the same way, and it is
+				// sent as picked now, keeping that tag. Otherwise what it sends must be just what was asked.
+				const same =
+					!!again &&
+					"entries" in again &&
+					(mine ? sameFill(again, picked) : again.form === picked.form && again.row?.id === picked.row?.id && again.row?.title === picked.row?.title && JSON.stringify(again.entries.map((e) => e.payload)) === JSON.stringify(picked.entries.map((e) => e.payload)));
+				if (same && mine && again && "entries" in again) sending.entries = sending.entries.map((e) => again.entries[picked.entries.indexOf(e)]!);
 				if (!same && mine) throw new ActRefusal(`After ${mine} changed its row, the form isn't the same, so this step wasn't done; the steps before it stay done. Read the screen again (read_screen with acting: true) and fill it on its own if it still makes sense.`, "changed by an earlier step", "changed");
 				if (!same) throw new ActRefusal("The screen changed while the person was deciding (the form or its row isn't the same), so nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.", "changed after approval", "changed");
 				before = now!;
