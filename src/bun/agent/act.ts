@@ -1148,6 +1148,12 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 					refused: `${hidden.map((h) => `${quote(h.key)} isn't asked in dialog ${quote(dialog!.title)} now: it shows only when ${h.only}`).join("; ")}. Leave ${hidden.length === 1 ? "it" : "them"} out${hidden.length === Object.keys(input.values).length ? "; values {} presses the dialog's button with nothing filled" : ""}. Nothing was done.`,
 					reason: "field not shown",
 				};
+			// An open dialog that asks nothing now: whatever was passed isn't one of its fields, and {} is how to press its button.
+			if (dialog && !having.length && open.every((f) => !fieldsOf(f).some((x) => fillable(x.field))))
+				return {
+					refused: `Dialog ${quote(dialog.title)} asks nothing now, so ${Object.keys(input.values).map(quote).join(", ")} ${Object.keys(input.values).length === 1 ? "isn't a field" : "aren't fields"} of it. Pass values {} to press its button with nothing filled. Nothing was done.`,
+					reason: "dialog asks nothing",
+				};
 			return {
 				refused: having.length > 1
 					? `More than one form here has those fields: ${having.map((f) => labelled(titleOf(f), f.form)).join(", ")}. Pass form. Nothing was done.`
