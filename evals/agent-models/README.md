@@ -177,6 +177,20 @@ The `kind` cases ask for something no plugin is named after (a packing list, a r
 self, an idea): each should become one OnTrack task at once, with no question about whether it
 should and no sentence about ToolBelt having no such plugin; `eff-create-now` is the same asked
 for a shopping list.
+The `think` cases measure thinking ahead for the person (the server instructions' last part): a
+bare "create a task" (typed, then answered over two turns, and spoken) and a change missing what it
+can't do without (a date pushed back by no amount, a watch with no who) must ask and change nothing
+yet (`changedNothing`: no change call with values; a dialog opened without them only shows it); a
+request whose words imply a field (`think-infer`) is made at once with it; and a complete request
+is made at once with one specific offer its words point to: a new task under the offsite it names,
+a launch it needs, Completion "Abandoned" for a task settled because the person won't do it (the
+seed has a Completion label for it). `think-offer-declined` checks that a no isn't met with a second
+offer. The `think-reach-delete` cases delete a task with four subtasks (`COOKIE_ITEMS` in the seed):
+without saying what happens to them it must ask and delete nothing (typed and spoken); "only this
+one" and "and everything under it" are done at once, keeping or deleting the subtasks; and a task
+with nothing under it is deleted without a question. Every other case that changes something is
+complete enough to make at once: their soft `asks nothing` check reports an answer with a question
+in it.
 `workday` (slow) is one 20-turn conversation that mixes questions, changes and things said
 earlier, long enough for a summary to happen in the middle.
 

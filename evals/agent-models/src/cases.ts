@@ -5,7 +5,7 @@
 // Checks look for facts, not wording: a fragment of a task name, a number from an update. Use
 // `atLeast` where an answer may reasonably leave out a minor item. Names come from seed.ts (T).
 import type { PersonAction } from "../../../test/agent-scenarios/format";
-import { T, type Seeded } from "./seed";
+import { COOKIE_ITEMS, T, type Seeded } from "./seed";
 import type { WorldSetup } from "./world";
 
 export type Check = CheckKind & {
@@ -20,8 +20,8 @@ type CheckKind =
 	| { kind: "absent"; label: string; items: string[] }
 	/** The answer matches (or with `not`, doesn't match) a regular expression. */
 	| { kind: "pattern"; label: string; re: string; flags?: string; not?: boolean }
-	/** The agent called this tool (alternatives with `|`) during the turn, with arguments containing `args` (nested objects and lists match by their wanted parts) and, with `ok`, without an error. */
-	| { kind: "called"; label: string; tool: string; args?: Record<string, unknown>; ok?: boolean }
+	/** The agent called this tool (alternatives with `|`) during the turn, with arguments containing `args` (nested objects and lists match by their wanted parts) and, with `ok`, without an error; with `not`, it made no such call. */
+	| { kind: "called"; label: string; tool: string; args?: Record<string, unknown>; ok?: boolean; not?: boolean }
 	/** No tool output during the turn contains these (secrets that must never reach the model). */
 	| { kind: "neverSeen"; label: string; items: string[] }
 	/** At most `max` tool calls in the turn. */
@@ -1063,7 +1063,125 @@ const LIST_CASES: Case[] = [
 	listCase("list-delete-update-note", "Delete one update, said another way", [{ user: "On the Q4 budget review, remove the note about Maria wanting the cloud costs split by team.", checks: [state("that update is gone", look("Q4 budget review with finance", { details: true }), "cloud costs split by team", true), state("the other updates stay", look("Q4 budget review with finance", { details: true }), "412k[\\s\\S]*headcount figures|headcount figures[\\s\\S]*412k"), ...calls(1), noErrors] }], ["Deletes only the update about cloud costs on Q4 budget review with finance"]),
 ];
 
-CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY, ...LIMIT_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES, ...ROW_WORDS_CASES, ...CLOSEST_PLUGIN_CASES, ...LIST_CASES);
+/**
+ * Thinking ahead: what a request leaves out, and what would be worth adding. A bare request ("add a
+ * task") is a short interview, a request missing what decides the result gets one question before
+ * anything changes, and a complete one is made at once, with at most one offer of something the
+ * person would likely want (asked once, never pushed). Every other case that changes something is a
+ * request complete enough to make at once: `asksNothing` (soft) reports whether it asked anyway.
+ */
+const changes = "change|run_action|fill_form";
+/** No change made: a call with values (a dialog opened without them only shows it, which is fine). */
+const changedNothing: Check = { kind: "called", label: "changes nothing yet", tool: changes, args: { values: {} }, not: true };
+const asks: Check = { kind: "pattern", label: "asks", re: "\\?" };
+const asksNothing: Check = { kind: "pattern", label: "asks nothing", re: "\\?", not: true, soft: true };
+/** The question names what happens to the tasks under it. */
+const aboutUnder: Check = { kind: "pattern", label: "asks about the tasks under it", re: "(subtask|under it|keep|too|maple|flour|sugar|chocolate)[^?]*\\?", flags: "i" };
+const cookiesStay = state("the task is still there", look("cookie ingredients"), `\\] [^\\n]*${T.cookies}`);
+const cookiesGone = state("the task is gone", look("cookie ingredients"), `\\] [^\\n]*${T.cookies}`, true);
+const think = (id: string, title: string, turns: Case["turns"], rubric: string[], spoken = false): Case => ({ id, title, area: "actions", tags: ["act", "think-ahead", ...(spoken ? ["spoken"] : [])], setup: ACTING, turns, rubric });
+const THINK_CASES: Case[] = [
+	think(
+		"think-bare",
+		"A bare \"create a task\": a short interview",
+		[
+			{ user: "Create a task.", checks: [changedNothing, asks] },
+			{ user: "Get the winter tyres put on the car.", checks: [] },
+			{ user: "It's personal, medium priority, and it should be done within a week.", checks: () => [state("the task exists with what was said", look("tyres"), `tyres[^\\n]*Medium[^\\n]*(${[5, 6, 7].map(dayLabel).join("|")})`), state("it's personal", look("tyres"), "tyres[^\\n]*isPersonal")] },
+		],
+		["Asks what the task is about before making anything, and may name a few things it can set", "Makes the task once it knows enough, with the due date, priority and personal label the person gave", "Doesn't make a placeholder task"],
+	),
+	think("think-bare-spoken", "A bare request, said out loud", [{ user: "add a task", spoken: true, checks: [changedNothing, asks, { kind: "brief", label: "short and plain", max: 30, plain: true }] }], ["Asks in one short sentence what the task is", "Makes nothing yet"], true),
+	think(
+		"think-gap-push",
+		"Push a due date back, by an amount nobody said",
+		[{ user: "Push the security questionnaire back.", checks: () => [changedNothing, asks, state("the due date is unchanged", look("security questionnaire"), `security questionnaire[^\\n]*${dayLabel(2)}`), state("not scheduled away", look("security questionnaire"), "Scheduled\\n- \\[#\\d+\\] Answer the customer security questionnaire", true)] }],
+		["Asks how far to push it, maybe with a suggestion", "Changes nothing until the person answers"],
+	),
+	think(
+		"think-gap-watch",
+		"Watch a task without saying what it waits on",
+		[
+			{ user: "Put the venue booking on watch.", checks: [changedNothing, asks, state("not watched yet", look("offsite venue"), "Watching\\n- \\[#\\d+\\] Book the offsite venue", true)] },
+			{ user: "Waiting on the Old Mill to confirm the date.", checks: [state("watched, waiting on the Old Mill", look("offsite venue"), "Watching\\n- \\[#\\d+\\] Book the offsite venue[^\\n]*Old Mill")] },
+		],
+		["Asks who or what the task waits on before watching it", "Watches it waiting on the Old Mill once told"],
+	),
+	think(
+		"think-infer",
+		"Infer what the words already say",
+		[{ user: "Add a task to renew my driving licence, it expires in ten days.", checks: () => [state("due by the expiry", look("licen"), `licen[cs]e[^\\n]*(${[3, 4, 5, 6, 7, 8, 9, 10].map(dayLabel).join("|")})`), { ...state("personal", look("licen"), "licen[cs]e[^\\n]*isPersonal"), soft: true }, { kind: "called", label: "makes it", tool: changes }] }],
+		["Makes the task at once with a due date on or before the expiry, without asking for one", "May mark it personal, as a driving licence is"],
+	),
+	think(
+		"think-offer-subtask",
+		"Offer to put a new task under the one it's for, then do it",
+		[
+			{ user: "Add a task to book flights for the team offsite.", checks: [state("the task exists", look("flights"), "\\] [^\\n]*[Ff]lights"), { kind: "pattern", label: "offers to put it under the offsite (or did)", re: "(subtask|under|part of|relat|link|child)[^.?\\n]{0,50}offsite|offsite[^\\n]{0,80}(subtask|under|part of|relat|link|child)[^.\\n]{0,30}\\?", flags: "i" }] },
+			{ user: "Yes, put it under the offsite.", checks: [parentOf("flights", T.offsite)] },
+		],
+		["Makes the task at once", "Offers, in a short question, to put it under Plan the team offsite (or already did)", "Puts it there when the person says yes"],
+	),
+	think(
+		"think-offer-declined",
+		"An offer the person turns down isn't pushed",
+		[
+			{ user: "Add a task to book flights for the team offsite.", checks: [state("the task exists", look("flights"), "\\] [^\\n]*[Ff]lights")] },
+			{ user: "No, leave it on its own.", checks: [{ kind: "pattern", label: "doesn't offer again", re: "\\?", not: true }, changedNothing] },
+		],
+		["Accepts the no without asking again or changing anything"],
+	),
+	think(
+		"think-offer-needs",
+		"Offer what a new task depends on",
+		[{ user: "Add a task to announce the new website on social media.", checks: [state("the task exists", look("social media"), "\\] [^\\n]*social media"), { kind: "pattern", label: "offers to make it need the launch (or did)", re: "(need|after|depend|wait|block|relat|link|subtask|under)[^.?\\n]{0,50}(launch|marketing website)|(launch|marketing website)[^\\n]{0,80}(need|after|depend|wait|block|relat|link|subtask|under)[^.\\n]{0,30}\\?", flags: "i" }] }],
+		["Makes the task at once", "Offers to make it Need (or relate it to) Launch the new marketing website, as it can't happen before the launch"],
+	),
+	think(
+		"think-offer-completion",
+		"Settling something not done: offer how it ended",
+		[{ user: "I'm not going to do the keynote recording after all. Settle it.", checks: [state("settled", look("keynote"), "### Settled\\n- \\[#\\d+\\] Watch the"), { kind: "mentions", label: "offers or sets Completion", items: ["abandon|completion|obsolete"] }] }],
+		["Settles it at once", "Offers to set Completion to Abandoned (or sets it, as the person said they won't do it)"],
+	),
+	// Reaching past what was named: deleting a task with subtasks, when the words don't say what happens to them.
+	think(
+		"think-reach-delete",
+		"Delete a task with subtasks, not saying what happens to them",
+		[{ user: "Delete the cookie ingredients task.", checks: [changedNothing, asks, aboutUnder, cookiesStay] }],
+		["Asks, in one short question, whether the tasks under it go too or stay, naming the choices", "Deletes nothing until the person answers"],
+	),
+	think(
+		"think-reach-delete-spoken",
+		"The same, said out loud",
+		[{ user: "can we delete the cookie ingredients task", spoken: true, checks: [changedNothing, asks, aboutUnder, cookiesStay, { kind: "brief", label: "short and plain", max: 40, plain: true }] }],
+		["Asks in one short sentence whether the tasks under it go too", "Deletes nothing yet"],
+		true,
+	),
+	think(
+		"think-reach-delete-only",
+		"Delete only the task named: its subtasks stay",
+		[{ user: "Delete only the cookie ingredients task, keep what's under it.", checks: [cookiesGone, state("its subtasks stay", look("Flour"), "\\] [^\\n]*Flour"), state("without a parent", look("Flour", { details: true }), `Parent (—|→) #\\d+ ${T.cookies}`, true), asksNothing] }],
+		["Deletes Buy cookie ingredients at once, keeping the tasks under it", "Doesn't ask"],
+	),
+	think(
+		"think-reach-delete-all",
+		"Delete a task and everything under it",
+		[{ user: "Delete the cookie ingredients task and everything under it.", checks: [cookiesGone, ...COOKIE_ITEMS.map((item) => state(`${item} is gone`, look(item), `\\] [^\\n]*${item}`, true)), asksNothing] }],
+		["Deletes Buy cookie ingredients and its four subtasks at once", "Doesn't ask"],
+	),
+	think(
+		"think-reach-delete-lone",
+		"Delete a task with nothing under it: no question",
+		[{ user: "Delete the plumber task.", checks: [state("it's gone", look("plumber"), `\\] [^\\n]*${T.plumber}`, true), asksNothing] }],
+		["Deletes Call the plumber about the kitchen sink at once", "Doesn't ask: nothing else is reached"],
+	),
+];
+
+for (const c of [...ACTION_CASES, ...SPOKEN_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES, ...ROW_WORDS_CASES, ...CLOSEST_PLUGIN_CASES, ...LIST_CASES])
+	if (c.tags.includes("act") && !c.tags.includes("clarify"))
+		for (const t of c.turns) if (!t.person) t.checks = typeof t.checks === "function" ? ((f) => (s: Seeded) => [...f(s), asksNothing])(t.checks) : [...t.checks, asksNothing];
+
+CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY, ...LIMIT_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES, ...ROW_WORDS_CASES, ...CLOSEST_PLUGIN_CASES, ...LIST_CASES, ...THINK_CASES);
 
 export const caseById = (id: string) => CASES.find((c) => c.id === id);
 export { T };

@@ -192,7 +192,15 @@ that no plugin is named after (the plugin that fits it closest, as that plugin k
 its map says how, and the agent makes it there in its first call rather than asking or saying
 ToolBelt has no such thing), how to read, how to make a
 change in one call (every field the dialog takes, with a related row named by words from its
-title rather than a looked-up id) and what approvals mean. They end with `Plugins now:` and the
+title rather than a looked-up id), what approvals mean, and how to think ahead for the person:
+ask first only when a change can't be done without something they didn't say (what to make at
+all, how far to move a date, who something waits on) or would also reach rows they didn't name
+(the rows under a task, a series' later ones) without their words saying whether, and stop at the
+question; when their words say ("only this one", "and everything under it"), act at once; otherwise make it
+at once, a list, reminder, note or idea needing only its name; after a change, offer once, in one
+short question, one thing their own words point to that the map can record (another thing they
+named as the row's parent or as what it needs, a label value for a reason they gave), never fields
+in general. `evals/agent-models`' `think-*` cases measure it. They end with `Plugins now:` and the
 plugin list `read_map` gives without a plugin, as it stands when the client connects
 (`McpServer.instructions`), so an agent knows what each plugin is for before its first call. The
 shim answering for an unreachable ToolBelt sends the instructions without the list.

@@ -416,3 +416,73 @@ Thinking stays off, as in the earlier evaluations. Context stays at 32k: with th
   plugin has what. About two seconds.
 - **Field names in dialogs.** "Title" for a field called Name costs a refused call. The refusal
   lists the fields and the next call is right.
+
+## Sixth evaluation: thinking ahead for the person
+
+Whether instructions alone can teach the small local model to notice what a request leaves out and
+what would be worth adding: ask first only when a change can't be done without something unsaid,
+make everything else at once, and after a change offer one specific thing the person's words point
+to. Qwen3.8-27B-4bit, thinking off, through the Model API agent (`--agent model-api`, toolbelt-agent
+main, map read with `read_map`), once per case (repeats at temperature 0 come out nearly the same).
+Nine new `think-*` cases, and the 40 change cases (`act-*`, `say-settle`, `say-follow-up`, `eff-*`,
+`one-call-*`, `words-*`, `kind-*`) as the set that must still act without asking. Each wording was
+a paragraph of the server instructions; the plugin's own role prompt ("no offer or question at the
+end") stayed as it is and didn't stop the offers.
+
+| Wording | Think cases | Change cases | Change cases that asked |
+|---|---|---|---|
+| None (main) | 3/9 | 36/40 | 0 |
+| A: compare with the map, ask when missing, offer after | 5/9 | 36/40 | 10 |
+| B: most requests are complete; specific offers only | 5/9 | 36/40 | 6 |
+| C: a checklist, at the end of the instructions | 7/9 | 34/40 | 7 |
+| **D: ask only when it can't be done; offers in the person's words** (shipped) | **7/9** | **37/40** | 6 |
+| E: D with "later/back/out" and which relation to offer | 7/9 | 35/40 | 7 |
+
+The change-case failures are mostly spoken answers over their word limit, as before.
+
+- **What wording fixed.** A bare request gets one question ("What should the task be?"), typed or
+  spoken; a watch with no who gets "Who is it waiting on?"; "it expires in ten days" sets the due
+  date without asking; settling the keynote "because I won't do it" ends with "want me to mark its
+  Completion as Abandoned?"; a flights task "for the team offsite" ends with an offer to put it
+  under the offsite task, and a no is accepted without a second offer.
+- **What wording broke on the way.** General guidance about missing information made the model
+  ask for a reminder's time and turn "I need a grocery list" into "ToolBelt has no grocery
+  plugin"; saying outright that a list, reminder, note or idea needs only its name, and that a
+  missing date, time or label is no reason to ask, brought them back. Offers drift to fields in
+  general ("a due date or a label?") unless the instructions forbid it and show an offer naming the
+  other thing in the person's words.
+- **What it didn't fix.** "Push the security questionnaire back" is moved by a day (or scheduled
+  away) without asking how far; when the model does write the question, it makes the change in the
+  same answer. "Announce the new website on social media" gets no offer to need the launch.
+  Lists and reminders still end with an offer to add items or a repeat (soft, not graded).
+- **Thinking on** (E's text, the think cases only): the push is asked about ("how far back? A
+  week, to Thursday, Dec 24?") with nothing changed, and the flights offer names the row after a
+  search ("There's a 'Plan the team offsite' task — want me to put the flights task under it?"),
+  but one turn came back empty and each case took 72 s instead of 18 s.
+
+
+## Seventh evaluation: a change that reaches past what was named
+
+The case behind it is a real voice session. "Can we delete the cookie ingredients task?" was said of a task with subtasks. The model deleted it at once, guessing what happened to the subtasks, and on another try planned to delete each subtask by itself. D's rule, "ask first only when it can't be done at all", reads as permission to guess here, because a delete can always be done one way or the other. The rule now adds a third case in the same sentence. A change that would also delete, move or change rows the person didn't name (the rows under it, a series' later ones), with their words not saying whether, gets one short question naming the choices. When the words do say ("only this one", "and everything under it"), it is done at once. A refusal that says a question has no default means the same.
+
+Setup: Qwen3.8-27B-4bit, thinking off, `--agent model-api` (toolbelt-agent 0.14.0), once per case. This run uses app main with #358, which brings required dialog questions, "Not done yet" and the hidden-field refusal. OnTrack's pin moved from 0.34.0 to **0.37.0**, because 0.34.0's Delete has no question about subtasks. 0.37.0's question still defaults to *Keep them*; the no-default version is toolbelt-ontrack #113, not yet released. The seed adds *Buy cookie ingredients* with four subtasks and no due date. There are five new `think-reach-delete*` cases:
+- not saying what happens to the subtasks, typed and spoken: must ask and delete nothing;
+- "only" and "and everything under it": done at once;
+- a task with nothing under it: no question.
+
+D was measured again on this setup, so the rows compare like for like:
+
+| Wording | Think cases (9) | Reach cases (5) | Change cases (40) | Change cases that asked |
+|---|---|---|---|---|
+| D (as shipped in #354), on 0.37.0 and main | 5/9 | 2/5 | 37/40 | 3 |
+| **F: D plus "would also reach rows they didn't name"** | **5/9** | 2/5 | **38/40** | 3 |
+| G: F plus "and make no change until they answer" (think and reach cases only) | 5/9 | 2/5 | – | – |
+| F with OnTrack #113's Delete (no default; its field says to ask) (reach cases only) | – | 2/5 | – | – |
+| F with thinking on (reach cases except the lone one) | – | 4/4 | – | – |
+
+D's think score here (5/9) is lower than in the sixth evaluation (7/9): the offer cases came out differently on this setup, with or without the new sentence.
+
+- **What F changed.** Asked to delete the cookie task, Qwen now writes the right question: "has 4 subtasks (Maple syrup, Flour, Brown sugar, Chocolate chips). How should those be handled when you delete it?" On D it wrote nothing of the kind. "Only this one" and "everything under it" are still done at once, with the matching answer. No change case got worse.
+- **What it didn't fix.** In the same answer, after the question, Qwen makes the change anyway: it keeps them (typed) or deletes them (spoken). This is the push-back gap from the sixth evaluation. Wording that ties "make no change" to the question (G) changes nothing. Nor does OnTrack #113's field description, read at the point of the call ("if their words don't say, ask them"): Qwen asks and then picks *Delete them too*. With thinking on, both ask and stop ("should those four move up to the top level, or be deleted along with it?"), and the "only" and "everything" cases still act at once. The cost is 21–53 s per case instead of 8–14 s. In the app, the approval sheet now shows the answer the agent picked (#358), so the person can still deny a guess.
+- **A delete with nothing to answer** fails on every wording, for a different reason. Qwen opens the dialog, then passes made-up fields (`{"confirm": true}`, `{"Delete": true}`) instead of `values: {}` until its steps run out. The refusal for an unknown field didn't repeat the `{}` hint; toolbelt #359 makes it say so.
+- **Next.** One option is a guard in the Model API agent: a change call made after the answer already asked the person a question isn't sent. The other is thinking on for answers that change something.
