@@ -1,0 +1,3 @@
+# Findings in history that aren't secrets (gitleaks fingerprints: commit:file:rule:line).
+# RFC 8291 Appendix A test vector values in the push encryption test.
+8b22663387c3f18df4f5332228bb95a7860fbe0d:test/approval-notify.test.ts:generic-api-key:51
