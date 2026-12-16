@@ -280,6 +280,13 @@ export type FormFieldDeclaration = {
 	/** Shown only while its holder's facts pass. */
 	when?: When;
 	/**
+	 * It must have a value before the dialog's button runs (capability `agent.required-fields`): a
+	 * select with nothing picked, empty text or no date is refused before the person is asked,
+	 * and the map says "required". It has no default worth guessing, so an agent passes it from
+	 * the person's words, or asks them. Only while the field is shown (see `when`).
+	 */
+	required?: boolean;
+	/**
 	 * `tags`: the field adds items to this list (an id of a table's `lists`) and does nothing
 	 * else: it never holds the list, reads back or removes. In a row's drawer (a `write` form) it
 	 * is drawn as its Add button (`addOnly`) and each item is sent on its own; in a dialog that
@@ -323,7 +330,7 @@ export type PreviewMark = {
  * detail groups per item and rows per group, characters of a short text (a verb, a title, a
  * chip, a field, a value), and of a long value (`long: true`, light Markdown).
  */
-export const SUMMARY_LIMITS = { subjects: 50, chips: 16, changes: 40, groups: 8, rows: 24, text: 200, long: 4000 } as const;
+export const SUMMARY_LIMITS = { subjects: 50, chips: 16, changes: 40, groups: 8, rows: 24, text: 200, long: 4000, choices: 4, items: 50 } as const;
 
 /**
  * A short fact on a chip (capability-free, part of an approval preview's summary): `text`, an
@@ -367,7 +374,25 @@ export type SummarySubject = { title: string; ref?: string; new?: boolean; conte
  * far the change reaches ("Changes the rule of every occurrence"). ToolBelt draws it on its own
  * screens; hosts without it show the preview's `text`.
  */
-export type PreviewSummary = { verb: string; icon?: string; tone?: "add" | "change" | "remove" | "danger"; /** What several subjects are called ("tasks"): the headline reads "2 tasks". */ noun?: string; /** What one subject is called ("task"). */ item?: string; subjects: SummarySubject[]; changes: SummaryChange[]; scope?: string };
+export type PreviewSummary = { verb: string; icon?: string; tone?: "add" | "change" | "remove" | "danger"; /** What several subjects are called ("tasks"): the headline reads "2 tasks". */ noun?: string; /** What one subject is called ("task"). */ item?: string; subjects: SummarySubject[]; changes: SummaryChange[]; scope?: string; /** What was picked in the dialog that decides how far the change reaches (capability `agent.summary-choices`). */ choices?: SummaryChoice[] };
+
+/**
+ * An item a choice reaches (`SummaryChoice.items`): its `title`, its number (`ref`, "#148"), which
+ * of a series it is (`suffix`, the pill after its title) and how deep it sits under the subject
+ * (`depth`, 0 for directly under it), as its row shows them.
+ */
+export type SummaryChoiceItem = { title: string; ref?: string; suffix?: { text: string; icon?: string }; depth?: number };
+
+/**
+ * What was picked in a dialog that decides how far a change reaches (capability
+ * `agent.summary-choices`, part of an approval preview's summary): the `question` as the dialog
+ * asks it, the `answer` (the picked option's label), what picking it does (`description`), its
+ * `tone` (`danger` for the one that deletes more) and the `items` it reaches (the tasks under the
+ * one deleted), nested by `depth`; `more` counts the items left out past `SUMMARY_LIMITS.items`.
+ * ToolBelt draws it in the approval's summary and details, so the person sees the choice without
+ * looking at the dialog; agents read it as "question → answer".
+ */
+export type SummaryChoice = { question: string; answer: string; description?: string; tone?: "danger" | "change"; items?: SummaryChoiceItem[]; more?: number };
 
 /**
  * Per-record history's limits: records per result, characters in `row` and `field`, characters

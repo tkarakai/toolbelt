@@ -19,7 +19,7 @@ import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { declaredMap, mapRules } from "./map";
 import { screenMap } from "./generated-map";
 import { isDeclared } from "../../shared/declared";
-import { changes, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
+import { changes, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, missingRequired, requiredText, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	agentSettings,
 	atLeast,
@@ -2030,7 +2030,29 @@ export class AgentCore {
 		const text = treeText(after, { declared, acting: true, maxRows: 0 }).text;
 		const at = text.indexOf("## Dialog open:");
 		if (at < 0) return [];
-		return [...text.slice(at).split("\n").filter((l) => l.trim()), `To fill and submit it in one call: change again with action ${JSON.stringify(label)} and values {"<field>": value, …}.`];
+		return [...text.slice(at).split("\n").filter((l) => l.trim()), `To fill and submit it in one call: change again with action ${JSON.stringify(label)} and values {"<field>": value, …} ({} when it asks nothing).`];
+	}
+
+	/**
+	 * Refuses pressing dialog `dialog`'s button `label` while a field it declares `required` and
+	 * shows is empty (`agent.required-fields`): before the person is asked, saying what it takes.
+	 */
+	private requireFilled(tree: Node, declared: Declared, dialog: string, label: string) {
+		const missing = missingRequired(tree, declared, dialog);
+		if (!missing.length) return;
+		const opener = this.openerOf(declared, dialog);
+		throw new ActRefusal(
+			`${missing.map(requiredText).join(" and ")} ${missing.length === 1 ? "is" : "are"} required and empty, so ${JSON.stringify(label)} wasn't pressed and the person wasn't asked. ${missing.length === 1 ? "It has" : "They have"} no default: if the person's words say which, pass ${missing.length === 1 ? "it" : "them"} in values${opener ? ` (change again with action ${JSON.stringify(opener)} and values)` : ""}; if they don't, ask them first, naming the choices. Nothing was done.`,
+			"required field empty",
+		);
+	}
+
+	/** The label of an action declared to open dialog `dialog`, for telling an agent how to fill it in one call. */
+	private openerOf(declared: Declared, dialog: string): string | undefined {
+		const d = declared as Declarations;
+		if (!isDeclared(d)) return undefined;
+		const found = Object.entries(d.actions).find(([, a]) => a.opens === dialog && a.agent !== false);
+		return found ? (found[1].label ?? found[0]) : undefined;
 	}
 
 	/** The approval in words, for the result. */
@@ -2203,7 +2225,8 @@ export class AgentCore {
 		if (Array.isArray(rows) && rows.length > BULK_ROWS) throw new ActRefusal(`A bulk action takes at most ${BULK_ROWS} rows; split them into calls of ${BULK_ROWS} or fewer. Nothing was done.`, "too many rows");
 		if (rows !== undefined && params.row !== undefined) throw new ActRefusal("Pass row for one row or rows for several, not both.", "malformed call");
 		const values = params.values;
-		if (values !== undefined && (!values || typeof values !== "object" || Array.isArray(values) || !Object.keys(values).length)) throw new ActRefusal('values must be an object: {"<field id or label>": value, …}.', "malformed call");
+		// `{}` presses the dialog's button with nothing filled (a dialog that asks nothing, or nothing more).
+		if (values !== undefined && (!values || typeof values !== "object" || Array.isArray(values))) throw new ActRefusal('values must be an object: {"<field id or label>": value, …}, or {} for a dialog that asks nothing.', "malformed call");
 		const input = { action, row: text("row"), rows: rows as string[] | undefined, item: text("item"), table: text("table"), dialog: text("dialog"), target: text("target"), text: text("text") };
 		if (input.item !== undefined && input.rows) throw new ActRefusal("item names one item of one row's list: pass row, not rows.", "malformed call");
 		let a = await this.actingInstance(session, p, screen, params.view as ViewInput | undefined);
@@ -2290,6 +2313,8 @@ export class AgentCore {
 		audit.effect = effect;
 		const checked = checkEvent(a.tree, name, picked.payload, this.o.host.declaredView(p.id, a.surface) ?? undefined);
 		if (isRefused(checked)) throw new ActRefusal(`That can't run here: ${checked.refused}. Nothing was done.`, "refused by the resolver");
+		// A dialog's button with a required field still empty (`agent.required-fields`): refused before the person is asked.
+		if (picked.offering.dialog !== undefined && effect !== "view") this.requireFilled(a.tree, declared, picked.offering.dialog, picked.offering.action.label);
 		const dialogOf = (tree: Node) => (picked.offering.dialog !== undefined && effect !== "view" ? dialogValues(tree, picked.offering.dialog, this.now()) : null);
 		const dialog = dialogOf(a.tree);
 		const asksAlways = effect === "external" || effect === "destructive" || confirm !== undefined;
@@ -2382,9 +2407,15 @@ export class AgentCore {
 		// Understood, and so already: not done, not a failure.
 		const unchanged = s.outcome === "ok" && s.unchanged === true && effect !== "view";
 		if (unchanged) audit.result = "unchanged";
+		// An action that only opens a dialog, called without values: it changed nothing, and it says so.
+		const opened = values === undefined && s.outcome === "ok" && effect === "view" && after.tree ? openDialog(after.tree) : null;
+		const opens = declared.actions[name]?.opens;
+		const onlyOpened = opened && (opens !== undefined ? opens === opened.id : openDialog(before)?.id !== opened.id) ? opened : null;
 		const head =
 			unchanged
 				? `Already so: "${label}"${on} had nothing to change in ${where}. Nothing changed.`
+				: onlyOpened
+				? `Not done yet: "${label}"${on} only opened dialog ${JSON.stringify(onlyOpened.title)} in your acting copy; nothing was changed. To fill it and press its button in one call, change again with action ${JSON.stringify(label)} and values ({} when it asks nothing).`
 				: s.outcome === "ok"
 				? `Done: ran "${label}"${on} in ${where}.`
 				: s.outcome === "not-handled"
@@ -2486,6 +2517,17 @@ export class AgentCore {
 		const declared = this.o.host.declarations?.(p.id) ?? NO_DECLARATIONS;
 		const now = this.o.host.snapshot(p.id, surface, instance)?.tree ?? tree;
 		const open = openDialog(now);
+		// A required field still empty: said before looking for the button, which the plugin may keep disabled until it's filled.
+		if (open) {
+			try {
+				const submit = isDeclared(declared as Declarations) ? (declared as Declarations).dialogs?.[open.id]?.submit?.[0] : undefined;
+				const press = submit !== undefined ? offerings(now).actions.find((o) => o.dialog === open.id && o.name === submit)?.action.label : undefined;
+				this.requireFilled(now, declared, open.id, press ?? opened.label);
+			} catch (error) {
+				if (!(error instanceof ActRefusal)) throw error;
+				throw new ActRefusal(`${error.message.replace(/ Nothing was done\.$/, "")} Dialog "${dialog.title}" is open in your acting copy${sets.length ? " with the other values set" : ""}, and nothing was changed.`, error.reason);
+			}
+		}
 		const buttons = open ? offerings(now).actions.filter((o) => o.dialog === open.id && !o.rows.length && o.kind !== "bulk" && forAgents(declared, o.name) && !o.action.disabled) : [];
 		// Declared mode: the dialog's declared submit (the one its facts call for now); otherwise its one button that changes something.
 		const submit = isDeclared(declared) && open && Object.hasOwn(declared.dialogs ?? {}, open.id) ? declared.dialogs![open.id].submit : undefined;

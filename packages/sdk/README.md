@@ -153,6 +153,10 @@ controls, previewing its next dates from an `anchor`. The SDK exports `occurrenc
 so a plugin's dates match the field's preview. `ui.recurrence-choices` adds its `choices`
 (`RecurrenceChoice`: `{ value, label, description? }`), answers that aren't rules ("As soon as I
 settle it"), listed above the rules; the field then holds and sends the choice's `value`.
+`ui.select-unpicked` lets a `select` have nothing picked yet (a `value` no option has, `""`).
+`agent.required-fields` adds a declared field's `required`: a question with no default, refused
+empty before the person is asked. `agent.summary-choices` adds an approval summary's `choices`:
+what was picked in the dialog, with the items it reaches, nested.
 `ui.tag-multiple` lets a `tags` key hold several values (`TagKey.multiple`).
 `ui.tag-create` puts a `tags` field's `create` action under each Add value picker: it sends
 `{ form, field, key }`, plus the typed search as `text`, for the plugin to make a new value.

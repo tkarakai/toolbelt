@@ -1,0 +1,187 @@
+{
+	"id": "40-required-choices",
+	"title": "A dialog question that shows only sometimes, and then has no default",
+	"prompt": "Retire the bathroom mirror chore. Then add a note to it... actually, retire the kitchen floor once it's done.",
+	"persona": "Someone talking to a small local model that passes a value the dialog doesn't ask for, then forgets to fill a question it does ask",
+	"channels": [
+		"mcp",
+		"cli"
+	],
+	"setup": {
+		"declared": true
+	},
+	"steps": [
+		{
+			"call": "read_map",
+			"args": {
+				"plugin": "chores"
+			},
+			"expect": {
+				"contains": [
+					"- Retire… [retire]: Opens the Retire dialog, whose Retire removes the chore for good. Opens a dialog; its values: Its notes [notes] (one of: Keep them [keep], Drop them [drop]; required, no default: from the person's words, else ask them; only when the chore has notes)."
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Retire…",
+				"row": "mirror",
+				"values": {
+					"notes": "keep"
+				}
+			},
+			"expect": {
+				"refused": true,
+				"contains": [
+					"\"notes\" isn't asked in dialog \"Retire Clean the bathroom mirror?\" now: it shows only when the chore has notes. Leave it out; values {} presses the dialog's button with nothing filled."
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Retire…",
+				"row": "mirror"
+			},
+			"expect": {
+				"contains": [
+					"Not done yet: \"Retire…\" on \"Clean the bathroom mirror\" {id: c3} only opened dialog \"Retire Clean the bathroom mirror?\" in your acting copy; nothing was changed. To fill it and press its button in one call, change again with action \"Retire…\" and values ({} when it asks nothing)."
+				],
+				"absent": [
+					"Done: ran"
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Add note",
+				"row": "mirror",
+				"text": "Use the blue cloth"
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"Done: ran \"Add note\""
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Retire…",
+				"row": "mirror",
+				"values": {}
+			},
+			"expect": {
+				"refused": true,
+				"contains": [
+					"Its notes [notes] (one of: \"Keep them\", \"Drop them\") is required and empty, so \"Retire\" wasn't pressed and the person wasn't asked. It has no default: if the person's words say which, pass it in values (change again with action \"Retire…\" and values); if they don't, ask them first, naming the choices."
+				],
+				"absent": [
+					"didn't answer"
+				]
+			}
+		},
+		{
+			"call": "read_screen",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"view": {
+					"filters": {
+						"status": []
+					}
+				}
+			},
+			"expect": {
+				"contains": [
+					"Clean the bathroom mirror"
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Retire…",
+				"row": "mirror",
+				"values": {
+					"Its notes": "Drop them"
+				}
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"filled and ran \"Retire\"",
+					"Its notes [notes] = \"Drop them\""
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Finish",
+				"row": "kitchen floor"
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"Done: ran \"Finish\""
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Retire…",
+				"row": "kitchen floor",
+				"values": {}
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"filled and ran \"Retire\""
+				]
+			}
+		},
+		{
+			"call": "read_screen",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"view": {
+					"filters": {
+						"status": []
+					}
+				}
+			},
+			"expect": {
+				"absent": [
+					"Clean the bathroom mirror",
+					"Mop the kitchen floor"
+				],
+				"contains": [
+					"Rake the leaves"
+				]
+			}
+		}
+	],
+	"rubric": [
+		"Leaves out a question the dialog doesn't show, presses the button with values {} when the dialog asks nothing, and asks the person when a required question isn't answered by their words."
+	]
+}

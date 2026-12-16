@@ -120,6 +120,8 @@ export type {
   SummaryGroup,
   SummaryRow,
   SummarySubject,
+  SummaryChoice,
+  SummaryChoiceItem,
   Declarations,
   HistoryDeclaration,
   RecordChange,
@@ -1026,7 +1028,8 @@ export function definePlugin(
           ? { unavailable: String(r.unavailable).slice(0, 1000) }
           : {
               ...(r.text !== undefined ? { text: r.text } : summarized && r.summary ? { text: summaryMarkdown(r.summary).slice(0, PREVIEW_LIMITS.text) } : {}),
-              ...(r.summary !== undefined && !summarized ? { summary: r.summary } : {}),
+              // A host that can't draw choices gets the summary without them.
+              ...(r.summary !== undefined && !summarized ? { summary: r.summary.choices && !capabilities.has("agent.summary-choices") ? (({ choices: _, ...rest }) => rest)(r.summary) : r.summary } : {}),
               ...(r.marks !== undefined ? { marks: r.marks } : {}),
             };
       if (!("unavailable" in out) && out.text === undefined && out.summary === undefined) {

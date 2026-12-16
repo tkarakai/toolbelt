@@ -297,6 +297,8 @@ export function fieldText(f: Field, now: number): string {
 		case "textarea":
 			return clip(f.value, 2000);
 		case "select":
+			// A value no option has (`ui.select-unpicked`): nothing is picked yet.
+			return f.options.find((o) => o.value === f.value)?.label ?? (f.value ? f.value : "nothing picked yet");
 		case "combobox":
 			return f.options.find((o) => o.value === f.value)?.label ?? f.value;
 		case "switch":

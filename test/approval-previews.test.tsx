@@ -431,6 +431,38 @@ describe("the renderer draws marks and read-only values", () => {
 			for (const part of ["OnTrack couldn’t describe this change", "Settles a task", "It changed"]) expect(failed).toContain(part);
 		});
 
+		test("choices (agent.summary-choices): the question, the answer with what it does, and what it reaches, nested; in the summary and the details", () => {
+			const deleting: ChangeStep = { ...base, label: "Delete task and subtasks", effect: "destructive" };
+			const step: ChangeStep = {
+				...deleting,
+				preview: {
+					state: "ready",
+					unmatched: [],
+					summary: {
+						verb: "Delete 3 tasks",
+						tone: "danger",
+						subjects: [{ title: "Milk", ref: "#79", details: [{ rows: [{ label: "Workflow", value: "Inbox" }] }] }],
+						changes: [],
+						choices: [{ question: "#79 has 2 tasks under it. What happens to them?", answer: "Delete them too", description: "Both go with #79: 3 tasks in all.", tone: "danger", items: [{ title: "Find a store", ref: "#81" }, { title: "Pick a brand", ref: "#82", depth: 1 }], more: 4 }],
+					},
+				},
+			};
+			const html = renderToStaticMarkup(<TooltipProvider><Change.StepSummary step={step} pluginName="OnTrack" /></TooltipProvider>);
+			const out = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+			for (const part of ["Delete 3 tasks", "#79", "Milk", "#79 has 2 tasks under it. What happens to them?", "Delete them too", "Both go with #79: 3 tasks in all.", "#81", "Find a store", "#82", "Pick a brand", "and 4 more"]) expect(out).toContain(part);
+			// The one a level deeper is indented, and what goes is red.
+			expect(html).toMatch(/padding-left:18px[^>]*>(?:<[^>]+>)*#82/);
+			expect(html).toContain("text-red-700");
+			const details = text(<Change.StepDetails step={step} pluginName="OnTrack" />);
+			for (const part of ["which deletes this item", "Picked in the dialog", "Delete them too", "Find a store"]) expect(details).toContain(part);
+			// Keeping them: the same block, neither red nor a cross.
+			const kept = renderToStaticMarkup(<TooltipProvider><Change.StepSummary step={{ ...step, preview: { ...step.preview!, state: "ready", unmatched: [], summary: { ...(step.preview as { summary: PreviewSummary }).summary, verb: "Delete", choices: [{ question: "#79 has 2 tasks under it. What happens to them?", answer: "Keep them", description: "Its 2 subtasks move to the top level.", items: [{ title: "Find a store", ref: "#81" }] }] } } }} pluginName="OnTrack" /></TooltipProvider>);
+			const block = kept.slice(kept.indexOf('aria-label="#79 has'));
+			expect(block).toContain("Keep them");
+			expect(block).not.toContain("text-red-700");
+			expect(block).not.toContain("lucide-x");
+		});
+
 		test("details: now and after, the item's facts and what ToolBelt checked", () => {
 			const out = text(<Change.StepDetails step={ready()} pluginName="OnTrack" />);
 			for (const part of ["Now", "After", "Ready", "Settled", "Notes", "Two litres", "The agent wants to press Settle on #79 Milk in OnTrack."]) expect(out).toContain(part);

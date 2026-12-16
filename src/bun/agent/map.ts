@@ -193,7 +193,9 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 		const name = labelled(oneLine(fixed), id);
 		const said = f.describe ? oneLine(f.describe).trim().replace(/\.$/, "") : "";
 		const only = f.when ? `; only when ${ruleText(f.when, facts)}` : "";
-		const kind = `${said ? `${declaredKind(f, lists)}. ${clip(said, FIELD_DESCRIBE)}` : declaredKind(f, lists)}${only}`;
+		// Required (`agent.required-fields`): no default to fall back on, so it comes from the person's words or a question to them.
+		const takes = `${declaredKind(f, lists)}${f.required ? "; required, no default: from the person's words, else ask them" : ""}`;
+		const kind = `${said ? `${takes}. ${clip(said, FIELD_DESCRIBE)}` : takes}${only}`;
 		if (kind.length > 70) {
 			const before = told.get(kind);
 			if (before) return `${name} (as ${before} above)`;

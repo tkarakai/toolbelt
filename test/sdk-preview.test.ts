@@ -212,6 +212,22 @@ describe("structured summaries", () => {
 		expect(summaryLines({ verb: "Archive", subjects: [], changes: [{ field: "Note", kind: "remove" }, { field: "Body", kind: "set", to: "a\nb" }] })).toEqual(["Archive", "− Note", "Body → a ⏎ b"]);
 	});
 
+	test("choices (agent.summary-choices): taken as given, read by agents, and left out for a host without them", async () => {
+		const choice = { question: "#79 has 2 tasks under it. What happens to them?", answer: "Delete them too", description: "Both go with #79: 3 tasks in all.", tone: "danger" as const, items: [{ title: "Find a store", ref: "#81" }, { title: "Pick a brand", ref: "#82", depth: 1, suffix: { text: "Week 2" } }] };
+		const chosen = { ...summary, subjects: [summary.subjects[0]!], choices: [choice] };
+		expect(previewProblem({ summary: chosen })).toBeNull();
+		expect(previewProblem({ summary: { ...chosen, choices: [{ ...choice, tone: "loud" }] } })).toContain("summary");
+		expect(previewProblem({ summary: { ...chosen, choices: [{ ...choice, items: [{ title: "Deep", depth: 33 }] }] } })).toContain("summary");
+		expect(previewProblem({ summary: { ...chosen, choices: Array.from({ length: 5 }, () => choice) } })).toContain("summary");
+		expect(summaryLines(chosen)[1]).toBe("#79 has 2 tasks under it. What happens to them? → Delete them too (Both go with #79: 3 tasks in all): #81 Find a store; #82 Pick a brand (Week 2)");
+		const { host } = with_({ summary: chosen });
+		await host.hello();
+		expect(await host.preview("screen:main", "snooze", { rowId: "12" })).toEqual({ summary: chosen });
+		const older = with_({ summary: chosen });
+		await older.host.hello(CAPABILITIES.filter((c) => c !== "agent.summary-choices"));
+		expect(await older.host.preview("screen:main", "snooze", { rowId: "12" })).toEqual({ summary: { ...chosen, choices: undefined } });
+	});
+
 	test("summaries over the limits, or misshapen, are dropped (logged), and the host's validation agrees", async () => {
 		const errors = spyOn(console, "error").mockImplementation(() => {});
 		try {
