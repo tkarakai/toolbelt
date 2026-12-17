@@ -1,6 +1,6 @@
 // The person's service permissions (docs/plugins.md, "Services"): which provider each plugin may
 // use a service from, and what providers still owe a deletion ("forgets") for a caller that was
-// removed with its data or revoked with "also delete". Kept in `<profile>/services.json`, owner-only,
+// removed with its data, or that the person stopped or moved to another provider with "also delete". Kept in `<profile>/services.json`, owner-only,
 // replaced whole on each change; without a file (tests, preview) it lasts only while ToolBelt runs.
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -57,28 +57,31 @@ export class ServiceGrants {
 
 	/**
 	 * Lets `consumer` use `service` from `provider`, replacing any provider it had for it. Returns
-	 * the grant it replaced, if any.
+	 * the grant it replaced, if any. With `forget`, the provider it replaced (another one) owes
+	 * deleting what it keeps for that caller, saved with the change.
 	 */
-	allow(service: string, consumer: PluginIdentity, provider: PluginIdentity): ServiceGrant | null {
+	allow(service: string, consumer: PluginIdentity, provider: PluginIdentity, forget?: ServiceCaller): ServiceGrant | null {
 		if (!SERVICE_ID.test(service)) throw new Error(`${service} isn't a service id`);
 		const previous = this.take(service, consumer);
-		if (this.grants.length >= MAX_ENTRIES) throw new Error("Too many service permissions");
+		if (this.grants.length >= MAX_ENTRIES) {
+			if (previous) this.grants.push(previous);
+			throw new Error("Too many service permissions");
+		}
 		this.grants.push({ service, consumer: { ...consumer }, provider: { ...provider }, at: this.now() });
+		if (previous && forget && !sameIdentity(previous.provider, provider)) this.queue(service, previous.provider, forget);
 		this.save();
 		return previous;
 	}
 
-	/** Stops letting `consumer` use `service`. Returns the grant it removed, or null if there was none. */
-	revoke(service: string, consumer: PluginIdentity): ServiceGrant | null {
+	/**
+	 * Stops letting `consumer` use `service`. Returns the grant it removed, or null if there was none.
+	 * With `forget`, its provider owes deleting what it keeps for that caller, saved with the change.
+	 */
+	revoke(service: string, consumer: PluginIdentity, forget?: ServiceCaller): ServiceGrant | null {
 		const removed = this.take(service, consumer);
+		if (removed && forget) this.queue(service, removed.provider, forget);
 		if (removed) this.save();
 		return removed;
-	}
-
-	/** Asks `provider` to delete what it keeps for `caller` under `service`, until it confirms. */
-	owe(service: string, provider: PluginIdentity, caller: ServiceCaller) {
-		this.queue(service, provider, caller);
-		this.save();
 	}
 
 	/**
