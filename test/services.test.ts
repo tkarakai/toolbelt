@@ -632,7 +632,8 @@ definePlugin({
 
 	test("a plugin without the capability that sends a service message fails", async () => {
 		const s = start({ consumerCapabilities: [] });
-		await until(() => host!.list().find((p) => p.manifest.id === "ontrack")?.state === "running");
+		// Its screen, not only its start: an event before the screen is drawn is refused, not sent.
+		await until(() => s.texts.has("ontrack"));
 		host!.event("ontrack", "screen:main", "spoof");
 		await until(() => host!.list().find((p) => p.manifest.id === "ontrack")?.error?.includes("without the services capability"));
 		void s;
