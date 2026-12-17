@@ -503,6 +503,7 @@ function requestHandlers(view: () => View): RequestHandlers {
         // Every person's screen, the Mac's and paired devices', has History and reverts: as the view's actor.
         history: (request) => historyService.handle(request, actorOf(view())),
         rowHistory: ({ plugin, surface, row, before, actors }) => host.rowHistory(plugin, surface, row, typeof before === "number" ? before : undefined, actorFilters(actors)),
+        tagSearch: ({ plugin, surface, catalog, query }) => host.tagSearch(plugin, surface, catalog, query),
         buildId: () => (remoteViews.has(view()) ? buildIdOf(remoteRoot) : null),
         push: (params) => pushRequest({ vapid, registry: remoteAccess.registry, changed: () => refreshNotify(true) }, remoteDeviceIds.get(view()), params),
         setAppearance: ({ theme, mode }) => {

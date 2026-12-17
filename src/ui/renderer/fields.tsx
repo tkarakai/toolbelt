@@ -4,8 +4,8 @@
 // (capability `ui.options-field`) is in OptionsField.tsx. Typing stays here; the plugin hears
 // committed values (blur, ⌘↵, a pick).
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { ArrowUpRight, Check, ChevronsUpDown, Plus, Sparkles, X } from "lucide-react";
-import { HUES, type Field, type Hue, type Tag, type TagCatalog, type TagKey, type TagValue } from "../../shared/protocol";
+import { ArrowUpRight, Check, ChevronsUpDown, Loader2, Plus, Sparkles, X } from "lucide-react";
+import { HUES, TAG_SEARCH_LIMITS, type Field, type Hue, type Tag, type TagCatalog, type TagKey, type TagSearchAnswer, type TagValue } from "../../shared/protocol";
 import { Icon } from "@/lib/icon";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { dotClass, pillClass, pillTint, shadeStyle, textClass } from "./colors";
-import { freshCommit, pickerSections, TAG_ADD_EVENT, type PickerRow, type Sent } from "./pure";
+import { freshCommit, pickerSections, searchedSection, TAG_ADD_EVENT, tagSearchQuery, type PickerRow, type Sent } from "./pure";
+import { SurfaceContext } from "@/lib/uistate";
+import { rpc } from "@/lib/store";
+import { ENTERING, enterStyle } from "./row-motion";
 import { ReadOnly } from "./read-only";
 import { keyValues } from "../../shared/catalogs";
 
@@ -212,22 +215,78 @@ function RowPill({ tag }: { tag: Tag }) {
 	);
 }
 
+/** How long the typing rests before a picker asks the plugin's search (`ui.tag-search`). */
+const TAG_SEARCH_PAUSE_MS = 250;
+/** Answers a picker keeps, the most recent, so going back to a query shows its answer at once. */
+const TAG_SEARCH_KEPT = 20;
+
+/**
+ * The plugin's search of a catalog with `search` (`ui.tag-search`) for what the person typed:
+ * asked once the typing rests on a long enough query, answered by the host (null: nothing to add,
+ * failed or too late). `waiting` while the query's answer is to come; answers of earlier queries
+ * are kept for going back to them and never shown for another query.
+ */
+function useTagSearch(catalogId: string | undefined, searchable: boolean, typed: string): { answer: TagSearchAnswer | null; waiting: boolean } {
+	const where = useContext(SurfaceContext);
+	const slash = where.indexOf("/");
+	const query = searchable && catalogId && slash > 0 ? tagSearchQuery(typed) : null;
+	const kept = useRef(new Map<string, TagSearchAnswer | null>());
+	const [, answered] = useState(0);
+	const [asking, setAsking] = useState<string | null>(null);
+	useEffect(() => {
+		if (!query || !catalogId || kept.current.has(query)) return;
+		let live = true;
+		const timer = setTimeout(() => {
+			setAsking(query);
+			// The host gives up after its own wait; this one covers a connection that never answers.
+			const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), TAG_SEARCH_LIMITS.ms + 500));
+			Promise.race([rpc.request.tagSearch({ plugin: where.slice(0, slash), surface: where.slice(slash + 1), catalog: catalogId, query }), late])
+				.catch(() => null)
+				.then((answer) => {
+					kept.current.delete(query);
+					kept.current.set(query, answer);
+					for (const old of kept.current.keys()) if (kept.current.size > TAG_SEARCH_KEPT) kept.current.delete(old);
+					if (!live) return;
+					setAsking(null);
+					answered((n) => n + 1);
+				});
+		}, TAG_SEARCH_PAUSE_MS);
+		return () => {
+			live = false;
+			clearTimeout(timer);
+			setAsking(null);
+		};
+	}, [query, catalogId, where]);
+	if (!query) return { answer: null, waiting: false };
+	return { answer: kept.current.get(query) ?? null, waiting: asking === query && !kept.current.has(query) };
+}
+
 /**
  * A key's values as rich rows (`ui.rich-tag-picker`): each as its catalog draws it, Suggested
  * first with why, then the catalog's groups, then what the key can't take, dimmed with why
- * (`pickerSections`). Typing folds them into one list ranked by match. ↵ picks; with
- * `onPickKeep`, ⌘↵ picks and keeps the picker open for the next one.
+ * (`pickerSections`). Typing folds them into one list ranked by match; over a catalog with
+ * `search` (`ui.tag-search`), the plugin's own search adds the values it finds that the words
+ * didn't, in a group of their own after them (`searchedSection`). ↵ picks; with `onPickKeep`, ⌘↵
+ * picks and keeps the picker open for the next one.
  */
 function RichPicker({ k, catalog, placeholder, onPick, onPickKeep, create }: { k: TagKey; catalog?: TagCatalog; placeholder: string; onPick: (v: string) => void; onPickKeep?: (v: string) => void; create?: Create }) {
 	const [query, setQuery] = useState("");
 	const typed = query.trim();
-	const sections = useMemo(() => pickerSections(keyValues(k, catalog && k.catalog ? { [k.catalog]: catalog } : undefined) ?? [], catalog, k.suggested, k.unavailable, typed), [k, catalog, typed]);
+	const values = useMemo(() => keyValues(k, catalog && k.catalog ? { [k.catalog]: catalog } : undefined) ?? [], [k, catalog]);
+	const matched = useMemo(() => pickerSections(values, catalog, k.suggested, k.unavailable, typed), [values, catalog, k, typed]);
+	const search = useTagSearch(k.catalog, catalog?.search === true, typed);
+	const searched = useMemo(() => (typed ? searchedSection(matched, values, catalog, k.unavailable ?? {}, search.answer) : null), [matched, values, catalog, k, typed, search.answer]);
+	const sections = useMemo(() => (searched ? [...matched, searched] : matched), [matched, searched]);
 	// Items are keyed by position: cmdk compares values as given, and a value is any text.
 	const rows = sections.flatMap((s) => s.rows);
 	const idOf = (r: PickerRow) => `v${rows.indexOf(r)}`;
 	const firstPickable = rows.find((r) => r.unavailable === undefined);
 	const [active, setActive] = useState("");
-	useEffect(() => setActive(firstPickable ? idOf(firstPickable) : ""), [typed, sections]);
+	useEffect(() => setActive(firstPickable ? idOf(firstPickable) : ""), [typed, matched]);
+	// The search's rows arriving after the words found nothing: the keyboard starts on the first.
+	useEffect(() => {
+		if (!active && firstPickable) setActive(idOf(firstPickable));
+	}, [searched]);
 	const pickActive = (keep: boolean) => {
 		const r = rows[Number(active.slice(1))];
 		if (!r || r.unavailable !== undefined) return false;
@@ -247,20 +306,23 @@ function RichPicker({ k, catalog, placeholder, onPick, onPickKeep, create }: { k
 			<CommandInput autoFocus placeholder={placeholder} value={query} onValueChange={setQuery} />
 			{/* No scrollbar of its own: the app shows a slim one only while it scrolls (scroll-activity.ts). */}
 			<CommandList className="max-h-[min(22rem,50vh)]">
-				<CommandEmpty>No matches</CommandEmpty>
+				{!search.waiting && <CommandEmpty>No matches</CommandEmpty>}
 				{sections.map((s) => (
 					<CommandGroup
 						key={s.id}
+						// The search's group comes after the person paused: it fades in (row-motion.ts).
+						{...(s.searched && { className: ENTERING, style: enterStyle })}
 						heading={
 							s.label ? (
 								<span className="flex items-center gap-1.5 text-[10px] tracking-[0.07em] uppercase">
 									{s.suggested && <Sparkles className="size-3 text-amber-500" />}
 									<span className={cn(s.suggested && "text-foreground")}>{s.label}</span>
-									<span className="ml-auto tracking-normal tabular-nums">{s.rows.length}</span>
+									{s.rows.length > 0 && <span className="ml-auto tracking-normal tabular-nums">{s.rows.length}</span>}
 								</span>
 							) : undefined
 						}
 					>
+						{s.note && <div className="px-2 pt-0.5 pb-1.5 text-[11px] leading-snug text-muted-foreground">{s.note}</div>}
 						{s.rows.map((r) => {
 							const d = r.detail;
 							return (
@@ -301,6 +363,12 @@ function RichPicker({ k, catalog, placeholder, onPick, onPickKeep, create }: { k
 						})}
 					</CommandGroup>
 				))}
+				{search.waiting && (
+					<div role="status" style={enterStyle} className={cn(ENTERING, "flex items-center gap-2 px-3 py-2 text-[11px] text-muted-foreground")}>
+						<Loader2 className="size-3 animate-spin" />
+						Searching…
+					</div>
+				)}
 			</CommandList>
 			<div className="flex items-center gap-3 border-t px-2.5 py-1.5 text-[11px] text-muted-foreground">
 				<span className="flex items-center gap-1">

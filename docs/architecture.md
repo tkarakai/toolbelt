@@ -211,6 +211,19 @@ with the plugin's `preview` answer (`text`, `summary`, `marks`, `unavailable`), 
 the preview, like an oversized result). Nothing is journaled. The SDK runs `onPreview` with
 effects ignored (`invalidate`, `badge`, `toast`, `copy`, `navigate`, `declare`, secret writes).
 
+**Tag searches.** `PluginHost.tagSearch(plugin, surface, catalog, query)` (the `tagSearch` RPC,
+from a person's picker over a catalog with `search`, capability `ui.tag-search`) sends a host
+`tag-search` message for the person's instance, only when that tree shows the catalog with
+`search`, the plugin's SDK has the capability and the trimmed query is 3–200 characters. It
+resolves with the plugin's `tag-search` answer (`values`, `label`, `note`), keeping only values the
+catalog details when the answer comes, each once, at most 20; or null: not asked, nothing to add,
+no answer within `TAG_SEARCH_LIMITS.ms` (2 s), the plugin stopped, or the answer failed validation
+(that costs only the search). It is not an event: nothing is journaled, checked by the action
+resolver or snapshotted. The SDK runs `onTagSearch` outside its event queue, as it does service
+calls. The renderer (`RichPicker`, `useTagSearch` in `src/ui/renderer/fields.tsx`) asks once the
+typing rests 250 ms, keeps the last 20 answers while the picker is open and never shows an answer
+for a query the person has changed (`searchedSection` in `pure.ts`).
+
 The host validates every message, tree and host action payload. Limits include a 4 MiB frame,
 32 levels, 50,000 tree values/nodes, 120 messages and 16 MiB per second, 30 renders per second per instance (every open view re-renders on an invalidation),
 100 voice messages per second (their own budget) with base64 audio chunks of at most 64 KiB,

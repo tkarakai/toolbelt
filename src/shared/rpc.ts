@@ -66,6 +66,12 @@ export type ToolbeltRPC = {
 			/** Older records of a row a `history` node shows on that surface ("Show more"), newest first, only `actors`' when given; every person's screen. */
 			rowHistory: { params: Surface & { row: string; before?: number; actors?: import("./history").HistoryActorFilter[] }; response: import("./history").RowHistoryPage };
 			/**
+			 * A picker over a catalog with `search` (capability `ui.tag-search`): the person paused on
+			 * `query`. The plugin's ranked values of the catalog, with its heading and note, or null
+			 * (it can't be asked, didn't answer in time or had nothing to add). Every person's screen.
+			 */
+			tagSearch: { params: Surface & { catalog: string; query: string }; response: import("./protocol").TagSearchAnswer | null };
+			/**
 			 * This paired device's push notifications (docs/remote-access.md, "Push notifications"):
 			 * `key` reads the Mac's VAPID key, `subscribe` keeps where to send them, `unsubscribe` stops
 			 * them. Paired devices only; it fails elsewhere.

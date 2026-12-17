@@ -1,6 +1,6 @@
 // The renderer's pure parts — layout decisions and text helpers — kept free of React and the
 // web view, so the tests can import them.
-import type { Action, Column, DetailItem, Filter, Message, Node, Row, Section, Segment, TagCatalog, TagValueDetail, TimelineEntry, ToolStatus } from "../../shared/protocol";
+import { TAG_SEARCH_LIMITS, type Action, type Column, type DetailItem, type Filter, type Message, type Node, type Row, type Section, type Segment, type TagCatalog, type TagSearchAnswer, type TagValueDetail, type TimelineEntry, type ToolStatus } from "../../shared/protocol";
 import { flatSections, rowSection, sectionAncestors, sectionDepth, sectionGroup } from "../../shared/sections";
 import { payloadFor, withAlternatives } from "../../shared/actions";
 export { rowSection };
@@ -979,8 +979,11 @@ export function fitDock(main: DockPiece, first: DockPiece[], later: DockPiece[],
 
 /** A row of a rich tag picker: the value, how it shows, why it's suggested or why it can't be picked. */
 export type PickerRow = { value: string; detail?: TagValueDetail; reason?: string; unavailable?: string };
-/** A heading and its rows; no `label` for rows that aren't headed. `suggested` marks the Suggested group. */
-export type PickerSection = { id: string; label?: string; suggested?: boolean; rows: PickerRow[] };
+/**
+ * A heading and its rows; no `label` for rows that aren't headed. `suggested` marks the Suggested
+ * group; `searched` the plugin's own search's (`ui.tag-search`), with its `note`.
+ */
+export type PickerSection = { id: string; label?: string; suggested?: boolean; searched?: boolean; note?: string; rows: PickerRow[] };
 
 /** How well a value matches every word of `query` (0: it doesn't), favoring its title's start. */
 function pickerScore(value: string, d: TagValueDetail | undefined, words: string[]): number {
@@ -1037,6 +1040,30 @@ export function pickerSections(values: readonly string[], catalog: TagCatalog | 
 	const off = values.filter((v) => unavailable[v] !== undefined).map(row);
 	if (off.length) sections.push({ id: "unavailable", label: "Can't add", rows: off });
 	return sections;
+}
+
+/** The query a picker asks the plugin's search about (`ui.tag-search`): the typed words, trimmed, when long enough; else null. */
+export function tagSearchQuery(typed: string): string | null {
+	const q = typed.trim();
+	return q.length >= TAG_SEARCH_LIMITS.queryMin && q.length <= TAG_SEARCH_LIMITS.query ? q : null;
+}
+
+/**
+ * The plugin's search answer (`ui.tag-search`) as a picker group after the word matches
+ * (`sections`): the values it ranked that the key takes, can take now and the words didn't
+ * already match, best first, at most `TAG_SEARCH_LIMITS.values`, under its heading (default "More
+ * matches") with its note. Null when it adds nothing: no such values and no note.
+ */
+export function searchedSection(sections: readonly PickerSection[], values: readonly string[], catalog: TagCatalog | undefined, unavailable: Readonly<Record<string, string>>, answer: TagSearchAnswer | null | undefined): PickerSection | null {
+	if (!answer) return null;
+	const known = new Set(values);
+	const matched = new Set(sections.flatMap((s) => s.rows.map((r) => r.value)));
+	const rows = [...new Set(answer.values)]
+		.filter((v) => known.has(v) && !matched.has(v) && unavailable[v] === undefined)
+		.slice(0, TAG_SEARCH_LIMITS.values)
+		.map((value): PickerRow => ({ value, ...(catalog?.details[value] && { detail: catalog.details[value] }) }));
+	if (!rows.length && !answer.note) return null;
+	return { id: "searched", label: answer.label || "More matches", searched: true, ...(answer.note && { note: answer.note }), rows };
 }
 
 /** A shown table item, as `followingRow` sees it: null for a group header. */

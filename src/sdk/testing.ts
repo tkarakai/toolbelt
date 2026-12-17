@@ -22,7 +22,7 @@
 //   const host = fakeHost(plugin, { services: { retrieval: { methods: { search: ({ query }) => hits } } } });
 //   const answer = await provider.call("retrieval", "search", { query: "milk" }, { caller: { plugin: "ontrack" } });
 import { definePlugin, ServiceCallError, type PluginDefinition } from "./index";
-import { isRevertible, PERSON, PROTOCOL_VERSION, type Declarations, type HostMessage, type InView, type Line, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState, type Vocabularies } from "../shared/protocol";
+import { isRevertible, PERSON, PROTOCOL_VERSION, TAG_SEARCH_LIMITS, type TagCatalog, type TagSearchAnswer, type Declarations, type HostMessage, type InView, type Line, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState, type Vocabularies } from "../shared/protocol";
 import { CAPABILITIES } from "../shared/package";
 import { checkLines, checkRecords, offeredLines, validateMessage } from "../shared/validation";
 import { undeclared } from "../shared/actions";
@@ -124,6 +124,7 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 		}
 	};
 	const previews = new Map<string, { resolve: (p: Preview) => void; reject: (reason: string) => void }>();
+	const tagSearches = new Map<string, { resolve: (a: Extract<PluginMessage, { type: "tag-search" }>) => void; reject: (reason: string) => void }>();
 	let ready = false;
 	let wake: (() => void) | undefined;
 	let ended = false;
@@ -146,8 +147,9 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 		} catch (error) {
 			const reason = error instanceof Error ? error.message : String(error);
 			invalid.push({ message: m, reason });
-			const id = (m as { type?: unknown; id?: unknown })?.type === "preview" ? String((m as { id?: unknown }).id) : null;
-			if (id !== null) previews.get(id)?.reject(reason);
+			const type = (m as { type?: unknown })?.type;
+			const id = type === "preview" || type === "tag-search" ? String((m as { id?: unknown }).id) : null;
+			if (id !== null) (type === "preview" ? previews : tagSearches).get(id)?.reject(reason);
 			return;
 		}
 		if (m.type === "lines") {
@@ -182,6 +184,9 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 		} else if (m.type === "preview") {
 			previews.get(m.id)?.resolve(m);
 			previews.delete(m.id);
+		} else if (m.type === "tag-search") {
+			tagSearches.get(m.id)?.resolve(m);
+			tagSearches.delete(m.id);
 		}
 	};
 	const context = definePlugin(def, { input, write: receive, ...(options.sandbox !== undefined && { sandbox: options.sandbox }) });
@@ -373,6 +378,41 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 			if (other.length) throw new Error(`the plugin sent ${other.map((m) => m.type).join(", ")} while describing ${name}: previews must not change anything`);
 			const { type: _t, id: _i, ...rest } = p;
 			return rest;
+		},
+		/**
+		 * The person paused typing `query` in a picker over catalog `catalog` (capability
+		 * `ui.tag-search`): asks the plugin as ToolBelt does (`onTagSearch`) and returns what ToolBelt
+		 * would show: the values the catalog details, each once, at most `TAG_SEARCH_LIMITS.values`,
+		 * with the heading and note; null when it has nothing to add, or when ToolBelt wouldn't ask
+		 * (the person's tree of `surface`, by default the open screen that shows the catalog, doesn't
+		 * show it with `search: true`, or the query is shorter than `TAG_SEARCH_LIMITS.queryMin`). Throws when the
+		 * answer isn't one the host takes, or doesn't come in `timeout` ms (default the host's 2 s).
+		 */
+		async tagSearch(catalog: string, query: string, options: { surface?: string; timeout?: number } = {}): Promise<TagSearchAnswer | null> {
+			await host.idle();
+			const catalogOf = (tree: Node | undefined): TagCatalog | undefined => {
+				const catalogs = (tree as { tagCatalogs?: Record<string, TagCatalog> } | undefined)?.tagCatalogs;
+				return catalogs && Object.hasOwn(catalogs, catalog) ? catalogs[catalog] : undefined;
+			};
+			const showing = [...trees].find(([k, tree]) => k.endsWith(`\n${PERSON}`) && catalogOf(tree))?.[0];
+			const surface = options.surface ?? (showing ? showing.slice(0, showing.lastIndexOf("\n")) : "screen:main");
+			const shown = () => catalogOf(trees.get(key(surface, PERSON)));
+			const q = query.trim();
+			if (shown()?.search !== true || q.length < TAG_SEARCH_LIMITS.queryMin || q.length > TAG_SEARCH_LIMITS.query) return null;
+			const id = `t${++ids}`;
+			const timeout = options.timeout ?? TAG_SEARCH_LIMITS.ms;
+			const answer = new Promise<Extract<PluginMessage, { type: "tag-search" }>>((resolve, reject) => {
+				const timer = setTimeout(() => (tagSearches.delete(id), reject(new Error(`no answer to the search of ${catalog} in ${timeout} ms`))), timeout);
+				tagSearches.set(id, {
+					resolve: (a) => (clearTimeout(timer), resolve(a)),
+					reject: (reason) => (clearTimeout(timer), tagSearches.delete(id), reject(new Error(`the answer to the search of ${catalog} isn't one the host takes: ${reason}`))),
+				});
+			});
+			send({ type: "tag-search", id, surface, instance: PERSON, catalog, query: q });
+			const a = await answer;
+			const details = shown()?.details;
+			const values = [...new Set(a.values ?? [])].filter((v) => !!details && Object.hasOwn(details, v)).slice(0, TAG_SEARCH_LIMITS.values);
+			return values.length || a.note ? { values, ...(a.label ? { label: a.label } : {}), ...(a.note ? { note: a.note } : {}) } : null;
 		},
 		/**
 		 * Starts a voice session on a composer (`ui.voice`), as the host does when the person taps its
