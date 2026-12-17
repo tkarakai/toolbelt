@@ -397,6 +397,8 @@ test("composers check their action, line mode and key", () => {
   expect(() => validateTree({ ...composer, action: undefined })).toThrow();
   expect(() => validateTree({ ...composer, key: "shift+n" })).toThrow();
   expect(() => validateTree({ ...composer, single: "yes" })).toThrow();
+  expect(() => validateTree({ ...composer, lines: true })).not.toThrow();
+  expect(() => validateTree({ ...composer, lines: "yes" })).toThrow();
   expect(() => validateTree({ type: "timeline", id: "u", entries: [], edit: { id: 1, label: "Edit" } })).toThrow();
 });
 

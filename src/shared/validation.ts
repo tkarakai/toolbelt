@@ -804,6 +804,7 @@ const node: Schema = (v, p) => {
       action,
       placeholder: optional(text),
       single: optional(bool),
+      lines: optional(bool),
       key: optional((v: unknown, p: string) => {
         text(v, p);
         if (!/^[a-z0-9]$/.test(v as string)) fail(p);
