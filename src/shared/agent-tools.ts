@@ -48,7 +48,7 @@ export const CHANGE_TOOLS = "change";
 export const MCP_INSTRUCTIONS =
 	"ToolBelt is a Mac app whose plugins show the person's tasks, software updates, processes and more as screens. You read those screens and, in plugins where the person allows it, change things on them. " +
 	"Knowing a plugin: the plugins you can use are listed below. What the person asks for goes in the plugin that fits it closest, as that plugin keeps such things (its map says how; a shopping list in a task plugin is a task): make it there in your first call, and say where it is once it's made. read_map with a plugin gives its map: its screens and filters, each action and which rows offer it, the dialogs actions open with their fields, and a row's fields. Read a plugin's map once, before your first change in it, and keep it. A map you already have needs no read_map, and no screen is read to learn what it offers. " +
-	"Reading: read_screen reads a screen's rows, one line per row; narrow it with view (a search, filters) instead of reading everything, and pass row to read one row with its details and notes. search_screens finds words across every screen. A read's filter counts answer \"how many\" questions. toolbelt_status says what needs the person now; read_history what changed, when and who changed it. show_screen puts a screen or a row in front of the person when they ask to see it. " +
+	"Reading: read_screen reads a screen's rows, one line per row; narrow it with view (a search, filters) instead of reading everything, and pass row to read one row with its details and notes. search_screens finds rows across every screen, by their words and by each screen's own search. A read's filter counts answer \"how many\" questions. toolbelt_status says what needs the person now; read_history what changed, when and who changed it. show_screen puts a screen or a row in front of the person when they ask to see it. " +
 	"Changing (where you can act): change makes one change as the map names it: an action by its label, with row for a row's action, values for the dialog it opens (filled and submitted in the same call) or text if it takes text; or row and values, without action, to set a row's fields. Rows go by id or by words from their title, also as the value of a relation: no id needs looking up. Set every field a dialog takes in the call that creates the row, rather than editing it afterwards. Several changes in one plugin go as steps in one call: the person allows or declines them all at once, and they run in order. " +
 	"Changes ask the person on their ToolBelt screens and wait for the answer: make only the changes the person asked for, each once. If the person declines, say so and don't try again. When a call is refused, its message says what to pass instead: correct the call rather than repeating it. " +
 	"Where your access is read-only, say what the person can do in ToolBelt rather than claiming to have done it. " +
@@ -161,7 +161,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 		name: "search_screens",
 		title: "Search all screens",
 		description:
-			"Find the lines that mention every word of a query, across all screens (tasks, updates, notes, settings) or one plugin's. Returns each hit with its plugin, screen and row id; read_screen with row gives the rest. With no exact hit it returns the closest lines. Rows a screen hides by default (such as archived ones) aren't searched: the result says which, and how to read them.",
+			"Find the lines that mention every word of a query, across all screens (tasks, updates, notes, settings) or one plugin's. Returns each hit with its plugin, screen and row id; read_screen with row gives the rest. With no exact hit it returns the closest lines. Each screen with a search also runs its own, which may find rows by meaning or by words the screen doesn't show: rows only it finds are listed apart. Rows a screen hides by default (such as archived ones) aren't searched: the result says which, and how to read them.",
 		risk: "read",
 		params: {
 			type: "object",
@@ -233,7 +233,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 				plugin: str("Plugin id."),
 				screen: str("Screen id; omit for the plugin's default screen."),
 				action: str("The action's label or id, as the map names it. Omit to set a row's fields with values."),
-				row: str("The row: its id, or words from its title."),
+				row: str("The row: its id, or words from its title. Words that fit no title are refused with the rows the screen's own search finds for them."),
 				rows: { type: "array", items: { type: "string" }, minItems: 1, maxItems: BULK_ROWS, description: "Several rows, each by its id or by words from its title: the action runs on each." },
 				item: str("With action and row: the item of the row's list the action is for, by the person's words for it (or its id)."),
 				values: { type: "object", minProperties: 1, additionalProperties: FIELD_VALUE, description: 'With action: the fields of the dialog it opens, {"<field>": value}. Without: the row\'s fields to set. A date as YYYY-MM-DD, an option by its label, true or false for a switch, a tag as {"<tag>": "<value>"} (null removes it).' },

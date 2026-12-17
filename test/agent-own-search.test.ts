@@ -1,0 +1,151 @@
+// A screen's own search for agents (docs/agent-interface.md, "Reading surfaces" and "Finding what
+// the agent names"): search_screens lists the rows a screen's own search finds that its words don't,
+// and a row named by words that fit no title is refused with the rows that search lists. The
+// errands fixture's search finds errands "by meaning" (words their titles don't say) under a
+// trailing "By meaning" section, and a search with "slowly" in it answers too late.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { PERSON } from "../src/shared/protocol";
+import { createWorld, type World } from "./agent-scenarios/harness";
+
+const WAIT = 1000;
+let world: World;
+beforeAll(async () => {
+	world = await createWorld({ acting: true }, { ownSearchMs: WAIT });
+});
+afterAll(async () => {
+	await world.stop();
+});
+const session = (name: string) => world.agents.core.openSession(name, "interactive");
+const call = (s: ReturnType<typeof session>, tool: string, args: Record<string, unknown>) => world.agents.core.call(s, tool, args);
+const count = (text: string, part: string) => text.split(part).length - 1;
+/** A search's text and its JSON data, from two calls at once. */
+async function search(s: ReturnType<typeof session>, args: Record<string, unknown>) {
+	const [text, json] = await Promise.all([call(s, "search_screens", args), call(s, "search_screens", { ...args, format: "json" })]);
+	return { text: text.text, data: json.data };
+}
+/** The errands fixture's state, from its debug screen. */
+async function errands(s: ReturnType<typeof session>) {
+	const r = await call(s, "read_screen", { plugin: "errands", screen: "debug" });
+	return JSON.parse(r.text.slice(r.text.indexOf("{"))) as { errands: { id: string; done: boolean; note: string }[]; counts: Record<string, number> };
+}
+
+describe("a row named by words that fit no title", () => {
+	test("is refused with the rows the screen's own search finds, never picked and nothing asked", async () => {
+		const s = session("meaning-agent");
+		const r = await call(s, "change", { plugin: "errands", screen: "list", action: "Mark done", row: "the lamp thing" });
+		expect(r).toMatchObject({ isError: true, kind: "refused" });
+		expect(r.text).toBe(
+			`Errands › Errands has no row "the lamp thing", by id or by title, even with its search and filters cleared. Did you mean "Buy light bulbs" {id: e1} (By meaning)? The screen's own search lists it for those words (it may find rows by meaning, or by words in their details). If one of them is meant, pass its id (ask the person if you can't tell). Nothing was done.`,
+		);
+		expect(world.agents.core.state().approvals).toEqual([]);
+		expect((await errands(s)).errands.find((e) => e.id === "e1")!.done).toBe(false);
+		world.agents.core.closeSession(s);
+	});
+
+	test("several of them, in the search's order; a row it lists isn't also listed as having some of the words", async () => {
+		const s = session("merge-agent");
+		const two = await call(s, "change", { plugin: "errands", screen: "list", row: "lamp or party", values: { Note: "x" } });
+		expect(two.text).toContain('Did you mean "Buy light bulbs" {id: e1} (By meaning) or "Order birthday cake" {id: e4} (By meaning)? The screen\'s own search lists them for those words');
+		// "light" is in e1's title, and its search finds e1 by "lamp": offered once, as the search's.
+		const once = await call(s, "change", { plugin: "errands", screen: "list", row: "light lamp", values: { Note: "x" } });
+		expect(once.text).toContain('Did you mean "Buy light bulbs" {id: e1} (By meaning)?');
+		expect(once.text).not.toContain("Rows with some of those words");
+		expect(count(once.text, "{id: e1}")).toBe(1);
+		// The search finds nothing: the closest rows by words stay, and the result says no read of the search is needed.
+		const none = await call(s, "change", { plugin: "errands", screen: "list", row: "light bulletin", values: { Note: "x" } });
+		expect(none.text).toContain('Rows with some of those words: "Buy light bulbs" {id: e1}. If one of them is meant, pass its id');
+		expect(none.text).toContain("The screen's own search finds no row for those words either.");
+		expect(none.text).not.toContain("read_screen with view");
+		world.agents.core.closeSession(s);
+	});
+
+	test("the same in a batch's step, a field change and a read of one row", async () => {
+		const s = session("steps-agent");
+		const batch = await call(s, "change", { plugin: "errands", steps: [{ screen: "list", action: "Mark done", row: "the laundry" }] });
+		expect(batch).toMatchObject({ isError: true });
+		expect(batch.text).toContain("Step 1 of 1 couldn't be prepared");
+		expect(batch.text).toContain('Did you mean "Pick up dry cleaning" {id: e2} (By meaning)?');
+		const fill = await call(s, "change", { plugin: "errands", screen: "list", row: "suit", values: { Note: "x" } });
+		expect(fill.text).toContain('Did you mean "Pick up dry cleaning" {id: e2} (By meaning)?');
+		const read = await call(s, "read_screen", { plugin: "errands", row: "celebration" });
+		expect(read.text).toContain('Did you mean "Order birthday cake" {id: e4} (By meaning)?');
+		expect(read.text).toContain("Nothing was read.");
+		expect(world.agents.core.state().approvals).toEqual([]);
+		const state = await errands(s);
+		expect(state.errands.filter((e) => e.done).map((e) => e.id)).toEqual(["e3"]);
+		expect(state.errands.every((e) => !e.note)).toBe(true);
+		world.agents.core.closeSession(s);
+	});
+
+	test("the search is read in an instance of its own: the person's view and the acting copy keep theirs", async () => {
+		const s = session("private-agent");
+		await call(s, "change", { plugin: "errands", screen: "list", row: "celebration", values: { Note: "x" } });
+		expect(world.host.personView("errands", "screen:list")).toEqual({});
+		expect(world.host.snapshot("errands", "screen:list", PERSON)?.tree ?? null).toBeNull();
+		const acting = await call(s, "read_screen", { plugin: "errands", screen: "list", acting: true });
+		expect(acting.text).toContain("Your acting copy (changes act here; the person's screens are separate): as the screen starts");
+		world.agents.core.closeSession(s);
+	});
+
+	test("a search that doesn't answer in time is said, with how to read it", async () => {
+		const s = session("slow-agent");
+		const started = Date.now();
+		const r = await call(s, "change", { plugin: "errands", screen: "list", action: "Mark done", row: "lamp slowly" });
+		expect(Date.now() - started).toBeLessThan(WAIT + 1000);
+		expect(r.text).toContain(`The screen's own search wasn't read (it didn't answer within ${WAIT / 1000} s); read_screen with view {"search": "…"} may find rows by other words. Nothing was done.`);
+		expect(r.text).not.toContain("Did you mean");
+		world.agents.core.closeSession(s);
+	});
+
+	test("a screen without a search: no search, and no read of one suggested", async () => {
+		const s = session("plain-agent");
+		const r = await call(s, "read_screen", { plugin: "kit", row: "zzz nothing" });
+		expect(r.text).toBe('Kit › Updates has no row "zzz nothing", by id or by title, even with its search and filters cleared. Nothing was read.');
+		world.agents.core.closeSession(s);
+	});
+});
+
+describe("search_screens with the screens' own searches", () => {
+	test("adds the rows only a screen's own search finds, marked as found by it", async () => {
+		const s = session("search-agent");
+		const r = await search(s, { query: "lamp" });
+		expect(r.text).toContain('Nothing on 8 screens mentions "lamp".\nFound by the screen\'s own search, not by these words (it may find rows by meaning, or by words the screen doesn\'t show; make sure a row is the one meant):\n- Errands › Errands › By meaning: Buy light bulbs · Hardware store  {id: e1}');
+		expect(r.data).toMatchObject({
+			matchCount: 0,
+			screensSearched: 8,
+			failed: [],
+			// Two screens have a search (Desk › Tasks and Errands › Errands); the others aren't asked or counted.
+			ownSearch: { matches: [{ plugin: "errands", screen: "list", id: "e1", section: "By meaning" }], matchCount: 1, screensSearched: 2, failed: [] },
+		});
+		world.agents.core.closeSession(s);
+	});
+
+	test("a row the words find isn't listed again; several rows ask which", async () => {
+		const s = session("dedupe-agent");
+		const words = await search(s, { query: "light", plugin: "errands" });
+		expect(words.text).toContain("- Errands › Errands › Open: Buy light bulbs · Hardware store  {id: e1}");
+		expect(words.data).toMatchObject({ ownSearch: { matches: [], screensSearched: 1 } });
+		expect(words.text).not.toContain("own search");
+		// Rows with every word are the ones that fit: rows only the search lists don't make it ask which.
+		const one = await search(s, { query: "bulbs", plugin: "errands" });
+		expect(one.text).toContain("- Errands › Errands › Open: Buy light bulbs · Hardware store  {id: e1}");
+		expect(one.text).toContain("- Errands › Errands › By meaning: Order birthday cake · Bakery  {id: e4}");
+		expect(one.text).not.toContain("ask which");
+		// Two rows found by meaning alone: the person may mean either.
+		const both = await call(s, "search_screens", { query: "lamp suit", plugin: "errands" });
+		expect(both.text).toContain("- Errands › Errands › By meaning: Buy light bulbs · Hardware store  {id: e1}\n- Errands › Errands › By meaning: Pick up dry cleaning · Dry cleaners  {id: e2}");
+		expect(both.text).toContain("(If the person means one of these 2 rows and their words fit more than one, ask which before changing anything.)");
+		world.agents.core.closeSession(s);
+	});
+
+	test("a search that doesn't answer in time is reported, never counted as searched", async () => {
+		const s = session("slow-search-agent");
+		const started = Date.now();
+		const r = await search(s, { query: "lamp slowly" });
+		expect(Date.now() - started).toBeLessThan(WAIT + 1000);
+		expect(r.text).toContain(`The own search of 1 screen couldn't be read, so rows only it would find are unknown:\n- Errands › Errands: it didn't answer within ${WAIT / 1000} s`);
+		// Desk › Tasks' search answered; Errands' didn't.
+		expect(r.data).toMatchObject({ screensSearched: 8, ownSearch: { matches: [], screensSearched: 1, failed: [{ plugin: "errands", screen: "list", reason: `it didn't answer within ${WAIT / 1000} s` }] } });
+		world.agents.core.closeSession(s);
+	});
+});

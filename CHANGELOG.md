@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Agents find items you describe in other words when a plugin's own search understands them, such as OnTrack's search by meaning. Asking to "mark the thing about the venue deposit done" when no task is called that gets "Did you mean #44 Pay the venue deposit?" back, so the agent can check with you or go ahead with the one you meant, rather than having to search again; it never picks one for you. Searching across screens also lists what each plugin's search finds that the words don't, marked as found by that search, and says when a plugin's search didn't answer in time.
 
 ## 0.41.0 — 2026-12-17
 - Pasting a list into a one-line box that adds things, such as OnTrack's new subtask box, adds one item per line instead of running the lines together. OnTrack needs an update to use it.

@@ -10,7 +10,9 @@
 // (`fields.store.agent: false`); its Labels tags field takes agents' changes with old values, and says what its
 // tags mean (`fields.labels.describe`, which the map gives). The fixture-only `debug` screen
 // shows its state as JSON for the harness's `expect.state`: how many times each event ran, the
-// errands, what was removed and paid, and the open drafts.
+// errands, what was removed and paid, and the open drafts. Its search finds errands by title and,
+// as a plugin searching by meaning would, by words their titles don't say (`MEANINGS`), listed
+// after the rest under "By meaning"; a search with "slowly" in it takes `SLOW_MS` to draw.
 import type { Node, TagValue } from "../../../../src/shared/protocol";
 import { definePlugin, type View } from "../../../../src/sdk";
 
@@ -36,11 +38,16 @@ const paid: string[] = [];
 const drafts = new Map<string, { title: string; store: string; urgent: boolean }>();
 
 const storeLabel = (v: string) => STORES.find((s) => s.value === v)?.label ?? v;
+/** Words a search may say for an errand whose title doesn't: what searching by meaning finds. */
+const MEANINGS: Record<string, string[]> = { e1: ["lamp", "lighting"], e2: ["suit", "laundry"], e4: ["party", "celebration", "bulbs"] };
+const SLOW_MS = 1500;
 
 function list(view: View): Node {
 	const status = view.filters.status ?? [];
 	const query = view.search.toLowerCase();
-	const shown = errands.filter((e) => (!status.length || status.includes(e.done ? "done" : "open")) && (!query || e.title.toLowerCase().includes(query)));
+	const listed = errands.filter((e) => !status.length || status.includes(e.done ? "done" : "open"));
+	const shown = listed.filter((e) => !query || e.title.toLowerCase().includes(query));
+	const meant = query ? listed.filter((e) => !shown.includes(e) && MEANINGS[e.id]?.some((w) => query.includes(w))) : [];
 	const draft = drafts.get(view.instance);
 	return {
 		type: "page",
@@ -77,10 +84,10 @@ function list(view: View): Node {
 					{ id: "reset-code", label: "Reset door code" },
 				],
 				bulkActions: [{ id: "done-all", label: "Mark done" }],
-				sections: [{ id: "open", label: "Open" }, { id: "done", label: "Done" }],
-				rows: shown.map((e) => ({
+				sections: [{ id: "open", label: "Open" }, { id: "done", label: "Done" }, ...(meant.length ? [{ id: "meaning", label: "By meaning" }] : [])],
+				rows: [...shown, ...meant].map((e) => ({
 					id: e.id,
-					group: e.done ? "done" : "open",
+					group: meant.includes(e) ? "meaning" : e.done ? "done" : "open",
 					cells: { title: e.title, store: storeLabel(e.store) },
 					actions: e.done ? ["remove"] : undefined,
 					pane: [
@@ -148,7 +155,10 @@ definePlugin({
 	},
 	forms: { draft: { effect: "view" }, details: { effect: "write", fields: { store: { agent: false, describe: "Ask the person to move an errand to another store." }, labels: { describe: "assignee is who runs the errand, area where it is run." } } } },
 	render: {
-		"screen:list": (_ctx, view) => list(view),
+		"screen:list": async (_ctx, view) => {
+			if (view.search.toLowerCase().includes("slowly")) await Bun.sleep(SLOW_MS);
+			return list(view);
+		},
 		"screen:debug": () => ({ type: "page", children: [{ type: "text", text: JSON.stringify(state()) }] }),
 	},
 	async onPreview(_surface, name, payload) {

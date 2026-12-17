@@ -1040,6 +1040,35 @@ export function clipLine(line: string, n = SEARCH_CLIP) {
 	const tail = line.match(/\s+\{id: [^}]*\}(?: \[[^\]]*\])?/)?.[0] ?? "";
 	return `${line.slice(0, Math.max(20, n - tail.length - 1)).trimEnd()}…${tail}`;
 }
+/**
+ * Every row a screen's text lists, in order, with its id and the table section it is under: what
+ * a screen's own search found. Rows standing in for another row (`[context for …]`, a parent shown
+ * so its matching children keep their place) are left out: the search didn't find them.
+ */
+export function listedRowHits(text: string): (SearchHit & { id: string })[] {
+	const hits: (SearchHit & { id: string })[] = [];
+	let section = "";
+	let rowIndent: number | null = null;
+	for (const raw of text.split("\n")) {
+		// A table's section (`### By meaning`); a table's or card's own heading starts again without one.
+		if (/^#{2,3} /.test(raw)) {
+			section = raw.startsWith("### ") ? raw.slice(4) : "";
+			rowIndent = null;
+			continue;
+		}
+		const line = raw.trim();
+		if (!ROW_LINE.test(line)) continue;
+		const indent = raw.length - raw.trimStart().length;
+		// An id four or more spaces inside a row is an item of its details, not a row (as in `searchText`).
+		if (rowIndent !== null && indent >= rowIndent + 4) continue;
+		rowIndent = indent;
+		const id = /\{id: ([^}]*)\}/.exec(line)?.[1];
+		if (id === undefined || /\{id: [^}]*\} \[[^\]]*context for /.test(line)) continue;
+		hits.push({ id, section, line: clipLine(line.replace(/^- /, "").replace(/ \(actions: .*\)$/, "")), matched: [] });
+	}
+	return hits;
+}
+
 /** The part of a long line around `word`. */
 function around(line: string, word: string, n = 160) {
 	const at = line.toLowerCase().indexOf(word);

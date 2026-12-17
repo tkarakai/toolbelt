@@ -64,6 +64,8 @@ export type WorldOptions = {
 	/** How long approvals wait (default 3 s), and at most while the person inspects details (default 5 minutes). */
 	approvalMs?: number;
 	inspectMs?: number;
+	/** How long lookups wait for screens' own searches (default: the core's 3 s). */
+	ownSearchMs?: number;
 };
 
 /** ToolBelt with the fixture plugins and the agent interface, in temporary folders. */
@@ -117,6 +119,7 @@ export async function createWorld(setup: Scenario["setup"] = {}, options: WorldO
 		holdMs: 5000,
 		approvalMs: options.approvalMs ?? 3000,
 		...(options.inspectMs ? { inspectMs: options.inspectMs } : {}),
+		...(options.ownSearchMs ? { ownSearchMs: options.ownSearchMs } : {}),
 		settleRenderMs: 300,
 		person: {
 			devices: () => [{ name: "the Mac", kind: "mac" as const, showing: devices.window }, ...devices.paired.map((d) => ({ name: d.name, kind: "device" as const, showing: d.connected }))],
