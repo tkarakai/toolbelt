@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.33.0 — 2026-12-17
 - `HOST_VERSION` is 0.43.0, the ToolBelt release that ships `ui.tag-search`.
 - A tag catalog may say the plugin searches it too (`TagCatalog.search: true`, capability `ui.tag-search`, ToolBelt 0.43.0): when the person pauses on at least 3 characters in a picker over it, ToolBelt asks `onTagSearch(catalog, query, ctx, { surface, instance })` and shows the values it returns (`{ values, label?, note? }`, best first, at most 20, only values the catalog details) that the words didn't already match, in a group of their own after them, headed `label` (default "More matches") with `note` as a quiet line. The host waits at most 2 s (`TAG_SEARCH_LIMITS`). A search isn't an event: it runs alongside events, may wait on a service and must change nothing. The fake host's `tagSearch(catalog, query)` asks as ToolBelt does. Older hosts never ask, and pickers find by words only.
 
