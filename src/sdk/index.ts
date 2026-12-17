@@ -52,7 +52,8 @@ import {
 } from "../shared/protocol";
 import type { DeclaredPlugin } from "./declare";
 import { applyView, cleanView as cleanAnyView, resolveView, viewChange as changeAnyView, viewProblem, withoutFocus, type View } from "../shared/views";
-import { checkRecords, previewProblem, resultDataProblem } from "../shared/validation";
+import { checkRecords, previewProblem, resultDataProblem, serviceDataProblem } from "../shared/validation";
+import { SERVICE_ERRORS, SERVICE_ID, SERVICE_METHOD, type ServiceCaller, type ServiceErrorCode, type ServiceState } from "../shared/services";
 import { summaryMarkdown } from "../shared/summary";
 import { offerings } from "../shared/actions";
 import { checkExpect, isFieldExpect, type FieldExpect } from "../shared/expect";
@@ -167,6 +168,36 @@ export class InvalidInput extends Error {
     this.name = "InvalidInput";
   }
 }
+/**
+ * A service call that failed (capability `services`): `code` says why (`ServiceErrorCode`), the
+ * message what to tell people. A provider's method throws one to fail a call with its own code,
+ * such as `busy`; `InvalidInput` fails it as `invalid`, any other error as `failed`.
+ */
+export class ServiceCallError extends Error {
+  constructor(
+    readonly code: ServiceErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ServiceCallError";
+  }
+}
+export {
+  apiServes,
+  SERVICE_API,
+  SERVICE_ERRORS,
+  SERVICE_ID,
+  SERVICE_METHOD,
+  SERVICE_NEEDS,
+  type ManifestServices,
+  type ServiceCaller,
+  type ServiceError,
+  type ServiceErrorCode,
+  type ServiceProvider,
+  type ServiceProvision,
+  type ServiceState,
+  type ServiceUse,
+} from "../shared/services";
 export { applyView, cleanView, MAX_FOCUS, resolveView, viewProblem, withoutFocus, type View } from "../shared/views";
 export { leastUsedHue } from "../shared/hues";
 export { FIELD_EXPECT, sameFieldValue, type FieldExpect } from "../shared/expect";
@@ -270,6 +301,41 @@ export type Secrets = {
   delete(name: string): Promise<void>;
 };
 
+/**
+ * Services of other plugins (capability `services`, with the ones it calls in the manifest's
+ * `services.uses`; docs/plugins.md, "Services"). ToolBelt passes each call to the provider the person
+ * allowed this plugin to use, and says who is calling.
+ */
+export type Services = {
+  /**
+   * Calls `method` of `service` with `params` (JSON, at most `LIMITS.serviceBytes`) and resolves
+   * with the provider's answer. Rejects with a `ServiceCallError` whose `code` says why: the
+   * service isn't available or allowed (`ctx.services.state` says which), too many calls wait,
+   * no answer came in `LIMITS.serviceMs`, or the provider refused or failed the call. Have a
+   * fallback for each: the person decides whether the provider is there.
+   */
+  call<T = unknown>(service: string, method: string, params?: unknown): Promise<T>;
+  /** Whether it can call `service` now, as ToolBelt last said (`onServiceState` says when it changes). */
+  state(service: string): ServiceState;
+};
+
+/** A call a provider's method is answering: the service, the method and who called (set by ToolBelt). */
+export type ServiceCall = { service: string; method: string; caller: ServiceCaller };
+
+/**
+ * A service the plugin provides (listed in the manifest's `services.provides`): its methods, each
+ * answering one call with JSON (at most `LIMITS.serviceBytes`), and `forget`, which deletes what it
+ * keeps for a caller. Keep each caller's data apart by `caller.plugin`: callers see only their own.
+ */
+export type ServiceDefinition = {
+  methods: Record<string, (params: unknown, call: ServiceCall, ctx: Context) => unknown | Promise<unknown>>;
+  /**
+   * Deletes everything kept for `caller` (the person removed it with its data, or stopped allowing
+   * it and chose to delete what it left). ToolBelt asks again at the next start until it resolves.
+   */
+  forget?: (caller: ServiceCaller, ctx: Context) => void | Promise<void>;
+};
+
 /** A voice session the person started on a composer (`ui.voice`): where, and on which device. */
 export type VoiceStart = Omit<Extract<HostMessage, { type: "voice-start" }>, "type">;
 /** A clip finished playing or was cut short (host clock, ms since the epoch). */
@@ -358,6 +424,8 @@ export type Context = {
   readonly inView: InView | null;
   /** The plugin's secrets in the Keychain (capability `secrets`). */
   readonly secrets: Secrets;
+  /** Other plugins' services it uses (capability `services`). */
+  readonly services: Services;
   /** Voice sessions (capability `ui.voice`): play audio, duck, flush, end. */
   readonly voice: Voice;
   /**
@@ -518,6 +586,16 @@ export type PluginDefinition = {
     mute?: (session: string, on: boolean, ctx: Context) => void | Promise<void>;
     stop?: (session: string, reason: VoiceStopReason, ctx: Context) => void | Promise<void>;
   };
+  /**
+   * Services it provides, by id (capability `services`, each listed in the manifest's
+   * `services.provides`). Calls arrive once it's ready and run alongside events and each other.
+   */
+  services?: Record<string, ServiceDefinition>;
+  /**
+   * Whether it can call a service it uses changed (capability `services`):
+   * `ctx.services.state(service)` already holds `status`. Called as soon as the host says so.
+   */
+  onServiceState?: (service: string, status: ServiceState, ctx: Context) => void;
   /** Called once after the host said hello. */
   start?: (ctx: Context) => void | Promise<void>;
   /**
@@ -738,6 +816,70 @@ export function definePlugin(
     },
   };
 
+  /** Service calls waiting for the host's answer, by this plugin's call id. */
+  const serviceCalls = new Map<string, { resolve: (data: unknown) => void; reject: (e: ServiceCallError) => void; timer: ReturnType<typeof setTimeout> }>();
+  let serviceCallId = 0;
+  /** What the host last said about each service it uses. */
+  const serviceStates = new Map<string, ServiceState>();
+  const services: Services = {
+    call: <T,>(service: string, method: string, params?: unknown) =>
+      new Promise<T>((resolve, reject) => {
+        const fail = (code: ServiceErrorCode, text: string) => reject(new ServiceCallError(code, text));
+        if (!capabilities.has("services")) return fail("unavailable", "This ToolBelt doesn't pass service calls (no services capability)");
+        if (typeof service !== "string" || !SERVICE_ID.test(service)) return fail("invalid", `${String(service)} isn't a service id`);
+        if (typeof method !== "string" || !SERVICE_METHOD.test(method)) return fail("invalid", `${String(method)} isn't a method name`);
+        const problem = serviceDataProblem(params);
+        if (problem) return fail(problem.includes("limit") ? "too-large" : "invalid", `The params can't be sent: ${problem}`);
+        const id = `c${++serviceCallId}`;
+        // ToolBelt answers every call in `LIMITS.serviceMs`; this only covers a host that went away.
+        const timer = setTimeout(() => {
+          serviceCalls.delete(id);
+          fail("timeout", "ToolBelt didn't answer the service call");
+        }, LIMITS.serviceMs + 5000);
+        serviceCalls.set(id, { resolve: (data) => resolve(data as T), reject, timer });
+        send({ type: "service-call", id, service, method, ...(params !== undefined ? { params: JSON.parse(JSON.stringify(params)) } : {}) });
+      }),
+    state: (service) =>
+      serviceStates.get(service) ??
+      (capabilities.has("services")
+        ? { state: "unavailable", reason: "ToolBelt hasn't said yet whether it can be used" }
+        : { state: "unavailable", reason: "This ToolBelt doesn't pass service calls (no services capability)" }),
+  };
+  /** Answers a host `service-call` with the provider's method, or why it couldn't. */
+  const runServiceCall = async (msg: Extract<HostMessage, { type: "service-call" }>) => {
+    const answer = (m: { ok: true; data?: unknown } | { ok: false; error: { code: ServiceErrorCode; message: string } }) =>
+      send({ type: "service-result", id: msg.id, ...m } as PluginMessage);
+    const failed = (code: ServiceErrorCode, text: string) => answer({ ok: false, error: { code, message: text.slice(0, 1000) } });
+    const provided = def.services && Object.hasOwn(def.services, msg.service) ? def.services[msg.service] : undefined;
+    const method = provided && Object.hasOwn(provided.methods, msg.method) ? provided.methods[msg.method] : undefined;
+    if (!method) return failed("unknown", provided ? `${msg.service} has no method ${msg.method}` : `This plugin doesn't provide ${msg.service}`);
+    try {
+      const data = await method(msg.params, { service: msg.service, method: msg.method, caller: msg.caller }, ctx);
+      const problem = serviceDataProblem(data);
+      if (problem) {
+        console.error(`toolbelt sdk: ${msg.service}.${msg.method}'s answer was dropped: ${problem}`);
+        return failed(problem.includes("limit") ? "too-large" : "failed", `Its answer can't be sent: ${problem}`);
+      }
+      answer(data === undefined ? { ok: true } : { ok: true, data: JSON.parse(JSON.stringify(data)) });
+    } catch (e) {
+      if (e instanceof ServiceCallError && (SERVICE_ERRORS as readonly string[]).includes(e.code)) return failed(e.code, message(e));
+      if (e instanceof InvalidInput || (e as Error)?.name === "InvalidInput") return failed("invalid", message(e) || "refused");
+      console.error(`toolbelt sdk: ${msg.service}.${msg.method} failed: ${message(e)}`);
+      failed("failed", message(e) || "failed");
+    }
+  };
+  /** Deletes what the provider keeps for a caller, when the host asks (`service-forget`). */
+  const runServiceForget = async (msg: Extract<HostMessage, { type: "service-forget" }>) => {
+    const provided = def.services && Object.hasOwn(def.services, msg.service) ? def.services[msg.service] : undefined;
+    try {
+      await provided?.forget?.(msg.caller, ctx);
+      send({ type: "service-result", id: msg.id, ok: true });
+    } catch (e) {
+      console.error(`toolbelt sdk: forgetting ${msg.caller.plugin} in ${msg.service} failed: ${message(e)}`);
+      send({ type: "service-result", id: msg.id, ok: false, error: { code: "failed", message: (message(e) || "failed").slice(0, 1000) } });
+    }
+  };
+
   const renderInstance = async (surface: string, instance: string, state: ViewState) => {
     const fn = def.render[surface];
     if (!fn) return;
@@ -820,6 +962,7 @@ export function definePlugin(
       return inView;
     },
     secrets,
+    services,
     recorded(change) {
       if (previewing.getStore()) return void quiet("recorded");
       const id = handling.getStore();
@@ -1145,6 +1288,32 @@ export function definePlugin(
         waiting.resolve(msg);
         break;
       }
+      case "service-result": {
+        const waiting = serviceCalls.get(msg.id);
+        if (!waiting) break;
+        clearTimeout(waiting.timer);
+        serviceCalls.delete(msg.id);
+        if (msg.ok) waiting.resolve(msg.data);
+        else
+          waiting.reject(
+            new ServiceCallError((SERVICE_ERRORS as readonly string[]).includes(msg.error?.code) ? msg.error.code : "failed", String(msg.error?.message ?? "The service call failed")),
+          );
+        break;
+      }
+      case "service-state": {
+        const status = msg.status;
+        if (typeof msg.service !== "string" || !status || typeof status !== "object") break;
+        if (JSON.stringify(serviceStates.get(msg.service)) === JSON.stringify(status)) break;
+        serviceStates.set(msg.service, status);
+        def.onServiceState?.(msg.service, status, ctx);
+        break;
+      }
+      case "service-call":
+        await runServiceCall(msg);
+        break;
+      case "service-forget":
+        await runServiceForget(msg);
+        break;
       case "event":
         await runEvent(msg);
         break;
@@ -1196,7 +1365,9 @@ export function definePlugin(
   (async () => {
     // Messages are handled one at a time, in order, except secret answers: an event handler (or
     // start) waiting for a secret must get its answer while it's still running. What is in view
-    // (`in-view`) is taken at once too: a long event mustn't leave `ctx.inView` behind.
+    // (`in-view`) is taken at once too: a long event mustn't leave `ctx.inView` behind. Service
+    // messages too: an event may wait on a call's answer, and a provider answers calls alongside
+    // its events and each other.
     let queue = Promise.resolve();
     // Voice messages keep their own order, apart from events (a slow event mustn't stall audio).
     let voiceQueue = Promise.resolve();
@@ -1216,7 +1387,8 @@ export function definePlugin(
           continue;
         }
         const message = msg;
-        if (message?.type === "secret") void handle(message);
+        if (message?.type === "secret" || message?.type === "service-result") void handle(message);
+        else if (typeof message?.type === "string" && message.type.startsWith("service-")) void handle(message).catch((e) => console.error("toolbelt sdk:", e));
         else if (message?.type === "in-view") void handle(message).catch((e) => console.error("toolbelt sdk:", e));
         else if (typeof message?.type === "string" && message.type.startsWith("voice-"))
           voiceQueue = voiceQueue.then(() => handle(message)).catch((e) => console.error("toolbelt sdk:", e));

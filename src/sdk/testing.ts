@@ -15,13 +15,20 @@
 //   expect(r.records).toEqual([{ row: "1", field: "Status", from: "Open", to: "Done", revert: { status: "open" } }]);
 //   const back = await host.revert({ row: "1", name: "done", revert: { status: "open" } });
 //   expect(back).toMatchObject({ handled: true });
-import { definePlugin, type PluginDefinition } from "./index";
+//
+// Services (capability `services`): a consumer's calls go to fakes (`services` option), and a
+// provider's services are called as ToolBelt calls them (`call`, `forget`):
+//
+//   const host = fakeHost(plugin, { services: { retrieval: { methods: { search: ({ query }) => hits } } } });
+//   const answer = await provider.call("retrieval", "search", { query: "milk" }, { caller: { plugin: "ontrack" } });
+import { definePlugin, ServiceCallError, type PluginDefinition } from "./index";
 import { isRevertible, PERSON, PROTOCOL_VERSION, type Declarations, type HostMessage, type InView, type Line, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState, type Vocabularies } from "../shared/protocol";
 import { CAPABILITIES } from "../shared/package";
 import { checkLines, checkRecords, offeredLines, validateMessage } from "../shared/validation";
 import { undeclared } from "../shared/actions";
 import { declarationProblem, renderProblem } from "../shared/declared";
 import type { FieldExpect } from "../shared/expect";
+import type { ServiceCaller, ServiceError, ServiceState } from "../shared/services";
 
 type Result = Extract<PluginMessage, { type: "result" }>;
 type Preview = Extract<PluginMessage, { type: "preview" }>;
@@ -49,13 +56,33 @@ export type FakeVoice = { type: "audio"; clip: string; rate: number; last: boole
 /** A view change the plugin refused (`view` with `refused`): the instance kept `view`. */
 export type FakeRefusal = { surface: string; instance: string; view: ViewState; reason: string };
 
+/**
+ * A fake provider of a service a consumer uses. `methods` answer its calls (throw a
+ * `ServiceCallError` to fail one with a code, any other error fails it as `failed`); a missing
+ * method answers `unknown`. `state`: what the plugin is told after it's ready (default available);
+ * while it isn't available, calls fail with its state, as ToolBelt fails them.
+ */
+export type FakeService = {
+	methods?: Record<string, (params: unknown, caller: ServiceCaller) => unknown | Promise<unknown>>;
+	state?: ServiceState;
+};
+/** A call the plugin made to a faked service (`serviceCalls`). */
+export type FakeServiceCall = { service: string; method: string; params?: unknown };
+/** A provider's answer to `call` or `forget`. */
+export type FakeServiceAnswer = { ok: true; data?: unknown } | { ok: false; error: ServiceError };
+
+/** The provider a fake service is offered by, unless its `state` says otherwise. */
+const FAKE_PROVIDER = { id: "fake-provider", name: "Fake provider", version: "0.0.0", api: "1.0.0" };
+/** Who calls a provider when a test doesn't say. */
+const FAKE_CALLER: ServiceCaller = { plugin: "caller", name: "Caller", repo: "example/caller" };
+
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /**
  * In-memory transport using the production SDK; call close() to release the reader. `sandbox`
  * sets `ctx.sandbox` as `TOOLBELT_SANDBOX=1` would (default: the test process's environment).
  */
-export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } = {}) {
+export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; services?: Record<string, FakeService> } = {}) {
 	const messages: PluginMessage[] = [];
 	/** Messages that failed the host's validation, with why. */
 	const invalid: { message: unknown; reason: string }[] = [];
@@ -74,6 +101,28 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 		if (problem) invalid.push({ message: m, reason: `Invalid declaration: ${problem}` });
 	};
 	const waiting = new Map<string, (r: Result) => void>();
+	/** The fake services a consumer calls, with what it's told about each. */
+	const fakeServices = new Map(Object.entries(options.services ?? {}).map(([id, f]) => [id, { ...f, state: f.state ?? ({ state: "available", provider: FAKE_PROVIDER } as ServiceState) }]));
+	const serviceCalls: FakeServiceCall[] = [];
+	/** Calls and forgets sent to a provider, waiting for its `service-result`. */
+	const serviceAnswers = new Map<string, (answer: FakeServiceAnswer) => void>();
+	/** Answers a consumer's call as ToolBelt would, from the fake services. */
+	const answerCall = async (m: Extract<PluginMessage, { type: "service-call" }>) => {
+		serviceCalls.push({ service: m.service, method: m.method, ...(m.params !== undefined ? { params: m.params } : {}) });
+		const reply = (answer: FakeServiceAnswer) => send({ type: "service-result", id: m.id, ...answer } as HostMessage);
+		const fake = fakeServices.get(m.service);
+		if (!fake) return reply({ ok: false, error: { code: "unavailable", message: `No fake provides ${m.service}` } });
+		if (fake.state.state !== "available") return reply({ ok: false, error: { code: fake.state.state, message: fake.state.reason } });
+		const method = fake.methods && Object.hasOwn(fake.methods, m.method) ? fake.methods[m.method] : undefined;
+		if (!method) return reply({ ok: false, error: { code: "unknown", message: `${m.service} has no method ${m.method}` } });
+		try {
+			const data = await method(m.params, { plugin: "test", name: "Test", repo: "local" });
+			reply(data === undefined ? { ok: true } : { ok: true, data: JSON.parse(JSON.stringify(data)) });
+		} catch (e) {
+			const code = e instanceof ServiceCallError ? e.code : "failed";
+			reply({ ok: false, error: { code, message: String((e as Error)?.message ?? e).slice(0, 1000) } });
+		}
+	};
 	const previews = new Map<string, { resolve: (p: Preview) => void; reject: (reason: string) => void }>();
 	let ready = false;
 	let wake: (() => void) | undefined;
@@ -109,7 +158,15 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 		if (m.type === "hello") declare(m.declarations, m);
 		else if (m.type === "declarations") declare(m.declarations, m);
 		else if (m.type === "vocabularies") vocabularies = m.vocabularies;
-		else if (m.type === "ready") ready = true;
+		else if (m.type === "ready") {
+			ready = true;
+			// As ToolBelt tells a ready plugin whether it can call each service it uses.
+			for (const [service, fake] of fakeServices) send({ type: "service-state", service, status: fake.state });
+		} else if (m.type === "service-call") void answerCall(m);
+		else if (m.type === "service-result") {
+			serviceAnswers.get(m.id)?.(m.ok ? (m.data === undefined ? { ok: true } : { ok: true, data: m.data }) : { ok: false, error: m.error });
+			serviceAnswers.delete(m.id);
+		}
 		else if (m.type === "render") {
 			const mismatch = () => {
 				const problem = renderProblem(m.tree, m.surface, declarations, vocabularies);
@@ -155,6 +212,16 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 			movedOn: tagged.flatMap((m) => (m.type === "moveOn" ? [m.row] : [])),
 		};
 	};
+	/** Sends a service message to a provider and waits for its answer. */
+	const serviceAnswer = (id: string, what: string, message: HostMessage, timeout = 2000) =>
+		new Promise<FakeServiceAnswer>((resolve, reject) => {
+			const timer = setTimeout(() => {
+				serviceAnswers.delete(id);
+				reject(new Error(`no answer to ${what} in ${timeout} ms`));
+			}, timeout);
+			serviceAnswers.set(id, (a) => (clearTimeout(timer), resolve(a)));
+			send(message);
+		});
 	const host = {
 		messages,
 		invalid,
@@ -162,6 +229,8 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 		refusals,
 		context,
 		send,
+		/** The calls the plugin made to fake services, in order. */
+		serviceCalls,
 		close() {
 			ended = true;
 			wake?.();
@@ -347,6 +416,32 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean } =
 				if (m.type === "voice-end" && m.session === session) return [{ type: "end" as const }];
 				return [];
 			});
+		},
+		/**
+		 * Says whether the plugin can call a service it uses now (`service-state`), as ToolBelt does
+		 * when a provider starts or stops or the person allows or stops allowing it. Calls to the fake
+		 * fail with this state while it isn't available.
+		 */
+		async serviceState(service: string, status: ServiceState) {
+			const fake = fakeServices.get(service);
+			if (fake) fake.state = status;
+			else fakeServices.set(service, { state: status });
+			send({ type: "service-state", service, status });
+			await host.idle();
+		},
+		/**
+		 * Calls one of the plugin's services as ToolBelt does for a consumer, and waits for its answer.
+		 * `caller` defaults to a plugin `caller` from `example/caller`.
+		 */
+		async call(service: string, method: string, params?: unknown, options: { caller?: Partial<ServiceCaller>; timeout?: number } = {}): Promise<FakeServiceAnswer> {
+			const id = `s${++ids}`;
+			const caller = { ...FAKE_CALLER, ...options.caller };
+			return serviceAnswer(id, `${service}.${method}`, { type: "service-call", id, service, method, ...(params !== undefined ? { params } : {}), caller }, options.timeout);
+		},
+		/** Asks the plugin to delete what one of its services keeps for `caller`, as ToolBelt does, and waits for its answer. */
+		async forget(service: string, caller: Partial<ServiceCaller> = {}, options: { timeout?: number } = {}): Promise<FakeServiceAnswer> {
+			const id = `f${++ids}`;
+			return serviceAnswer(id, `forgetting in ${service}`, { type: "service-forget", id, service, caller: { ...FAKE_CALLER, ...caller } }, options.timeout);
 		},
 		/** Waits until the plugin has handled what was sent and rendered. */
 		async idle() {

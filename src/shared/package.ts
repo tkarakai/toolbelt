@@ -86,6 +86,7 @@ export const CAPABILITIES = [
   "agent.required-fields",
   "agent.summary-choices",
   "ui.row-swipe",
+  "services",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,
@@ -120,6 +121,12 @@ export const LIMITS = {
   voiceMessagesPerSecond: 100,
   /** The sample rates `voice-audio` may use (`ui.voice`). */
   voiceRates: [8000, 48000] as [number, number],
+  /** The largest `params` of a service call, and `data` of its answer, as JSON in UTF-8 bytes (`services`). */
+  serviceBytes: 1024 * 1024,
+  /** Service calls one plugin may have waiting at once, over every service it uses (`services`). */
+  serviceCalls: 16,
+  /** How long ToolBelt waits for a provider's answer before the call fails with `timeout` (`services`). */
+  serviceMs: 30000,
 };
 /**
  * A secret's name (`secrets`): what the plugin calls it, such as `openai/api-key`. Environment
@@ -215,6 +222,11 @@ export function parsePackageManifest(value: unknown): PackageManifest {
     );
   if (m.floating && !m.capabilities.required.includes("ui.floating"))
     throw new Error("floating requires the ui.floating capability");
+  if (
+    (m.services?.provides?.length || m.services?.uses?.length) &&
+    ![...m.capabilities.required, ...m.capabilities.optional].includes("services")
+  )
+    throw new Error("services requires the services capability");
   if (
     m.data.supports !== undefined &&
     (!Array.isArray(m.data.supports) ||

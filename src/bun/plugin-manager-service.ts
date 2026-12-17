@@ -10,6 +10,8 @@ import {
 import { PluginHost } from "./host";
 import { resolveGithub } from "./plugin-github";
 import { inspectPlugin } from "./plugin-inspection";
+import { identityOf } from "./services";
+import { apiServes, type ServiceState } from "../shared/services";
 export type ManagerRequest = {
   operation: string;
   repo?: string;
@@ -22,6 +24,9 @@ export type ManagerRequest = {
   channel?: "stable" | "prerelease";
   operationId?: string;
   choiceId?: string;
+  /** `serviceAllow`: the service `id` (the consumer) uses, and the plugin it may use it from (null: none). */
+  service?: string;
+  provider?: string | null;
 };
 /** One control plane shared by the native app and preview; never executes publisher install scripts. */
 export class PluginManagerService {
@@ -65,6 +70,8 @@ export class PluginManagerService {
       tree: () => {},
       toast: () => {},
     });
+    // Hosts made for tests may have no broker.
+    host.services?.grants.subscribe(() => this.emit());
   }
   subscribe(
     listener: (state: ReturnType<PluginManagerService["read"]>) => void,
@@ -115,6 +122,10 @@ export class PluginManagerService {
                 : []),
             ].slice(-40),
             cleanup: !!p.manifest.cli?.cleanupScreen,
+            // Whether it can use each service it uses now, as the plugin was told.
+            ...(p.manifest.services?.uses?.length && this.host.services
+              ? { serviceStates: Object.fromEntries(p.manifest.services.uses.map((u) => [u.id, this.host.services.state(p.manifest, u.id)])) as Record<string, ServiceState> }
+              : {}),
             inspection: inspectPlugin(p.manifest, { hostVersion: this.packages.hostVersion ?? "0.1.0", sdk: runtime?.sdk }),
             availableVersion: this.available.get(p.id) ?? p.availableVersion,
             recovery: (p.history ?? []).map((h) => ({
@@ -147,6 +158,7 @@ export class PluginManagerService {
             cancellable: false,
           })),
       ],
+      services: { grants: this.host.services?.grants.list() ?? [] },
       schedule: { intervalHours: 6, ...registry.updateSchedule, failure: githubMetadata(join(this.packages.root, "cache/github-metadata.json")).notice("https://api.github.com"), retryAt: githubMetadata(join(this.packages.root, "cache/github-metadata.json")).cooldown("https://api.github.com")?.retryAt },
     };
   }
@@ -233,6 +245,7 @@ export class PluginManagerService {
         hash: candidate.hash,
         release: candidate.release,
         notes: candidate.notes,
+        ...(candidate.manifest.services ? { services: candidate.manifest.services } : {}),
         channel: candidate.channel ?? "stable",
         compatibility: {
           compatible: true,
@@ -339,6 +352,30 @@ export class PluginManagerService {
     }
   }
   private available = new Map<string, string>();
+  /**
+   * Lets an installed plugin use a service from an installed provider that serves the API it needs,
+   * or (`provider` null) stops it; `deleteData` then asks the provider it used to delete what it
+   * keeps for it.
+   */
+  private allowService(id: string, service: string, provider: string | null, deleteData: boolean) {
+    const plugins = this.packages.registry().plugins;
+    const consumer = plugins[id];
+    const use = consumer?.manifest.services?.uses?.find((u) => u.id === service);
+    if (!consumer || consumer.removed || !use) throw new Error(`${id} doesn't use ${service}`);
+    const grants = this.host.services?.grants;
+    if (!grants) throw new Error("This ToolBelt doesn't pass service calls");
+    const identity = identityOf(consumer.manifest);
+    if (provider === null) {
+      const revoked = grants.revoke(service, identity);
+      if (revoked && deleteData) grants.owe(service, revoked.provider, { plugin: consumer.id, name: consumer.manifest.name, repo: identity.repo });
+      return;
+    }
+    const from = plugins[provider];
+    const offered = from?.manifest.services?.provides?.find((p) => p.id === service);
+    if (!from || from.removed || !offered) throw new Error(`${provider} doesn't provide ${service}`);
+    if (!apiServes(offered.api, use.api)) throw new Error(`${from.manifest.name} provides ${service} ${offered.api}; ${consumer.manifest.name} needs ${use.api}`);
+    grants.allow(service, identity, identityOf(from.manifest));
+  }
   async handle(request: ManagerRequest) {
     try {
       switch (request.operation) {
@@ -415,6 +452,9 @@ export class PluginManagerService {
         }
         case "recover":
           await this.packages.restore(request.id!, request.choiceId!);
+          break;
+        case "serviceAllow":
+          this.allowService(request.id ?? "", request.service ?? "", request.provider ?? null, !!request.deleteData);
           break;
         case "list":
         case "read":

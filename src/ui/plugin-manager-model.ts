@@ -1,5 +1,6 @@
 import type { GitHubFailure } from "../shared/github";
 import type { Installed } from "../bun/packages";
+import type { ManifestServices, ServiceGrant, ServiceState } from "../shared/services";
 export type Phase =
   | "not installed"
   | "downloading"
@@ -35,6 +36,8 @@ export type ManagedPlugin = Installed & {
   recovery?: RecoveryChoice[];
   availableVersion?: string;
   inspection?: import("../shared/plugin-inspection").PluginInspection;
+  /** Whether it can use each service its manifest uses now (capability `services`). */
+  serviceStates?: Record<string, ServiceState>;
 };
 export type Candidate = {
   token: string;
@@ -47,10 +50,14 @@ export type Candidate = {
   compatibility?: { compatible: boolean; summary: string };
   notes?: string;
   release?: string;
+  /** The services it provides and uses: the person allows each use in Settings → Plugins. */
+  services?: ManifestServices;
 };
 export type ManagerState = {
   githubHistory?: import("../shared/github-history").GitHubCall[];
   plugins: ManagedPlugin[];
+  /** Which plugin may use which plugin's services, as the person allowed. */
+  services?: { grants: ServiceGrant[] };
   schedule?: {
     intervalHours: number;
     retryAt?: number;
@@ -87,6 +94,11 @@ export interface PluginManagerAdapter {
   setChannel?(id: string, channel: "stable" | "prerelease"): Promise<void>;
   cleanup?(id: string): Promise<void>;
   recover?(id: string, choiceId: string): Promise<void>;
+  /**
+   * Lets `id` use `service` from `provider`, or (null) stops it; `deleteData` asks the provider it
+   * used to delete what it keeps for it.
+   */
+  allowService?(id: string, service: string, provider: string | null, deleteData?: boolean): Promise<void>;
 }
 export function canRecover(choice: RecoveryChoice) {
   return choice.schemaCompatible || choice.snapshotAt !== undefined;

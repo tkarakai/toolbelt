@@ -1,0 +1,655 @@
+// Plugin services (capability `services`): the manifest and protocol contract, the person's
+// permissions (src/bun/service-grants.ts), the broker (src/bun/services.ts) over fake endpoints and
+// over real plugin processes, and the SDK over the fake host.
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PluginHost } from "../src/bun/host";
+import { atomicJSON, readRegistry, type Installed, type PackageManager, type Registry } from "../src/bun/packages";
+import { PluginManagerService } from "../src/bun/plugin-manager-service";
+import { FORGET_ATTEMPTS, ServiceGrants } from "../src/bun/service-grants";
+import { ServiceBroker, type ServiceEndpoint } from "../src/bun/services";
+import { LIMITS, parsePackageManifest } from "../src/shared/package";
+import { parseManifest, type HostMessage, type Manifest } from "../src/shared/protocol";
+import { apiServes, servicesProblem, type ServiceState } from "../src/shared/services";
+import { validateMessage } from "../src/shared/validation";
+import { ServiceCallError, definePlugin } from "../src/sdk/index";
+import { fakeHost } from "../src/sdk/testing";
+
+async function until<T>(check: () => T | undefined | false, ms = 5000): Promise<T> {
+	const end = Date.now() + ms;
+	while (Date.now() < end) {
+		const v = check();
+		if (v) return v;
+		await Bun.sleep(10);
+	}
+	throw new Error("timed out");
+}
+
+const base = {
+	version: "1.0.0",
+	protocol: 3,
+	entry: "index.ts",
+	agent: { access: "read" },
+	screens: [{ id: "main", title: "Main", default: true }],
+};
+
+describe("contract", () => {
+	test("a provider's API serves consumers of the same major and at most its minor", () => {
+		expect(apiServes("1.4.2", "1.4")).toBe(true);
+		expect(apiServes("1.4.2", "1")).toBe(true);
+		expect(apiServes("1.4.2", "1.5")).toBe(false);
+		expect(apiServes("2.0.0", "1.0")).toBe(false);
+		expect(apiServes("0.3.0", "0.2")).toBe(true);
+		expect(apiServes("bad", "1")).toBe(false);
+		expect(apiServes("1.0.0", "1.0.0")).toBe(false);
+	});
+
+	test("the manifest's services hold together", () => {
+		expect(servicesProblem(undefined)).toBeNull();
+		expect(servicesProblem({ provides: [{ id: "retrieval", api: "1.0.0", title: "Find by meaning" }], uses: [{ id: "retrieval", api: "1.0", purpose: "Search tasks" }] })).toBeNull();
+		expect(servicesProblem([])).toContain("object");
+		expect(servicesProblem({ offers: [] })).toContain("only provides and uses");
+		expect(servicesProblem({ provides: [{ id: "Retrieval", api: "1.0.0", title: "x" }] })).toContain("lowercase");
+		expect(servicesProblem({ provides: [{ id: "r", api: "1.0", title: "x" }] })).toContain("MAJOR.MINOR.PATCH");
+		expect(servicesProblem({ provides: [{ id: "r", api: "1.0.0" }] })).toContain("title");
+		expect(servicesProblem({ provides: [{ id: "r", api: "1.0.0", title: "x", description: "y".repeat(301) }] })).toContain("description");
+		expect(servicesProblem({ uses: [{ id: "r", api: "1.0.0", purpose: "x" }] })).toContain("MAJOR.MINOR");
+		expect(servicesProblem({ uses: [{ id: "r", api: "1" }] })).toContain("purpose");
+		expect(servicesProblem({ uses: [{ id: "r", api: "1", purpose: "x" }, { id: "r", api: "1", purpose: "y" }] })).toContain("twice");
+		expect(servicesProblem({ uses: Array.from({ length: 17 }, (_, i) => ({ id: `s${i}`, api: "1", purpose: "x" })) })).toContain("at most 16");
+		expect(() => parseManifest({ id: "p", name: "P", ...base, services: { uses: [{ id: "r", api: "x", purpose: "y" }] } })).toThrow("MAJOR.MINOR");
+	});
+
+	test("a package that provides or uses services declares the capability", () => {
+		const manifest = (capabilities: string[]) => ({
+			id: "p",
+			name: "P",
+			...base,
+			formatVersion: 1,
+			repo: "owner/p",
+			requires: { host: ">=0.1.0", bun: ">=1.3.0", platforms: ["portable"] },
+			data: { schema: 1 },
+			capabilities: { required: ["ui.core", ...capabilities], optional: [] },
+			services: { uses: [{ id: "retrieval", api: "1.0", purpose: "Search tasks" }] },
+		});
+		expect(() => parsePackageManifest(manifest([]))).toThrow("services requires the services capability");
+		expect(parsePackageManifest(manifest(["services"])).services?.uses?.[0]?.id).toBe("retrieval");
+	});
+
+	test("service messages are validated, with params and answers within the limit", () => {
+		validateMessage({ type: "service-call", id: "c1", service: "retrieval", method: "search", params: { query: "milk" } });
+		validateMessage({ type: "service-result", id: "c1", ok: true, data: [1] });
+		validateMessage({ type: "service-result", id: "c1", ok: false, error: { code: "invalid", message: "No query" } });
+		expect(() => validateMessage({ type: "service-call", id: "c 1", service: "retrieval", method: "search" })).toThrow("message.id");
+		expect(() => validateMessage({ type: "service-call", id: "c1", service: "Retrieval", method: "search" })).toThrow("message.service");
+		expect(() => validateMessage({ type: "service-call", id: "c1", service: "retrieval", method: "9" })).toThrow("message.method");
+		expect(() => validateMessage({ type: "service-call", id: "c1", service: "r", method: "m", params: "x".repeat(LIMITS.serviceBytes) })).toThrow("over the");
+		expect(() => validateMessage({ type: "service-result", id: "c1", ok: false, error: { code: "nope", message: "x" } })).toThrow("message.error.code");
+		expect(() => validateMessage({ type: "service-result", id: "c1", ok: "yes" })).toThrow();
+	});
+});
+
+describe("permissions", () => {
+	const file = () => join(mkdtempSync(join(tmpdir(), "toolbelt-services-")), "services.json");
+	const ontrack = { id: "ontrack", repo: "owner/ontrack" };
+	const retrieval = { id: "retrieval", repo: "owner/retrieval" };
+
+	test("are kept owner-only, bound to both publishers, and survive a restart", () => {
+		const path = file();
+		const grants = new ServiceGrants(path, () => 5);
+		grants.allow("retrieval", ontrack, retrieval);
+		expect(statSync(path).mode & 0o777).toBe(0o600);
+		const again = new ServiceGrants(path);
+		expect(again.providerFor("retrieval", { id: "ontrack", repo: "Owner/OnTrack" })).toEqual(retrieval);
+		// The same id from another repository doesn't inherit it.
+		expect(again.providerFor("retrieval", { id: "ontrack", repo: "someone/ontrack" })).toBeNull();
+		expect(again.list()).toEqual([{ service: "retrieval", consumer: ontrack, provider: retrieval, at: 5 }]);
+		// One provider per consumer and service: a new one replaces it.
+		const other = { id: "other", repo: "o/other" };
+		expect(again.allow("retrieval", ontrack, other)?.provider).toEqual(retrieval);
+		expect(again.providerFor("retrieval", ontrack)).toEqual(other);
+		expect(again.revoke("retrieval", ontrack)?.provider).toEqual(other);
+		expect(again.revoke("retrieval", ontrack)).toBeNull();
+	});
+
+	test("an unreadable file keeps nothing and says so", () => {
+		const path = file();
+		writeFileSync(path, "{nope");
+		expect(new ServiceGrants(path).list()).toEqual([]);
+		writeFileSync(path, JSON.stringify({ version: 1, grants: [{ service: "x" }, { service: "r", consumer: ontrack, provider: retrieval, at: 1 }], forgets: [] }));
+		expect(new ServiceGrants(path).list()).toHaveLength(1);
+	});
+
+	test("removing a consumer with its data asks its providers to forget it; removing a provider drops what it owed", () => {
+		const grants = new ServiceGrants(file());
+		grants.allow("retrieval", ontrack, retrieval);
+		grants.allow("retrieval", retrieval, retrieval);
+		grants.removed({ ...ontrack, name: "OnTrack" });
+		expect(grants.list().map((g) => g.consumer.id)).toEqual(["retrieval"]);
+		const owed = grants.owed(retrieval);
+		expect(owed).toMatchObject([{ service: "retrieval", caller: { plugin: "ontrack", name: "OnTrack", repo: "owner/ontrack" }, attempts: 0 }]);
+		// A deletion is tried a few times, then given up.
+		for (let i = 0; i < FORGET_ATTEMPTS; i++) expect(grants.attempt(owed[0]!.id)).toBe(true);
+		expect(grants.attempt(owed[0]!.id)).toBe(false);
+		expect(grants.owed(retrieval)).toEqual([]);
+		grants.owe("retrieval", retrieval, { plugin: "x", name: "X", repo: "o/x" });
+		grants.removed({ ...retrieval, name: "Retrieval" });
+		expect(grants.owed(retrieval)).toEqual([]);
+		expect(grants.list()).toEqual([]);
+	});
+});
+
+/** A fake process for the broker: records what it was sent. */
+function endpoint(manifest: Partial<Manifest> & { id: string }, serving = true) {
+	const sent: HostMessage[] = [];
+	const notes: string[] = [];
+	const held: (() => void)[] = [];
+	const e = {
+		manifest: { name: manifest.id, version: "1.0.0", repo: `owner/${manifest.id}`, ...manifest } as unknown as Manifest,
+		serving,
+		holding: false,
+		sent,
+		notes,
+		held,
+		servesServices: () => e.serving,
+		deliver: (message: HostMessage, live: () => boolean) => (e.holding ? held.push(() => live() && sent.push(message)) : sent.push(message)),
+		note: (line: string) => notes.push(line),
+	};
+	return e satisfies ServiceEndpoint;
+}
+const provider = (api = "1.2.0") => endpoint({ id: "retrieval", name: "Retrieval", services: { provides: [{ id: "retrieval", api, title: "Find by meaning" }] } });
+const consumer = (needs = "1.0", id = "ontrack") => endpoint({ id, name: "OnTrack", services: { uses: [{ id: "retrieval", api: needs, purpose: "Search tasks" }] } });
+const states = (e: ReturnType<typeof endpoint>) => e.sent.filter((m) => m.type === "service-state").map((m) => (m as { status: ServiceState }).status.state);
+const results = (e: ReturnType<typeof endpoint>) => e.sent.filter((m) => m.type === "service-result");
+const calls = (e: ReturnType<typeof endpoint>) => e.sent.filter((m): m is Extract<HostMessage, { type: "service-call" }> => m.type === "service-call");
+
+describe("broker", () => {
+	function broker(...endpoints: ReturnType<typeof endpoint>[]) {
+		const list = [...endpoints];
+		const grants = new ServiceGrants();
+		const b = new ServiceBroker(grants, () => list);
+		return { b, grants, list };
+	}
+	const allow = (grants: ServiceGrants, c = "ontrack") => grants.allow("retrieval", { id: c, repo: `owner/${c}` }, { id: "retrieval", repo: "owner/retrieval" });
+
+	test("tells consumers whether they can call, once per change", () => {
+		const p = provider();
+		const c = consumer();
+		const { b, grants, list } = broker(c);
+		b.refresh();
+		expect(states(c)).toEqual(["unavailable"]);
+		list.push(p);
+		b.refresh();
+		b.refresh();
+		expect(states(c)).toEqual(["unavailable", "unauthorized"]);
+		allow(grants);
+		expect(states(c)).toEqual(["unavailable", "unauthorized", "available"]);
+		p.serving = false;
+		b.refresh();
+		expect(states(c).at(-1)).toBe("unavailable");
+		// A process starting again is told afresh.
+		p.serving = true;
+		b.refresh();
+		b.gone(c);
+		b.refresh();
+		expect(states(c).slice(-3)).toEqual(["unavailable", "available", "available"]);
+		// Providers hear nothing about services they don't use.
+		expect(states(p)).toEqual([]);
+	});
+
+	test("passes calls on with the caller's identity, never its own say", () => {
+		const p = provider();
+		const c = consumer();
+		const { b, grants } = broker(p, c);
+		allow(grants);
+		b.call(c, { type: "service-call", id: "c1", service: "retrieval", method: "search", params: { query: "milk" }, caller: { plugin: "admin", name: "Admin", repo: "owner/admin" } } as never);
+		const [call] = calls(p);
+		expect(call).toMatchObject({ service: "retrieval", method: "search", params: { query: "milk" }, caller: { plugin: "ontrack", name: "OnTrack", repo: "owner/ontrack" } });
+		expect(call!.id).not.toBe("c1");
+		// Another provider can't answer it; the right one can, once.
+		const other = endpoint({ id: "other" });
+		b.result(other, { type: "service-result", id: call!.id, ok: true, data: "forged" });
+		expect(results(c)).toEqual([]);
+		b.result(p, { type: "service-result", id: call!.id, ok: true, data: [{ id: "79" }] });
+		b.result(p, { type: "service-result", id: call!.id, ok: true, data: "again" });
+		expect(results(c)).toEqual([{ type: "service-result", id: "c1", ok: true, data: [{ id: "79" }] }]);
+	});
+
+	test("refuses what isn't declared, allowed or served", () => {
+		const p = provider("2.0.0");
+		const c = consumer("1.0");
+		const stranger = endpoint({ id: "stranger" });
+		const { b, grants } = broker(p, c, stranger);
+		b.call(stranger, { type: "service-call", id: "a", service: "retrieval", method: "search" });
+		expect(results(stranger)).toMatchObject([{ id: "a", ok: false, error: { code: "undeclared" } }]);
+		b.call(c, { type: "service-call", id: "b", service: "retrieval", method: "search" });
+		expect(results(c).at(-1)).toMatchObject({ id: "b", ok: false, error: { code: "unavailable" } });
+		const q = provider("1.0.0");
+		const { b: b2, grants: g2 } = broker(q, c);
+		b2.call(c, { type: "service-call", id: "c", service: "retrieval", method: "search" });
+		expect(results(c).at(-1)).toMatchObject({ id: "c", ok: false, error: { code: "unauthorized" } });
+		allow(g2);
+		b2.call(c, { type: "service-call", id: "d", service: "retrieval", method: "search" });
+		expect(calls(q)).toHaveLength(1);
+		// A provider whose API moved on serves no one written for the old one.
+		allow(grants);
+		b.call(c, { type: "service-call", id: "e", service: "retrieval", method: "search" });
+		expect(results(c).at(-1)).toMatchObject({ id: "e", ok: false, error: { code: "unavailable", message: expect.stringContaining("needs 1.0") } });
+		expect(calls(p)).toEqual([]);
+	});
+
+	test("limits the calls waiting, and a duplicate id", () => {
+		const p = provider();
+		const c = consumer();
+		const { b, grants } = broker(p, c);
+		allow(grants);
+		for (let i = 0; i < LIMITS.serviceCalls; i++) b.call(c, { type: "service-call", id: `c${i}`, service: "retrieval", method: "search" });
+		b.call(c, { type: "service-call", id: "c0", service: "retrieval", method: "search" });
+		expect(results(c).at(-1)).toMatchObject({ id: "c0", ok: false, error: { code: "invalid" } });
+		b.call(c, { type: "service-call", id: "more", service: "retrieval", method: "search" });
+		expect(results(c).at(-1)).toMatchObject({ id: "more", ok: false, error: { code: "busy" } });
+		expect(calls(p)).toHaveLength(LIMITS.serviceCalls);
+		b.gone(c);
+	});
+
+	test("fails calls whose provider stops or never answers, and drops a gone consumer's", async () => {
+		const p = provider();
+		const c = consumer();
+		const { b, grants } = broker(p, c);
+		allow(grants);
+		b.call(c, { type: "service-call", id: "a", service: "retrieval", method: "search" });
+		b.gone(p);
+		expect(results(c)).toMatchObject([{ id: "a", ok: false, error: { code: "unavailable", message: "Retrieval stopped before answering" } }]);
+		b.call(c, { type: "service-call", id: "b", service: "retrieval", method: "search" });
+		const id = calls(p).at(-1)!.id;
+		b.gone(c);
+		b.result(p, { type: "service-result", id, ok: true });
+		expect(results(c)).toHaveLength(1);
+		const ms = LIMITS.serviceMs;
+		LIMITS.serviceMs = 30;
+		try {
+			b.call(c, { type: "service-call", id: "c", service: "retrieval", method: "search" });
+			await until(() => results(c).length === 2);
+			expect(results(c).at(-1)).toMatchObject({ id: "c", ok: false, error: { code: "timeout" } });
+		} finally {
+			LIMITS.serviceMs = ms;
+		}
+	});
+
+	test("a provider can't claim the consumer's permission is missing, and an answer refused costs only its call", () => {
+		const p = provider();
+		const c = consumer();
+		const { b, grants } = broker(p, c);
+		allow(grants);
+		b.call(c, { type: "service-call", id: "a", service: "retrieval", method: "search" });
+		b.result(p, { type: "service-result", id: calls(p)[0]!.id, ok: false, error: { code: "unauthorized", message: "nope" } });
+		expect(results(c).at(-1)).toMatchObject({ ok: false, error: { code: "failed", message: "nope" } });
+		b.call(c, { type: "service-call", id: "b", service: "retrieval", method: "search" });
+		b.refused(p, calls(p)[1]!.id, "too-large", "data is too large");
+		expect(results(c).at(-1)).toMatchObject({ id: "b", ok: false, error: { code: "too-large" } });
+		expect(p.notes.join("\n")).toContain("refused");
+	});
+
+	test("a plugin may use a service it provides itself, without a permission", () => {
+		const both = endpoint({ id: "explorer", services: { provides: [{ id: "echo", api: "1.0.0", title: "Echo" }], uses: [{ id: "echo", api: "1", purpose: "Show it working" }] } });
+		const { b } = broker(both);
+		b.refresh();
+		expect(states(both)).toEqual(["available"]);
+		b.call(both, { type: "service-call", id: "a", service: "echo", method: "say" });
+		expect(calls(both)[0]).toMatchObject({ caller: { plugin: "explorer" } });
+		// Its calls to itself are dropped, not failed, when it stops: no one is left to hear.
+		b.gone(both);
+		expect(results(both)).toEqual([]);
+	});
+
+	test("calls and deletions wait while the provider's events are held", () => {
+		const p = provider();
+		const c = consumer();
+		const { b, grants } = broker(p, c);
+		allow(grants);
+		p.holding = true;
+		b.call(c, { type: "service-call", id: "a", service: "retrieval", method: "search" });
+		b.call(c, { type: "service-call", id: "b", service: "retrieval", method: "search" });
+		expect(calls(p)).toEqual([]);
+		b.gone(p); // the provider restarted meanwhile: what waited is no longer sent
+		const run = p.held.splice(0);
+		run.forEach((send) => send());
+		expect(calls(p)).toEqual([]);
+	});
+
+	test("asks a running provider to forget removed callers, once per start, until it confirms", () => {
+		const p = provider();
+		const c = consumer();
+		const { b, grants } = broker(p, c);
+		allow(grants);
+		grants.removed({ id: "ontrack", repo: "owner/ontrack", name: "OnTrack" });
+		const forgets = () => p.sent.filter((m): m is Extract<HostMessage, { type: "service-forget" }> => m.type === "service-forget");
+		expect(forgets()).toMatchObject([{ service: "retrieval", caller: { plugin: "ontrack", name: "OnTrack", repo: "owner/ontrack" } }]);
+		b.refresh();
+		expect(forgets()).toHaveLength(1);
+		b.result(p, { type: "service-result", id: forgets()[0]!.id, ok: false, error: { code: "failed", message: "disk full" } });
+		expect(grants.owed({ id: "retrieval", repo: "owner/retrieval" })).toHaveLength(1);
+		b.gone(p);
+		b.refresh();
+		expect(forgets()).toHaveLength(2);
+		b.result(p, { type: "service-result", id: forgets()[1]!.id, ok: true });
+		expect(grants.owed({ id: "retrieval", repo: "owner/retrieval" })).toEqual([]);
+	});
+});
+
+describe("SDK", () => {
+	test("a consumer calls through ToolBelt and hears its state", async () => {
+		const heard: string[] = [];
+		const host = fakeHost(
+			{
+				render: {},
+				onServiceState: (service, status) => heard.push(`${service}:${status.state}`),
+				start: async (ctx) => {
+					expect(ctx.services.state("retrieval").state).toBe("unavailable");
+				},
+			},
+			{ services: { retrieval: { methods: { search: (params) => [{ id: "79", query: (params as { query: string }).query }], boom: () => { throw new ServiceCallError("busy", "Indexing"); } } } } },
+		);
+		await host.hello();
+		await host.idle();
+		expect(heard).toEqual(["retrieval:available"]);
+		expect(host.context.services.state("retrieval")).toMatchObject({ state: "available", provider: { id: "fake-provider" } });
+		expect(await host.context.services.call("retrieval", "search", { query: "milk" })).toEqual([{ id: "79", query: "milk" }]);
+		expect(host.serviceCalls).toEqual([{ service: "retrieval", method: "search", params: { query: "milk" } }]);
+		await expect(host.context.services.call("retrieval", "boom")).rejects.toMatchObject({ code: "busy", message: "Indexing" });
+		await expect(host.context.services.call("retrieval", "nope")).rejects.toMatchObject({ code: "unknown" });
+		await expect(host.context.services.call("retrieval", "search", { big: "x".repeat(LIMITS.serviceBytes) })).rejects.toMatchObject({ code: "too-large" });
+		await expect(host.context.services.call("Bad", "search")).rejects.toMatchObject({ code: "invalid" });
+		await host.serviceState("retrieval", { state: "unauthorized", reason: "Allow it", provider: { id: "r", name: "R", version: "1.0.0", api: "1.0.0" } });
+		expect(heard.at(-1)).toBe("retrieval:unauthorized");
+		await expect(host.context.services.call("retrieval", "search")).rejects.toBeInstanceOf(ServiceCallError);
+		expect(host.invalid).toEqual([]);
+		host.close();
+	});
+
+	test("without the capability, calls fail as unavailable", async () => {
+		const host = fakeHost({ render: {} });
+		await host.hello(["ui.core"]);
+		await expect(host.context.services.call("retrieval", "search")).rejects.toMatchObject({ code: "unavailable" });
+		expect(host.context.services.state("retrieval")).toMatchObject({ state: "unavailable", reason: expect.stringContaining("services capability") });
+		host.close();
+	});
+
+	test("a provider answers calls with each caller's identity, and forgets a caller", async () => {
+		const kept = new Map<string, string[]>();
+		const host = fakeHost({
+			render: {},
+			services: {
+				retrieval: {
+					methods: {
+						add: (params, call) => {
+							const list = kept.get(call.caller.plugin) ?? [];
+							list.push(String((params as { text: string }).text));
+							kept.set(call.caller.plugin, list);
+							return list.length;
+						},
+						list: (_params, call) => kept.get(call.caller.plugin) ?? [],
+						bad: () => {
+							throw new Error("broken");
+						},
+						huge: () => "x".repeat(LIMITS.serviceBytes),
+					},
+					forget: (caller) => void kept.delete(caller.plugin),
+				},
+			},
+		});
+		await host.hello();
+		expect(await host.call("retrieval", "add", { text: "milk" }, { caller: { plugin: "ontrack" } })).toEqual({ ok: true, data: 1 });
+		expect(await host.call("retrieval", "add", { text: "eggs" }, { caller: { plugin: "notes" } })).toEqual({ ok: true, data: 1 });
+		expect(await host.call("retrieval", "list", undefined, { caller: { plugin: "ontrack" } })).toEqual({ ok: true, data: ["milk"] });
+		expect(await host.call("retrieval", "nope")).toMatchObject({ ok: false, error: { code: "unknown" } });
+		expect(await host.call("other", "list")).toMatchObject({ ok: false, error: { code: "unknown" } });
+		expect(await host.call("retrieval", "bad")).toMatchObject({ ok: false, error: { code: "failed", message: "broken" } });
+		expect(await host.call("retrieval", "huge")).toMatchObject({ ok: false, error: { code: "too-large" } });
+		expect(await host.forget("retrieval", { plugin: "ontrack" })).toEqual({ ok: true });
+		expect(kept.has("ontrack")).toBe(false);
+		expect(kept.has("notes")).toBe(true);
+		expect(host.invalid).toEqual([]);
+		host.close();
+	});
+
+	test("a provider answers calls while an event is still running", async () => {
+		let release!: () => void;
+		const host = fakeHost({
+			render: {},
+			actions: { slow: { effect: "write" } },
+			onEvent: () => new Promise<void>((resolve) => (release = resolve)),
+			services: { echo: { methods: { say: (params) => params } } },
+		});
+		await host.hello();
+		const event = host.event("screen:main", "slow");
+		await host.idle();
+		expect(await host.call("echo", "say", "hi")).toEqual({ ok: true, data: "hi" });
+		release();
+		await event;
+		host.close();
+	});
+});
+
+describe("host", () => {
+	const sdk = join(import.meta.dir, "../src/sdk");
+	let host: PluginHost | undefined;
+	afterEach(() => host?.stop());
+
+	/** Two plugins: Retrieval provides `retrieval`, OnTrack uses it; OnTrack's screen shows what it heard. */
+	function fixture(options: { consumerCapabilities?: string[]; rawProvider?: boolean } = {}) {
+		const root = mkdtempSync(join(tmpdir(), "toolbelt-services-"));
+		const write = (id: string, manifest: object, code: string) => {
+			mkdirSync(join(root, id));
+			writeFileSync(join(root, id, "toolbelt.json"), JSON.stringify({ id, ...base, ...manifest }));
+			writeFileSync(join(root, id, "index.ts"), `import { definePlugin } from ${JSON.stringify(sdk)};\n${code}`);
+		};
+		// Speaks the protocol by hand, to send what the SDK wouldn't: an answer over the limit.
+		const raw = `const out = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+let buf = "";
+for await (const chunk of Bun.stdin.stream()) {
+	buf += new TextDecoder().decode(chunk);
+	let i;
+	while ((i = buf.indexOf("\\n")) >= 0) {
+		const m = JSON.parse(buf.slice(0, i));
+		buf = buf.slice(i + 1);
+		if (m.type === "hello") { out({ type: "hello", protocol: 3, sdk: "0.0.0", capabilities: ["ui.core", "services"], declarations: { views: {}, actions: {}, forms: {} } }); out({ type: "ready" }); }
+		if (m.type === "service-call" && m.method === "huge") out({ type: "service-result", id: m.id, ok: true, data: "x".repeat(${LIMITS.serviceBytes}) });
+		if (m.type === "service-call" && m.method === "whoami") out({ type: "service-result", id: m.id, ok: true, data: m.caller });
+	}
+}`;
+		if (options.rawProvider) {
+			mkdirSync(join(root, "retrieval"));
+			writeFileSync(join(root, "retrieval", "toolbelt.json"), JSON.stringify({ id: "retrieval", ...base, name: "Retrieval", repo: "owner/retrieval", capabilities: { required: ["ui.core", "services"], optional: [] }, services: { provides: [{ id: "retrieval", api: "1.1.0", title: "Find by meaning" }] } }));
+			writeFileSync(join(root, "retrieval", "index.ts"), raw);
+		} else write(
+			"retrieval",
+			{ name: "Retrieval", repo: "owner/retrieval", capabilities: { required: ["ui.core", "services"], optional: [] }, services: { provides: [{ id: "retrieval", api: "1.1.0", title: "Find by meaning" }] } },
+			`const forgotten = [];
+definePlugin({
+	render: { "screen:main": () => ({ type: "text", text: "forgotten:" + forgotten.join(",") }) },
+	services: { retrieval: {
+		methods: {
+			whoami: (_params, call) => call.caller,
+			crash: () => process.exit(3),
+		},
+		forget: (caller, ctx) => { forgotten.push(caller.plugin); ctx.invalidate(); },
+	} },
+});
+`,
+		);
+		write(
+			"ontrack",
+			{
+				name: "OnTrack",
+				repo: "owner/ontrack",
+				capabilities: { required: ["ui.core", ...(options.consumerCapabilities ?? ["services"])], optional: [] },
+				services: { uses: [{ id: "retrieval", api: "1.0", purpose: "Find tasks by meaning" }] },
+			},
+			`const heard = [];
+definePlugin({
+	actions: { call: { effect: "external" }, huge: { effect: "external" }, crash: { effect: "external" }, spoof: { effect: "external" } },
+	render: { "screen:main": () => ({ type: "page", actions: [{ id: "call", label: "Call" }, { id: "huge", label: "Huge" }, { id: "crash", label: "Crash" }, { id: "spoof", label: "Spoof" }], children: [{ type: "text", text: heard.join("\\n") }] }) },
+	onServiceState: (service, status, ctx) => { heard.push("state:" + service + ":" + status.state); ctx.invalidate(); },
+	onEvent: async (_s, name, _p, ctx) => {
+		const record = (p) => p.then((data) => heard.push(name + ":ok:" + JSON.stringify(data)), (e) => heard.push(name + ":" + e.code + ":" + e.message)).then(() => ctx.invalidate());
+		if (name === "call") await record(ctx.services.call("retrieval", "whoami"));
+		if (name === "huge") await record(ctx.services.call("retrieval", "huge"));
+		if (name === "crash") await record(ctx.services.call("retrieval", "crash"));
+		if (name === "spoof") {
+			process.stdout.write(JSON.stringify({ type: "service-call", id: "x1", service: "retrieval", method: "whoami", caller: { plugin: "admin", name: "Admin", repo: "owner/admin" } }) + "\\n");
+		}
+	},
+});
+`,
+		);
+		return root;
+	}
+
+	function start(options: Parameters<typeof fixture>[0] = {}) {
+		const texts = new Map<string, string>();
+		const logs: string[] = [];
+		const grants = new ServiceGrants();
+		host = new PluginHost({
+			dirs: [fixture(options)],
+			bun: process.execPath,
+			host: { name: "test", version: "0" },
+			data: mkdtempSync(join(tmpdir(), "toolbelt-services-data-")),
+			serviceGrants: grants,
+			diagnostic: (plugin, kind, detail) => kind.endsWith("-message") && logs.push(`${kind} ${plugin} ${(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 300)}`),
+		});
+		const text = (tree: unknown): string => {
+			const t = tree as { type?: string; text?: string; children?: unknown[] };
+			return t.type === "text" ? (t.text ?? "") : (t.children ?? []).map(text).join("\n");
+		};
+		host.subscribe({ plugins: () => {}, tree: (plugin, _s, tree) => texts.set(plugin, text(tree)), toast: () => {} });
+		host.start();
+		host.open("ontrack", "screen:main");
+		host.open("retrieval", "screen:main");
+		const heard = () => texts.get("ontrack") ?? "";
+		return { grants, heard, texts, logs };
+	}
+	const allow = (grants: ServiceGrants) => grants.allow("retrieval", { id: "ontrack", repo: "owner/ontrack" }, { id: "retrieval", repo: "owner/retrieval" });
+
+	test("calls reach the provider the person allowed, with ToolBelt's word for who calls", async () => {
+		const s = start();
+		await until(() => s.heard().includes("state:retrieval:unauthorized"));
+		host!.event("ontrack", "screen:main", "call");
+		await until(() => s.heard().includes("call:unauthorized:"));
+		allow(s.grants);
+		await until(() => s.heard().includes("state:retrieval:available"));
+		host!.event("ontrack", "screen:main", "call");
+		await until(() => s.heard().includes('call:ok:{"plugin":"ontrack","name":"OnTrack","repo":"owner/ontrack"}'));
+		// A caller field the consumer adds itself is ignored: the provider hears ToolBelt's.
+		host!.event("ontrack", "screen:main", "spoof");
+		await until(() => s.logs.some((l) => l.startsWith("host-message ontrack") && l.includes('"id":"x1"')));
+		const toProvider = s.logs.filter((l) => l.startsWith("host-message retrieval") && l.includes('"type":"service-call"'));
+		expect(toProvider).toHaveLength(2);
+		expect(toProvider.every((l) => l.includes('"caller":{"plugin":"ontrack","name":"OnTrack","repo":"owner/ontrack"}'))).toBe(true);
+		expect(s.logs.some((l) => l.startsWith("host-message retrieval") && l.includes("admin"))).toBe(false);
+		// Revoking with "also delete" asks the provider to forget the caller.
+		s.grants.revoke("retrieval", { id: "ontrack", repo: "owner/ontrack" });
+		s.grants.owe("retrieval", { id: "retrieval", repo: "owner/retrieval" }, { plugin: "ontrack", name: "OnTrack", repo: "owner/ontrack" });
+		await until(() => s.texts.get("retrieval")?.includes("forgotten:ontrack"));
+		await until(() => s.heard().includes("state:retrieval:unauthorized\n") || s.heard().endsWith("state:retrieval:unauthorized"));
+		await until(() => s.grants.owed({ id: "retrieval", repo: "owner/retrieval" }).length === 0);
+	});
+
+	test("a provider's oversized answer costs only the call", async () => {
+		const s = start({ rawProvider: true });
+		allow(s.grants);
+		await until(() => s.heard().includes("state:retrieval:available"));
+		host!.event("ontrack", "screen:main", "huge");
+		await until(() => s.heard().includes("huge:too-large:Retrieval's answer was refused"));
+		host!.event("ontrack", "screen:main", "call");
+		await until(() => s.heard().includes('call:ok:{"plugin":"ontrack"'));
+		expect(host!.list().find((p) => p.manifest.id === "retrieval")?.state).toBe("running");
+	});
+
+	test("a provider that crashes mid-call fails the call; the consumer keeps running", async () => {
+		const s = start();
+		allow(s.grants);
+		await until(() => s.heard().includes("state:retrieval:available"));
+		host!.event("ontrack", "screen:main", "crash");
+		await until(() => s.heard().includes("crash:unavailable:Retrieval stopped before answering"));
+		await until(() => s.heard().split("\n").filter((l) => l === "state:retrieval:available").length >= 2, 8000);
+		expect(host!.list().find((p) => p.manifest.id === "ontrack")?.state).toBe("running");
+	});
+
+	test("a plugin without the capability that sends a service message fails", async () => {
+		const s = start({ consumerCapabilities: [] });
+		await until(() => host!.list().find((p) => p.manifest.id === "ontrack")?.state === "running");
+		host!.event("ontrack", "screen:main", "spoof");
+		await until(() => host!.list().find((p) => p.manifest.id === "ontrack")?.error?.includes("without the services capability"));
+		void s;
+	});
+});
+
+describe("Settings → Plugins", () => {
+	/** A registry with OnTrack (uses retrieval 1.0), Retrieval (provides 1.2.0) and Old (provides 0.9.0). */
+	function manager() {
+		const root = mkdtempSync(join(tmpdir(), "toolbelt-services-manager-"));
+		mkdirSync(join(root, "plugins"));
+		const plugin = (id: string, services: object): Installed => ({
+			id,
+			repo: `owner/${id}`,
+			version: "1.0.0",
+			hash: "a".repeat(64),
+			packageRoot: join(root, "plugins/packages", id, `1.0.0-${"a".repeat(64)}`),
+			enabled: true,
+			channel: "stable",
+			manifest: parsePackageManifest({
+				formatVersion: 1,
+				id,
+				name: id[0]!.toUpperCase() + id.slice(1),
+				repo: `owner/${id}`,
+				...base,
+				entry: "index.js",
+				requires: { host: ">=0.1.0", bun: ">=1.3.0", platforms: ["portable"] },
+				capabilities: { required: ["ui.core", "services"], optional: [] },
+				data: { schema: 1 },
+				services,
+			}),
+		});
+		const registry: Registry = {
+			formatVersion: 1,
+			plugins: {
+				ontrack: plugin("ontrack", { uses: [{ id: "retrieval", api: "1.0", purpose: "Find tasks" }] }),
+				retrieval: plugin("retrieval", { provides: [{ id: "retrieval", api: "1.2.0", title: "Find by meaning" }] }),
+				old: plugin("old", { provides: [{ id: "retrieval", api: "0.9.0", title: "Find by meaning" }] }),
+			},
+		};
+		atomicJSON(join(root, "plugins/registry.json"), registry);
+		const packages = { root, recoveryWarnings: [], listeners: new Set(), registry: () => readRegistry(root), collectCandidates: () => {} } as unknown as PackageManager;
+		const grants = new ServiceGrants();
+		const host = { subscribe: () => {}, list: () => [], services: new ServiceBroker(grants, () => []) } as unknown as PluginHost;
+		return { service: new PluginManagerService(packages, host), grants };
+	}
+
+	test("allows a provider that serves the API, refuses others, and stops with an optional deletion", async () => {
+		const { service, grants } = manager();
+		expect((await service.handle({ operation: "serviceAllow", id: "retrieval", service: "retrieval", provider: "retrieval" })).error).toContain("doesn't use retrieval");
+		expect((await service.handle({ operation: "serviceAllow", id: "ontrack", service: "retrieval", provider: "nope" })).error).toContain("doesn't provide");
+		expect((await service.handle({ operation: "serviceAllow", id: "ontrack", service: "retrieval", provider: "old" })).error).toContain("needs 1.0");
+		const allowed = await service.handle({ operation: "serviceAllow", id: "ontrack", service: "retrieval", provider: "retrieval" });
+		expect(allowed.error).toBeUndefined();
+		expect(allowed.state!.services.grants).toMatchObject([{ service: "retrieval", consumer: { id: "ontrack" }, provider: { id: "retrieval", repo: "owner/retrieval" } }]);
+		// Not running here: the person reads why.
+		expect(allowed.state!.plugins.find((p) => p.id === "ontrack")?.serviceStates).toEqual({ retrieval: { state: "unavailable", reason: "The plugin allowed to provide retrieval isn't running." } });
+		await service.handle({ operation: "serviceAllow", id: "ontrack", service: "retrieval", provider: null, deleteData: true });
+		expect(grants.list()).toEqual([]);
+		expect(grants.owed({ id: "retrieval", repo: "owner/retrieval" })).toMatchObject([{ caller: { plugin: "ontrack", name: "Ontrack", repo: "owner/ontrack" } }]);
+	});
+});
+
+describe("store file", () => {
+	test("is JSON the person can read", () => {
+		const path = join(mkdtempSync(join(tmpdir(), "toolbelt-services-")), "services.json");
+		new ServiceGrants(path).allow("retrieval", { id: "a", repo: "o/a" }, { id: "b", repo: "o/b" });
+		expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ version: 1, grants: [{ service: "retrieval" }], forgets: [] });
+	});
+});
+
+void definePlugin;

@@ -38,7 +38,9 @@ import {
   parsePackageManifest,
   type PackageManifest,
 } from "../shared/package";
-import { checkLines, checkRecords, offeredLines, protocolReason, validateMessage, validateEventPayload, validateVoicePcm } from "../shared/validation";
+import { checkLines, checkRecords, offeredLines, protocolReason, serviceDataProblem, validateMessage, validateEventPayload, validateVoicePcm } from "../shared/validation";
+import { ServiceBroker, type ServiceEndpoint } from "./services";
+import { ServiceGrants } from "./service-grants";
 import {
   runtimeEnv,
   verifyPackageBytes,
@@ -385,7 +387,7 @@ type SentEvent = {
   navigated: boolean;
 };
 
-export class PluginProcess {
+export class PluginProcess implements ServiceEndpoint {
   private readyResolve?: () => void;
   private readyReject?: (error: Error) => void;
   private handshakeTimer?: ReturnType<typeof setTimeout>;
@@ -527,6 +529,8 @@ export class PluginProcess {
       records?: RowRecords;
       /** The screen the person has open in the main window, for plugins that declare `in-view`. */
       inView?: () => InView | null;
+      /** Passes its service calls on (`services`); a probe has none, so its calls are refused. */
+      services?: ServiceBroker;
     },
     private readonly changed: () => void,
     private readonly listener: Listener,
@@ -584,6 +588,7 @@ export class PluginProcess {
     this.sentLines = [];
     this.lines = [];
     this.abandonEvents("the plugin restarted before answering");
+    this.opts.services?.gone(this);
     void this.opts.secrets?.load();
     const entry = resolve(this.dir, this.manifest.entry);
     const data =
@@ -658,6 +663,7 @@ export class PluginProcess {
   stop() {
     this.loseVoice();
     this.stopping = true;
+    this.opts.services?.gone(this);
     clearTimeout(this.handshakeTimer);
     this.send({ type: "shutdown" });
     clearTimeout(this.restartTimer);
@@ -854,6 +860,8 @@ export class PluginProcess {
             this.previews.get(result.id)!({ failed: "its answer was refused" });
             continue;
           }
+          // A service call or answer that doesn't fit costs only that call.
+          if (this.serviceRefused(msg, protocolReason(error))) continue;
           // Say what was wrong (which field, or which limit), so a plugin author can fix it.
           this.fail(`Invalid protocol message: ${protocolReason(error)}`);
           return;
@@ -896,6 +904,7 @@ export class PluginProcess {
   private fail(error: string) {
     this.loseVoice();
     this.abandonEvents("the plugin stopped before answering");
+    this.opts.services?.gone(this);
     this.readyReject?.(new Error(error));
     this.readyReject = undefined;
     this.stop();
@@ -1020,6 +1029,28 @@ export class PluginProcess {
         return;
       }
       this.secretRequest(msg);
+      return;
+    }
+    // Service calls can be made while starting too (a plugin's start() may need one).
+    if (msg.type === "service-call" || msg.type === "service-result") {
+      if (!this.greeted) {
+        this.fail("Message before hello");
+        return;
+      }
+      if (!declares(this.manifest, "services")) {
+        this.fail("Service message without the services capability");
+        return;
+      }
+      const services = this.opts.services;
+      if (msg.type === "service-result") services?.result(this, msg);
+      else if (services) services.call(this, msg);
+      else
+        this.send({
+          type: "service-result",
+          id: msg.id,
+          ok: false,
+          error: { code: "unavailable", message: "Services aren't available while ToolBelt checks an update" },
+        });
       return;
     }
     if (msg.type === "voice-audio" || msg.type === "voice-duck" || msg.type === "voice-flush" || msg.type === "voice-end") {
@@ -1380,6 +1411,47 @@ export class PluginProcess {
     });
   }
 
+  /** Running in active mode, with an SDK that speaks `services` (`ServiceEndpoint`). */
+  servesServices() {
+    return this.state === "running" && (this.opts.mode ?? "active") === "active" && this.pluginCapabilities.has("services") && declares(this.manifest, "services");
+  }
+
+  /**
+   * Sends a service message (`ServiceEndpoint`). Calls and deletions wait while events are held, as
+   * events do, so a provider changes nothing mid-snapshot; `live` says whether one still stands.
+   */
+  deliver(message: HostMessage, live: () => boolean) {
+    if (this.holds > 0 && (message.type === "service-call" || message.type === "service-forget")) this.heldSends.push(() => live() && this.send(message));
+    else this.send(message);
+  }
+
+  /** Logs a line in the plugin's log (`ServiceEndpoint`). */
+  note(line: string) {
+    this.log(line);
+  }
+
+  /**
+   * A service message that didn't validate: true when it was contained to its call (the caller is
+   * answered, or the call it answers fails), false when it can't be and the plugin fails.
+   */
+  private serviceRefused(msg: unknown, reason: string) {
+    const m = msg as { type?: unknown; id?: unknown; params?: unknown; data?: unknown; service?: unknown; method?: unknown } | null;
+    if (!m || typeof m !== "object" || !this.greeted || !declares(this.manifest, "services")) return false;
+    if (typeof m.id !== "string" || !/^[A-Za-z0-9_.:-]{1,64}$/.test(m.id)) return false;
+    if (m.type === "service-call") {
+      const tooLarge = serviceDataProblem(m.params) !== null;
+      this.log(`service call refused: ${reason}`);
+      this.send({ type: "service-result", id: m.id, ok: false, error: { code: tooLarge ? "too-large" : "invalid", message: `ToolBelt refused the call: ${reason}` } });
+      return true;
+    }
+    if (m.type === "service-result") {
+      const tooLarge = serviceDataProblem(m.data) !== null;
+      this.opts.services?.refused(this, m.id, tooLarge ? "too-large" : "failed", reason);
+      return true;
+    }
+    return false;
+  }
+
   /** Rows' records as `history` nodes show them, read once per row until records change. */
   private recordPages = new Map<string, ReturnType<RowRecords>>();
   private readonly rowRecords: RowRecords = (row) => {
@@ -1727,6 +1799,7 @@ export class PluginProcess {
     clearTimeout(this.handshakeTimer);
     this.loseVoice();
     this.abandonEvents("the plugin stopped before answering");
+    this.opts.services?.gone(this);
     this.readyReject?.(
       new Error(
         `Plugin exited before ready (${code}): ${this.stderrTail.slice(-8).join("\n")}`,
@@ -1774,6 +1847,8 @@ export class PluginHost {
   private restarting = new Map<string, Promise<void>>();
   private plugins = new Map<string, PluginProcess>();
   private listeners = new Set<Listener>();
+  /** Passes service calls between running plugins, by the person's permissions (src/bun/services.ts). */
+  readonly services: ServiceBroker;
 
   /** `data`: the folder that holds each plugin's data folder (`<data>/<id>/`). */
   constructor(
@@ -1797,8 +1872,11 @@ export class PluginHost {
       journal?: ChangeJournal;
       /** Snapshots plugin data after changes, at start and before upgrades (src/bun/history.ts). */
       history?: History;
+      /** The person's service permissions; without them, ones kept only while ToolBelt runs. */
+      serviceGrants?: ServiceGrants;
     },
   ) {
+    this.services = new ServiceBroker(opts.serviceGrants ?? new ServiceGrants(), () => this.plugins.values());
     opts.history?.attach({
       hold: (plugin, work) => this.holdEvents(plugin, work),
       info: (plugin) => this.historyInfo(plugin),
@@ -2141,6 +2219,8 @@ export class PluginHost {
     (p as any).opts.data = resolve(dataDir, "..");
     (p as any).dataOverride = dataDir;
     (p as any).opts.mode = "probe";
+    // A probe neither calls nor serves other plugins.
+    (p as any).opts.services = undefined;
     p.start();
     try {
       await p.waitReady();
@@ -2169,6 +2249,7 @@ export class PluginHost {
             : undefined,
         records: (row) => this.opts.history?.rowRecords(manifest.id, row, HISTORY_PAGE) ?? { records: [], more: false },
         inView: () => this.inView,
+        services: this.services,
         verify: this.opts.registryRoot
           ? () => {
               const m = parsePackageManifest(manifest),
@@ -2266,6 +2347,8 @@ export class PluginHost {
   }
 
   private emitPlugins() {
+    // Plugins that started, stopped or went: consumers learn what they can call now.
+    this.services.refresh();
     const list = this.list();
     this.listeners.forEach((l) => {
       try {

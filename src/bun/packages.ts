@@ -122,6 +122,11 @@ export type RuntimeHooks = {
    */
   deleteSecrets?(installed: Installed): Promise<void>;
   /**
+   * Forgets the plugin's service permissions with its data (capability `services`), and asks the
+   * providers it used to delete what they keep for it (src/bun/service-grants.ts).
+   */
+  forgetServices?(installed: Installed): void;
+  /**
    * Snapshots the plugin's data before an upgrade (`installed` is the version being replaced; the
    * plugin is stopped). Resolves once the data is cloned; never rejects (src/bun/history.ts).
    */
@@ -1135,6 +1140,7 @@ export class PackageManager {
         if (existsSync(parent)) syncParents(parent, this.root);
         await this.deleteHistory(id);
         await this.deleteSecrets(p);
+        this.forgetServices(p);
         const completed = this.registry();
         completed.plugins[id]!.deleteDataPending = false;
         this.save(completed);
@@ -1157,6 +1163,14 @@ export class PackageManager {
       await this.hooks.deleteSecrets?.(p);
     } catch (error) {
       console.error(`[${p.id}] secrets: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  /** Its service permissions go with its data; failing to forget them never stops the removal. */
+  private forgetServices(p: Installed) {
+    try {
+      this.hooks.forgetServices?.(p);
+    } catch (error) {
+      console.error(`[${p.id}] services: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
   /** Live helper leases pin immutable versions. Stale leases and unreferenced code are collected. */
@@ -1261,6 +1275,7 @@ export class PackageManager {
         if (existsSync(dirname(data))) syncParents(dirname(data), this.root);
         await this.deleteHistory(p.id);
         await this.deleteSecrets(p);
+        this.forgetServices(p);
         p.dataInitialized = false;
         p.deleteDataPending = false;
         changed = true;
