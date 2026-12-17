@@ -23,7 +23,8 @@ import {
 import { validatePackage } from "../sdk/package";
 import { requireProtocol } from "../shared/protocol";
 import { pluginAsset } from "../bun/plugin-assets";
-import { PluginHost, PluginProcess } from "../bun/host";
+import { PluginHost, PluginProcess, declares } from "../bun/host";
+import { MemorySecretBackend, SecretStore } from "../bun/secrets";
 
 export type Product = "app" | "sdk" | "plugin";
 export type Channel = "stable" | "prerelease";
@@ -192,12 +193,17 @@ export async function verifyPlugin(
       TOOLBELT_PS_HOME: root,
       TOOLBELT_CONFIG_DIR: root,
     };
+    // Secrets live in memory and start empty, as on a fresh install: the verifier never reads or
+    // writes the Keychain, and a plugin that declares `secrets` renders its secret fields as in
+    // ToolBelt. One without the capability still gets no store, so its secret fields are rejected.
+    const secrets = new SecretStore(new MemorySecretBackend(), null);
     const host = new PluginHost({
       dirs: [],
       bun: process.execPath,
       env: environment,
       host: { name: "Release probe", version: hostVersion },
       data: join(root, "data"),
+      secrets,
     });
     const manager = new PackageManager(
       root,
@@ -239,6 +245,9 @@ export async function verifyPlugin(
         data: join(root, "data"),
         configRoot: root,
         mode: "probe",
+        secrets: declares(m, "secrets")
+          ? secrets.forPlugin({ id: m.id, name: m.name, repo: m.repo })
+          : undefined,
       },
       () => {},
       { plugins() {}, tree() {}, toast() {} },
@@ -253,6 +262,11 @@ export async function verifyPlugin(
           plugin.error || "Package did not render all declared surfaces",
         );
       await Bun.sleep(20);
+    }
+    // A screen ToolBelt would refuse to show isn't ready to publish.
+    for (const surface of surfaces) {
+      const reason = plugin.renderErrors.get(surface);
+      if (reason) throw Error(`ToolBelt rejected the ${surface} render: ${reason}`);
     }
     await plugin.prepare("upgrade");
     return m;

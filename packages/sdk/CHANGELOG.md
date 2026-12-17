@@ -2,6 +2,7 @@
 
 ## Unreleased
 - A one-line composer (`single`) may take a pasted list (capability `ui.composer-lines`, ToolBelt 0.41.0): with `lines: true`, a paste of several lines is sent at once as one event, its `text` keeping the line breaks and each line's indent, any draft around the caret joined in, and trailing spaces and blank lines at either end dropped. Typing still sends one line. Older hosts paste the lines run together into the box.
+- Packaging and `verify-target` no longer reject the screens of a plugin that declares `secrets` with "Secret fields need the secrets capability in toolbelt.json": the release verifier gives such a plugin an empty in-memory secret store, as on a fresh install, so its secret fields render and `ctx.secrets.get` answers `null` instead of failing. It never reads or writes the Keychain. A plugin without the capability is still refused, and any screen render the verifier rejects now fails packaging instead of only being logged.
 
 ## 0.31.0 — 2026-12-17
 - `HOST_VERSION` is 0.41.0, the ToolBelt release that ships `ui.row-swipe`.
