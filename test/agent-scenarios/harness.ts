@@ -10,6 +10,8 @@ import { join } from "node:path";
 import { PluginHost } from "../../src/bun/host";
 import { ChangeJournal } from "../../src/bun/journal";
 import { ViewStore } from "../../src/bun/views";
+import type { SecretStore } from "../../src/bun/secrets";
+import type { ServiceGrants } from "../../src/bun/service-grants";
 import { PERSON } from "../../src/shared/protocol";
 import { cleanView } from "../../src/shared/views";
 import { createAgentInterface } from "../../src/bun/agent";
@@ -64,6 +66,12 @@ export type WorldOptions = {
 	/** How long approvals wait (default 3 s), and at most while the person inspects details (default 5 minutes). */
 	approvalMs?: number;
 	inspectMs?: number;
+	/** How long lookups wait for screens' own searches (default: the core's 3 s). */
+	ownSearchMs?: number;
+	/** Where plugins that declare `secrets` keep them (default: none, so they're refused). */
+	secrets?: SecretStore;
+	/** The person's service permissions (default: none). */
+	serviceGrants?: ServiceGrants;
 };
 
 /** ToolBelt with the fixture plugins and the agent interface, in temporary folders. */
@@ -78,7 +86,7 @@ export async function createWorld(setup: Scenario["setup"] = {}, options: WorldO
 	// Per-record history for read_history: each journal entry's records (no snapshots: the host isn't attached).
 	const history = new History(join(dir, "history"), { data: join(dir, "data"), seq: (p) => journal.commit(p) });
 	journal.written = (entry, events) => history.keep(entry, events);
-	const host = new PluginHost({ dirs: options.dirs ?? [FIXTURES, ...(setup.acting ? [ACT_FIXTURES] : []), ...(setup.declared ? [DECLARED_FIXTURES] : [])], bun: process.execPath, host: { name: "ToolBelt", version: options.hostVersion ?? "0.3.24" }, data: join(dir, "data"), views, journal });
+	const host = new PluginHost({ dirs: options.dirs ?? [FIXTURES, ...(setup.acting ? [ACT_FIXTURES] : []), ...(setup.declared ? [DECLARED_FIXTURES] : [])], bun: process.execPath, host: { name: "ToolBelt", version: options.hostVersion ?? "0.3.24" }, data: join(dir, "data"), views, journal, secrets: options.secrets, serviceGrants: options.serviceGrants });
 	// The person's screens, as show_screen sees them: the Mac's window and paired devices.
 	const devices = { window: setup.devices?.window ?? true, paired: setup.devices?.paired ?? [] };
 	const navigated: string[] = [];
@@ -117,6 +125,7 @@ export async function createWorld(setup: Scenario["setup"] = {}, options: WorldO
 		holdMs: 5000,
 		approvalMs: options.approvalMs ?? 3000,
 		...(options.inspectMs ? { inspectMs: options.inspectMs } : {}),
+		...(options.ownSearchMs ? { ownSearchMs: options.ownSearchMs } : {}),
 		settleRenderMs: 300,
 		person: {
 			devices: () => [{ name: "the Mac", kind: "mac" as const, showing: devices.window }, ...devices.paired.map((d) => ({ name: d.name, kind: "device" as const, showing: d.connected }))],

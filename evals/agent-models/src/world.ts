@@ -1,9 +1,16 @@
 // One isolated ToolBelt per conversation: the real plugin host and agent interface from the scenario
 // harness, running the pinned OnTrack release with the seeded data, plus the generic `kit` (updates
 // with secrets) and `vault` (hidden from agents) fixtures. The model reaches it the way Claude Code
-// does: through the stdio shim (`toolbelt mcp`) and MCP.
-import { existsSync } from "node:fs";
+// does: through the stdio shim (`toolbelt mcp`) and MCP. A `meaning` world runs the OnTrack release
+// that finds tasks by meaning with the Retrieval release, allowed to use it and embedding through
+// oMLX (the key in an in-memory secret store), and opens once OnTrack's search finds by meaning.
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { MemorySecretBackend, SecretStore, secretService } from "../../../src/bun/secrets";
+import { ServiceGrants } from "../../../src/bun/service-grants";
+import { treeText } from "../../../src/bun/agent/serialize";
+import { OMLX_KEY, OMLX_URL } from "./omlx";
+import pins from "../plugins.json";
 import { McpAdapter } from "../../../test/agent-scenarios/adapters";
 import { createWorld, FIXTURES, type World } from "../../../test/agent-scenarios/harness";
 import type { Answer, PersonAction } from "../../../test/agent-scenarios/format";
@@ -36,20 +43,66 @@ export type WorldSetup = {
 	mode?: "interactive" | "autonomous";
 	/** How the person answers show_screen's question whenever their screens ask (default: they don't answer). */
 	answer?: Answer;
+	/** OnTrack with Find by meaning: its release that uses Retrieval, and Retrieval allowed for it. */
+	meaning?: boolean;
 };
+
+/** A search OnTrack answers by meaning once Retrieval has indexed the seeded tasks ("Book the offsite venue"). */
+const MEANING_PROBE = "where the team retreat happens";
+
+/** Secrets and service permissions for a meaning world: Retrieval has oMLX's key, and OnTrack may use it. */
+async function meaningSetup() {
+	const backend = new MemorySecretBackend();
+	if (OMLX_KEY) await backend.set(secretService("retrieval", pins.retrieval.repo, null), "omlx/key", OMLX_KEY, "oMLX");
+	const serviceGrants = new ServiceGrants();
+	serviceGrants.allow("retrieval", { id: "ontrack", repo: pins["ontrack-meaning"].repo }, { id: "retrieval", repo: pins.retrieval.repo });
+	return { secrets: new SecretStore(backend, null, () => {}), serviceGrants };
+}
+
+/** Waits until OnTrack's search lists tasks by meaning: Retrieval has embedded the tasks. Reads through the host, so the agent's audit log stays the agent's. */
+async function meaningReady(world: World, ms = 120_000) {
+	const surface = "screen:tasks";
+	const instance = "eval:meaning-probe";
+	world.host.open("ontrack", surface, instance, { search: MEANING_PROBE, filters: { "workflow-state": [] } });
+	try {
+		const until = Date.now() + ms;
+		while (Date.now() < until) {
+			const tree = world.host.snapshot("ontrack", surface, instance)?.tree;
+			if (tree && /### By meaning\n- /.test(treeText(tree, { maxRows: 200 }).text)) return;
+			await Bun.sleep(500);
+		}
+		throw new Error(`OnTrack's search found nothing by meaning within ${ms / 1000} s: is oMLX serving embeddinggemma-2-8bit?`);
+	} finally {
+		world.host.close("ontrack", surface, instance);
+	}
+}
 
 export async function openWorld(setupOpts: WorldSetup = {}, client = "agent-model-eval"): Promise<EvalWorld> {
 	await setup();
 	let seeded: Seeded | undefined;
+	const meaning = setupOpts.meaning ? await meaningSetup() : undefined;
 	const world = await createWorld(
 		{ agents: true, access: { ontrack: "read", ...setupOpts.access } },
 		{
-			dirs: [pluginDir("ontrack"), join(FIXTURES, "kit"), join(FIXTURES, "vault")],
+			dirs: [...(meaning ? [pluginDir("ontrack-meaning"), pluginDir("retrieval")] : [pluginDir("ontrack")]), join(FIXTURES, "kit"), join(FIXTURES, "vault")],
 			now: () => Date.now(),
 			hostVersion: hostPackage.version,
-			prepare: async (data) => void (seeded = await seedOnTrack(data)),
+			prepare: async (data) => {
+				seeded = await seedOnTrack(data, Date.now(), meaning ? "ontrack-meaning" : "ontrack");
+				// Retrieval embeds through the oMLX the evaluation uses.
+				if (meaning && OMLX_URL !== "http://127.0.0.1:8000") {
+					mkdirSync(join(data, "retrieval"), { recursive: true });
+					writeFileSync(join(data, "retrieval", "settings.json"), JSON.stringify({ endpoint: OMLX_URL, model: "" }));
+				}
+			},
+			...meaning,
 		},
 	);
+	if (meaning)
+		await meaningReady(world).catch(async (e) => {
+			await world.stop();
+			throw e;
+		});
 	// The person answers each question show_screen asks on their screens.
 	const answered = new Set<string>();
 	const answering = setupOpts.answer

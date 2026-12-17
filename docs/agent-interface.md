@@ -560,6 +560,20 @@ letters lose up to three, keeping five) with every word, then one word fewer at 
 shows up to 15 of the lines with the most words under `No line mentions every word of "…".
 Closest lines (…)` (JSON `closest`: how many of how many words).
 
+Each screen whose view declares a search is also searched with its own search for the query as
+typed (`ownSearch` in `core.ts`): an agent instance with that view, as `read_screen` with
+`view {"search": …}` reads it, never the person's view or an acting copy, closed once read unless
+something else had it open. A plugin's search may find rows by words its screen doesn't show, or
+by meaning. Rows it lists that no word hit has (once per plugin, in the screens' order) follow
+under `Found by the screen's own search, not by these words (…)`, with the section each is under
+(`› By meaning`), before the closest lines when there are any; at most 8 in text (JSON
+`ownSearch`: `matches`, `matchCount`, `screensSearched`, `failed`). Searches run at most 2 of one
+plugin's screens at once and all within one wait (`ownSearchMs`, 3 s by default, past a plugin's
+own short wait for results by meaning). A search that doesn't answer in time or fails is listed
+as couldn't be read, never counted as searched; screens without a search aren't asked, and
+plugins that aren't running are left to the word search's report. The note to ask which row is
+meant counts rows that have every word, or without any, the closest rows and the search's own.
+
 ## Reading history
 
 `read_history` (`AgentCore.readHistory` over `HistoryService.agentEntries`) reads a plugin's
@@ -872,7 +886,18 @@ other agents' and the person's screens never show them.
   actions are refused.
 - **Rows:** a row the acting instance's view hides is found by clearing its search and filters
   (the acting copy keeps that view). A row the screen doesn't have is refused with close ids and
-  titles.
+  titles. When the words fit no title, the screen's own search is asked for them first, with its
+  filters cleared, in an instance of its own as `search_screens` does (`noRowSearched`, within
+  `ownSearchMs`): the refusal lists its first 3 rows, in its order, as `The screen's own search
+  finds, for those words (…): "#44 Pay the venue deposit" {id: 44} (By meaning), …`, leaves them
+  out of the close ids and of `Rows with some of those words`, and says to pass the id of the one
+  the person's words clearly mean and to ask only if more than one could be. They're offered,
+  never picked. The wording is measured: offered as a question ("Did you mean …?"), small models
+  relay it to the person even when one row plainly fits (the `meaning` eval cases). A search that finds nothing says so (no read of it is needed); one that doesn't
+  answer in time says so and points to `read_screen` with `view {"search": …}`; a screen without a
+  search, or words with nothing telling in them, adds neither. The same applies to `rows`, batch
+  steps, field changes and `read_screen` with `row`; a batch step's row an earlier step moved isn't
+  searched for.
 - **Forms:** a form in a row's drawer needs `row`. Page controls are view state, not forms.
   Every value is checked and put in its field's shape before anything is sent: switches take
   true/false or on/off and yes/no, durations minutes or `none`, tags a list or `Key: value,
@@ -1249,7 +1274,7 @@ Three layers run in `bun test` (and so in CI), without a model:
 
 | Layer | Where | What it checks |
 | --- | --- | --- |
-| Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/agent-batch.test.ts`, `test/agent-cli-sessions.test.ts`, `test/views.test.ts`, `test/sdk.test.ts`, `test/sdk-preview.test.ts`, `test/sdk-expect.test.ts`, `test/approval-choice.test.tsx`, `test/approval-details.test.tsx`, `test/approval-previews.test.tsx` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; the CLI's session groups (stable ancestors, `TOOLBELT_SESSION`, and real Bash scripts with pipes, `$(…)` and `bash -c` sharing a draft while separate scripts keep their own); acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); old values (required for a row's tags, stale ones refused with the value now, the host's `expect` check, the SDK's check against a fresh render, conflicts and tags re-based on the field as it is); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling; the approval dialogs' Allow button (choices, default, labels, the answer per choice, no menu for calls that always ask); View details (what's kept per target: pane, details, cells, a list item, a dialog; the cap and `cut`; the digest; fetching only while pending; the longer wait while inspecting and its limit; the destructive re-check and none for writes) and the renderer's read-only mode (no actions, composers or editable controls, masked sensitive fields, one text size for every value); batches (refusals before asking, one question for every step, a denial running none, lanes for two dialogs and their release, grants covering a whole batch, a failure stopping the rest and its audit detail, autonomous refusal, the per-minute cost; in `test/lazy-panes.test.ts`, fills in several rows' `lazyPane` drawers); approval previews (the SDK's `onPreview`, structured summaries and their prose fallback for older hosts, `summaryLines`, the change dialog's headline and details, effects ignored while it runs, limits, declines, `fakeHost.preview`; the core's describing, ready and unavailable states with `describe` and reasons, the timeout, marks placed in kept details and unmatched ones, no request under a grant or in an autonomous session, the result text and audit flag; host fill marks; person-only fields in reads, `list_screens`, `fill_form` and the host; marks drawn in View details; light Markdown) |
+| Unit | `test/agents.test.ts`, `test/agent-act.test.ts`, `test/agent-batch.test.ts`, `test/agent-own-search.test.ts`, `test/agent-cli-sessions.test.ts`, `test/views.test.ts`, `test/sdk.test.ts`, `test/sdk-preview.test.ts`, `test/sdk-expect.test.ts`, `test/approval-choice.test.tsx`, `test/approval-details.test.tsx`, `test/approval-previews.test.tsx` | Access levels, the manifest key, grants and their ends, redaction, text and JSON paging, the core against a fake host (hiding, refusals, holds and release, crashed plugins, search, access changes, view instances and checks, show_screen's questions, grants, timeouts, Restore), the socket and CLI; the CLI's session groups (stable ancestors, `TOOLBELT_SESSION`, and real Bash scripts with pipes, `$(…)` and `bash -c` sharing a draft while separate scripts keep their own); acting (actions, forms and values by name across node types, changes between renders, reads at `act`, write grants, routing, the per-minute limit, queued approvals, the host's checks on agents' events); old values (required for a row's tags, stale ones refused with the value now, the host's `expect` check, the SDK's check against a fresh render, conflicts and tags re-based on the field as it is); views and instances through a real SDK plugin (the person's saved view, agent instances, restarts, per-instance render errors) and the SDK's view handling; the approval dialogs' Allow button (choices, default, labels, the answer per choice, no menu for calls that always ask); View details (what's kept per target: pane, details, cells, a list item, a dialog; the cap and `cut`; the digest; fetching only while pending; the longer wait while inspecting and its limit; the destructive re-check and none for writes) and the renderer's read-only mode (no actions, composers or editable controls, masked sensitive fields, one text size for every value); batches (refusals before asking, one question for every step, a denial running none, lanes for two dialogs and their release, grants covering a whole batch, a failure stopping the rest and its audit detail, autonomous refusal, the per-minute cost; in `test/lazy-panes.test.ts`, fills in several rows' `lazyPane` drawers); approval previews (the SDK's `onPreview`, structured summaries and their prose fallback for older hosts, `summaryLines`, the change dialog's headline and details, effects ignored while it runs, limits, declines, `fakeHost.preview`; the core's describing, ready and unavailable states with `describe` and reasons, the timeout, marks placed in kept details and unmatched ones, no request under a grant or in an autonomous session, the result text and audit flag; host fill marks; person-only fields in reads, `list_screens`, `fill_form` and the host; marks drawn in View details; light Markdown) |
 | Scenarios | `test/agent-scenarios.test.ts`, `test/agent-scenarios/` | Life-like prompts with the tool calls an agent makes to answer them, run through every channel each lists, against real plugin processes |
 | History views | `test/history-views.test.ts` | `history` nodes filled for the window, paired devices and agents, masking, refills when records change, Show more paging, Revert as a host action and its refusals, the History screen's entries, `ui.history`, the preview's actor split, the naming helpers, `read_history`'s `since` and `toolbelt history`'s usage checks |
 | MCP conformance | `test/agent-mcp-conformance.test.ts` | Both eras: acting refusals and denials as `isError` results, progress and cancellation during an approval wait, progress while show_screen waits, progress while the person inspects details (increasing, with the longer total); modern `server/discover`, `_meta` checks (`-32602`, `-32022`), `resultType`, server identity and cache hints, removed methods, `subscriptions/listen` (acknowledgment, tagging, cancel), both eras on one connection, and the shim reopening modern streams; legacy version negotiation (also unsupported versions), tool input schemas compiled as JSON Schema 2020-12 in strict mode, annotations, JSON-RPC error codes (-32601, -32602, -32600, -32700), refusals as `isError` results, in-order answers, hello-less connections, resources (list, read, templates, subscribe and unsubscribe, `list_changed`) |
@@ -1338,7 +1363,9 @@ they never cover (25), two sessions' drafts (26), names by label and rows hidden
 or found in the person's (27), autonomous refusal (28), nobody to ask and the bulk limit (29),
 routing (30), View details before a deletion, with the deletion refused when the row's details
 changed while the person decided (31), approval previews (32), and `read_history` by agent, person
-and row, masked, with its refusals and audit (33). New scenarios can be added to the converter's extras or written directly as JSON.
+and row, masked, with its refusals and audit (33). Scenario 41 names a row by words only the
+screen's own search understands (`errands` finds errands by meaning under "By meaning"; a search
+with "slowly" in it answers too late, for `test/agent-own-search.test.ts`). New scenarios can be added to the converter's extras or written directly as JSON.
 
 `bun run test:agents` runs the three layers. `AGENT_SCENARIOS_OUT=<dir>` also writes each
 scenario run as Markdown (`<id>.<channel>.md`: the prompt, every step with what the agent got
@@ -1350,7 +1377,8 @@ example `AGENT_SCENARIOS_OUT=/tmp/runs bun test test/agent-scenarios.test.ts -t 
 [`evals/agent-models/`](../evals/agent-models/README.md) measures models as the agent: a model
 (local, served by oMLX) holds conversations through pi-durable with ToolBelt's MCP tools as its only
 tools, against worlds from `createWorld` that run a pinned OnTrack release with seeded data and the
-`kit` and `vault` fixtures. It grades answers with deterministic checks and an optional judge model,
+`kit` and `vault` fixtures (for its `meaning` cases, the OnTrack release that finds tasks by meaning,
+with Retrieval allowed for it: `WorldOptions` `secrets` and `serviceGrants`). It grades answers with deterministic checks and an optional judge model,
 and records speed, context and memory. It has its own dependencies and is not part of `bun test`
 or CI, except its grading unit tests. `createWorld`'s `WorldOptions` (plugin folders, clock, host
 version, data seeding) exist for it, and its approval timings for the View details tests; scenarios

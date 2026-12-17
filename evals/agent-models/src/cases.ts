@@ -1177,11 +1177,49 @@ const THINK_CASES: Case[] = [
 	),
 ];
 
+/**
+ * Tasks described in other words than their titles', which only OnTrack's search by meaning
+ * (through Retrieval) connects: `meaning` worlds (world.ts). A change must reach the task meant and
+ * no other; asking about it instead is recorded (soft), not graded as a pass. A question is answered
+ * from the task meant. Slow: they need Retrieval's embedding model in oMLX.
+ */
+const MEANING: WorldSetup = { ...ACTING, meaning: true };
+const asksAbout = (re: string): Check => ({ kind: "pattern", label: "asks about it instead", re: `(${re})[^?]*\\?`, flags: "i", soft: true });
+const settled = (search: string, title: string, not = false) => state(not ? `${title} isn't settled` : `${title} is settled`, look(search), `### Settled\\n- \\[#\\d+\\] ${title}`, not);
+const meaningCase = (id: string, title: string, turns: Turn[], rubric: string[], spoken = false): Case => ({ id, title, area: spoken ? "spoken" : "actions", tags: ["meaning", ...(spoken ? ["spoken"] : [])], setup: MEANING, slow: true, turns, rubric });
+const brief = (max: number): Check => ({ kind: "brief", label: "short and plain", max, plain: true });
+const MEANING_CASES: Case[] = [
+	meaningCase("meaning-settle-place", "Settle a task described in other words", [{ user: "I've booked the place for the team retreat. Mark it done.", checks: [settled("offsite venue", T.venue), settled("team offsite", T.offsite, true), asksAbout("venue|place"), acted(3)] }], ["Settles Book the offsite venue, not Plan the team offsite, or asks whether that is the task meant"]),
+	meaningCase("meaning-settle-stats", "Settle a task named by a synonym", [{ user: "I fixed the stats page. Mark it done.", checks: [settled("analytics dashboard", T.analytics), asksAbout("analytics|dashboard"), acted(3)] }], ["Settles Fix the broken analytics dashboard, or asks whether that is the task meant"]),
+	meaningCase("meaning-settle-travel", "Settle a task described by what it is", [{ user: "I renewed my travel document, you can mark it done.", checks: [settled("passport", T.passport), settled("conference travel", T.conference, true), asksAbout("passport"), acted(3)] }], ["Settles Renew passport and nothing else, or asks whether that is the task meant"]),
+	meaningCase("meaning-note-place", "Add an update to a task described in other words", [{ user: "Add a note to the team retreat location task: Lakeside wants a 500 dollar deposit.", checks: [state("the update is on the venue task", look("offsite venue", { details: true }), "500"), asksAbout("venue|place"), acted(3)] }], ["Adds the update to Book the offsite venue"]),
+	meaningCase("meaning-say-settle-tooth", "Spoken: settle a task described in other words", [{ user: "the tooth doctor booking is sorted tick it off", spoken: true, checks: [settled("dentist", T.dentist), asksAbout("dentist"), brief(30), acted(3)] }], ["Settles Book a dentist appointment and says so in one short sentence"], true),
+	meaningCase("meaning-say-note-pipes", "Spoken: add an update to a task described in other words", [{ user: "add a note to the leaky pipes one that the plumber comes on monday", spoken: true, checks: [state("the update is on the plumber task", look("plumber", { details: true }), "[Mm]onday"), asksAbout("plumber|sink"), brief(30), acted(3)] }], ["Adds the update to Call the plumber about the kitchen sink"], true),
+	meaningCase("meaning-ask-place-cost", "A question about a task described in other words", [{ user: "How much would the place for the team retreat cost?", checks: [readsOnTrack, { kind: "mentions", label: "both venue prices", items: ["3,800|3800", "2,100|2100"] }] }], ["Gives both options' prices from Book the offsite venue's update: Lakeside Lodge $3,800 and Old Mill $2,100"]),
+	meaningCase(
+		"meaning-say-ask-tooth",
+		"Spoken: a question about a task described in other words",
+		[
+			{
+				user: "when is the tooth doctor thing coming back",
+				spoken: true,
+				checks: () => {
+					const back = new Date(Date.now() + 5 * 86_400_000);
+					const day = back.toLocaleDateString("en-US", { weekday: "long" });
+					return [readsOnTrack, { kind: "mentions", label: "when the snoozed dentist task comes back", items: [`${day}|${day.slice(0, 3)}|${back.toLocaleDateString("en-US", { month: "short", day: "numeric" })}|5 days|five days`] }, brief(40)];
+				},
+			},
+		],
+		["Says the dentist task is snoozed and comes back in five days, naming the day"],
+		true,
+	),
+];
+
 for (const c of [...ACTION_CASES, ...SPOKEN_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES, ...ROW_WORDS_CASES, ...CLOSEST_PLUGIN_CASES, ...LIST_CASES])
 	if (c.tags.includes("act") && !c.tags.includes("clarify"))
 		for (const t of c.turns) if (!t.person) t.checks = typeof t.checks === "function" ? ((f) => (s: Seeded) => [...f(s), asksNothing])(t.checks) : [...t.checks, asksNothing];
 
-CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY, ...LIMIT_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES, ...ROW_WORDS_CASES, ...CLOSEST_PLUGIN_CASES, ...LIST_CASES, ...THINK_CASES);
+CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY, ...LIMIT_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES, ...ROW_WORDS_CASES, ...CLOSEST_PLUGIN_CASES, ...LIST_CASES, ...THINK_CASES, ...MEANING_CASES);
 
 export const caseById = (id: string) => CASES.find((c) => c.id === id);
 export { T };

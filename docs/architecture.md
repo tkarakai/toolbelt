@@ -985,8 +985,10 @@ TEMPORARY, takes no new behavior, and is deleted once the bundled and first-part
 (`src/bun/agent/act.ts` over the resolver's `offerings`), asks the person on ToolBelt's own screens
 when the declared effect calls for it (host-drawn, showing the host's resolution, with each
 target's details drawer kept for View details), resolves again after an Allow and sends through
-`PluginHost.agentEvent`. Write grants, limits, routing and audit
-are in agent-interface.md. `read_history` reads a plugin's change journal with its per-record
+`PluginHost.agentEvent`. A screen's declared search also serves lookups: `search_screens`, and
+a row named by words that fit no title, read it in a short-lived agent instance of their own
+within a bounded wait and offer what it lists apart from word matches, never acting on it.
+Write grants, limits, routing and audit are in agent-interface.md. `read_history` reads a plugin's change journal with its per-record
 history (see "History"); agents never revert or restore.
 
 ## Keyboard

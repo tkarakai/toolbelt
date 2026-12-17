@@ -58,7 +58,7 @@ import {
 import { AuditLog } from "./audit";
 import type { HistoryEntry, HistoryRecord } from "../../shared/history";
 import { labelled, NameRefusal, resolveNames, type NamedView, type ViewNames } from "./names";
-import { cellText, changeText, effectNote, fieldText, findRow, maskSecrets, oneLine, recordWho, redact, rowText, searchText, stem, treeJson, treeText, when, type Declared, type Hidden, type SearchHit } from "./serialize";
+import { cellText, changeText, effectNote, fieldText, findRow, listedRowHits, maskSecrets, oneLine, recordWho, redact, rowText, searchText, stem, treeJson, treeText, when, type Declared, type Hidden, type SearchHit } from "./serialize";
 import { offerings } from "../../shared/actions";
 import { AGENT_TOOLS, BULK_ROWS, CHANGE_TOOLS, HISTORY_BY, type AgentTool } from "../../shared/agent-tools";
 
@@ -185,6 +185,12 @@ export type AgentCoreOptions = {
 	settleRenderMs?: number;
 	/** Agent instances one plugin may have open at once; opening another closes the longest idle. Default 6. */
 	maxAgentInstances?: number;
+	/**
+	 * How long a lookup waits for screens' own searches (ms): search_screens, and a row named by
+	 * words that fit no title. Default 3 s (`OWN_SEARCH_MS`), past a plugin's own short wait for
+	 * results it finds by meaning.
+	 */
+	ownSearchMs?: number;
 	/** Per-record history (`read_history`); without it the tool says there's none. */
 	history?: HistoryReads;
 };
@@ -408,6 +414,15 @@ export function suggest(wanted: string, candidates: { id: string; title?: string
 }
 /** How many rows a "no such row" refusal lists as the closest by their words, at most. */
 const NEAR_ROWS = 5;
+/** How long a lookup waits for screens' own searches, by default (`ownSearchMs`). */
+const OWN_SEARCH_MS = 3_000;
+/** How many of one plugin's screens search_screens has the plugin search at once. */
+const OWN_SEARCHES = 2;
+/** How many rows a screen's own search offers in a "no such row" refusal, and search_screens lists, at most. */
+const OWN_GUESSES = 3;
+const OWN_LISTED = 8;
+/** What a screen's own search said: the rows it lists, in its order, or why it didn't answer. */
+type OwnSearch = { hits: (SearchHit & { id: string; name: string })[] } | { failed: string };
 const UNAVAILABLE = (id: string, close: string[] = [], available: { id: string; name: string }[] = []) =>
 	new AgentRefusal(
 		`No plugin "${id}" is available to agents.${close.length ? ` Did you mean ${close.map((c) => `"${c}"`).join(" or ")}?` : ""} ${
@@ -1127,7 +1142,7 @@ export class AgentCore {
 					}
 				}
 			}
-			if (!found.id) throw this.noRow(p, screen, tree, options.row, found.candidates, "Nothing was read.");
+			if (!found.id) throw found.candidates.length ? this.noRow(p, screen, tree, options.row, found.candidates, "Nothing was read.") : await this.noRowSearched(p, screen, tree, options.row, "Nothing was read.");
 			// Its drawer, when the plugin sends drawers only when asked (`ui.lazy-panes`).
 			tree = (await this.withPanes(p.id, surface, at, [found.id])) ?? tree;
 			const one = rowText(tree, found.id, read);
@@ -1181,8 +1196,96 @@ export class AgentCore {
 		return cleanView(declared, { ...base, search: undefined, filters: { ...base.filters, ...Object.fromEntries(filters.map((f) => [f.id, []])) } });
 	}
 
+	private get ownSearchMs() {
+		return this.o.ownSearchMs ?? OWN_SEARCH_MS;
+	}
+	/** Own searches reading each instance now, and whether a search opened it (it then closes after the last). */
+	private searching = new Map<string, { n: number; opened: boolean }>();
+
+	/**
+	 * What a screen's own search lists for `query`: rows in the plugin's order, found however the
+	 * plugin searches (by words its screen doesn't show, by meaning). It is read as read_screen's
+	 * view search is, in an agent instance of its own, never the person's view or an acting copy,
+	 * and waited for until `until` (default: `ownSearchMs` from now). `everywhere` clears the
+	 * screen's declared filters too, so rows anywhere are found. The instance closes once the last
+	 * search reading it is done, unless something else had it open first. Null when the screen has no search.
+	 */
+	private async ownSearch(p: AgentPlugin & { info: PluginInfo }, screen: { id: string }, query: string, o: { everywhere?: boolean; until?: number } = {}): Promise<OwnSearch | null> {
+		const surface = `screen:${screen.id}`;
+		const declared = this.o.host.declaredView(p.id, surface);
+		if (!declared?.search) return null;
+		if (p.info.state !== "running") return { failed: `${p.name} is ${p.info.state}` };
+		const ms = Math.max(0, (o.until ?? Date.now() + this.ownSearchMs) - Date.now());
+		const cleared = o.everywhere ? Object.keys(declared.filters ?? {}) : [];
+		let key: string | null = null;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			const { instance, state } = this.viewFor(p.id, surface, { search: query, ...(cleared.length ? { filters: Object.fromEntries(cleared.map((id) => [id, []])) } : {}) });
+			key = this.key(p.id, surface, instance);
+			const reading = this.searching.get(key) ?? { n: 0, opened: !this.holds.has(key) };
+			reading.n++;
+			this.searching.set(key, reading);
+			const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), ms)));
+			const snap = await Promise.race([this.fresh(p.id, surface, instance, state), late]);
+			if (snap !== "late" && snap?.error) return { failed: `it couldn't be shown: ${snap.error}` };
+			// The lookup's whole wait: search_screens' searches share one.
+			if (snap === "late" || !snap?.tree) return { failed: `it didn't answer within ${Math.round(this.ownSearchMs / 100) / 10} s` };
+			const names = new Map(rowTitles(snap.tree).map((r) => [r.id, oneLine(rowName({ ...r, title: oneLine(r.title).slice(0, 80) }))]));
+			const { text } = treeText(snap.tree, { maxRows: 1000, budget: Number.MAX_SAFE_INTEGER, now: this.now(), chosen: cleared, declared: this.o.host.declarations?.(p.id) ?? undefined, mapped: true });
+			return { hits: listedRowHits(text).flatMap((h) => (names.has(h.id) ? [{ ...h, name: names.get(h.id)! }] : [])) };
+		} catch (error) {
+			return { failed: error instanceof Error ? error.message : String(error) };
+		} finally {
+			clearTimeout(timer);
+			const reading = key === null ? undefined : this.searching.get(key);
+			if (reading && !--reading.n) {
+				this.searching.delete(key!);
+				if (reading.opened) this.release(key!);
+			}
+		}
+	}
+
+	/**
+	 * The refusal for a row name that fits no row: before refusing, the screen's own search is
+	 * asked for those words (`ownSearch`, everywhere), and the rows it lists are offered first.
+	 * They are offered, never picked: the plugin may find them by meaning.
+	 */
+	private async noRowSearched(p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, tree: Node, wanted: string, nothing: string) {
+		const telling = tellingWords(wanted).some((x) => x.length > 2 && !FILLER_WORDS.has(x));
+		const searched = telling ? await this.ownSearch(p, screen, wanted.trim(), { everywhere: true }) : null;
+		return this.noRow(p, screen, tree, wanted, [], nothing, searched);
+	}
+
+	/**
+	 * search_screens' own searches: every screen that has a search asked for `query` as it starts
+	 * (`ownSearch`), at most OWN_SEARCHES of one plugin's at once and all within one wait. Screens of
+	 * plugins that aren't running are left to the word search, which reports them. In the screens' order.
+	 */
+	private async ownSearches(screens: { plugin: string; screen: string }[], query: string) {
+		const until = Date.now() + this.ownSearchMs;
+		const out: { plugin: string; screen: string; searched: OwnSearch }[] = [];
+		const byPlugin = new Map<string, string[]>();
+		for (const s of screens) byPlugin.set(s.plugin, [...(byPlugin.get(s.plugin) ?? []), s.screen]);
+		await Promise.all(
+			[...byPlugin].map(async ([id, list]) => {
+				const p = this.visible().find((x) => x.id === id);
+				if (!p || p.info.state !== "running") return;
+				const queue = list.filter((screen) => this.o.host.declaredView(id, `screen:${screen}`)?.search);
+				const next = async () => {
+					for (let screen = queue.shift(); screen !== undefined; screen = queue.shift()) {
+						const searched = await this.ownSearch(p, { id: screen }, query, { until });
+						if (searched) out.push({ plugin: id, screen, searched });
+					}
+				};
+				await Promise.all(Array.from({ length: Math.min(OWN_SEARCHES, queue.length) }, next));
+			}),
+		);
+		const order = (x: { plugin: string; screen: string }) => screens.findIndex((s) => s.plugin === x.plugin && s.screen === x.screen);
+		return out.sort((a, b) => order(a) - order(b));
+	}
+
 	/** The refusal for a row name that fits none, or several. */
-	private noRow(p: { name: string }, screen: { title: string }, tree: Node, wanted: string, candidates: { id: string; title: string; ref?: string; suffix?: TargetSuffix }[], nothing: string) {
+	private noRow(p: { name: string }, screen: { title: string }, tree: Node, wanted: string, candidates: { id: string; title: string; ref?: string; suffix?: TargetSuffix }[], nothing: string, searched: OwnSearch | null = null) {
 		if (candidates.length)
 			return new ActRefusal(`"${wanted}" fits ${candidates.length >= 8 ? "8 or more" : candidates.length} rows of ${p.name} › ${screen.title}: ${candidates.map((c) => `"${oneLine(rowName({ ...c, title: oneLine(c.title).slice(0, 80) }))}" {id: ${c.id}}`).join(", ")}. Pass the id of the one meant (ask the person if you can't tell). ${nothing}`, "ambiguous row");
 		const close = suggest(wanted, rowIds(tree).map((r) => ({ id: r })));
@@ -1190,16 +1293,36 @@ export class AgentCore {
 		const words = [...new Set(tellingWords(wanted))].filter((x) => x.length > 2 && !FILLER_WORDS.has(x));
 		const scored = rowTitles(tree).map((r) => ({ r, n: words.filter((x) => hasWord(r.title.toLowerCase(), x)).length })).filter((x) => x.n > 0);
 		const most = Math.max(0, ...scored.map((x) => x.n));
-		const near = scored.filter((x) => x.n === most).map((x) => x.r);
-		const some = near.length && near.length <= NEAR_ROWS ? ` Rows with some of those words: ${near.map((c) => `"${oneLine(c.title).slice(0, 80)}" {id: ${c.id}}`).join(", ")}. If one of them is meant, pass its id (ask the person if you can't tell).` : "";
-		return new ActRefusal(`${p.name} › ${screen.title} has no row "${wanted}", by id or by title, even with its search and filters cleared.${close.length ? ` Did you mean ${close.slice(0, 3).map((c) => `"${c}"`).join(" or ")}?` : ""}${some} read_screen with view {"search": "…"} finds rows by other words. ${nothing}`, "no such row");
+		// The rows the screen's own search lists for those words come first, in its order; the lists after them leave them out.
+		const guesses = searched && "hits" in searched ? searched.hits.filter((h, i, all) => all.findIndex((x) => x.id === h.id) === i).slice(0, OWN_GUESSES) : [];
+		const offered = new Set(guesses.map((g) => g.id));
+		const near = scored.filter((x) => x.n === most && !offered.has(x.r.id)).map((x) => x.r);
+		const typos = close.filter((id) => !offered.has(id)).slice(0, 3);
+		const parts = [
+			`${p.name} › ${screen.title} has no row "${wanted}", by id or by title, even with its search and filters cleared.`,
+			...(guesses.length
+				? [`The screen's own search finds, for those words (by meaning, or by words in a row's details): ${guesses.map((g) => `"${g.name}" {id: ${g.id}}${g.section ? ` (${g.section})` : ""}`).join(", ")}.`]
+				: []),
+			...(typos.length ? [`Did you mean ${typos.map((c) => `"${c}"`).join(" or ")}?`] : []),
+			...(near.length && near.length <= NEAR_ROWS ? [`Rows with some of those words: ${near.map((c) => `"${oneLine(c.title).slice(0, 80)}" {id: ${c.id}}`).join(", ")}.`] : []),
+		];
+		// Offered, never picked: the agent passes the one the person's words mean, and asks only when more than one may be.
+		if (guesses.length) parts.push("If the person's words clearly mean one of them, pass its id; ask the person only if more than one could be meant.");
+		else if (near.length && near.length <= NEAR_ROWS) parts.push("If one of them is meant, pass its id (ask the person if you can't tell).");
+		// Whether reading the screen's search could find it: done already, or worth a read when it didn't answer.
+		if (searched && "failed" in searched) parts.push(`The screen's own search wasn't read (${searched.failed}); read_screen with view {"search": "…"} may find rows by other words.`);
+		else if (searched && !guesses.length) parts.push("The screen's own search finds no row for those words either.");
+		parts.push(nothing);
+		return new ActRefusal(parts.join(" "), "no such row");
 	}
 
 	/**
 	 * The row an acting call names, in the session's acting copy: by id or title. A row the copy's
 	 * view hides is looked for with the search and filters cleared, and the copy then shows every row.
+	 * A name that fits no row is refused with the rows the screen's own search lists for it
+	 * (`noRowSearched`), unless `search` is false (a row id the call already knew).
 	 */
-	private async actingRow<A extends { surface: string; instance: string; tree: Node; view: ViewState; notes: string[] }>(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, a: A, wanted: string): Promise<{ a: A; id: string; notes: string[] }> {
+	private async actingRow<A extends { surface: string; instance: string; tree: Node; view: ViewState; notes: string[] }>(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, a: A, wanted: string, search = true): Promise<{ a: A; id: string; notes: string[] }> {
 		const here = this.rowNamed(a.tree, wanted);
 		if (here.id) return { a, id: here.id, notes: here.note ? [here.note] : [] };
 		if (here.candidates.length) throw this.noRow(p, screen, a.tree, wanted, here.candidates, "Nothing was done.");
@@ -1215,7 +1338,7 @@ export class AgentCore {
 				if (rowIdSet(moved.tree).has(there.id)) return { a: moved, id: there.id, notes: [...(there.note ? [there.note] : []), "your acting copy now shows every row (its view hid that one)"] };
 			}
 		}
-		throw this.noRow(p, screen, widest, wanted, [], "Nothing was done.");
+		throw search ? await this.noRowSearched(p, screen, widest, wanted, "Nothing was done.") : this.noRow(p, screen, widest, wanted, [], "Nothing was done.");
 	}
 
 	// ── the person's view: grants, approvals, show and restore ─────────────
@@ -2165,7 +2288,7 @@ export class AgentCore {
 			if (rowIdSet(at.tree).has(id)) continue;
 			let found: { a: A; id: string } | null = null;
 			try {
-				found = await this.actingRow(session, p, screen, at, id);
+				found = await this.actingRow(session, p, screen, at, id, false);
 			} catch (error) {
 				if (!(error instanceof ActRefusal)) throw error;
 			}
@@ -3174,10 +3297,13 @@ export class AgentCore {
 			{
 				...tool("search_screens"),
 				run: async (_s, params) => {
-					const words = String(params.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+					const query = String(params.query ?? "").trim();
+					const words = query.toLowerCase().split(/\s+/).filter(Boolean);
 					if (!words.length) throw new AgentRefusal("Give a query.");
 					const only = params.plugin !== undefined ? access.plugin(params.plugin).id : undefined;
 					const screens = this.screens().filter((s) => only === undefined || s.plugin === only);
+					// Each screen's own search too, beside the words: it may find rows by meaning or by words its screen doesn't show.
+					const own = this.ownSearches(screens, query);
 					// A screen that can't be read is reported, never counted as searched.
 					const failed: { plugin: string; screen: string; reason: string }[] = [];
 					const reads = await Promise.all(
@@ -3205,6 +3331,21 @@ export class AgentCore {
 						find(words.map(stem), need);
 						if (hits.length) closest = need;
 					}
+					// The rows the screens' own searches list that no word hit has, once each per plugin, in the screens' order.
+					const rowOf = (plugin: string, line: string) => `${plugin}\n${/\{id: ([^}]*)\}/.exec(line)?.[1] ?? ""}`;
+					const seen = new Set(hits.filter((h) => /\{id: [^}]*\}/.test(h.line)).map((h) => rowOf(h.plugin, h.line)));
+					const owned = await own;
+					const ownHits: (SearchHit & { plugin: string; screen: string; id: string })[] = [];
+					for (const o of owned)
+						if ("hits" in o.searched)
+							for (const h of o.searched.hits) {
+								const key = rowOf(o.plugin, `{id: ${h.id}}`);
+								if (seen.has(key)) continue;
+								seen.add(key);
+								ownHits.push({ plugin: o.plugin, screen: o.screen, id: h.id, section: h.section, line: h.line, matched: [] });
+							}
+					const ownFailed = owned.flatMap((o) => ("failed" in o.searched ? [{ plugin: o.plugin, screen: o.screen, reason: o.searched.failed }] : []));
+					const ownSearched = owned.length - ownFailed.length;
 					if (closest !== null) hits.splice(15);
 					// Shown until the text's size limit, at most 20 hits of 2 matched lines each.
 					const shown: typeof hits = [];
@@ -3218,7 +3359,7 @@ export class AgentCore {
 					const plural = (n: number) => `${n} screen${n === 1 ? "" : "s"}`;
 					// Several rows fit the words: said first and last, since this is where an agent picks one and changes it.
 					const rowsMatched = shown.filter((h) => /\{id: [^}]*\}/.test(h.line)).length;
-					const lines = shown.length
+					const wordLines = shown.length
 						? [
 								...(rowsMatched > 1 && closest === null ? [`${rowsMatched} rows mention "${words.join(" ")}":`] : []),
 								...(closest !== null
@@ -3230,10 +3371,23 @@ export class AgentCore {
 									...(h.matched.length > 2 ? [`    ↳ (${h.matched.length - 2} more matching lines; read_screen with row shows them)`] : []),
 								]),
 								...(hits.length > shown.length ? [`(${hits.length - shown.length} more matches; narrow the query or pass plugin)`] : []),
-								// Several rows fit the words: the point where an agent picks one and changes it.
-								...(rowsMatched > 1 ? [`(If the person means one of these ${rowsMatched} rows and their words fit more than one, ask which before changing anything.)`] : []),
 							]
 						: [searched ? `Nothing on ${plural(searched)} mentions "${words.join(" ")}".` : "No screen could be searched."];
+					// Found by a plugin's own search, not by the words: said as such, since it may be by meaning.
+					const ownShown = ownHits.slice(0, OWN_LISTED);
+					const ownLines = ownShown.length
+						? [
+								`Found by the screen's own search, not by these words (it may find rows by meaning, or by words the screen doesn't show; make sure a row is the one meant):`,
+								...ownShown.map((h) => `- ${names.get(`${h.plugin}/${h.screen}`)}${h.section ? ` › ${h.section}` : ""}: ${h.line}`),
+								...(ownHits.length > ownShown.length ? [`(${ownHits.length - ownShown.length} more found by the screens' own search; pass plugin, or read_screen with view {"search": "${query}"})`] : []),
+							]
+						: [];
+					// When no line has every word, what a screen's own search found comes before the closest lines.
+					const lines = closest === null ? [...wordLines, ...ownLines] : [...ownLines, ...wordLines];
+					// Several rows fit the words: the point where an agent picks one and changes it. Rows that have
+					// every word are the ones that fit; without any, the closest and the search's own rows are.
+					const rowsListed = rowsMatched + (closest === null && rowsMatched ? 0 : ownShown.length);
+					if (rowsListed > 1) lines.push(`(If the person means one of these ${rowsListed} rows and their words fit more than one, ask which before changing anything.)`);
 					// Rows the screens' default filters hide weren't searched: say which, and how to read them.
 					const hidden = reads.flatMap((r) => (r && r.hidden.length ? [{ plugin: r.ref.plugin, screen: r.ref.screen, filters: r.hidden }] : []));
 					if (hidden.length)
@@ -3244,9 +3398,19 @@ export class AgentCore {
 						);
 					if (failed.length)
 						lines.push(`${plural(failed.length)} couldn't be searched, so matches there are unknown:`, ...failed.map((f) => `- ${names.get(`${f.plugin}/${f.screen}`)}: ${f.reason}`));
+					if (ownFailed.length)
+						lines.push(`The own search of ${plural(ownFailed.length)} couldn't be read, so rows only it would find are unknown:`, ...ownFailed.map((f) => `- ${names.get(`${f.plugin}/${f.screen}`)}: ${f.reason}`));
 					return {
 						text: lines.join("\n"),
-						data: { matches: hits.slice(0, 100), matchCount: hits.length, closest: closest === null ? null : { words: closest, of: words.length }, screensSearched: searched, hidden, failed },
+						data: {
+							matches: hits.slice(0, 100),
+							matchCount: hits.length,
+							closest: closest === null ? null : { words: closest, of: words.length },
+							screensSearched: searched,
+							hidden,
+							failed,
+							ownSearch: { matches: ownHits.slice(0, 100), matchCount: ownHits.length, screensSearched: ownSearched, failed: ownFailed },
+						},
 					};
 				},
 			},

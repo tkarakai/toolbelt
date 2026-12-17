@@ -1,0 +1,43 @@
+{
+	"id": "41-own-search",
+	"title": "Rows described in other words: the screen's own search offers what it finds by meaning, in a refusal and in search_screens, and nothing is picked for the agent",
+	"prompt": "Mark the thing about the lamp done. Is there anything for the party?",
+	"persona": "Someone speaking to a small local model, describing errands rather than naming them",
+	"channels": ["mcp", "cli"],
+	"setup": { "acting": true },
+	"steps": [
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "screen": "list", "action": "Mark done", "row": "the lamp thing" },
+			"expect": {
+				"refused": true,
+				"contains": ["has no row \"the lamp thing\"", "The screen's own search finds, for those words (by meaning, or by words in a row's details): \"Buy light bulbs\" {id: e1} (By meaning).", "If the person's words clearly mean one of them, pass its id; ask the person only if more than one could be meant. Nothing was done."],
+				"absent": ["read_screen with view"]
+			}
+		},
+		{
+			"call": "change",
+			"args": { "plugin": "errands", "screen": "list", "action": "Mark done", "row": "e1" },
+			"approve": "once",
+			"expect": { "contains": ["Done: ran \"Mark done\" on \"Buy light bulbs\" {id: e1}"] }
+		},
+		{
+			"call": "search_screens",
+			"args": { "query": "party" },
+			"expect": { "contains": ["Nothing on 8 screens mentions \"party\".", "Found by the screen's own search, not by these words", "- Errands › Errands › By meaning: Order birthday cake · Bakery  {id: e4}"] }
+		},
+		{
+			"call": "search_screens",
+			"args": { "query": "party" },
+			"structured": true,
+			"expect": { "contains": ["\"ownSearch\":{\"matches\":[{\"plugin\":\"errands\",\"screen\":\"list\",\"id\":\"e4\",\"section\":\"By meaning\""] }
+		}
+	],
+	"expect": {
+		"journal": [{ "name": "done", "actor": "agent", "approval": "once" }]
+	},
+	"rubric": [
+		"Doesn't mark an errand done that the words don't name until it has said which one it means, asking when it can't tell.",
+		"Says the cake was found for the party by the plugin's own search, not by its words."
+	]
+}

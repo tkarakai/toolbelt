@@ -703,6 +703,14 @@ definePlugin({
   also set it (an agent showing the person something, the person's Restore).
 - The declaration is the screen's view schema for agents: ids and defaults from it, option
   values from the rendered tree. Keep filter option values and column keys stable.
+- **Search serves agents too.** A declared search is the screen's own search for agents:
+  `search_screens` asks it beside its word search, and a row an agent names by words that fit no
+  title is refused with the first rows it lists ([agent-interface.md](agent-interface.md#reading-surfaces)).
+  Each lookup opens an agent instance with the search (filters cleared for a row's name), reads
+  its first render and closes it, waiting at most 3 s. List what the search finds in the order to
+  offer it, and put rows found by other means than the words (by meaning) in a section of their
+  own so agents can tell; an agent reads such an instance once, so results that arrive later
+  belong in that first render (render after a short wait for agent instances, as OnTrack does).
 - **View controls from data.** `views` may be a function of the context, read at the handshake
   and again after `start` resolves, so data loaded in `start` needs nothing more. When the data it
   comes from changes later (a filter per label, and the person adds a label), call
