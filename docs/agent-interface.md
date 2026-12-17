@@ -888,10 +888,12 @@ other agents' and the person's screens never show them.
   (the acting copy keeps that view). A row the screen doesn't have is refused with close ids and
   titles. When the words fit no title, the screen's own search is asked for them first, with its
   filters cleared, in an instance of its own as `search_screens` does (`noRowSearched`, within
-  `ownSearchMs`): the refusal offers its first 3 rows, in its order, as `Did you mean "#44 Pay the
-  venue deposit" {id: 44} (By meaning)?`, and leaves them out of the close ids and of
-  `Rows with some of those words`. They're offered, never picked: the agent passes the id, or asks
-  the person. A search that finds nothing says so (no read of it is needed); one that doesn't
+  `ownSearchMs`): the refusal lists its first 3 rows, in its order, as `The screen's own search
+  finds, for those words (…): "#44 Pay the venue deposit" {id: 44} (By meaning), …`, leaves them
+  out of the close ids and of `Rows with some of those words`, and says to pass the id of the one
+  the person's words clearly mean and to ask only if more than one could be. They're offered,
+  never picked. The wording is measured: offered as a question ("Did you mean …?"), small models
+  relay it to the person even when one row plainly fits (the `meaning` eval cases). A search that finds nothing says so (no read of it is needed); one that doesn't
   answer in time says so and points to `read_screen` with `view {"search": …}`; a screen without a
   search, or words with nothing telling in them, adds neither. The same applies to `rows`, batch
   steps, field changes and `read_screen` with `row`; a batch step's row an earlier step moved isn't

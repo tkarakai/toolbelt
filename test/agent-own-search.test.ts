@@ -17,6 +17,8 @@ afterAll(async () => {
 });
 const session = (name: string) => world.agents.core.openSession(name, "interactive");
 const call = (s: ReturnType<typeof session>, tool: string, args: Record<string, unknown>) => world.agents.core.call(s, tool, args);
+/** How a refusal offers the rows the screen's own search finds. */
+const OWN = "The screen's own search finds, for those words (by meaning, or by words in a row's details): ";
 const count = (text: string, part: string) => text.split(part).length - 1;
 /** A search's text and its JSON data, from two calls at once. */
 async function search(s: ReturnType<typeof session>, args: Record<string, unknown>) {
@@ -35,7 +37,7 @@ describe("a row named by words that fit no title", () => {
 		const r = await call(s, "change", { plugin: "errands", screen: "list", action: "Mark done", row: "the lamp thing" });
 		expect(r).toMatchObject({ isError: true, kind: "refused" });
 		expect(r.text).toBe(
-			`Errands › Errands has no row "the lamp thing", by id or by title, even with its search and filters cleared. Did you mean "Buy light bulbs" {id: e1} (By meaning)? The screen's own search lists it for those words (it may find rows by meaning, or by words in their details). If one of them is meant, pass its id (ask the person if you can't tell). Nothing was done.`,
+			`Errands › Errands has no row "the lamp thing", by id or by title, even with its search and filters cleared. The screen's own search finds, for those words (by meaning, or by words in a row's details): "Buy light bulbs" {id: e1} (By meaning). If the person's words clearly mean one of them, pass its id; ask the person only if more than one could be meant. Nothing was done.`,
 		);
 		expect(world.agents.core.state().approvals).toEqual([]);
 		expect((await errands(s)).errands.find((e) => e.id === "e1")!.done).toBe(false);
@@ -45,10 +47,10 @@ describe("a row named by words that fit no title", () => {
 	test("several of them, in the search's order; a row it lists isn't also listed as having some of the words", async () => {
 		const s = session("merge-agent");
 		const two = await call(s, "change", { plugin: "errands", screen: "list", row: "lamp or party", values: { Note: "x" } });
-		expect(two.text).toContain('Did you mean "Buy light bulbs" {id: e1} (By meaning) or "Order birthday cake" {id: e4} (By meaning)? The screen\'s own search lists them for those words');
+		expect(two.text).toContain(`${OWN}"Buy light bulbs" {id: e1} (By meaning), "Order birthday cake" {id: e4} (By meaning). If the person's words clearly mean one of them, pass its id; ask the person only if more than one could be meant.`);
 		// "light" is in e1's title, and its search finds e1 by "lamp": offered once, as the search's.
 		const once = await call(s, "change", { plugin: "errands", screen: "list", row: "light lamp", values: { Note: "x" } });
-		expect(once.text).toContain('Did you mean "Buy light bulbs" {id: e1} (By meaning)?');
+		expect(once.text).toContain(`${OWN}"Buy light bulbs" {id: e1} (By meaning).`);
 		expect(once.text).not.toContain("Rows with some of those words");
 		expect(count(once.text, "{id: e1}")).toBe(1);
 		// The search finds nothing: the closest rows by words stay, and the result says no read of the search is needed.
@@ -64,11 +66,11 @@ describe("a row named by words that fit no title", () => {
 		const batch = await call(s, "change", { plugin: "errands", steps: [{ screen: "list", action: "Mark done", row: "the laundry" }] });
 		expect(batch).toMatchObject({ isError: true });
 		expect(batch.text).toContain("Step 1 of 1 couldn't be prepared");
-		expect(batch.text).toContain('Did you mean "Pick up dry cleaning" {id: e2} (By meaning)?');
+		expect(batch.text).toContain(`${OWN}"Pick up dry cleaning" {id: e2} (By meaning).`);
 		const fill = await call(s, "change", { plugin: "errands", screen: "list", row: "suit", values: { Note: "x" } });
-		expect(fill.text).toContain('Did you mean "Pick up dry cleaning" {id: e2} (By meaning)?');
+		expect(fill.text).toContain(`${OWN}"Pick up dry cleaning" {id: e2} (By meaning).`);
 		const read = await call(s, "read_screen", { plugin: "errands", row: "celebration" });
-		expect(read.text).toContain('Did you mean "Order birthday cake" {id: e4} (By meaning)?');
+		expect(read.text).toContain(`${OWN}"Order birthday cake" {id: e4} (By meaning).`);
 		expect(read.text).toContain("Nothing was read.");
 		expect(world.agents.core.state().approvals).toEqual([]);
 		const state = await errands(s);
@@ -93,7 +95,7 @@ describe("a row named by words that fit no title", () => {
 		const r = await call(s, "change", { plugin: "errands", screen: "list", action: "Mark done", row: "lamp slowly" });
 		expect(Date.now() - started).toBeLessThan(WAIT + 1000);
 		expect(r.text).toContain(`The screen's own search wasn't read (it didn't answer within ${WAIT / 1000} s); read_screen with view {"search": "…"} may find rows by other words. Nothing was done.`);
-		expect(r.text).not.toContain("Did you mean");
+		expect(r.text).not.toContain(OWN);
 		world.agents.core.closeSession(s);
 	});
 

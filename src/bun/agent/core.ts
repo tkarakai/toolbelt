@@ -1298,16 +1298,17 @@ export class AgentCore {
 		const offered = new Set(guesses.map((g) => g.id));
 		const near = scored.filter((x) => x.n === most && !offered.has(x.r.id)).map((x) => x.r);
 		const typos = close.filter((id) => !offered.has(id)).slice(0, 3);
-		const or = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} or ${list.at(-1)}` : list.join(""));
 		const parts = [
 			`${p.name} › ${screen.title} has no row "${wanted}", by id or by title, even with its search and filters cleared.`,
 			...(guesses.length
-				? [`Did you mean ${or(guesses.map((g) => `"${g.name}" {id: ${g.id}}${g.section ? ` (${g.section})` : ""}`))}? The screen's own search lists ${guesses.length === 1 ? "it" : "them"} for those words (it may find rows by meaning, or by words in their details).`]
+				? [`The screen's own search finds, for those words (by meaning, or by words in a row's details): ${guesses.map((g) => `"${g.name}" {id: ${g.id}}${g.section ? ` (${g.section})` : ""}`).join(", ")}.`]
 				: []),
-			...(typos.length ? [`${guesses.length ? "Or did" : "Did"} you mean ${typos.map((c) => `"${c}"`).join(" or ")}?`] : []),
+			...(typos.length ? [`Did you mean ${typos.map((c) => `"${c}"`).join(" or ")}?`] : []),
 			...(near.length && near.length <= NEAR_ROWS ? [`Rows with some of those words: ${near.map((c) => `"${oneLine(c.title).slice(0, 80)}" {id: ${c.id}}`).join(", ")}.`] : []),
 		];
-		if (guesses.length || (near.length && near.length <= NEAR_ROWS)) parts.push("If one of them is meant, pass its id (ask the person if you can't tell).");
+		// Offered, never picked: the agent passes the one the person's words mean, and asks only when more than one may be.
+		if (guesses.length) parts.push("If the person's words clearly mean one of them, pass its id; ask the person only if more than one could be meant.");
+		else if (near.length && near.length <= NEAR_ROWS) parts.push("If one of them is meant, pass its id (ask the person if you can't tell).");
 		// Whether reading the screen's search could find it: done already, or worth a read when it didn't answer.
 		if (searched && "failed" in searched) parts.push(`The screen's own search wasn't read (${searched.failed}); read_screen with view {"search": "…"} may find rows by other words.`);
 		else if (searched && !guesses.length) parts.push("The screen's own search finds no row for those words either.");
