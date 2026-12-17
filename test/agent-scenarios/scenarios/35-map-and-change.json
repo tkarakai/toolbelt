@@ -19,7 +19,7 @@
 					"Changes go through change:",
 					"## Screen \"list\": Errands (the default screen)",
 					"Filter Status: Open, Done. It starts without Done: name them, or pass [] for all.",
-					"- New errand [new-errand]: Opens a dialog; its values: Title (text); Store (one of: Hardware store [hardware], Dry cleaners [cleaners], Library, Bakery); Urgent (on or off).",
+					"- New errand [new-errand]: Opens a dialog; its values: Title (text); Store (one of: Hardware store [hardware], Dry cleaners [cleaners], Library, Bakery); Urgent (on or off); Related (tags, set with {\"<tag>\": \"<value>\"}: After (Buy light bulbs, Pick up dry cleaning, Return library books, Order birthday cake), Together with [with] (Buy light bulbs, Pick up dry cleaning, Return library books, Order birthday cake)).",
 					"Which rows offer them, by the section a row is in. Every row: Remove. In Open: Mark done [done], Make urgent [urgent], Pay.",
 					"A row's fields, form details (saves as it changes): Note (text); Priority (one of: Low, Normal, High);",
 					"Labels (tags, set with {\"<tag>\": \"<value>\"}: Assignee (Ann, Bob, or any), Area (Home, Work). assignee is who runs the errand, area where it is run)"

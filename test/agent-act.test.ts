@@ -259,7 +259,15 @@ describe("names the agent gives", () => {
 		expect(coerce(field, { parent: "the passport renewal" })).toEqual({ value: [{ key: "parent", value: "#6 Renew passport" }] });
 		expect(coerce(field, { parent: "gym cancellation task" })).toEqual({ value: [{ key: "parent", value: "#8 Cancel the gym membership" }] });
 		expect(coerce(field, { parent: "the passport task" })).toEqual({ refused: expect.stringContaining('fits more than one value of tag Parent: #6 Renew passport, #7 Passport photos') });
-		expect(coerce(field, { parent: "passport review" })).toEqual({ refused: expect.stringContaining("has no value") });
+		expect(coerce(field, { parent: "passport review" })).toEqual({ refused: expect.stringContaining("has no value"), missing: [{ field: "Related", key: { key: "parent", label: "Parent", values: field.keys[0].values! }, value: "passport review" }] });
+		// Every value no value fits is said at once, so a relation's several values are looked for together.
+		const many = { ...field, keys: [{ ...field.keys[0], multiple: true }, field.keys[1]] };
+		const both = coerce(many, { parent: ["the dentist", "#6", "the gym bill"] });
+		expect(both).toMatchObject({ missing: [{ value: "the dentist" }, { value: "the gym bill" }] });
+		expect((both as { refused: string }).refused).toBe('Tag Parent of Related has no value "the dentist". Its values: #6 Renew passport, #7 Passport photos, #8 Cancel the gym membership. Tag Parent of Related has no value "the gym bill". Its values: #6 Renew passport, #7 Passport photos, #8 Cancel the gym membership.');
+		expect(coerce(many, ["Parent: the dentist"])).toMatchObject({ missing: [{ value: "the dentist" }] });
+		// Several fits are still refused as such, at once.
+		expect(coerce(many, { parent: ["the passport task", "the dentist"] })).toEqual({ refused: expect.stringContaining("fits more than one value") });
 		expect(coerce(field, { assignee: "Payments" })).toEqual({ value: [{ key: "assignee", value: "Payments" }] });
 	});
 });

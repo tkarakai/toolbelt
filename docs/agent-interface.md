@@ -751,6 +751,22 @@ model seconds:
   order (`DNS switch` for `#12 Switch DNS to the new host`), else, for a tag that takes only its
   listed values (a relation's rows), the one having each telling word in some form, as a row's
   title does (`passport renewal` for `#6 Renew passport`); several fits are refused with them.
+- **A relation's value by other words.** Values no listed value fits are refused together, every
+  one of a call's at once (`MissingValue` from `coerce`). When the key is a relation (some value
+  names a row of the acting copy: its title, or its number and title as `#24 Book a dentist
+  appointment`), the screen's own search is asked for each value's words first, as for a row's
+  name (`noValueSearched` in `core.ts`): with its filters cleared, in an instance of its own, the
+  acting screen first and then the plugin's other screens with a search, all within `ownSearchMs`
+  and at most 2 at once. The rows it lists that are values the key takes are offered, at most 3
+  per value in its order, by the value to pass: `Tag Needs [~blocks] of Related has no value "the
+  travel document" by its words. The screen's own search finds, for those words (…): "#21 Submit
+  the conference travel request" (By meaning), "#6 Renew passport" (By meaning), …`, with a value
+  the key can't take now marked with why (`unavailable`). The refusal ends with the same rule as a
+  row's (pass the value the person's words clearly mean, as written; ask only if more than one
+  could be meant), or, for several values, the same per value. Never picked. A search that finds
+  nothing the key takes, or doesn't answer in time, says so beside the key's values; a key whose
+  values aren't rows (`Area: Moon`), or a plugin with no search, is refused as before. This
+  applies wherever values go: a row's fields, a dialog's, `adds` lists and batch steps.
 - **A tag in the wrong tags field.** A tag given inside another tags field of the same form
   (`{"Labels": {"Parent": "website launch"}}`, where Parent is a tag of Related) is set on the one
   field that has it, beside whatever the call gives that field. A name no other field has, or
@@ -1364,7 +1380,8 @@ or found in the person's (27), autonomous refusal (28), nobody to ask and the bu
 routing (30), View details before a deletion, with the deletion refused when the row's details
 changed while the person decided (31), approval previews (32), and `read_history` by agent, person
 and row, masked, with its refusals and audit (33). Scenario 41 names a row by words only the
-screen's own search understands (`errands` finds errands by meaning under "By meaning"; a search
+screen's own search understands (`errands` finds errands by meaning under "By meaning", and its
+Related field takes other errands by title, as a relation; a search
 with "slowly" in it answers too late, for `test/agent-own-search.test.ts`). New scenarios can be added to the converter's extras or written directly as JSON.
 
 `bun run test:agents` runs the three layers. `AGENT_SCENARIOS_OUT=<dir>` also writes each

@@ -705,7 +705,9 @@ definePlugin({
   values from the rendered tree. Keep filter option values and column keys stable.
 - **Search serves agents too.** A declared search is the screen's own search for agents:
   `search_screens` asks it beside its word search, and a row an agent names by words that fit no
-  title is refused with the first rows it lists ([agent-interface.md](agent-interface.md#reading-surfaces)).
+  title is refused with the first rows it lists ([agent-interface.md](agent-interface.md#reading-surfaces)), as is a
+  relation's value (a `tags` key whose values name the screen's rows, `#24 Book a dentist
+  appointment` or the title alone) that no value fits: the rows it lists that the key takes.
   Each lookup opens an agent instance with the search (filters cleared for a row's name), reads
   its first render and closes it, waiting at most 3 s. List what the search finds in the order to
   offer it, and put rows found by other means than the words (by meaning) in a section of their

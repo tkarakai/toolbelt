@@ -17,7 +17,13 @@ import { ruleText } from "./map";
 import { cellText, choices, fieldText, fillable, fieldKind, oneLine, personOnly, recurrenceChoices, redact, type Declared } from "./serialize";
 
 /** Why a pick failed: the message for the agent, a fixed reason for the audit log (no text). */
-export type Refusal = { refused: string; reason: string };
+export type Refusal = { refused: string; reason: string; missing?: MissingValue[] };
+/**
+ * A tag value no value of its key fits by its words (`coerce`): when the key's values are rows (a
+ * relation), the caller may ask the screen's own search for those words before refusing.
+ * `field` is the field as a refusal names it.
+ */
+export type MissingValue = { field: string; key: { key: string; label: string; values: string[]; unavailable?: Record<string, string> }; value: string };
 /** The row isn't in the tree: the caller explains which part of the view hides it. */
 export type MissingRow = { missingRow: string };
 
@@ -823,7 +829,7 @@ function sameTag(key: TagsField["keys"][number], old: unknown, value: unknown): 
 }
 
 /** A value from an agent in the shape `field` takes: options by value or label, switches from words, tags from "Key: value". */
-export function coerce(field: Field, raw: unknown): { value: unknown } | { refused: string } {
+export function coerce(field: Field, raw: unknown): { value: unknown } | { refused: string; missing?: MissingValue[] } {
 	const name = labelled(field.label || field.id, field.id);
 	const fits = (value: unknown) => (fieldValueFits(field, value) ? { value } : { refused: `${name} takes ${fieldKind(field)}; ${JSON.stringify(raw)} doesn't fit.` });
 	const text = typeof raw === "number" || typeof raw === "boolean" ? String(raw) : raw;
@@ -881,14 +887,21 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 			const keyOf = (given: string) => tagKeyOf(field, given);
 			const noKey = (keyName: string) => ({ refused: `${name} has no tag ${JSON.stringify(keyName)}. Its tags: ${field.keys.map((k) => labelled(k.label, k.key)).join(", ")}.` });
 			/** A tag's value as the key knows it: exactly, in any case, or the one value starting with it, containing it ("#6" for "#6 Renew passport"), containing each of its words in any order or, unless the tag takes any text, having each in some form ("passport renewal"). */
-			const valueOf = (key: (typeof field.keys)[number], value: string): { value: string } | { refused: string } => {
+			const valueOf = (key: (typeof field.keys)[number], value: string): { value: string } | { refused: string } | { missing: MissingValue } => {
 				const known = pickNamed(key.values ?? [], value, !key.freeform);
 				if (known.length === 1) return { value: known[0] };
 				if (!key.values?.length || key.freeform) return { value };
 				return known.length
 					? { refused: `${JSON.stringify(value)} fits more than one value of tag ${labelled(key.label, key.key)}: ${choices(known)}. Pass one in full.` }
-					: { refused: `Tag ${labelled(key.label, key.key)} of ${name} has no value ${JSON.stringify(value)}. Its values: ${choices(key.values)}.` };
+					: { missing: { field: name, key: { key: key.key, label: key.label, values: key.values, ...(key.unavailable ? { unavailable: key.unavailable } : {}) }, value } };
 			};
+			// Values no value of their key fits are refused together, after every other check, so a
+			// relation's several values are looked for at once (`MissingValue`).
+			const missing: MissingValue[] = [];
+			const unknown = () => ({
+				refused: missing.map((m) => `Tag ${labelled(m.key.label, m.key.key)} of ${name} has no value ${JSON.stringify(m.value)}. Its values: ${choices(m.key.values)}.`).join(" "),
+				missing,
+			});
 			// An object sets the tags it names and keeps the rest: {"Priority": "High", "Urgent": true,
 			// "Project": null}. A key that takes several values gains the ones given.
 			if (raw && typeof raw === "object" && !Array.isArray(raw)) {
@@ -912,10 +925,11 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 					for (const w of wanted) {
 						const v = valueOf(key, w.trim());
 						if ("refused" in v) return v;
-						if (!next.some((t) => t.key === key.key && t.value === v.value)) next.push({ key: key.key, value: v.value });
+						if ("missing" in v) missing.push(v.missing);
+						else if (!next.some((t) => t.key === key.key && t.value === v.value)) next.push({ key: key.key, value: v.value });
 					}
 				}
-				return fits(next);
+				return missing.length ? unknown() : fits(next);
 			}
 			const items = typeof raw === "string" ? raw.split(",").map((s) => s.trim()).filter(Boolean) : Array.isArray(raw) ? raw : null;
 			if (!items) return fits(raw);
@@ -947,10 +961,11 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 					if (value === undefined || value === "") return { refused: `Tag ${labelled(key.label, key.key)} of ${name} needs a value ("${key.label}: value")${key.values?.length ? `: ${choices(key.values)}` : ""}.` };
 					const v = valueOf(key, value);
 					if ("refused" in v) return v;
-					out.push({ key: key.key, value: v.value });
+					if ("missing" in v) missing.push(v.missing);
+					else out.push({ key: key.key, value: v.value });
 				}
 			}
-			return fits(out);
+			return missing.length ? unknown() : fits(out);
 		}
 		case "options": {
 			const items = typeof raw === "string" ? raw.split(",").map((s) => s.trim()).filter(Boolean) : raw;
@@ -1273,7 +1288,7 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 			if (write) {
 				// Each addition on its own, as the person's Add button sends them: several of one relation are taken, whatever the field's keys say.
 				const added = coerce({ ...tags, value: [], keys: tags.keys.map((k) => (k.flag ? k : { ...k, multiple: true })) }, raw);
-				if ("refused" in added) return { refused: `${added.refused} Nothing was done.`, reason: "value doesn't fit" };
+				if ("refused" in added) return { refused: `${added.refused} Nothing was done.`, reason: "value doesn't fit", ...(added.missing ? { missing: added.missing } : {}) };
 				const list = added.value as { key: string; value?: string }[];
 				if (!list.length) return { refused: `${name} needs at least one item to add: {"<${tags.keys[0]?.label ?? "tag"}>": "<value>"}. Nothing was done.`, reason: "no values" };
 				for (const tag of list) {
@@ -1285,7 +1300,7 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 			}
 		}
 		const coerced = coerce(spot.field, raw);
-		if ("refused" in coerced) return { refused: `${coerced.refused} Nothing was done.`, reason: "value doesn't fit" };
+		if ("refused" in coerced) return { refused: `${coerced.refused} Nothing was done.`, reason: "value doesn't fit", ...(coerced.missing ? { missing: coerced.missing } : {}) };
 		const field = spot.field;
 		const shown = oneLine(fieldText({ ...field, value: coerced.value } as Field, now)).trim();
 		// An option named by its label reads as its value.
