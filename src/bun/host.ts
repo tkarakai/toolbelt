@@ -815,6 +815,9 @@ export class PluginProcess implements ServiceEndpoint {
         return;
       }
       for (const line of lines) {
+        // A message that failed or stopped the plugin ends the read: the lines after it, already
+        // on their way (its `ready` after a refused declaration), aren't handled.
+        if (this.proc !== proc || this.stopping) return;
         if (Buffer.byteLength(line) > LIMITS.messageBytes) {
           this.fail("Protocol frame exceeds limit");
           return;
@@ -856,6 +859,8 @@ export class PluginProcess implements ServiceEndpoint {
             this.rejectRender(msg.surface, protocolReason(error), typeof msg.instance === "string" ? msg.instance : PERSON);
             continue;
           }
+          // One past the render rate failed the plugin for that.
+          if (this.stopping) return;
           // A result too large (or otherwise wrong) costs only that event, a preview only itself.
           const result = msg as { type?: unknown; id?: unknown } | null;
           if (result && typeof result === "object" && result.type === "result" && typeof result.id === "string" && this.events.has(result.id)) {
@@ -914,6 +919,13 @@ export class PluginProcess implements ServiceEndpoint {
   }
 
   private fail(error: string) {
+    // The first failure is the reason the person and the log see. Once the plugin has failed or is
+    // being stopped, what follows (a message already on its way, a stream error as it exits) is
+    // logged, not put in its place.
+    if (this.stopping) {
+      this.log(`after it ${this.state === "crashed" ? "failed" : "was stopped"}, also: ${error}`);
+      return;
+    }
     this.loseVoice();
     this.abandonEvents("the plugin stopped before answering");
     this.opts.services?.gone(this);
@@ -1007,10 +1019,15 @@ export class PluginProcess implements ServiceEndpoint {
       }
       clearTimeout(this.handshakeTimer);
       this.state = "running";
+      const queued = this.startupMessages;
+      this.startupMessages = [];
+      for (const message of queued) {
+        this.handle(message);
+        // A queued message that failed the plugin ends its start: it isn't ready, and doesn't start.
+        if (this.stopping) return;
+      }
       this.readyResolve?.();
       this.readyResolve = undefined;
-      for (const message of this.startupMessages) this.handle(message);
-      this.startupMessages = [];
       if ((this.opts.mode ?? "active") === "active") this.listener.started?.(this.manifest.id);
       for (const [key, n] of this.viewers)
         if (n > 0) {
@@ -1863,8 +1880,12 @@ export class PluginProcess implements ServiceEndpoint {
     try {
       await this.terminate(proc);
     } catch (error) {
-      this.state = "crashed";
-      this.error = String(error);
+      // A plugin that already failed keeps that reason; the failure to stop it is logged.
+      if (this.state === "crashed" && this.error) this.log(`after it failed, also: ${String(error)}`);
+      else {
+        this.state = "crashed";
+        this.error = String(error);
+      }
       this.changed();
       return;
     }

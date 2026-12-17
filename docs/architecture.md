@@ -233,7 +233,10 @@ and 10,000 entries. `src/shared/package.ts` is authoritative for limits.
 
 Crashes use bounded backoff and eventually leave the plugin failed. Invalid protocol and
 rendering failures are contained per plugin; host settings and other plugins remain usable.
-An invalid render tree from a running plugin for a declared surface is contained to that
+The first failure is the reason a plugin shows and logs (`PluginProcess.fail`): the message that
+fails it ends the read, so later lines of the same read (a `ready` right after a refused
+declaration) aren't handled, a queued startup message that fails it on `ready` ends its start, and
+anything reaching `fail` once it is failed or stopping is only logged. An invalid render tree from a running plugin for a declared surface is contained to that
 instance of the surface: `PluginProcess.rejectRender` logs it, replaces the tree with a host
 error tree, and `snapshot` reports `error` with no tree until a valid render arrives. A tree that
 uses an action or form id the plugin didn't declare (`undeclared` in `src/shared/actions.ts`) is
