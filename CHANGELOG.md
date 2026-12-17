@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.43.0 — 2026-12-17
 - Agents also find the other task of a relation by what you call it. Asking to make a new task "need the travel document" or "a subtask of the tooth doctor booking", when no task is called that, now gets the agent what OnTrack's search finds for those words, such as "Renew passport" or "Book a dentist appointment", for every such task at once. The agent relates the task your words clearly mean, or asks you when more than one could be; ToolBelt never picks one itself.
 - When you add a related item in a picker, such as a task another task needs in OnTrack, a plugin can find items by what you mean, not only by their words. Type a few words and pause: after the matches by words, a group such as "By meaning" lists what the plugin's own search finds, or a quiet line says why it can't right now. Arrow keys move through it like any other row. OnTrack needs an update to use it.
 
