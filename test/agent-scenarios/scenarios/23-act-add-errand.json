@@ -21,7 +21,7 @@
 			"expect": {
 				"contains": [
 					"# Map of Errands (plugin \"errands\") 1.0.0.",
-					"- New errand [new-errand]: Opens a dialog; its values: Title (text); Store (one of: Hardware store [hardware], Dry cleaners [cleaners], Library, Bakery); Urgent (on or off).",
+					"- New errand [new-errand]: Opens a dialog; its values: Title (text); Store (one of: Hardware store [hardware], Dry cleaners [cleaners], Library, Bakery); Urgent (on or off); Related (tags, set with {\"<tag>\": \"<value>\"}: After (Buy light bulbs, Pick up dry cleaning, Return library books, Order birthday cake), Together with [with] (Buy light bulbs, Pick up dry cleaning, Return library books, Order birthday cake)).",
 					"- Open map [open-map]: Asks the person every time.",
 					"Which rows offer them, by the section a row is in. Every row: Remove. In Open: Mark done [done], Make urgent [urgent], Pay.",
 					"On several rows at once (pass rows): Mark done [done-all].",

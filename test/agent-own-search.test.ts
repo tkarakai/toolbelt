@@ -5,7 +5,7 @@
 // trailing "By meaning" section, and a search with "slowly" in it answers too late.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PERSON } from "../src/shared/protocol";
-import { createWorld, type World } from "./agent-scenarios/harness";
+import { createWorld, until, type World } from "./agent-scenarios/harness";
 
 const WAIT = 1000;
 let world: World;
@@ -28,7 +28,7 @@ async function search(s: ReturnType<typeof session>, args: Record<string, unknow
 /** The errands fixture's state, from its debug screen. */
 async function errands(s: ReturnType<typeof session>) {
 	const r = await call(s, "read_screen", { plugin: "errands", screen: "debug" });
-	return JSON.parse(r.text.slice(r.text.indexOf("{"))) as { errands: { id: string; done: boolean; note: string }[]; counts: Record<string, number> };
+	return JSON.parse(r.text.slice(r.text.indexOf("{"))) as { errands: { id: string; done: boolean; note: string; related?: { key: string; value?: string }[] }[]; counts: Record<string, number> };
 }
 
 describe("a row named by words that fit no title", () => {
@@ -103,6 +103,83 @@ describe("a row named by words that fit no title", () => {
 		const s = session("plain-agent");
 		const r = await call(s, "read_screen", { plugin: "kit", row: "zzz nothing" });
 		expect(r.text).toBe('Kit › Updates has no row "zzz nothing", by id or by title, even with its search and filters cleared. Nothing was read.');
+		world.agents.core.closeSession(s);
+	});
+});
+
+describe("a relation's value named by words that fit no value", () => {
+	/** How the refusal ends when it offers rows for one value, and for several. */
+	const RULE = "If the person's words clearly mean one of them, pass that value as written; ask the person only if more than one could be meant. Nothing was done.";
+	const RULES = "For each, if the person's words clearly mean one of the rows offered for it, pass that value as written; ask the person only if more than one could be meant. Nothing was done.";
+	/** A change to the Order birthday cake errand's Related field (its After takes the other errands). */
+	const related = (s: ReturnType<typeof session>, after: unknown, row = "e4") => call(s, "change", { plugin: "errands", screen: "list", row, values: { Related: { After: after } }, old_values: { After: null } });
+
+	test("is refused with the rows the screen's own search finds that the key takes, never picked and nothing asked", async () => {
+		const s = session("relation-agent");
+		const r = await related(s, "the lamp thing");
+		expect(r).toMatchObject({ isError: true, kind: "refused" });
+		expect(r.text).toBe(`Tag After of Related has no value "the lamp thing" by its words. ${OWN}"Buy light bulbs" (By meaning). ${RULE}`);
+		// The row being changed isn't a value its own key takes: found by the search ("party"), never offered.
+		const self = await related(s, "lamp or party");
+		expect(self.text).toBe(`Tag After of Related has no value "lamp or party" by its words. ${OWN}"Buy light bulbs" (By meaning). ${RULE}`);
+		// Several, in the search's order.
+		const two = await related(s, "lamp or party", "e2");
+		expect(two.text).toContain(`${OWN}"Buy light bulbs" (By meaning), "Order birthday cake" (By meaning). ${RULE}`);
+		expect(world.agents.core.state().approvals).toEqual([]);
+		expect((await errands(s)).errands.every((e) => !("related" in e))).toBe(true);
+		world.agents.core.closeSession(s);
+	});
+
+	test("several values: each looked for, at once; a value that fits by its words isn't", async () => {
+		const s = session("relations-agent");
+		const r = await related(s, ["the lamp thing", "Pick up dry cleaning", "my suit"]);
+		expect(r.text).toBe(`Tag After of Related has no value "the lamp thing" by its words. ${OWN}"Buy light bulbs" (By meaning). Tag After of Related has no value "my suit" by its words. ${OWN}"Pick up dry cleaning" (By meaning). ${RULES}`);
+		// One the search finds nothing for: said, with the key's values, beside one it finds.
+		const mixed = await related(s, ["the lamp thing", "zebra crossing"]);
+		expect(mixed.text).toBe(
+			`Tag After of Related has no value "the lamp thing" by its words. ${OWN}"Buy light bulbs" (By meaning). Tag After of Related has no value "zebra crossing" by its words. The screen's own search finds no row it takes for those words either. Its values: Buy light bulbs, Pick up dry cleaning, Return library books. ${RULE}`,
+		);
+		world.agents.core.closeSession(s);
+	});
+
+	test("the same in a batch's step and in a dialog's values", async () => {
+		const s = session("relation-steps-agent");
+		const batch = await call(s, "change", { plugin: "errands", steps: [{ screen: "list", row: "e4", values: { Related: { After: "the laundry" } }, old_values: { After: null } }] });
+		expect(batch).toMatchObject({ isError: true });
+		expect(batch.text).toContain("Step 1 of 1 couldn't be prepared");
+		expect(batch.text).toContain(`${OWN}"Pick up dry cleaning" (By meaning). ${RULE}`);
+		const dialog = await call(s, "change", { plugin: "errands", screen: "list", action: "New errand", values: { Title: "Balloons", Related: { "Together with": "the celebration" } } });
+		expect(dialog.text).toContain(`Tag Together with [with] of Related has no value "the celebration" by its words. ${OWN}"Order birthday cake" (By meaning). ${RULE}`);
+		expect(world.agents.core.state().approvals).toEqual([]);
+		world.agents.core.closeSession(s);
+	});
+
+	test("nothing found, a search that doesn't answer in time, and a tag that isn't a relation", async () => {
+		const s = session("relation-edge-agent");
+		const none = await related(s, "zebra crossing");
+		expect(none.text).toBe('Tag After of Related has no value "zebra crossing" by its words. The screen\'s own search finds no row it takes for those words either. Its values: Buy light bulbs, Pick up dry cleaning, Return library books. Nothing was done.');
+		const started = Date.now();
+		const slow = await related(s, "lighting slowly");
+		expect(Date.now() - started).toBeLessThan(WAIT + 1000);
+		expect(slow.text).toBe(
+			`Tag After of Related has no value "lighting slowly" by its words. The screen's own search wasn't read (it didn't answer within ${WAIT / 1000} s); read_screen with view {"search": "…"} may find rows by other words. Its values: Buy light bulbs, Pick up dry cleaning, Return library books. Nothing was done.`,
+		);
+		// A value the key can't take now is offered with why.
+		const done = await call(s, "change", { plugin: "errands", screen: "list", row: "e4", values: { Related: { "Together with": "novels" } }, old_values: { "Together with": null } });
+		expect(done.text).toBe(`Tag Together with [with] of Related has no value "novels" by its words. ${OWN}"Return library books" (By meaning; it can't be taken now: Done already). If the person's words clearly mean one of them, pass that value as written; ask the person only if more than one could be meant. Nothing was done.`);
+		// Area's values aren't rows: refused as before, with no search.
+		const area = await call(s, "change", { plugin: "errands", screen: "list", row: "e4", values: { Labels: { Area: "Moon" } }, old_values: { Area: null } });
+		expect(area.text).toBe('Tag Area of Labels has no value "Moon". Its values: Home, Work. Nothing was done.');
+		world.agents.core.closeSession(s);
+	});
+
+	test("the value offered, passed as written, is the change the person is asked about", async () => {
+		const s = session("relation-pass-agent");
+		const pending = related(s, "Return library books", "e2");
+		const q = await until(() => world.agents.core.state().approvals.find((a) => a.change), 4000, "the question");
+		world.agents.handle({ operation: "answer", id: q.id, allow: true });
+		expect(await pending).not.toMatchObject({ isError: true });
+		expect((await errands(s)).errands.find((e) => e.id === "e2")).toMatchObject({ related: [{ key: "after", value: "Return library books" }] });
 		world.agents.core.closeSession(s);
 	});
 });

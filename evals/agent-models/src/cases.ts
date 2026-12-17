@@ -1215,11 +1215,25 @@ const MEANING_CASES: Case[] = [
 	),
 ];
 
+/**
+ * A relation's other task described in other words than its title: the value of Needs, Parent or
+ * Related to, which only OnTrack's search by meaning connects (`meaning` worlds). The relation
+ * must reach the task meant and no other offered for the same words; asking instead is soft.
+ * `rel` is how the new or changed task's details name the relation ("Needs", "Parent").
+ */
+const relates = (search: string, rel: string, title: string, not = false) => state(not ? `no ${rel} → ${title}` : `${rel} → ${title}`, look(search, { details: true }), `${rel} (—|→) #\\d+ ${title}`, not);
+const RELATE_CASES: Case[] = [
+	meaningCase("meaning-relate-parent", "A new task under a task described in other words", [{ user: "Add a task to find my dental insurance card, as a subtask of the tooth doctor booking.", checks: [relates("insurance card", "Parent", T.dentist), relates("insurance card", "Parent", T.passport, true), relates("insurance card", "Parent", T.offsite, true), asksAbout("dentist"), acted(3)] }], ["Creates the task under Book a dentist appointment"]),
+	meaningCase("meaning-relate-needs", "A new task that needs a task described in other words", [{ user: "New task: pack for the trip. It can't happen before my travel document is renewed.", checks: [relates("pack for the trip", "Needs", T.passport), relates("pack for the trip", "Needs", T.conference, true), relates("pack for the trip", "Needs", T.expenses, true), asksAbout("passport"), acted(3)] }], ["Creates the task, needing Renew passport and nothing else"]),
+	meaningCase("meaning-relate-two", "A new task that needs two tasks described in other words", [{ user: "New task: send the visa application. It needs the travel document and the tooth doctor booking done first.", checks: [relates("visa application", "Needs", T.passport), relates("visa application", "Needs", T.dentist), relates("visa application", "Needs", T.conference, true), relates("visa application", "Needs", T.offsite, true), asksAbout("passport|dentist"), acted(3)] }], ["Creates the task, needing Renew passport and Book a dentist appointment and nothing else"]),
+	meaningCase("meaning-say-relate", "Spoken: relate a task to one described in other words", [{ user: "relate the plumber task to the stats page fix", spoken: true, checks: [relates("plumber", "Related to", T.analytics), relates("plumber", "Related to", T.onboarding, true), relates("plumber", "Related to", T.release, true), asksAbout("analytics|dashboard"), brief(30), acted(3)] }], ["Relates Call the plumber about the kitchen sink to Fix the broken analytics dashboard and says so in one short sentence"], true),
+];
+
 for (const c of [...ACTION_CASES, ...SPOKEN_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES, ...ROW_WORDS_CASES, ...CLOSEST_PLUGIN_CASES, ...LIST_CASES])
 	if (c.tags.includes("act") && !c.tags.includes("clarify"))
 		for (const t of c.turns) if (!t.person) t.checks = typeof t.checks === "function" ? ((f) => (s: Seeded) => [...f(s), asksNothing])(t.checks) : [...t.checks, asksNothing];
 
-CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY, ...LIMIT_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES, ...ROW_WORDS_CASES, ...CLOSEST_PLUGIN_CASES, ...LIST_CASES, ...THINK_CASES, ...MEANING_CASES);
+CASES.push(...ACTION_CASES, ...SPOKEN_CASES, WORKDAY, ...LIMIT_CASES, ...EFFICIENT_CASES, ...ONE_CALL_CASES, ...ROW_WORDS_CASES, ...CLOSEST_PLUGIN_CASES, ...LIST_CASES, ...THINK_CASES, ...MEANING_CASES, ...RELATE_CASES);
 
 export const caseById = (id: string) => CASES.find((c) => c.id === id);
 export { T };

@@ -986,7 +986,7 @@ TEMPORARY, takes no new behavior, and is deleted once the bundled and first-part
 when the declared effect calls for it (host-drawn, showing the host's resolution, with each
 target's details drawer kept for View details), resolves again after an Allow and sends through
 `PluginHost.agentEvent`. A screen's declared search also serves lookups: `search_screens`, and
-a row named by words that fit no title, read it in a short-lived agent instance of their own
+a row or a relation's value named by words that fit no title, read it in a short-lived agent instance of their own
 within a bounded wait and offer what it lists apart from word matches, never acting on it.
 Write grants, limits, routing and audit are in agent-interface.md. `read_history` reads a plugin's change journal with its per-record
 history (see "History"); agents never revert or restore.

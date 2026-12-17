@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Agents also find the other task of a relation by what you call it. Asking to make a new task "need the travel document" or "a subtask of the tooth doctor booking", when no task is called that, now gets the agent what OnTrack's search finds for those words, such as "Renew passport" or "Book a dentist appointment", for every such task at once. The agent relates the task your words clearly mean, or asks you when more than one could be; ToolBelt never picks one itself.
 
 ## 0.42.0 — 2026-12-17
 - Agents find items you describe in other words when a plugin's own search understands them, such as OnTrack's search by meaning. Asking to "mark the thing about the tooth doctor done" when no task is called that now reaches "Book a dentist appointment": ToolBelt passes the agent what OnTrack's search finds for those words, without another search, and the agent changes the task your words clearly mean, or asks you when more than one could be; ToolBelt never picks one itself. Searching across screens also lists what each plugin's search finds that the words don't, marked as found by that search, and says when a plugin's search didn't answer in time.

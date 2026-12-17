@@ -19,7 +19,7 @@ import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { declaredMap, mapRules } from "./map";
 import { screenMap } from "./generated-map";
 import { isDeclared } from "../../shared/declared";
-import { changes, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, missingRequired, requiredText, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type Picked, type PickedForm, type Refusal } from "./act";
+import { changes, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, missingRequired, requiredText, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type MissingValue, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	agentSettings,
 	atLeast,
@@ -58,7 +58,7 @@ import {
 import { AuditLog } from "./audit";
 import type { HistoryEntry, HistoryRecord } from "../../shared/history";
 import { labelled, NameRefusal, resolveNames, type NamedView, type ViewNames } from "./names";
-import { cellText, changeText, effectNote, fieldText, findRow, listedRowHits, maskSecrets, oneLine, recordWho, redact, rowText, searchText, stem, treeJson, treeText, when, type Declared, type Hidden, type SearchHit } from "./serialize";
+import { cellText, changeText, choices, effectNote, fieldText, findRow, listedRowHits, maskSecrets, oneLine, recordWho, redact, rowText, searchText, stem, treeJson, treeText, when, type Declared, type Hidden, type SearchHit } from "./serialize";
 import { offerings } from "../../shared/actions";
 import { AGENT_TOOLS, BULK_ROWS, CHANGE_TOOLS, HISTORY_BY, type AgentTool } from "../../shared/agent-tools";
 
@@ -414,6 +414,8 @@ export function suggest(wanted: string, candidates: { id: string; title?: string
 }
 /** How many rows a "no such row" refusal lists as the closest by their words, at most. */
 const NEAR_ROWS = 5;
+/** A name as names are compared: trimmed, in lower case. */
+const norm = (s: string) => s.trim().toLowerCase();
 /** How long a lookup waits for screens' own searches, by default (`ownSearchMs`). */
 const OWN_SEARCH_MS = 3_000;
 /** How many of one plugin's screens search_screens has the plugin search at once. */
@@ -422,7 +424,7 @@ const OWN_SEARCHES = 2;
 const OWN_GUESSES = 3;
 const OWN_LISTED = 8;
 /** What a screen's own search said: the rows it lists, in its order, or why it didn't answer. */
-type OwnSearch = { hits: (SearchHit & { id: string; name: string })[] } | { failed: string };
+type OwnSearch = { hits: (SearchHit & { id: string; name: string; title: string; ref?: string })[] } | { failed: string };
 const UNAVAILABLE = (id: string, close: string[] = [], available: { id: string; name: string }[] = []) =>
 	new AgentRefusal(
 		`No plugin "${id}" is available to agents.${close.length ? ` Did you mean ${close.map((c) => `"${c}"`).join(" or ")}?` : ""} ${
@@ -1230,9 +1232,9 @@ export class AgentCore {
 			if (snap !== "late" && snap?.error) return { failed: `it couldn't be shown: ${snap.error}` };
 			// The lookup's whole wait: search_screens' searches share one.
 			if (snap === "late" || !snap?.tree) return { failed: `it didn't answer within ${Math.round(this.ownSearchMs / 100) / 10} s` };
-			const names = new Map(rowTitles(snap.tree).map((r) => [r.id, oneLine(rowName({ ...r, title: oneLine(r.title).slice(0, 80) }))]));
+			const rows = new Map(rowTitles(snap.tree).map((r) => [r.id, { name: oneLine(rowName({ ...r, title: oneLine(r.title).slice(0, 80) })), title: oneLine(r.title), ...(r.ref ? { ref: r.ref } : {}) }]));
 			const { text } = treeText(snap.tree, { maxRows: 1000, budget: Number.MAX_SAFE_INTEGER, now: this.now(), chosen: cleared, declared: this.o.host.declarations?.(p.id) ?? undefined, mapped: true });
-			return { hits: listedRowHits(text).flatMap((h) => (names.has(h.id) ? [{ ...h, name: names.get(h.id)! }] : [])) };
+			return { hits: listedRowHits(text).flatMap((h) => (rows.has(h.id) ? [{ ...h, ...rows.get(h.id)! }] : [])) };
 		} catch (error) {
 			return { failed: error instanceof Error ? error.message : String(error) };
 		} finally {
@@ -2244,8 +2246,79 @@ export class AgentCore {
 	private async picked<T>(p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, a: { surface: string; tree: Node; view: ViewState }, pick: T | Refusal | MissingRow, op: string): Promise<T> {
 		if (pick && typeof pick === "object" && "missingRow" in pick)
 			throw await this.missingRow(p, screen, a.surface, a.tree, a.view, pick.missingRow, { where: `${p.name} › ${screen.title} in your acting copy`, nothing: "Nothing was done.", retry: `To act on it, call ${op} again with` });
-		if (pick && typeof pick === "object" && "refused" in pick) throw new ActRefusal(pick.refused, pick.reason);
+		if (pick && typeof pick === "object" && "refused" in pick) throw pick.missing?.length ? await this.noValueSearched(p, screen, a.tree, pick.missing, pick) : new ActRefusal(pick.refused, pick.reason);
 		return pick as T;
+	}
+
+	/**
+	 * The refusal for relation values no value fits by its words (`MissingValue`): a tag key whose
+	 * values are the screen's rows (some value names a row of `tree`, as "#24 Book a dentist
+	 * appointment" names row 24). Before refusing, the screen's own search is asked for each value's
+	 * words, everywhere, as for a row (`noRowSearched`), the acting screen first and then the
+	 * plugin's other screens with a search until one finds rows the key takes; all within one wait,
+	 * at most OWN_SEARCHES at once. The rows it lists that the key takes are offered, in its order,
+	 * by the value to pass: never picked. A key that isn't a relation is refused as `coerce` says.
+	 */
+	private async noValueSearched(p: AgentPlugin & { info: PluginInfo }, screen: { id: string; title: string }, tree: Node, missing: MissingValue[], plain: Refusal): Promise<ActRefusal> {
+		const rows = rowTitles(tree);
+		const named = new Set(rows.flatMap((r) => [norm(r.title), ...(r.ref ? [norm(`${r.ref} ${r.title}`)] : [])]));
+		const relation = (m: MissingValue) => m.key.values.some((v) => named.has(norm(v)));
+		const screens = [screen.id, ...this.screens().filter((s) => s.plugin === p.id && s.screen !== screen.id).map((s) => s.screen)].filter((id) => this.o.host.declaredView(p.id, `screen:${id}`)?.search);
+		const asked = missing.filter((m) => relation(m) && tellingWords(m.value).some((x) => x.length > 2 && !FILLER_WORDS.has(x)));
+		if (!asked.length || !screens.length) return new ActRefusal(plain.refused, plain.reason);
+		const until = Date.now() + this.ownSearchMs;
+		// The value of the key a row is: its number and title ("#24 Book…"), or its title alone.
+		const valueOf = (m: MissingValue, h: { title: string; ref?: string }) => m.key.values.find((v) => (h.ref && norm(v) === norm(`${h.ref} ${h.title}`)) || norm(v) === norm(h.title));
+		const found = new Map<MissingValue, { guesses: { value: string; section: string }[] } | { failed: string } | { none: true }>();
+		const queue = [...asked];
+		const next = async () => {
+			for (let m = queue.shift(); m !== undefined; m = queue.shift()) {
+				let failed: string | null = null;
+				for (const id of screens) {
+					const searched = await this.ownSearch(p, { id }, m.value.trim(), { everywhere: true, until });
+					if (!searched) continue;
+					if ("failed" in searched) {
+						failed ??= searched.failed;
+						continue;
+					}
+					const guesses = searched.hits.flatMap((h) => {
+						const value = valueOf(m!, h);
+						return value === undefined ? [] : [{ value, section: h.section }];
+					});
+					const once = guesses.filter((g, i) => guesses.findIndex((x) => x.value === g.value) === i).slice(0, OWN_GUESSES);
+					if (once.length) {
+						found.set(m, { guesses: once });
+						break;
+					}
+				}
+				if (!found.has(m)) found.set(m, failed !== null ? { failed } : { none: true });
+			}
+		};
+		await Promise.all(Array.from({ length: Math.min(OWN_SEARCHES, queue.length) }, next));
+		const name = (m: MissingValue) => `Tag ${labelled(m.key.label, m.key.key)} of ${m.field}`;
+		const all = (m: MissingValue) => `Its values: ${choices(m.key.values)}.`;
+		let offered = 0;
+		const parts = missing.map((m) => {
+			const said = found.get(m);
+			if (!said) return `${name(m)} has no value ${JSON.stringify(m.value)}. ${all(m)}`;
+			const head = `${name(m)} has no value ${JSON.stringify(m.value)} by its words.`;
+			if ("guesses" in said) {
+				offered++;
+				const why = (v: string) => (m.key.unavailable?.[v] ? `; it can't be taken now: ${oneLine(m.key.unavailable[v])}` : "");
+				return `${head} The screen's own search finds, for those words (by meaning, or by words in a row's details): ${said.guesses.map((g) => `${JSON.stringify(g.value)}${g.section || why(g.value) ? ` (${[g.section, why(g.value).slice(2)].filter(Boolean).join("; ")})` : ""}`).join(", ")}.`;
+			}
+			if ("failed" in said) return `${head} The screen's own search wasn't read (${said.failed}); read_screen with view {"search": "…"} may find rows by other words. ${all(m)}`;
+			return `${head} The screen's own search finds no row it takes for those words either. ${all(m)}`;
+		});
+		// Offered, never picked: the agent passes the one the person's words mean, and asks only when more than one may be.
+		if (offered)
+			parts.push(
+				offered > 1
+					? "For each, if the person's words clearly mean one of the rows offered for it, pass that value as written; ask the person only if more than one could be meant."
+					: "If the person's words clearly mean one of them, pass that value as written; ask the person only if more than one could be meant.",
+			);
+		parts.push("Nothing was done.");
+		return new ActRefusal(parts.join(" "), plain.reason);
 	}
 
 	/**

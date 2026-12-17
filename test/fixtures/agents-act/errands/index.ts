@@ -12,18 +12,20 @@
 // shows its state as JSON for the harness's `expect.state`: how many times each event ran, the
 // errands, what was removed and paid, and the open drafts. Its search finds errands by title and,
 // as a plugin searching by meaning would, by words their titles don't say (`MEANINGS`), listed
-// after the rest under "By meaning"; a search with "slowly" in it takes `SLOW_MS` to draw.
+// after the rest under "By meaning"; a search with "slowly" in it takes `SLOW_MS` to draw. The
+// drawer's and the New errand dialog's Related field is a relation: its keys take other errands by
+// their titles, as a task's relations do, so a value named by meaning is looked for with that search.
 import type { Node, TagValue } from "../../../../src/shared/protocol";
 import { definePlugin, type View } from "../../../../src/sdk";
 
-type Errand = { id: string; title: string; store: string; done: boolean; note: string; priority: string; code: string; labels: TagValue[] };
+type Errand = { id: string; title: string; store: string; done: boolean; note: string; priority: string; code: string; labels: TagValue[]; related: TagValue[] };
 const STORES = [
 	{ value: "hardware", label: "Hardware store" },
 	{ value: "cleaners", label: "Dry cleaners" },
 	{ value: "library", label: "Library" },
 	{ value: "bakery", label: "Bakery" },
 ];
-const errand = (id: string, title: string, store: string, done = false): Errand => ({ id, title, store, done, note: "", priority: "normal", code: "", labels: [] });
+const errand = (id: string, title: string, store: string, done = false, related: TagValue[] = []): Errand => ({ id, title, store, done, note: "", priority: "normal", code: "", labels: [], related });
 let errands: Errand[] = [
 	errand("e1", "Buy light bulbs", "hardware"),
 	errand("e2", "Pick up dry cleaning", "cleaners"),
@@ -35,12 +37,21 @@ const counts: Record<string, number> = {};
 const removed: string[] = [];
 const paid: string[] = [];
 /** Each instance's New errand dialog draft, while it's open. */
-const drafts = new Map<string, { title: string; store: string; urgent: boolean }>();
+const drafts = new Map<string, { title: string; store: string; urgent: boolean; related: TagValue[] }>();
 
 const storeLabel = (v: string) => STORES.find((s) => s.value === v)?.label ?? v;
 /** Words a search may say for an errand whose title doesn't: what searching by meaning finds. */
-const MEANINGS: Record<string, string[]> = { e1: ["lamp", "lighting"], e2: ["suit", "laundry"], e4: ["party", "celebration", "bulbs"] };
+const MEANINGS: Record<string, string[]> = { e1: ["lamp", "lighting"], e2: ["suit", "laundry"], e3: ["novels"], e4: ["party", "celebration", "bulbs"] };
 const SLOW_MS = 1500;
+/** The Related field's keys: errands by their titles, every errand (done ones too) but `self`'s; Together with can't take a done one. */
+const relatedKeys = (self?: string) => {
+	const values = errands.filter((e) => e.id !== self).map((e) => e.title);
+	const done = Object.fromEntries(errands.filter((e) => e.id !== self && e.done).map((e) => [e.title, "Done already"]));
+	return [
+		{ key: "after", label: "After", values, multiple: true },
+		{ key: "with", label: "Together with", values, ...(Object.keys(done).length ? { unavailable: done } : {}) },
+	];
+};
 
 function list(view: View): Node {
 	const status = view.filters.status ?? [];
@@ -101,6 +112,7 @@ function list(view: View): Node {
 								{ type: "text", id: "code", label: "Door code", value: e.code, sensitive: true },
 								{ type: "select", id: "store", label: "Store", value: e.store, options: STORES },
 								{ type: "tags", id: "labels", label: "Labels", value: e.labels, keys: [{ key: "assignee", label: "Assignee", values: ["Ann", "Bob"], freeform: true }, { key: "area", label: "Area", values: ["Home", "Work"] }] },
+								{ type: "tags", id: "related", label: "Related", value: e.related, keys: relatedKeys(e.id) },
 							],
 						},
 					],
@@ -119,6 +131,7 @@ function list(view: View): Node {
 								{ type: "text", id: "title", label: "Title", value: draft.title },
 								{ type: "select", id: "store", label: "Store", value: draft.store, options: STORES },
 								{ type: "switch", id: "urgent", label: "Urgent", value: draft.urgent },
+								{ type: "tags", id: "related", label: "Related", value: draft.related, keys: relatedKeys() },
 							],
 						},
 					],
@@ -131,7 +144,7 @@ function list(view: View): Node {
 /** What the harness checks: no instance ids, so two sessions' drafts read the same everywhere. */
 const state = () => ({
 	counts,
-	errands: errands.map(({ id, title, done, note, priority, labels }) => ({ id, title, done, note, priority, ...(labels.length ? { labels } : {}) })),
+	errands: errands.map(({ id, title, done, note, priority, labels, related }) => ({ id, title, done, note, priority, ...(labels.length ? { labels } : {}), ...(related.length ? { related } : {}) })),
 	removed,
 	paid,
 	drafts: [...drafts.values()].map((d) => d.title).sort(),
@@ -193,7 +206,7 @@ definePlugin({
 		counts[name] = (counts[name] ?? 0) + 1;
 		const find = (id: unknown) => errands.find((e) => e.id === id);
 		let result: { data: unknown } | undefined;
-		if (name === "new-errand") drafts.set(instance, { title: "", store: "hardware", urgent: false });
+		if (name === "new-errand") drafts.set(instance, { title: "", store: "hardware", urgent: false, related: [] });
 		else if (name === "dialog-close") drafts.delete(instance);
 		else if (name === "field" && payload.form === "draft") {
 			const draft = drafts.get(instance);
@@ -205,7 +218,7 @@ definePlugin({
 			const draft = drafts.get(instance);
 			if (!draft) throw new Error("No draft is open");
 			const id = `e${next++}`;
-			errands.push(errand(id, draft.title, draft.store));
+			errands.push(errand(id, draft.title, draft.store, false, draft.related));
 			drafts.delete(instance);
 			result = { data: { id } };
 		} else if (name === "done") {
