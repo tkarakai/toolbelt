@@ -38,6 +38,16 @@ export const identityOf = (manifest: Manifest): PluginIdentity => ({ id: manifes
 const callerOf = (manifest: Manifest): ServiceCaller => ({ plugin: manifest.id, name: manifest.name, repo: identityOf(manifest).repo });
 const provision = (manifest: Manifest, service: string) => manifest.services?.provides?.find((p) => p.id === service);
 const use = (manifest: Manifest, service: string) => manifest.services?.uses?.find((u) => u.id === service);
+const or = (items: string[]) => new Intl.ListFormat("en", { type: "disjunction" }).format(items);
+/**
+ * The providers the person could allow, for a sentence: "Find by meaning from Finder Index or
+ * Retrieval", or each with its own title when they title the service differently.
+ */
+function offers(providers: Manifest[], service: string) {
+	const titles = new Set(providers.map((p) => provision(p, service)!.title));
+	if (titles.size === 1) return `${[...titles][0]} from ${or(providers.map((p) => p.name))}`;
+	return or(providers.map((p) => `${provision(p, service)!.title} from ${p.name}`));
+}
 
 export class ServiceBroker {
 	/** ToolBelt's call id → the call waiting for its provider. */
@@ -62,12 +72,16 @@ export class ServiceBroker {
 		const needs = use(consumer, service)?.api ?? "0";
 		const allowed = this.allowedFor(consumer, service);
 		if (!allowed) {
-			// Any installed provider the person could allow, a running one first.
-			const offering = [...this.endpoints()].filter((p) => apiServes(provision(p.manifest, service)?.api ?? "", needs));
-			const offered = offering.find((p) => p.servesServices()) ?? offering[0];
-			return offered
-				? { state: "unauthorized", reason: `Allow ${consumer.name} to use ${provision(offered.manifest, service)!.title} from ${offered.manifest.name} in Settings → Plugins.`, provider: this.providerOf(offered.manifest, service) }
-				: { state: "unavailable", reason: `No installed plugin provides ${service} ${needs}.` };
+			// Every installed provider the person could allow, running ones first; `provider` is the first.
+			const offering = [...this.endpoints()]
+				.filter((p) => apiServes(provision(p.manifest, service)?.api ?? "", needs))
+				.sort((a, b) => Number(b.servesServices()) - Number(a.servesServices()) || a.manifest.name.localeCompare(b.manifest.name));
+			if (!offering.length) return { state: "unavailable", reason: `No installed plugin provides ${service} ${needs}.` };
+			return {
+				state: "unauthorized",
+				reason: `Allow ${consumer.name} to use ${offers(offering.map((p) => p.manifest), service)} in Settings → Plugins.`,
+				provider: this.providerOf(offering[0]!.manifest, service),
+			};
 		}
 		const endpoint = this.find(allowed);
 		if (!endpoint) return { state: "unavailable", reason: `The plugin allowed to provide ${service} isn't running.` };

@@ -122,6 +122,37 @@ describe("permissions", () => {
 		expect(new ServiceGrants(path).list()).toHaveLength(1);
 	});
 
+	test("stopping a use or moving it to another provider can ask the one it leaves to forget the caller, in one write", () => {
+		const path = file();
+		const grants = new ServiceGrants(path);
+		const finder = { id: "finder", repo: "owner/finder" };
+		const caller = { plugin: "ontrack", name: "OnTrack", repo: "owner/ontrack" };
+		let writes = 0;
+		grants.subscribe(() => writes++);
+		grants.allow("retrieval", ontrack, retrieval, caller);
+		expect(grants.owed(retrieval)).toEqual([]); // nothing was replaced
+		// Moving without a deletion keeps what the provider it leaves has.
+		grants.allow("retrieval", ontrack, finder);
+		expect(grants.owed(retrieval)).toEqual([]);
+		// Moving with one: only the provider it leaves owes it, saved with the move.
+		writes = 0;
+		expect(grants.allow("retrieval", ontrack, retrieval, caller)?.provider).toEqual(finder);
+		expect(writes).toBe(1);
+		expect(grants.owed(finder)).toMatchObject([{ service: "retrieval", caller }]);
+		expect(grants.owed(retrieval)).toEqual([]);
+		// Allowing the provider it already uses (the same publisher, any case) leaves nothing owed.
+		grants.allow("retrieval", ontrack, { id: "retrieval", repo: "Owner/Retrieval" }, caller);
+		expect(grants.owed(retrieval)).toEqual([]);
+		writes = 0;
+		grants.revoke("retrieval", ontrack, caller);
+		expect(writes).toBe(1);
+		expect(grants.owed({ id: "retrieval", repo: "Owner/Retrieval" })).toMatchObject([{ caller }]);
+		expect(new ServiceGrants(path).owed(finder)).toHaveLength(1);
+		// Nothing to stop, nothing owed.
+		expect(grants.revoke("retrieval", ontrack, caller)).toBeNull();
+		expect(grants.owed(retrieval)).toHaveLength(1);
+	});
+
 	test("removing a consumer with its data asks its providers to forget it; removing a provider drops what it owed", () => {
 		const grants = new ServiceGrants(file());
 		grants.allow("retrieval", ontrack, retrieval);
@@ -134,7 +165,9 @@ describe("permissions", () => {
 		for (let i = 0; i < FORGET_ATTEMPTS; i++) expect(grants.attempt(owed[0]!.id)).toBe(true);
 		expect(grants.attempt(owed[0]!.id)).toBe(false);
 		expect(grants.owed(retrieval)).toEqual([]);
-		grants.owe("retrieval", retrieval, { plugin: "x", name: "X", repo: "o/x" });
+		grants.allow("retrieval", { id: "x", repo: "o/x" }, retrieval);
+		grants.revoke("retrieval", { id: "x", repo: "o/x" }, { plugin: "x", name: "X", repo: "o/x" });
+		expect(grants.owed(retrieval)).toHaveLength(1);
 		grants.removed({ ...retrieval, name: "Retrieval" });
 		expect(grants.owed(retrieval)).toEqual([]);
 		expect(grants.list()).toEqual([]);
@@ -197,6 +230,26 @@ describe("broker", () => {
 		expect(states(c).slice(-3)).toEqual(["unavailable", "available", "available"]);
 		// Providers hear nothing about services they don't use.
 		expect(states(p)).toEqual([]);
+	});
+
+	test("a plugin not allowed yet hears of every installed provider it could be allowed, running ones first", () => {
+		const offer = (id: string, name: string, title: string, api = "1.2.0", serving = true) =>
+			endpoint({ id, name, services: { provides: [{ id: "retrieval", api, title }] } }, serving);
+		const c = consumer();
+		const { b, list } = broker(c, offer("zeta", "Zeta", "Find by meaning"));
+		expect(b.state(c.manifest, "retrieval")).toEqual({
+			state: "unauthorized",
+			reason: "Allow OnTrack to use Find by meaning from Zeta in Settings → Plugins.",
+			provider: { id: "zeta", name: "Zeta", version: "1.0.0", api: "1.2.0" },
+		});
+		list.push(offer("finder", "Finder", "Find by meaning", "1.0.0", false), offer("old", "Old", "Find by meaning", "0.9.0"));
+		// Old doesn't serve the API it needs; Finder isn't running, so it comes after the running one.
+		expect(b.state(c.manifest, "retrieval")).toMatchObject({ reason: "Allow OnTrack to use Find by meaning from Zeta or Finder in Settings → Plugins.", provider: { id: "zeta" } });
+		list.push(offer("similar", "Similar", "Find similar"));
+		const status = b.state(c.manifest, "retrieval");
+		// Titled differently: each is named with its own.
+		expect(status).toMatchObject({ state: "unauthorized", provider: { id: "similar" } });
+		expect((status as { reason: string }).reason).toBe("Allow OnTrack to use Find similar from Similar, Find by meaning from Zeta, or Find by meaning from Finder in Settings → Plugins.");
 	});
 
 	test("passes calls on with the caller's identity, never its own say", () => {
@@ -550,8 +603,7 @@ definePlugin({
 		expect(toProvider.every((l) => l.includes('"caller":{"plugin":"ontrack","name":"OnTrack","repo":"owner/ontrack"}'))).toBe(true);
 		expect(s.logs.some((l) => l.startsWith("host-message retrieval") && l.includes("admin"))).toBe(false);
 		// Revoking with "also delete" asks the provider to forget the caller.
-		s.grants.revoke("retrieval", { id: "ontrack", repo: "owner/ontrack" });
-		s.grants.owe("retrieval", { id: "retrieval", repo: "owner/retrieval" }, { plugin: "ontrack", name: "OnTrack", repo: "owner/ontrack" });
+		s.grants.revoke("retrieval", { id: "ontrack", repo: "owner/ontrack" }, { plugin: "ontrack", name: "OnTrack", repo: "owner/ontrack" });
 		await until(() => s.texts.get("retrieval")?.includes("forgotten:ontrack"));
 		await until(() => s.heard().includes("state:retrieval:unauthorized\n") || s.heard().endsWith("state:retrieval:unauthorized"));
 		await until(() => s.grants.owed({ id: "retrieval", repo: "owner/retrieval" }).length === 0);
@@ -588,7 +640,7 @@ definePlugin({
 });
 
 describe("Settings → Plugins", () => {
-	/** A registry with OnTrack (uses retrieval 1.0), Retrieval (provides 1.2.0) and Old (provides 0.9.0). */
+	/** A registry with OnTrack (uses retrieval 1.0), Retrieval (provides 1.2.0), Finder (1.0.0) and Old (0.9.0). */
 	function manager() {
 		const root = mkdtempSync(join(tmpdir(), "toolbelt-services-manager-"));
 		mkdirSync(join(root, "plugins"));
@@ -619,6 +671,7 @@ describe("Settings → Plugins", () => {
 				ontrack: plugin("ontrack", { uses: [{ id: "retrieval", api: "1.0", purpose: "Find tasks" }] }),
 				retrieval: plugin("retrieval", { provides: [{ id: "retrieval", api: "1.2.0", title: "Find by meaning" }] }),
 				old: plugin("old", { provides: [{ id: "retrieval", api: "0.9.0", title: "Find by meaning" }] }),
+				finder: plugin("finder", { provides: [{ id: "retrieval", api: "1.0.0", title: "Find by meaning" }] }),
 			},
 		};
 		atomicJSON(join(root, "plugins/registry.json"), registry);
@@ -641,6 +694,24 @@ describe("Settings → Plugins", () => {
 		await service.handle({ operation: "serviceAllow", id: "ontrack", service: "retrieval", provider: null, deleteData: true });
 		expect(grants.list()).toEqual([]);
 		expect(grants.owed({ id: "retrieval", repo: "owner/retrieval" })).toMatchObject([{ caller: { plugin: "ontrack", name: "Ontrack", repo: "owner/ontrack" } }]);
+	});
+
+	test("moves a use to another provider, asking the one it leaves to delete what it keeps only when the person says so", async () => {
+		const { service, grants } = manager();
+		const owed = (id: string) => grants.owed({ id, repo: `owner/${id}` });
+		const move = (provider: string, deleteData?: boolean) => service.handle({ operation: "serviceAllow", id: "ontrack", service: "retrieval", provider, deleteData });
+		expect((await move("retrieval")).error).toBeUndefined();
+		await move("finder");
+		expect(grants.providerFor("retrieval", { id: "ontrack", repo: "owner/ontrack" })).toEqual({ id: "finder", repo: "owner/finder" });
+		expect(owed("retrieval")).toEqual([]);
+		const moved = await move("retrieval", true);
+		expect(moved.state!.services.grants).toMatchObject([{ provider: { id: "retrieval" } }]);
+		expect(owed("finder")).toMatchObject([{ service: "retrieval", caller: { plugin: "ontrack", repo: "owner/ontrack" } }]);
+		expect(owed("retrieval")).toEqual([]);
+		// A move ToolBelt refuses changes nothing.
+		expect((await move("old", true)).error).toContain("needs 1.0");
+		expect(grants.providerFor("retrieval", { id: "ontrack", repo: "owner/ontrack" })).toEqual({ id: "retrieval", repo: "owner/retrieval" });
+		expect(owed("retrieval")).toEqual([]);
 	});
 });
 

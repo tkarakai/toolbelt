@@ -930,7 +930,8 @@ last told, and sends running providers the forgets they owe and haven't been sen
 started. `ServiceGrants` (`src/bun/service-grants.ts`) keeps permissions bound to both
 publishers' repositories (case-insensitive), one provider per consumer and service, in
 `services.json`, written whole to a temporary file, synced and renamed. Forgets are queued when
-the person stops a use with "also delete" (`serviceAllow` with `deleteData`), and when a plugin is
+the person stops a use, or moves it to another provider, with "also delete" (`serviceAllow` with
+`deleteData`; `ServiceGrants.revoke` and `allow` queue it in the same write), and when a plugin is
 removed with its data (`RuntimeHooks.forgetServices`, also on startup recovery of an interrupted
 deletion), which also drops its permissions and what it was owed as a provider. Each forget is
 counted when sent and dropped after `FORGET_ATTEMPTS`. Settings → Plugins reads the permissions and

@@ -1642,8 +1642,8 @@ the same and its minor at least as high (`apiServes`). `title` (at most 60 chara
 
 Nothing passes until the person allows it. In Settings → Plugins, a plugin that uses a service
 picks, under Services, which installed provider it may use it from (one per service), or none;
-the provider lists the plugins allowed to use it. Stopping a plugin's use asks whether the
-provider should also delete what it keeps for that plugin. A plugin may use a service it
+the provider lists the plugins allowed to use it. Stopping a plugin's use, or moving it to another
+provider, asks whether the provider it leaves should also delete what it keeps for that plugin. A plugin may use a service it
 provides itself without asking. The install review shows what a plugin provides and uses.
 
 Call a service with `ctx.services.call(service, method, params)`; it resolves with the
@@ -1672,7 +1672,8 @@ of `SERVICE_ERRORS`:
 
 `ctx.services.state(service)` says whether it can call a service now: `available` (with the
 provider's id, name, version and API), `unauthorized` (a provider is installed but not allowed,
-with a `reason` to show) or `unavailable` (with a `reason`). ToolBelt says so once the plugin is
+with a `reason` to show that names every installed provider it could be allowed, and one of them,
+a running one first, as `provider`) or `unavailable` (with a `reason`). ToolBelt says so once the plugin is
 ready and whenever it changes (a provider starts, stops, is updated or removed, or the person
 allows or stops allowing it); `onServiceState(service, status, ctx)` is called then. Before
 ToolBelt has said, and on hosts without the capability, it reads `unavailable`. The person
@@ -1706,7 +1707,8 @@ data, as events do. Keep a caller's data where the plugin's history treats it as
 rebuildable index belongs in `history.exclude`.
 
 `forget(caller)` deletes everything kept for a caller. ToolBelt asks for it when the person
-removes the caller with its data, or stops its use and asks to delete what it left. Until the
+removes the caller with its data, or stops its use or moves it to another provider and asks to
+delete what it left. Until the
 provider resolves it, ToolBelt asks again each time the provider starts (three times at most).
 
 Services run in the plugins' own processes: ToolBelt passes messages and adds the caller's

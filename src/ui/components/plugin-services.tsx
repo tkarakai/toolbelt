@@ -1,9 +1,10 @@
 // A plugin's services in Settings → Plugins (capability `services`; docs/plugins.md, "Services"):
 // for each service it uses, which installed plugin it may use it from (the person's choice) and
-// whether it can now; for each service it provides, the plugins allowed to use it. Stopping a use
-// asks whether the provider should also delete what it keeps for that plugin.
+// whether it can now; for each service it provides, the plugins allowed to use it. Stopping a use, or
+// moving it to another provider, asks whether the provider it leaves should also delete what it keeps
+// for that plugin.
 import { useState } from "react";
-import { Ban, CircleCheck, CircleDashed, Unplug } from "lucide-react";
+import { ArrowRightLeft, Ban, CircleCheck, CircleDashed, Unplug } from "lucide-react";
 import { apiServes, type ServiceGrant, type ServiceState } from "../../shared/services";
 import type { ManagedPlugin } from "../plugin-manager-model";
 import { AboutSection } from "./about-section";
@@ -43,7 +44,8 @@ function StateLine({ status }: { status?: ServiceState }) {
   );
 }
 
-type Stopping = { consumer: ManagedPlugin; service: string; provider: string };
+/** A use the person is stopping (`to` null) or moving from provider `from` to `to`, waiting for their word. */
+type Change = { consumer: ManagedPlugin; service: string; from: string; to: string | null };
 
 export function PluginServices({
   plugin,
@@ -60,16 +62,19 @@ export function PluginServices({
   /** Lets `consumer` use `service` from `provider`, or (null) stops it. */
   allow?: (consumer: string, service: string, provider: string | null, deleteData: boolean) => Promise<void>;
 }) {
-  const [stopping, setStopping] = useState<Stopping>();
+  // The last change stays while the dialog fades out, so its text doesn't empty first.
+  const [change, setChange] = useState<Change>();
+  const [asking, setAsking] = useState(false);
   const [deleteData, setDeleteData] = useState(false);
   const uses = plugin.manifest.services?.uses ?? [];
   const provides = plugin.manifest.services?.provides ?? [];
   if (!uses.length && !provides.length) return null;
   const grantOf = (consumer: ManagedPlugin, service: string) =>
     grants.find((g) => g.service === service && g.consumer.id === consumer.id && same(g.consumer.repo, consumer.repo));
-  const stop = (s: Stopping) => {
+  const ask = (c: Change) => {
     setDeleteData(false);
-    setStopping(s);
+    setChange(c);
+    setAsking(true);
   };
   return (
     <AboutSection title="Services">
@@ -97,9 +102,11 @@ export function PluginServices({
                     value={allowed ? allowed.id : NONE}
                     disabled={busy || !allow || (!offering.length && !allowed)}
                     onValueChange={(value) => {
-                      if (value === NONE) {
-                        if (grant) stop({ consumer: plugin, service: use.id, provider: grant.provider.id });
-                      } else void allow?.(plugin.id, use.id, value, false);
+                      const to = value === NONE ? null : value;
+                      // A use the person allowed is stopped or moved only once they've said what the provider it leaves should keep.
+                      if (grant) {
+                        if (to !== grant.provider.id) ask({ consumer: plugin, service: use.id, from: grant.provider.id, to });
+                      } else if (to) void allow?.(plugin.id, use.id, to, false);
                     }}
                   >
                     <SelectTrigger size="sm" aria-label={`Where ${plugin.manifest.name} gets ${title}`} className="w-fit max-w-full min-w-[10rem]">
@@ -139,7 +146,7 @@ export function PluginServices({
                         <li key={`${g.consumer.id}:${g.consumer.repo}`} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
                           <span className="min-w-0 truncate">{consumer?.manifest.name ?? g.consumer.id}</span>
                           {consumer && (
-                            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" disabled={busy || !allow} onClick={() => stop({ consumer, service: offered.id, provider: plugin.id })}>
+                            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" disabled={busy || !allow} onClick={() => ask({ consumer, service: offered.id, from: plugin.id, to: null })}>
                               Stop
                             </Button>
                           )}
@@ -155,42 +162,66 @@ export function PluginServices({
           })}
         </ul>
       )}
-      <Dialog open={!!stopping} onOpenChange={(open) => !open && !busy && setStopping(undefined)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle icon={<Unplug className="size-5" />}>
-              Stop {stopping?.consumer.manifest.name} using {stopping ? titleOf(plugins, stopping.service) : ""}?
-            </DialogTitle>
-            <DialogDescription>
-              {stopping?.consumer.manifest.name} can’t call {stopping ? named(plugins, stopping.provider) : ""} from now on. You can allow it again later.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex items-start gap-2">
-            <Checkbox id="service-delete-data" checked={deleteData} onCheckedChange={(v) => setDeleteData(v === true)} className="mt-0.5" />
-            <Label htmlFor="service-delete-data" className="text-sm font-normal leading-5">
-              Also ask {stopping ? named(plugins, stopping.provider) : ""} to delete what it keeps for {stopping?.consumer.manifest.name}
-            </Label>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" autoFocus disabled={busy} onClick={() => setStopping(undefined)}>
-              Keep using it
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={busy || !allow}
-              onClick={() =>
-                void allow?.(stopping!.consumer.id, stopping!.service, null, deleteData).then(
-                  () => setStopping(undefined),
-                  () => setStopping(undefined),
-                )
-              }
-            >
-              {deleteData ? "Stop and delete" : "Stop"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ChangeDialog open={asking} change={change} plugins={plugins} busy={busy} allow={allow} deleteData={deleteData} setDeleteData={setDeleteData} close={() => setAsking(false)} />
     </AboutSection>
+  );
+}
+
+/** Confirms stopping a use or moving it to another provider, and whether the provider it leaves deletes what it keeps. */
+function ChangeDialog({
+  open,
+  change,
+  plugins,
+  busy,
+  allow,
+  deleteData,
+  setDeleteData,
+  close,
+}: {
+  open: boolean;
+  change?: Change;
+  plugins: ManagedPlugin[];
+  busy: boolean;
+  allow?: (consumer: string, service: string, provider: string | null, deleteData: boolean) => Promise<void>;
+  deleteData: boolean;
+  setDeleteData: (value: boolean) => void;
+  close: () => void;
+}) {
+  const consumer = change?.consumer.manifest.name ?? "";
+  const from = change ? named(plugins, change.from) : "";
+  const to = change?.to ? named(plugins, change.to) : null;
+  const title = change ? titleOf(plugins, change.service) : "";
+  return (
+    <Dialog open={open && !!change} onOpenChange={(next) => !next && !busy && close()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle icon={to ? <ArrowRightLeft className="size-5" /> : <Unplug className="size-5" />}>
+            {to ? `Use ${title} from ${to}?` : `Stop ${consumer} using ${title}?`}
+          </DialogTitle>
+          <DialogDescription>
+            {to ? `${consumer} calls ${to} instead of ${from} from now on. You can switch back later.` : `${consumer} can’t call ${from} from now on. You can allow it again later.`}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex items-start gap-2">
+          <Checkbox id="service-delete-data" checked={deleteData} onCheckedChange={(v) => setDeleteData(v === true)} className="mt-0.5" />
+          <Label htmlFor="service-delete-data" className="text-sm font-normal leading-5">
+            Also ask {from} to delete what it keeps for {consumer}
+          </Label>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" autoFocus disabled={busy} onClick={close}>
+            Keep using {from}
+          </Button>
+          <Button
+            variant={to && !deleteData ? "default" : "destructive"}
+            disabled={busy || !allow}
+            onClick={() => void allow?.(change!.consumer.id, change!.service, change!.to, deleteData).then(close, close)}
+          >
+            {to ? (deleteData ? "Switch and delete" : "Switch") : deleteData ? "Stop and delete" : "Stop"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

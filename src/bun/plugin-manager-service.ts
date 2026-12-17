@@ -24,7 +24,10 @@ export type ManagerRequest = {
   channel?: "stable" | "prerelease";
   operationId?: string;
   choiceId?: string;
-  /** `serviceAllow`: the service `id` (the consumer) uses, and the plugin it may use it from (null: none). */
+  /**
+   * `serviceAllow`: the service `id` (the consumer) uses, and the plugin it may use it from (null: none);
+   * `deleteData` asks the provider it no longer uses to delete what it keeps for it.
+   */
   service?: string;
   provider?: string | null;
 };
@@ -354,8 +357,8 @@ export class PluginManagerService {
   private available = new Map<string, string>();
   /**
    * Lets an installed plugin use a service from an installed provider that serves the API it needs,
-   * or (`provider` null) stops it; `deleteData` then asks the provider it used to delete what it
-   * keeps for it.
+   * or (`provider` null) stops it. `deleteData`: the provider it stops using (also when it moves to
+   * another one) is asked to delete what it keeps for it.
    */
   private allowService(id: string, service: string, provider: string | null, deleteData: boolean) {
     const plugins = this.packages.registry().plugins;
@@ -365,16 +368,16 @@ export class PluginManagerService {
     const grants = this.host.services?.grants;
     if (!grants) throw new Error("This ToolBelt doesn't pass service calls");
     const identity = identityOf(consumer.manifest);
+    const forget = deleteData ? { plugin: consumer.id, name: consumer.manifest.name, repo: identity.repo } : undefined;
     if (provider === null) {
-      const revoked = grants.revoke(service, identity);
-      if (revoked && deleteData) grants.owe(service, revoked.provider, { plugin: consumer.id, name: consumer.manifest.name, repo: identity.repo });
+      grants.revoke(service, identity, forget);
       return;
     }
     const from = plugins[provider];
     const offered = from?.manifest.services?.provides?.find((p) => p.id === service);
     if (!from || from.removed || !offered) throw new Error(`${provider} doesn't provide ${service}`);
     if (!apiServes(offered.api, use.api)) throw new Error(`${from.manifest.name} provides ${service} ${offered.api}; ${consumer.manifest.name} needs ${use.api}`);
-    grants.allow(service, identity, identityOf(from.manifest));
+    grants.allow(service, identity, identityOf(from.manifest), forget);
   }
   async handle(request: ManagerRequest) {
     try {
