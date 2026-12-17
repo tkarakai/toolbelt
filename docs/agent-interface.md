@@ -1375,7 +1375,8 @@ example `AGENT_SCENARIOS_OUT=/tmp/runs bun test test/agent-scenarios.test.ts -t 
 [`evals/agent-models/`](../evals/agent-models/README.md) measures models as the agent: a model
 (local, served by oMLX) holds conversations through pi-durable with ToolBelt's MCP tools as its only
 tools, against worlds from `createWorld` that run a pinned OnTrack release with seeded data and the
-`kit` and `vault` fixtures. It grades answers with deterministic checks and an optional judge model,
+`kit` and `vault` fixtures (for its `meaning` cases, the OnTrack release that finds tasks by meaning,
+with Retrieval allowed for it: `WorldOptions` `secrets` and `serviceGrants`). It grades answers with deterministic checks and an optional judge model,
 and records speed, context and memory. It has its own dependencies and is not part of `bun test`
 or CI, except its grading unit tests. `createWorld`'s `WorldOptions` (plugin folders, clock, host
 version, data seeding) exist for it, and its approval timings for the View details tests; scenarios

@@ -72,8 +72,9 @@ export type Seeded = {
 	counts: { inbox: number; working: number; watching: number; snoozed: number; stalled: number; settled: number; archived: number; open: number };
 };
 
-export async function seedOnTrack(dataRoot: string, now = Date.now()): Promise<Seeded> {
-	const M = await import(join(sourceDir("ontrack"), "src/model.ts"));
+/** `release`: the pinned OnTrack whose model module writes the data (the one the world runs). */
+export async function seedOnTrack(dataRoot: string, now = Date.now(), release: "ontrack" | "ontrack-meaning" = "ontrack"): Promise<Seeded> {
+	const M = await import(join(sourceDir(release), "src/model.ts"));
 	const data = M.seed();
 	const label = (name: string) => String(data.labels.find((l: { name: string }) => l.name === name).id);
 	const ids: Record<string, number> = {};

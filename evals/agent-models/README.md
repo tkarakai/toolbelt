@@ -26,7 +26,8 @@ cases.ts ──► agent.ts (pi-durable conversation) ──► recorder proxy �
 - **One world per conversation.** Every case gets a fresh, isolated ToolBelt
   (`test/agent-scenarios/harness.ts`), so runs never share state, and nothing touches the person's
   ToolBelt, data or processes.
-- **The real OnTrack.** The pinned release archive is verified by SHA-256 and run by the real
+- **The real OnTrack.** The pinned release archives (plugins.json: OnTrack, and for `meaning` cases
+  the OnTrack that finds by meaning and Retrieval) are verified by SHA-256 and run by the real
   plugin host; the data is written through OnTrack's `model.ts` at the release commit, so it is
   valid for that release. Dates are relative to the moment the world starts, so "overdue" and
   "today" hold on any day. `seed.ts` has ~40 tasks with deliberate traps: names that differ from
@@ -201,6 +202,15 @@ one" and "and everything under it" are done at once, keeping or deleting the sub
 with nothing under it is deleted without a question. Every other case that changes something is
 complete enough to make at once: their soft `asks nothing` check reports an answer with a question
 in it.
+The `meaning` cases (slow) describe a task in other words than its title's ("the place for the team
+retreat" for Book the offsite venue, "the tooth doctor" for the dentist task), spoken and typed, as
+changes and questions. Only OnTrack's search by meaning connects them, so they run in a `meaning`
+world (`WorldSetup.meaning`): the OnTrack release that uses Retrieval (`ontrack-meaning` in
+plugins.json) with the Retrieval release beside it, OnTrack allowed to use it, and Retrieval embedding
+through the evaluation's oMLX (its key in an in-memory secret store; `embeddinggemma-2-8bit` must be
+in oMLX). The world opens once OnTrack's search finds a task by meaning. A change passes when the task
+meant changed and no other did; asking whether it's that task instead is a soft check. `bun src/call.ts
+--meaning '<tool> <json>'` calls tools in such a world by hand.
 `workday` (slow) is one 20-turn conversation that mixes questions, changes and things said
 earlier, long enough for a summary to happen in the middle.
 

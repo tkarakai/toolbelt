@@ -5,5 +5,19 @@
 		"commit": "c4aa0bfb6c8d302eaf9579f77a663eabd1877a39",
 		"asset": "https://github.com/tkarakai/toolbelt-ontrack/releases/download/v0.37.0/toolbelt-ontrack-0.37.0-portable.tar.gz",
 		"sha256": "644fcef6a5d0fef27b90b27be4f17fb2746df0a2e42388840447ad7513a2016a"
+	},
+	"ontrack-meaning": {
+		"repo": "tkarakai/toolbelt-ontrack",
+		"tag": "v0.40.0",
+		"commit": "0e25c0327f628f41c198cf704b74bbeea472b039",
+		"asset": "https://github.com/tkarakai/toolbelt-ontrack/releases/download/v0.40.0/toolbelt-ontrack-0.40.0-portable.tar.gz",
+		"sha256": "e1d0d26d59c398153283bea862757fc27afd68f23d66c4c53260d79b948962cd"
+	},
+	"retrieval": {
+		"repo": "tkarakai/toolbelt-retrieval",
+		"tag": "v0.1.0",
+		"commit": "aef0fe7cf9126dad8c6777011b67f8fdbef423ac",
+		"asset": "https://github.com/tkarakai/toolbelt-retrieval/releases/download/v0.1.0/toolbelt-retrieval-0.1.0-portable.tar.gz",
+		"sha256": "f91432795ede0183ce6011c8265d3bda8d4c95afa0ff3d5975813be5e30ccf2c"
 	}
 }
