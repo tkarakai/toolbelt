@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- An agent can do two things to one task in one approval when the second only becomes possible after the first, such as moving a stalled task back to To do and then starting work on it, or stopping watching a task and then starting it. ToolBelt used to refuse the whole request before asking because the task didn't offer the second step yet. The approval says that such a step runs once the earlier one has changed the task, and that if it still can't run then, it and the steps after it don't run, while the steps before it stay done.
 
 ## 0.43.0 — 2026-12-17
 - Agents also find the other task of a relation by what you call it. Asking to make a new task "need the travel document" or "a subtask of the tooth doctor booking", when no task is called that, now gets the agent what OnTrack's search finds for those words, such as "Renew passport" or "Book a dentist appointment", for every such task at once. The agent relates the task your words clearly mean, or asks you when more than one could be; ToolBelt never picks one itself.

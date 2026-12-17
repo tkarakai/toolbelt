@@ -330,6 +330,16 @@ export function StepHead({ step, pluginName, small }: { step: ChangeStep; plugin
 	);
 }
 
+/** A batch's step that waits for an earlier one to change its row: when it runs, and what happens if it can't. */
+function AfterNote({ step }: { step: ChangeStep }) {
+	if (step.after === undefined) return null;
+	return (
+		<p className="mt-2 text-xs text-muted-foreground">
+			Runs once step {step.after} has changed it. If it can’t run then, it and the steps after it don’t run; the steps before it stay done.
+		</p>
+	);
+}
+
 /**
  * Under the headline: the items (one row each when there are several), their facts on chips and
  * what changes, from the plugin's summary; else what ToolBelt resolved (the rows' titles, the
@@ -362,6 +372,7 @@ export function StepPeek({ step, pluginName, small }: { step: ChangeStep; plugin
 				<Choices choices={summary.choices} ruled={!small} />
 				<Changes changes={summary.changes} ruled={!small} />
 				{summary.scope && <Scope>{summary.scope}</Scope>}
+				<AfterNote step={step} />
 			</div>
 		);
 	}
@@ -377,6 +388,7 @@ export function StepPeek({ step, pluginName, small }: { step: ChangeStep; plugin
 				</>
 			)}
 			<Changes changes={changes} ruled={!small} label={step.kind === "fill" ? "It sets" : (step.fields?.title ?? "What it sets")} />
+			<AfterNote step={step} />
 			{step.confirm && (
 				<p className="mt-3 rounded-[10px] border px-3 py-2 text-sm">
 					<span className="block text-xs font-medium text-muted-foreground">{pluginName} asks</span>

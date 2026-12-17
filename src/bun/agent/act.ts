@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { fieldValueFits, offerings, type FieldOffering, type Offering } from "../../shared/actions";
 import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { factsNamed, isDeclared, listsOf, passes, whenText } from "../../shared/declared";
-import { HUES, PREVIEW_LIMITS, type Cell, type Column, type Declarations, type Facts, type Field, type Node, type PreviewMark, type Row, type Section, type When } from "../../shared/protocol";
+import { HUES, PREVIEW_LIMITS, type ActionDeclaration, type Cell, type Column, type Declarations, type Facts, type Field, type Node, type PreviewMark, type Row, type Section, type When } from "../../shared/protocol";
 import { LIMITS } from "../../shared/package";
 import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark, TargetSuffix } from "../../shared/agents";
 import { labelled, unbracket } from "./names";
@@ -181,7 +181,7 @@ export function rowIn(tree: unknown, id: string): { table: string; facts?: Facts
  * one of the row's own (`rows:`) or of its drawer (`details:`). Empty when the declaration has no
  * such action with a rule, or the row's facts pass it.
  */
-function ruleRefusal(tree: Node, declared: Declared, wanted: string, row: string): string {
+export function ruleRefusal(tree: Node, declared: Declared, wanted: string, row: string): string {
 	if (!isDeclared(declared as Declarations)) return "";
 	const at = rowIn(tree, row);
 	if (!at) return "";
@@ -193,6 +193,23 @@ function ruleRefusal(tree: Node, declared: Declared, wanted: string, row: string
 			return ` ${labelled(a.label ?? id, id)} is for rows where ${whenText(a.when!)}; this row has ${has.join(", ")}.`;
 		})
 		.join("");
+}
+
+/**
+ * Declared mode: the one action on this row's table's rows that `wanted` names (by id or label)
+ * and that the row's facts don't call for now. A batch plans such a step after an earlier step
+ * that changes the row, and resolves it when its turn comes (docs/agent-interface.md, "Batches").
+ * Null when the name is no such action, or names several.
+ */
+export function ruledOutRowAction(tree: Node, declared: Declared, wanted: string, row: string): { name: string; action: ActionDeclaration; table: string; title: string } | null {
+	if (!isDeclared(declared as Declarations)) return null;
+	const at = rowIn(tree, row);
+	if (!at) return null;
+	const said = unbracket(wanted, Object.keys(declared.actions));
+	const found = Object.entries(declared.actions).filter(([id, a]) => a.agent !== false && a.when && a.on?.includes(`rows:${at.table}`) && (id === said || norm(id) === norm(said) || norm(a.label ?? "") === norm(said)) && !passes(a.when, at.facts));
+	if (found.length !== 1) return null;
+	const [name, action] = found[0];
+	return { name, action, table: at.table, title: rowTitles(tree).find((r) => r.id === row)?.title ?? row };
 }
 
 /** The open dialog of a page tree, if any. */

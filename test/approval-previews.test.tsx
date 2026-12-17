@@ -431,6 +431,13 @@ describe("the renderer draws marks and read-only values", () => {
 			for (const part of ["OnTrack couldn’t describe this change", "Settles a task", "It changed"]) expect(failed).toContain(part);
 		});
 
+		test("a batch's step that waits for an earlier one to change its row says so; others don't", () => {
+			const after = text(<Change.StepSummary step={{ ...base, label: "Start working on it", after: 1 }} pluginName="OnTrack" small />);
+			expect(after).toContain("Start working on it");
+			expect(after).toContain("Runs once step 1 has changed it. If it can’t run then, it and the steps after it don’t run; the steps before it stay done.");
+			expect(text(<Change.StepSummary step={base} pluginName="OnTrack" small />)).not.toContain("Runs once step");
+		});
+
 		test("choices (agent.summary-choices): the question, the answer with what it does, and what it reaches, nested; in the summary and the details", () => {
 			const deleting: ChangeStep = { ...base, label: "Delete task and subtasks", effect: "destructive" };
 			const step: ChangeStep = {
