@@ -19,7 +19,7 @@ import { startVoice, stopVoice, talkingTo, useVoiceOn } from "@/lib/voice";
 import { BackToTalking, MicButton, VOICE_TYPING_PLACEHOLDER, VoiceStrip, useComposerVoice, voiceComposerOf } from "@/renderer/voice";
 import { SurfaceContext, usePersisted, useUIState } from "@/lib/uistate";
 import { overlayOpen } from "@/lib/keyboard";
-import { useSheetDrag } from "@/lib/touch";
+import { buttonSpot, DRAG_SLOP, useSheetDrag, type ButtonSpot } from "@/lib/touch";
 import { SafeRender as Render } from "@/renderer/SafeRender";
 import { When } from "@/renderer/Render";
 import { FloatingSurface } from "@/renderer/floating-context";
@@ -831,17 +831,7 @@ function FloatingSheet() {
 		<>
 			{/* Every floating plugin stays subscribed, so their badges and busy state keep up. */}
 			{f.plugins.map((p) => <SheetWatcher key={p.manifest.id} info={p} />)}
-			{!f.sheet.open && (
-				<button
-					type="button"
-					aria-label={`Open ${info.manifest.name}`}
-					onClick={() => f.open(info.manifest.id)}
-					className="fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-40 flex size-13 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform duration-200 active:scale-95"
-				>
-					<Icon name={info.manifest.icon} className="size-5.5" />
-					{f.unread[info.manifest.id] && <span className="absolute top-1 right-1 size-2.5 rounded-full bg-violet-500 ring-2 ring-background" />}
-				</button>
-			)}
+			{!f.sheet.open && <SheetButton info={info} unread={!!f.unread[info.manifest.id]} onOpen={() => f.open(info.manifest.id)} />}
 			{f.sheet.open && full && !bar && <div className="fixed inset-0 z-40 bg-black/25 animate-in fade-in-0 duration-200" onClick={() => setFull(false)} />}
 			{f.sheet.open && (
 				<section
@@ -881,6 +871,83 @@ function FloatingSheet() {
 					)}
 				</section>
 			)}
+		</>
+	);
+}
+
+// The round button's track: above the bottom tab bar (where it sat before it could move) and below
+// the header, inside the safe area. The button is 3.25rem (`size-13`) and keeps 1rem from the side.
+const TRACK_BOTTOM = "env(safe-area-inset-bottom) + 5.5rem";
+const TRACK_TOP = "env(safe-area-inset-top) + 4.25rem";
+const BUTTON = "3.25rem";
+
+/**
+ * A minimized floating plugin on a phone: a round button that opens its sheet. A finger drags it
+ * anywhere; let go, it settles at the nearer side at that height, and the spot is remembered.
+ */
+function SheetButton({ info, unread, onOpen }: { info: PluginInfo; unread: boolean; onOpen: () => void }) {
+	const [spot, setSpot] = usePersisted<ButtonSpot | null>("toolbelt.floatingButton", null);
+	const [offset, setOffset] = useState<{ x: number; y: number } | null>(null);
+	const track = useRef<HTMLDivElement>(null);
+	const press = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+	const dragged = useRef(false);
+	const place: React.CSSProperties = spot
+		? { left: spot.side === "left" ? "1rem" : `calc(100% - 1rem - ${BUTTON})`, bottom: `calc(${TRACK_BOTTOM} + max(0px, 100dvh - (${TRACK_TOP}) - (${TRACK_BOTTOM}) - ${BUTTON}) * ${spot.at})` }
+		: { left: `calc(100% - 1rem - ${BUTTON})`, bottom: `calc(${TRACK_BOTTOM})` };
+	const end = (e: React.PointerEvent<HTMLButtonElement>, keep: boolean) => {
+		const p = press.current;
+		if (!p || p.id !== e.pointerId) return;
+		press.current = null;
+		if (!p.moved) return;
+		dragged.current = true;
+		// Measured from its centre and unscaled size: it's lifted (scaled up) while dragged.
+		const r = e.currentTarget.getBoundingClientRect();
+		const size = e.currentTarget.offsetHeight;
+		const t = track.current?.getBoundingClientRect();
+		if (keep && t) setSpot(buttonSpot(r.left + r.width / 2, window.innerWidth, t.bottom - (r.top + r.height / 2 + size / 2), t.height - size));
+		setOffset(null);
+	};
+	return (
+		<>
+			<div ref={track} aria-hidden className="pointer-events-none invisible fixed inset-x-0" style={{ top: `calc(${TRACK_TOP})`, bottom: `calc(${TRACK_BOTTOM})` }} />
+			<button
+				type="button"
+				aria-label={`Open ${info.manifest.name}`}
+				onPointerDown={(e) => {
+					if (e.button !== 0) return;
+					press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+					dragged.current = false;
+				}}
+				onPointerMove={(e) => {
+					const p = press.current;
+					if (!p || p.id !== e.pointerId) return;
+					const x = e.clientX - p.x;
+					const y = e.clientY - p.y;
+					if (!p.moved) {
+						if (Math.hypot(x, y) < DRAG_SLOP) return;
+						p.moved = true;
+						try {
+							e.currentTarget.setPointerCapture(e.pointerId);
+						} catch {}
+					}
+					setOffset({ x, y });
+				}}
+				onPointerUp={(e) => end(e, true)}
+				onPointerCancel={(e) => end(e, false)}
+				onClick={() => {
+					// The click that ends a drag doesn't open the sheet.
+					if (dragged.current) return void (dragged.current = false);
+					onOpen();
+				}}
+				style={{ ...place, translate: offset ? `${offset.x}px ${offset.y}px` : undefined }}
+				className={cn(
+					"fixed z-40 flex size-13 touch-none items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg select-none [-webkit-touch-callout:none]",
+					offset ? "scale-110 shadow-xl" : "motion-safe:transition-[left,bottom,translate,scale] motion-safe:duration-200 motion-safe:ease-out active:scale-95",
+				)}
+			>
+				<Icon name={info.manifest.icon} className="size-5.5" />
+				{unread && <span className="absolute top-1 right-1 size-2.5 rounded-full bg-violet-500 ring-2 ring-background" />}
+			</button>
 		</>
 	);
 }

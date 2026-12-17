@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DRAG_SLOP, dragFrame, edgeSwipe, EDGE_OPEN, EDGE_ZONE, FLING, FLING_MIN, holdStillEnough, HOLD_SLOP, PULL_SHARE, pullOffset, releaseVelocity, SCROLL_LOCK_MS, settle, sheetIntent, TOAST_SLOP, toastSwipeUndecided, VELOCITY_WINDOW, FULL_GAP, FULL_SHARE, fullAt, fullSwipes, isFullSwipe, SWIPE_BUTTON, SWIPE_MAX, SWIPE_SLOP, swipeActions, swipeIntent, swipeOffset, swipeRelease, type SwipeSides } from "../src/ui/lib/touch";
+import { buttonSpot, DRAG_SLOP, dragFrame, edgeSwipe, EDGE_OPEN, EDGE_ZONE, FLING, FLING_MIN, holdStillEnough, HOLD_SLOP, PULL_SHARE, pullOffset, releaseVelocity, SCROLL_LOCK_MS, settle, sheetIntent, TOAST_SLOP, toastSwipeUndecided, VELOCITY_WINDOW, FULL_GAP, FULL_SHARE, fullAt, fullSwipes, isFullSwipe, SWIPE_BUTTON, SWIPE_MAX, SWIPE_SLOP, swipeActions, swipeIntent, swipeOffset, swipeRelease, type SwipeSides } from "../src/ui/lib/touch";
 
 describe("long press", () => {
 	test("a finger resting within the slop is still a long press", () => {
@@ -197,5 +197,21 @@ describe("row swipe", () => {
 		// Nothing to show on that side, or back where it started.
 		expect(swipeRelease(40, FLING, sides(0, 2), W).to).toBe("closed");
 		expect(swipeRelease(0, 0, s, W).to).toBe("closed");
+	});
+});
+
+describe("floating button", () => {
+	test("settles at the side nearer to where it was let go", () => {
+		expect(buttonSpot(100, 390, 0, 500).side).toBe("left");
+		expect(buttonSpot(300, 390, 0, 500).side).toBe("right");
+	});
+	test("keeps its height as a share of the track", () => {
+		expect(buttonSpot(300, 390, 250, 500).at).toBe(0.5);
+		expect(buttonSpot(300, 390, 0, 500).at).toBe(0);
+	});
+	test("past either end of the track, it stops at that end", () => {
+		expect(buttonSpot(300, 390, -40, 500).at).toBe(0);
+		expect(buttonSpot(300, 390, 620, 500).at).toBe(1);
+		expect(buttonSpot(300, 390, 20, 0).at).toBe(0);
 	});
 });

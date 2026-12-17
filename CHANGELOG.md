@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- On a phone, the round button that opens a floating plugin such as the Assistant can be dragged out of the way. Let go, it moves to the nearer side of the screen at that height, between the header and the tab bar, and stays there the next time.
 
 ## 0.44.0 — 2026-12-17
 - An agent can do two things to one task in one approval when the second only becomes possible after the first, such as moving a stalled task back to To do and then starting work on it, or stopping watching a task and then starting it. ToolBelt used to refuse the whole request before asking because the task didn't offer the second step yet. The approval says that such a step runs once the earlier one has changed the task, and that if it still can't run then, it and the steps after it don't run, while the steps before it stay done.
