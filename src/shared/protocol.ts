@@ -1204,7 +1204,33 @@ export type TagKey = {
  * details once. `details` is by value; `groups` heads the values by their detail's `group`, in
  * this order (values without one come after them, unheaded).
  */
-export type TagCatalog = { details: Record<string, TagValueDetail>; groups?: { id: string; label: string }[] };
+export type TagCatalog = {
+	details: Record<string, TagValueDetail>;
+	groups?: { id: string; label: string }[];
+	/**
+	 * Capability `ui.tag-search`: the plugin can also rank this catalog's values for what the
+	 * person types (by meaning, say). When the person pauses on at least
+	 * `TAG_SEARCH_LIMITS.queryMin` characters in a picker over it, ToolBelt asks the plugin
+	 * (`tag-search`, the SDK's `onTagSearch`) and shows the values it answers that the words didn't
+	 * already match, in a group of their own after them. Older hosts ignore it.
+	 */
+	search?: boolean;
+};
+
+/**
+ * Capability `ui.tag-search`: what a plugin's `tag-search` answer may hold and when it's asked.
+ * `queryMin` and `query`: the shortest and longest query (characters, trimmed); `values`: the most
+ * values shown; `label` and `note`: the longest group heading and note; `ms`: how long the host
+ * waits for the answer.
+ */
+export const TAG_SEARCH_LIMITS = { queryMin: 3, query: 200, values: 20, label: 40, note: 200, ms: 2000 } as const;
+
+/**
+ * A plugin's answer to a `tag-search`: values of the catalog, best first (values the catalog
+ * doesn't detail are dropped), the heading of their group (default "More matches") and a quiet
+ * note in it, such as why the search found nothing more ("Finding by words only: …").
+ */
+export type TagSearchAnswer = { values: string[]; label?: string; note?: string };
 
 /**
  * A value as a rich picker row: `prefix` (a pill, such as an id) and `title` (shown instead of the
@@ -1760,7 +1786,14 @@ export type HostMessage =
 	 * Answered by a `service-result` with the same `id`; ToolBelt asks again after a restart until
 	 * it's answered.
 	 */
-	| { type: "service-forget"; id: string; service: string; caller: ServiceCaller };
+	| { type: "service-forget"; id: string; service: string; caller: ServiceCaller }
+	/**
+	 * Capability `ui.tag-search`, for plugins that have it: the person paused typing `query` in a
+	 * picker over catalog `catalog` (one with `search`) on the person's instance of `surface`.
+	 * Answered by a plugin `tag-search` with the same `id`, within `TAG_SEARCH_LIMITS.ms`. It changes
+	 * nothing: never journaled, never an event.
+	 */
+	| { type: "tag-search"; id: string; surface: string; instance: string; catalog: string; query: string };
 
 export type PluginMessage =
 	/** `declarations`: its views, actions, forms and history (`Declarations`). */
@@ -1852,7 +1885,12 @@ export type PluginMessage =
 	| { type: "service-call"; id: string; service: string; method: string; params?: unknown }
 	/** A provider's answer to a host `service-call` or `service-forget` with this `id`. */
 	| { type: "service-result"; id: string; ok: true; data?: unknown }
-	| { type: "service-result"; id: string; ok: false; error: ServiceError };
+	| { type: "service-result"; id: string; ok: false; error: ServiceError }
+	/**
+	 * The answer to a host `tag-search` (`TagSearchAnswer`, within `TAG_SEARCH_LIMITS`); no
+	 * `values` (or none left) and no `note`: nothing to add.
+	 */
+	| { type: "tag-search"; id: string; values?: string[]; label?: string; note?: string };
 
 /**
  * Events Toolbelt sends, by `name`. The renderer builds every payload with `payloadFor`

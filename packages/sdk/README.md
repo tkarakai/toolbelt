@@ -161,6 +161,10 @@ a sideways swipe on the row reveals it, and pulling the row all the way runs the
 one unless it's destructive. In declared mode it's part of how the button is drawn, like `icon`.
 `ui.composer-lines` adds a one-line composer's `lines`: a paste of several lines is sent at once,
 line breaks and indents kept, so each line can become an item.
+`ui.tag-search` adds `TagCatalog.search`: the plugin can rank the catalog's values for what the
+person types in a picker over it (`onTagSearch(catalog, query, ctx)`, answered with `{ values,
+label?, note? }` within 2 s), shown after the word matches in a group of their own, such as
+"By meaning". Older hosts never call it; the fake host's `tagSearch` does as ToolBelt does.
 `ui.tag-multiple` lets a `tags` key hold several values (`TagKey.multiple`).
 `ui.tag-create` puts a `tags` field's `create` action under each Add value picker: it sends
 `{ form, field, key }`, plus the typed search as `text`, for the plugin to make a new value.

@@ -30,7 +30,10 @@ import {
   type ViewState,
   type VoiceStopReason,
   type Line,
+  type TagCatalog,
+  type TagSearchAnswer,
   isRevertible,
+  TAG_SEARCH_LIMITS,
 } from "../shared/protocol";
 import {
   LIMITS,
@@ -358,6 +361,8 @@ export const TOAST_ACTION_MS = 30 * 60_000;
 const TOAST_ACTIONS = 20;
 /** What the person sees when ToolBelt drops their event because the screen changed under it. */
 export const STALE_EVENT = "That item changed. Try again.";
+/** The capability a plugin's SDK has when it answers `tag-search`. */
+const TAG_SEARCH = "ui.tag-search";
 /** How long the host waits for a plugin's approval preview (ms). */
 export const PREVIEW_MS = 2000;
 /**
@@ -496,6 +501,8 @@ export class PluginProcess implements ServiceEndpoint {
   private events = new Map<string, SentEvent>();
   /** Approval previews waiting for the plugin's answer. */
   private previews = new Map<string, (answer: PreviewAnswer) => void>();
+  /** Tag searches waiting for the plugin's answer (`ui.tag-search`); null: none will come. */
+  private tagSearches = new Map<string, (answer: Extract<PluginMessage, { type: "tag-search" }> | null) => void>();
   /** The voice session on, if any (`ui.voice`): one device holds a plugin's microphone at a time. */
   voiceSession?: VoiceSession;
   private voiceWindow = 0;
@@ -860,6 +867,11 @@ export class PluginProcess implements ServiceEndpoint {
             this.previews.get(result.id)!({ failed: "its answer was refused" });
             continue;
           }
+          if (result && typeof result === "object" && result.type === "tag-search" && typeof result.id === "string" && this.tagSearches.has(result.id)) {
+            this.log(`tag search answer refused: ${protocolReason(error)}`);
+            this.tagSearches.get(result.id)!(null);
+            continue;
+          }
           // A service call or answer that doesn't fit costs only that call.
           if (this.serviceRefused(msg, protocolReason(error))) continue;
           // Say what was wrong (which field, or which limit), so a plugin author can fix it.
@@ -1183,6 +1195,12 @@ export class PluginProcess implements ServiceEndpoint {
         answer({ ...(msg.text !== undefined ? { text: msg.text } : {}), ...(msg.summary !== undefined ? { summary: msg.summary } : {}), ...(msg.marks !== undefined ? { marks: msg.marks } : {}), ...(msg.unavailable !== undefined ? { unavailable: msg.unavailable } : {}) });
         break;
       }
+      case "tag-search": {
+        const answer = this.tagSearches.get(msg.id);
+        if (answer) answer(msg);
+        else this.log("tag search answer for an unknown or finished request ignored");
+        break;
+      }
       case "badge":
         this.badge = msg.value;
         this.changed();
@@ -1378,6 +1396,7 @@ export class PluginProcess implements ServiceEndpoint {
     for (const [id, e] of this.events) if (!e.settled) this.settle(id, { outcome: "no-answer", error: reason });
     this.events.clear();
     for (const answer of [...this.previews.values()]) answer({ failed: reason });
+    for (const answer of [...this.tagSearches.values()]) answer(null);
   }
 
   /** Answers a plugin's `secret` request; values never reach the logs. */
@@ -1718,6 +1737,41 @@ export class PluginProcess implements ServiceEndpoint {
       };
       this.previews.set(id, finish);
       this.send({ type: "preview", id, surface, instance, name, ...(payload !== undefined ? { payload } : {}), origin: "agent", agent: actor.client });
+    });
+  }
+
+  /**
+   * Asks the plugin to rank catalog `catalog`'s values for what the person typed (capability
+   * `ui.tag-search`), for a picker on the person's instance of `surface`: only when that tree shows
+   * the catalog with `search`, the plugin's SDK has the capability and `query` (trimmed) is
+   * `TAG_SEARCH_LIMITS.queryMin`–`query` characters long. Resolves with the values it answered that
+   * the catalog details when the answer comes, each once, at most `TAG_SEARCH_LIMITS.values`, with
+   * its heading and note; null when it wasn't asked, didn't answer in `TAG_SEARCH_LIMITS.ms`, its
+   * answer was refused, or it had nothing to add. Nothing is journaled: a search changes nothing.
+   */
+  tagSearch(surface: string, catalog: string, query: string): Promise<TagSearchAnswer | null> {
+    const q = query.trim();
+    if (this.state !== "running" || !this.pluginCapabilities.has(TAG_SEARCH) || q.length < TAG_SEARCH_LIMITS.queryMin || q.length > TAG_SEARCH_LIMITS.query) return Promise.resolve(null);
+    const shown = (): TagCatalog | undefined => {
+      const catalogs = this.renderErrors.has(surface) ? undefined : (this.trees.get(surface) as { tagCatalogs?: Record<string, TagCatalog> } | undefined)?.tagCatalogs;
+      return catalogs && Object.hasOwn(catalogs, catalog) ? catalogs[catalog] : undefined;
+    };
+    if (shown()?.search !== true) return Promise.resolve(null);
+    const id = crypto.randomUUID();
+    return new Promise<TagSearchAnswer | null>((resolve) => {
+      const timer = setTimeout(() => finish(null), TAG_SEARCH_LIMITS.ms);
+      const finish = (m: Extract<PluginMessage, { type: "tag-search" }> | null) => {
+        if (!this.tagSearches.delete(id)) return;
+        clearTimeout(timer);
+        // Values as the screen shows the catalog now: one it no longer details can't be picked.
+        const details = shown()?.details;
+        const values = [...new Set(m?.values ?? [])].filter((v) => !!details && Object.hasOwn(details, v)).slice(0, TAG_SEARCH_LIMITS.values);
+        const label = m?.label?.trim();
+        const note = m?.note?.trim();
+        resolve(values.length || note ? { values, ...(label ? { label } : {}), ...(note ? { note } : {}) } : null);
+      };
+      this.tagSearches.set(id, finish);
+      this.send({ type: "tag-search", id, surface, instance: PERSON, catalog, query: q });
     });
   }
 
@@ -2116,6 +2170,12 @@ export class PluginHost {
     const p = this.plugins.get(plugin);
     if (!p) return Promise.resolve({ failed: "the plugin isn't installed" });
     return p.preview(surface, instance, name, payload, actor);
+  }
+
+  /** A person's picker asking the plugin to rank a catalog's values (`PluginProcess.tagSearch`); null when it can't. */
+  tagSearch(plugin: string, surface: string, catalog: string, query: string): Promise<TagSearchAnswer | null> {
+    if (typeof surface !== "string" || surface.length > 256 || typeof catalog !== "string" || catalog.length > 256 || typeof query !== "string") return Promise.resolve(null);
+    return this.plugins.get(plugin)?.tagSearch(surface, catalog, query) ?? Promise.resolve(null);
   }
 
   /** A field event the host sends for the person on its own instance (`PluginProcess.hostFieldEvent`). */

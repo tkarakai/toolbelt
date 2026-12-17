@@ -45,10 +45,12 @@ import {
   type PluginMessage,
   type RecordChange,
   type RevertRecord,
+  type TagSearchAnswer,
   type ToastAction,
   type ViewDeclaration,
   type ViewState,
   type VoiceStopReason,
+  TAG_SEARCH_LIMITS,
 } from "../shared/protocol";
 import type { DeclaredPlugin } from "./declare";
 import { applyView, cleanView as cleanAnyView, resolveView, viewChange as changeAnyView, viewProblem, withoutFocus, type View } from "../shared/views";
@@ -90,6 +92,7 @@ export type {
   Section,
   TagKey,
   TagCatalog,
+  TagSearchAnswer,
   TagValueDetail,
   TagValue,
   OptionItem,
@@ -156,7 +159,7 @@ export type {
 } from "../shared/protocol";
 export { declarePlugin, type ActionDefinition, type DeclaredPlugin, type DialogDefinition, type DialogOptions, type FactDefinition, type FieldDefinition, type FormDefinition, type FormOptions, type PluginDeclaration, type RuleDefinition, type SurfaceDefinition, type TableDefinition, type VocabularyDefinition, type WhenDefinition } from "./declare";
 export { declarationProblem, fillTemplate, fitsTemplate, isDeclared, passes, renderProblem } from "../shared/declared";
-export { DECLARED_LIMITS, FIELD_TYPES, HUES, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS } from "../shared/protocol";
+export { DECLARED_LIMITS, FIELD_TYPES, HUES, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS, TAG_SEARCH_LIMITS } from "../shared/protocol";
 
 /**
  * Thrown from `onRevert` to refuse a revert, with a message the person reads ("#12 moved again
@@ -480,6 +483,17 @@ export type RevertInfo = { id: string; origin: "person" };
  */
 export type PreviewResult = { text: string; summary?: PreviewSummary; marks?: PreviewMark[] } | { text?: string; summary: PreviewSummary; marks?: PreviewMark[] } | { unavailable: string } | null;
 
+/** Where a tag search comes from: the surface whose picker asked and its instance (the person's). */
+export type TagSearchInfo = { surface: string; instance: string };
+
+/**
+ * What `onTagSearch` returns: values of the catalog, best first (`TagSearchAnswer`); the host
+ * shows those the person's words didn't already match, at most `TAG_SEARCH_LIMITS.values`, under
+ * `label` (default "More matches"), with `note` as a quiet line (why nothing more was found).
+ * Null: nothing to add.
+ */
+export type TagSearchResult = TagSearchAnswer | null;
+
 type Declared<T> = Record<string, T> | ((ctx: Context) => Record<string, T>);
 
 export type PluginDefinition = {
@@ -554,6 +568,16 @@ export type PluginDefinition = {
     ctx: Context,
     event: EventInfo,
   ) => PreviewResult | Promise<PreviewResult>;
+  /**
+   * Capability `ui.tag-search`: rank the values of catalog `catalog` (one the page gives with
+   * `search: true`) for `query`, what the person typed in a picker over it (trimmed, at least
+   * `TAG_SEARCH_LIMITS.queryMin` characters), such as the tasks closest to it in meaning. Return
+   * `TagSearchResult`: values the catalog details, best first. It runs alongside events, may wait
+   * on a service, and must not change anything. The host waits at most `TAG_SEARCH_LIMITS.ms`
+   * (2 s) and shows nothing more after that; a thrown error is logged and shows nothing. Hosts
+   * without the capability never call it.
+   */
+  onTagSearch?: (catalog: string, query: string, ctx: Context, info: TagSearchInfo) => TagSearchResult | Promise<TagSearchResult>;
   /**
    * Put back one record of an action declared `revertible: true`: the person reverted it from their
    * history. `record` is what the plugin reported (`row`, `kind`, `field`, `from`, `to`; no `from`
@@ -1193,6 +1217,29 @@ export function definePlugin(
     }
   };
 
+  /**
+   * Answers a picker's search of a catalog: `onTagSearch`'s values (strings, each once, at most
+   * `TAG_SEARCH_LIMITS.values`), heading and note cut to their limits. No handler, null or a thrown
+   * error (logged): nothing to add.
+   */
+  const runTagSearch = async (msg: Extract<HostMessage, { type: "tag-search" }>) => {
+    const id = typeof msg.id === "string" ? msg.id : "";
+    const answer = (a: Partial<TagSearchAnswer>) => send({ type: "tag-search", id, ...a });
+    if (!def.onTagSearch) return answer({});
+    try {
+      const r = await def.onTagSearch(String(msg.catalog), String(msg.query), ctx, { surface: String(msg.surface), instance: typeof msg.instance === "string" ? msg.instance : PERSON });
+      if (!r || typeof r !== "object") return answer({});
+      const values = Array.isArray(r.values) ? [...new Set(r.values.filter((v): v is string => typeof v === "string" && v.length <= 1000))].slice(0, TAG_SEARCH_LIMITS.values) : [];
+      const cut = (t: unknown, most: number) => (typeof t === "string" && t.trim() ? (t.trim().length > most ? `${t.trim().slice(0, most - 1)}…` : t.trim()) : undefined);
+      const label = cut(r.label, TAG_SEARCH_LIMITS.label);
+      const note = cut(r.note, TAG_SEARCH_LIMITS.note);
+      answer({ ...(values.length ? { values } : {}), ...(label ? { label } : {}), ...(note ? { note } : {}) });
+    } catch (e) {
+      console.error(`toolbelt sdk: onTagSearch failed for ${JSON.stringify(msg.catalog)}: ${message(e)}`);
+      answer({});
+    }
+  };
+
   const handle = async (msg: HostMessage) => {
     switch (msg.type) {
       case "hello": {
@@ -1320,6 +1367,9 @@ export function definePlugin(
       case "preview":
         await runPreview(msg);
         break;
+      case "tag-search":
+        await runTagSearch(msg);
+        break;
       case "revert":
         await runRevert(msg);
         break;
@@ -1390,6 +1440,8 @@ export function definePlugin(
         if (message?.type === "secret" || message?.type === "service-result") void handle(message);
         else if (typeof message?.type === "string" && message.type.startsWith("service-")) void handle(message).catch((e) => console.error("toolbelt sdk:", e));
         else if (message?.type === "in-view") void handle(message).catch((e) => console.error("toolbelt sdk:", e));
+        // A picker's search runs alongside events too: it may wait on a service, and a slow event mustn't make it late.
+        else if (message?.type === "tag-search") void handle(message).catch((e) => console.error("toolbelt sdk:", e));
         else if (typeof message?.type === "string" && message.type.startsWith("voice-"))
           voiceQueue = voiceQueue.then(() => handle(message)).catch((e) => console.error("toolbelt sdk:", e));
         else queue = queue.then(() => handle(message)).catch((e) => console.error("toolbelt sdk:", e));

@@ -1004,7 +1004,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -2086,6 +2086,9 @@ definePlugin({
   ToolBelt lists them for agents. The SDK also leaves out a catalog no key in the rendered tree
   names (the drawers and dialogs that use it are closed), so a large catalog costs nothing while
   it isn't needed.
+- `ui.tag-search` (ToolBelt 0.43.0 or newer): a catalog with `search: true` is one the plugin can
+  also search itself, such as by meaning ([a catalog the plugin searches](#a-catalog-the-plugin-searches-uitag-search)).
+  Older hosts ignore it and find by words only.
 
 - `ui.list-open`: a `list`'s `open` (an `Action`) makes its items links: clicking an item, or ↵
   on it, sends that action with `{ list, item }` instead of only selecting it (its own actions
@@ -2202,6 +2205,40 @@ definePlugin({
 
 In dialogs, form labels take one column width (7rem) across every form of the dialog, so
 stacked forms line up; longer labels wrap.
+
+### A catalog the plugin searches (`ui.tag-search`)
+
+The picker's own search finds values by their words, instantly, in the renderer: what the person
+types never reaches the plugin. A catalog with `search: true` says the plugin can rank its values
+for a query too, such as the tasks closest in meaning to a description. When the person pauses
+(about 250 ms) on at least `TAG_SEARCH_LIMITS.queryMin` (3) characters in a picker over it,
+ToolBelt asks the plugin with a host `tag-search` message (`{ id, surface, instance, catalog,
+query }`, the person's instance) and the SDK calls `onTagSearch(catalog, query, ctx, { surface,
+instance })`. Return `{ values, label?, note? }`: values of the catalog, best first; `label`, the
+group's heading (default "More matches"; at most 40 characters); `note`, a quiet line in it (at
+most 200), such as why nothing more was found ("Finding by words only: …"). Null, a thrown error
+(logged) or no handler adds nothing.
+
+```ts
+definePlugin({
+  render: { "screen:main": () => ({ type: "page", tagCatalogs: { tasks: { details, search: true } }, children }) },
+  onTagSearch: async (catalog, query) => {
+    const ids = await closestInMeaning(query); // a service call, say
+    return { values: ids.map(valueOf), label: "By meaning" };
+  },
+});
+```
+
+ToolBelt keeps the values its screen's catalog details (others can't be picked), each once, at
+most `TAG_SEARCH_LIMITS.values` (20), and shows those the words didn't already match and the key
+can take now in a group of their own after the word matches, with a quiet "Searching…" row while
+it waits. The keyboard moves through them like any other row. It waits at most
+`TAG_SEARCH_LIMITS.ms` (2 s), then shows nothing more; an answer to a query the person has since
+changed is never shown, and the picker keeps its last 20 answers while it's open. A search changes
+nothing: it isn't an event, is never journaled, and runs in the SDK alongside events (it may wait
+on a service; a slow event doesn't make it late), so it must not change anything either. The fake
+host's `tagSearch(catalog, query, { surface? })` asks as ToolBelt does and returns what it would
+show.
 
 ### Collapsible cards
 

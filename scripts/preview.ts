@@ -594,6 +594,7 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
   // The preview's own browser tabs stand in for the Mac's window, paired connections are devices (previewActor).
   history: (p, client) => historyService.handle(p, previewActor(client)),
   rowHistory: (p) => host.rowHistory(p.plugin, p.surface, p.row, typeof p.before === "number" ? p.before : undefined, actorFilters(p.actors)),
+  tagSearch: (p) => host.tagSearch(p.plugin, p.surface, p.catalog, p.query),
   buildId: () => buildIdOf("dist"),
   push: (p, client) => pushRequest({ vapid, registry: remoteAccess.registry, changed: () => agents.core.refresh() }, client.device?.id, p),
   updateState: () => update,

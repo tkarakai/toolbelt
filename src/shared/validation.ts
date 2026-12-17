@@ -1,7 +1,7 @@
 import { isLocalDate, RECURRENCE_LIMITS, recurrenceProblem } from "./recurrence";
 import { LIMITS, SECRET_NAME } from "./package";
 import { SERVICE_ERRORS, SERVICE_ID, SERVICE_METHOD } from "./services";
-import { DECLARED_LIMITS, FIELD_TYPES, HISTORY_LIMITS, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS, type Declarations, type Line, type LineAction, type Node, type PluginMessage, type RecordChange } from "./protocol";
+import { DECLARED_LIMITS, FIELD_TYPES, HISTORY_LIMITS, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS, TAG_SEARCH_LIMITS, type Declarations, type Line, type LineAction, type Node, type PluginMessage, type RecordChange } from "./protocol";
 
 type Schema = (value: unknown, path: string) => void;
 const fail = (path: string): never => {
@@ -175,6 +175,7 @@ const tagCatalog = object({
     }),
   ),
   groups: optional(array(object({ id: text, label: text }))),
+  search: optional(bool),
 });
 const textStyle = object({ color: optional(color), bold: optional(bool), italic: optional(bool) });
 const mark = object({ icon: text, tooltip: text, color: optional(color) });
@@ -1419,6 +1420,11 @@ export function validateMessage(
           ok: literal(false),
           error: object({ code: enumeration(...SERVICE_ERRORS), message: (x, q) => (text(x, q), (x as string).length > 1000 && fail(q)) }),
         })(v, p);
+    },
+    "tag-search": (v, p) => {
+      const short = (most: number): Schema => (x, q) => (text(x, q), (x as string).length > most && fail(q));
+      object({ type: literal("tag-search"), id: eventId, values: optional(array(short(1000))), label: optional(short(TAG_SEARCH_LIMITS.label)), note: optional(short(TAG_SEARCH_LIMITS.note)) })(v, p);
+      if (((v as { values?: unknown[] }).values?.length ?? 0) > TAG_SEARCH_LIMITS.values) fail(`${p}.values`);
     },
   };
   const schema = Object.hasOwn(schemas, v?.type) ? schemas[v?.type] : undefined;
