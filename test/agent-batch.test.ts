@@ -220,3 +220,131 @@ describe("run_batch", () => {
 		core().closeSession(s);
 	});
 });
+
+// A step whose row offers its action only once an earlier step has changed that row (a declared
+// plugin's rule on the row's facts): planned from the declaration, asked with the rest, resolved in
+// its turn (docs/agent-interface.md, "Batches").
+describe("run_batch: a step after an earlier step's move on the same row", () => {
+	let world: World;
+	beforeAll(async () => {
+		world = await createWorld({ declared: true });
+		world.host.open("chores", "screen:list", "test:chores", { filters: { status: [] } });
+	});
+	afterAll(async () => {
+		await world.stop();
+	});
+	const core = () => world.agents.core;
+	const asked = () => until(() => core().state().approvals.find((a) => a.change), 4000, "the batch's question");
+	/** Each chore's state, from an instance of the test's own that shows every chore. */
+	const states = () => {
+		const tree = world.host.snapshot("chores", "screen:list", "test:chores")?.tree as { children: { rows: { id: string; facts: { state: string } }[] }[] } | undefined;
+		return Object.fromEntries((tree?.children[0]?.rows ?? []).map((r) => [r.id, r.facts.state]));
+	};
+	const settled = async (want: Record<string, string>) => {
+		await until(() => Object.entries(want).every(([id, s]) => states()[id] === s) || null, 4000, `chores ${JSON.stringify(want)}`).catch(() => null);
+		return states();
+	};
+	const batch = (s: ReturnType<ReturnType<typeof core>["openSession"]>, steps: unknown[]) => core().call(s, "run_batch", { plugin: "chores", steps });
+	const allow = async () => {
+		const q = await asked();
+		world.agents.handle({ operation: "answer", id: q.id, allow: true, scope: "once" });
+		return q;
+	};
+
+	test("Reopen, then Start on a done chore: one question, the second step marked as after the first, both run", async () => {
+		const s = core().openSession("reopen-start-agent", "interactive");
+		await settled({ c3: "done" });
+		const pending = batch(s, [{ action: "Reopen", row: "c3" }, { action: "Start", row: "c3" }]);
+		const q = await allow();
+		expect(q.change!.steps).toMatchObject([{ kind: "run", label: "Reopen", targets: [{ id: "c3" }] }, { kind: "run", label: "Start", effect: "write", targets: [{ id: "c3" }], rowCount: 1, after: 1 }]);
+		expect(q.change!.steps[0]!.after).toBeUndefined();
+		expect(q.change!.grantable).toBe(true);
+		const r = await pending;
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain("Done: all 2 steps ran in Chores. The person allowed both changes in ToolBelt, at once.");
+		expect((await settled({ c3: "doing" })).c3).toBe("doing");
+		expect(world.audit().filter((a) => a.session === s.id && a.step).map((a) => [a.action, a.outcome])).toEqual([["reopen", "ok"], ["start", "ok"]]);
+		core().closeSession(s);
+	});
+
+	test("Finish, then Reopen on an open chore, and a step already offered (Start, then Finish): each runs", async () => {
+		const s = core().openSession("finish-reopen-agent", "interactive");
+		await settled({ c1: "open" });
+		const pending = batch(s, [{ action: "finish", row: "Mop the kitchen floor" }, { action: "reopen", row: "c1" }]);
+		const q = await allow();
+		expect(q.change!.steps.map((x) => [x.label, x.after])).toEqual([["Finish", undefined], ["Reopen", 1]]);
+		const r = await pending;
+		expect(r.isError).toBeUndefined();
+		// Finish moved the chore out of the acting copy's open-only view: Reopen followed it.
+		expect(r.text).toContain("Done: all 2 steps ran in Chores.");
+		expect((await settled({ c1: "open" })).c1).toBe("open");
+		await Bun.sleep(1050);
+		// Start then Finish: Finish is offered on an open chore already, so nothing is planned for later.
+		const both = batch(s, [{ action: "start", row: "c1" }, { action: "finish", row: "c1" }]);
+		const q2 = await allow();
+		expect(q2.change!.steps.map((x) => [x.label, x.after])).toEqual([["Start", undefined], ["Finish", undefined]]);
+		expect((await both).text).toContain("Done: all 2 steps ran in Chores.");
+		expect((await settled({ c1: "done" })).c1).toBe("done");
+		core().closeSession(s);
+	});
+
+	test("a step no earlier step leads to is still refused before asking, and nothing runs", async () => {
+		await Bun.sleep(1050);
+		const s = core().openSession("cant-follow-agent", "interactive");
+		const before = await settled({ c2: "doing", c4: "open" });
+		// Reopen on c4 (open): no earlier step changes c4.
+		const other = await batch(s, [{ action: "finish", row: "c2" }, { action: "reopen", row: "c4" }]);
+		expect(other).toMatchObject({ isError: true, kind: "refused" });
+		expect(other.text).toContain("Step 2 of 2 couldn't be prepared, so nothing was asked and no step that changes your data ran: \"reopen\" isn't offered for row \"c4\". Reopen is for rows where state is \"done\"; this row has state: \"open\".");
+		// An action the row's table doesn't have at all, after a step on the same row.
+		const unknown = await batch(s, [{ action: "finish", row: "c2" }, { action: "Fly away", row: "c2" }]);
+		expect(unknown).toMatchObject({ isError: true });
+		expect(unknown.text).toContain("Step 2 of 2 couldn't be prepared");
+		// One the person couldn't be told about now: it opens a dialog (Retire…), or asks its own question (Remove).
+		const dialog = await batch(s, [{ action: "finish", row: "c4" }, { action: "Retire…", row: "c4", values: { notes: "keep" } }]);
+		expect(dialog.text).toContain("Step 2 of 2 couldn't be prepared");
+		expect(core().state().approvals.filter((a) => a.change)).toHaveLength(0);
+		await Bun.sleep(100);
+		expect(states()).toEqual(before);
+		core().closeSession(s);
+	});
+
+	test("a planned step its row still doesn't offer in its turn stops the batch there; what ran stays done", async () => {
+		await Bun.sleep(1050);
+		const s = core().openSession("still-not-agent", "interactive");
+		await settled({ c2: "doing", c4: "open" });
+		// Skip this time is for chores that repeat: c2 doesn't, so after Finish it still isn't offered.
+		const failing = batch(s, [{ action: "Finish", row: "c2" }, { action: "Skip this time", row: "c2" }, { action: "Finish", row: "c4" }]);
+		const q = await allow();
+		expect(q.change!.steps.map((x) => [x.label, x.after])).toEqual([["Finish", undefined], ["Skip this time", 1], ["Finish", undefined]]);
+		const f = await failing;
+		expect(f).toMatchObject({ isError: true });
+		expect(f.text).toContain("Step 2 of 3 didn't go through, so the batch stopped there (1 step done before it stay done");
+		expect(f.text).toContain('Skip this time [skip] waited for step 1 of this batch ("Finish") to change row "c2", and it still isn\'t offered there. Skip this time [skip] is for rows where ');
+		expect(f.text).toContain('this row has state: "done", recurring: false. This step wasn\'t done; the steps before it stay done.');
+		expect(f.text).toContain("Step 3: not done: Not run: step 2 of 3 didn't go through.");
+		expect(await settled({ c2: "done" })).toMatchObject({ c2: "done", c4: "open" });
+		expect(world.audit().filter((a) => a.session === s.id && a.step).map((a) => [a.action, a.outcome, a.detail])).toEqual([
+			["finish", "ok", undefined],
+			["skip", "denied", "not offered after an earlier step"],
+			["finish", "denied", "not run: an earlier step failed"],
+		]);
+		expect(world.audit().find((a) => a.session === s.id && a.operation === "run_batch")).toMatchObject({ outcome: "error", detail: "a step didn't go through" });
+		core().closeSession(s);
+	});
+
+	test("two rows, each with a step after an earlier one: every step names its own earlier step", async () => {
+		await Bun.sleep(1050);
+		const s = core().openSession("two-rows-agent", "interactive");
+		await settled({ c1: "done", c3: "doing", c4: "open" });
+		const pending = batch(s, [{ action: "Reopen", row: "c1" }, { action: "Finish", row: "c4" }, { action: "Finish", row: "c3" }, { action: "Start", row: "c1" }, { action: "Reopen", row: "c4" }]);
+		const q = await allow();
+		// Start on c1 waits for step 1, Reopen on c4 for step 2.
+		expect(q.change!.steps.map((x) => [x.label, x.targets[0]!.id, x.after])).toEqual([["Reopen", "c1", undefined], ["Finish", "c4", undefined], ["Finish", "c3", undefined], ["Start", "c1", 1], ["Reopen", "c4", 2]]);
+		const r = await pending;
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain("Done: all 5 steps ran in Chores.");
+		expect(await settled({ c1: "doing", c3: "done", c4: "open" })).toMatchObject({ c1: "doing", c3: "done", c4: "open" });
+		core().closeSession(s);
+	});
+});

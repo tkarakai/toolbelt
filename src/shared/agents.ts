@@ -302,6 +302,12 @@ export type ChangeStep = {
 	preview?: ChangePreview;
 	/** A write the agent's grant for changes in the plugin already covers: it runs with the others. */
 	granted?: boolean;
+	/**
+	 * A batch's step its row offers only once an earlier step has changed that row: the earlier
+	 * step's number among the request's steps (1-based). It runs on the row as that step leaves it,
+	 * and if the row doesn't offer it then, it and the steps after it don't run.
+	 */
+	after?: number;
 };
 
 /** The order of effects by how much they ask of the person: the request's `effect` is the highest. */

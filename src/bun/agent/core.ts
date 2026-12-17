@@ -19,7 +19,7 @@ import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { declaredMap, mapRules } from "./map";
 import { screenMap } from "./generated-map";
 import { isDeclared } from "../../shared/declared";
-import { changes, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, missingRequired, requiredText, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type MissingValue, type Picked, type PickedForm, type Refusal } from "./act";
+import { changes, ruledOutRowAction, ruleRefusal, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, missingRequired, requiredText, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type MissingValue, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	agentSettings,
 	atLeast,
@@ -59,7 +59,7 @@ import { AuditLog } from "./audit";
 import type { HistoryEntry, HistoryRecord } from "../../shared/history";
 import { labelled, NameRefusal, resolveNames, type NamedView, type ViewNames } from "./names";
 import { cellText, changeText, choices, effectNote, fieldText, findRow, listedRowHits, maskSecrets, oneLine, recordWho, redact, rowText, searchText, stem, treeJson, treeText, when, type Declared, type Hidden, type SearchHit } from "./serialize";
-import { offerings } from "../../shared/actions";
+import { offerings, type Offering } from "../../shared/actions";
 import { AGENT_TOOLS, BULK_ROWS, CHANGE_TOOLS, HISTORY_BY, type AgentTool } from "../../shared/agent-tools";
 
 /** Agents neither see nor set the person's section focus (`ui.section-focus`). */
@@ -298,9 +298,11 @@ const stepContext = new AsyncLocalStorage<StepContext>();
 type PlannedStep = { screen: { id: string; title: string }; step: ChangeStep; kept: KeptDetails; preview?: Previewing; grantable: boolean; granted: boolean } & StepOn;
 /**
  * What a step acts on, for telling steps of one batch that meet: its rows' ids and, for a fill,
- * the fields it sets (`checked`: held to an old value the agent named).
+ * the fields it sets (`checked`: held to an old value the agent named). `after`: a step planned
+ * from the plugin's declaration because its row offers it only once an earlier step (that index)
+ * has changed the row; it is resolved when its turn comes (`laterStep`).
  */
-type StepOn = { rows: string[]; sets?: { field: string; label: string; checked: boolean }[] };
+type StepOn = { rows: string[]; sets?: { field: string; label: string; checked: boolean }[]; after?: number };
 const rowKey = (screen: string, row: string) => `${screen}\n${row}`;
 
 /**
@@ -2372,6 +2374,35 @@ export class AgentCore {
 	}
 
 	/**
+	 * In a batch: a step whose row doesn't offer its action now, where an earlier step of the batch
+	 * changes that row first (Back to To do, then Start working on it). The plugin's declaration
+	 * (declared mode) says the action is one of the row's table's that the row's facts don't call
+	 * for yet, so it is planned as that action on that row, `after` the latest earlier step on the
+	 * row, and resolved when its turn comes (`runAction`): it runs only as the action the person
+	 * allowed, on that row, and is refused then if the row still doesn't offer it. Only a plain row
+	 * action is planned so: one row, no dialog, no confirmation of its own (its question isn't known
+	 * yet), not a `view`. Null otherwise, and the step is refused as before.
+	 */
+	private laterStep(screen: { id: string; title: string }, tree: Node, declared: Declared, input: { action: string; row?: string; rows?: string[]; item?: string; table?: string; dialog?: string; target?: string; text?: string }, values: unknown): { picked: Picked; after: number } | null {
+		const ctx = stepContext.getStore();
+		if (!ctx || input.row === undefined || input.rows || input.item !== undefined || input.dialog !== undefined || input.target !== undefined || values !== undefined) return null;
+		const found = ruledOutRowAction(tree, declared, input.action, input.row);
+		if (!found || (input.table !== undefined && input.table !== found.table)) return null;
+		const { name, action } = found;
+		if (action.effect === "view" || action.confirm || action.opens !== undefined || !action.label || action.label.includes("{")) return null;
+		if (!!action.text !== (typeof input.text === "string" && input.text.trim() !== "")) return null;
+		let after = -1;
+		for (let j = ctx.index - 1; j >= 0 && after < 0; j--) {
+			const x = ctx.batch.planned[j];
+			if (x && x.screen.id === screen.id && x.rows.includes(input.row)) after = j;
+		}
+		if (after < 0) return null;
+		const rows = [{ id: input.row, title: found.title }];
+		const offering: Offering = { name, kind: "row", action: { id: name, label: action.label }, place: `rows:${found.table}`, payload: {}, rows, targets: [], text: !!action.text, table: found.table };
+		return { picked: { offering, payload: {}, rows, notes: [] }, after };
+	}
+
+	/**
 	 * Steps of a batch that are sure to stop each other, found before the person is asked: a step on
 	 * a row an earlier step deletes, a delete of a row an earlier step changes (it runs only on a row
 	 * as the person looked at it), and a field set twice where the later step names its old value.
@@ -2497,7 +2528,10 @@ export class AgentCore {
 			audit.rows = input.rows.length;
 			return { text: [...(rowNotes.length ? [`Names read as: ${rowNotes.join("; ")}.`] : []), ...lines].join("\n") };
 		}
-		const picked = await this.picked<Picked>(p, screen, a, pick, "run_action");
+		// In a batch: an action this row offers only once an earlier step has changed the row (Back to
+		// To do, then Start working on it) is planned from the declaration and resolved in its turn.
+		const later = "refused" in pick && pick.reason === "not offered for that row" ? this.laterStep(screen, a.tree, declared, input, values) : null;
+		let picked = later ? later.picked : await this.picked<Picked>(p, screen, a, pick, "run_action");
 		const name = picked.offering.name;
 		const effect: ActionEffect = declared.actions[name]?.effect ?? "view";
 		const confirm = picked.offering.action.confirm;
@@ -2507,8 +2541,8 @@ export class AgentCore {
 		audit.action = name;
 		audit.rows = picked.rows.length;
 		audit.effect = effect;
-		const checked = checkEvent(a.tree, name, picked.payload, this.o.host.declaredView(p.id, a.surface) ?? undefined);
-		if (isRefused(checked)) throw new ActRefusal(`That can't run here: ${checked.refused}. Nothing was done.`, "refused by the resolver");
+		const checked = later ? null : checkEvent(a.tree, name, picked.payload, this.o.host.declaredView(p.id, a.surface) ?? undefined);
+		if (checked && isRefused(checked)) throw new ActRefusal(`That can't run here: ${checked.refused}. Nothing was done.`, "refused by the resolver");
 		// A dialog's button with a required field still empty (`agent.required-fields`): refused before the person is asked.
 		if (picked.offering.dialog !== undefined && effect !== "view") this.requireFilled(a.tree, declared, picked.offering.dialog, picked.offering.action.label);
 		const dialogOf = (tree: Node) => (picked.offering.dialog !== undefined && effect !== "view" ? dialogValues(tree, picked.offering.dialog, this.now()) : null);
@@ -2527,8 +2561,9 @@ export class AgentCore {
 				// What each target's drawer, and the dialog, show now: the person can look before answering.
 				const kept = keepDetails(a.tree, picked.rows, this.now(), { table: picked.offering.table ?? picked.offering.list, dialog: dialog ? picked.offering.dialog : undefined });
 				// The plugin describes the change while the person is asked (an action declared `preview: true`).
+				// A step planned for after an earlier one has nothing the plugin could describe yet.
 				previewing =
-					declared.actions[name]?.preview === true && this.o.host.preview
+					!later && declared.actions[name]?.preview === true && this.o.host.preview
 						? { surface: a.surface, instance: a.instance, name, payload: picked.payload, actor: { kind: "agent", client: session.client, session: session.id, mode: session.mode }, ...(declared.actions[name].describe ? { describe: declared.actions[name].describe } : {}) }
 						: undefined;
 				const step: ChangeStep = {
@@ -2543,7 +2578,7 @@ export class AgentCore {
 					...(kept.dialog ? { dialogDetails: true } : {}),
 					...(previewing ? { preview: { state: "describing" as const } } : {}),
 				};
-				approval = await this.approveChange(session, p, screen, step, !asksAlways, "run_action", params.open_window === true, hooks, audit, kept, previewing, { rows: picked.rows.map((r) => r.id) });
+				approval = await this.approveChange(session, p, screen, step, !asksAlways, "run_action", params.open_window === true, hooks, audit, kept, previewing, { rows: picked.rows.map((r) => r.id), ...(later ? { after: later.after } : {}) });
 				// Only what the person saw runs: resolved again against the acting copy as it is now.
 				let now = this.o.host.snapshot(p.id, a.surface, a.instance)?.tree ?? null;
 				// A row an earlier step of this batch changed: it may read differently, or have left the view.
@@ -2552,14 +2587,14 @@ export class AgentCore {
 					a = await this.followRows(session, p, screen, a, now, picked.rows.map((r) => r.id), mine, "run_action");
 					now = a.tree;
 				}
-				const again = now ? pickAction(now, declared, input) : null;
+				const again = now ? pickAction(now, declared, later ? { ...input, action: name } : input) : null;
 				if (mine && now && again && "missingRow" in again) throw await this.movedAway(p, screen, a, now, again.missingRow, mine, "run_action");
 				const sameRows = (rows: typeof picked.rows) => rows.length === picked.rows.length && rows.every((r, i) => r.id === picked.rows[i]!.id && (r.title === picked.rows[i]!.title || !!this.earlierStep(screen.id, [r.id])));
 				const changed = !now || !again || !("offering" in again)
 					? "the action isn't offered there any more"
 					: again.offering.name !== name
 						? "it now names another action"
-						: JSON.stringify(again.payload) !== JSON.stringify(picked.payload)
+						: !later && JSON.stringify(again.payload) !== JSON.stringify(picked.payload)
 							? "what it acts on changed"
 							: !sameRows(again.rows)
 								? "its rows changed"
@@ -2568,6 +2603,17 @@ export class AgentCore {
 									: JSON.stringify(dialogOf(now)) !== JSON.stringify(dialog)
 										? "the dialog's values changed"
 										: null;
+				if (later && changed) {
+					const why = now && again && "refused" in again ? ruleRefusal(now, declared, name, input.row!) : "";
+					const earlier = mine ?? `step ${later.after + 1} of this batch`;
+					throw new ActRefusal(`${labelled(picked.offering.action.label, name)} waited for ${earlier} to change row "${input.row}", and ${changed === "the action isn't offered there any more" ? "it still isn't offered there" : changed}.${why} This step wasn't done; the steps before it stay done. Read the row again (read_screen with acting: true) and run what it offers now if it still makes sense.`, "not offered after an earlier step", "changed");
+				}
+				if (later) {
+					// Resolved now, on the row as the earlier steps left it: what runs is the action the person allowed, on that row.
+					picked = again as Picked;
+					const ok = checkEvent(now!, name, picked.payload, this.o.host.declaredView(p.id, a.surface) ?? undefined);
+					if (isRefused(ok)) throw new ActRefusal(`That can't run here: ${ok.refused}. This step wasn't done; the steps before it stay done.`, "refused by the resolver", "changed");
+				}
 				if (changed && mine) throw new ActRefusal(`After ${mine} changed its row, ${changed}, so this step wasn't done; the steps before it stay done. Read the screen again (read_screen with acting: true) and run it on its own if it still makes sense.`, "changed by an earlier step", "changed");
 				if (changed) throw new ActRefusal(`The screen changed while the person was deciding (${changed}), so nothing was done. Read it again (read_screen with acting: true) and ask again if it still makes sense.`, "changed after approval", "changed");
 				// What can't be undone runs only on what the person could look at: each target's drawer
@@ -2852,7 +2898,7 @@ export class AgentCore {
 				const request: ChangeRequest = {
 					plugin: p.id,
 					pluginName: p.name,
-					steps: planned.map((x) => ({ ...x.step, ...(x.granted ? { granted: true } : {}) })),
+					steps: planned.map((x) => ({ ...x.step, ...(x.granted ? { granted: true } : {}), ...(x.after !== undefined ? { after: planned.findIndex((y) => y.index === x.after) + 1 } : {}) })),
 					effect: worstEffect(planned.map((x) => x.step.effect)),
 					grantable: planned.every((x) => x.grantable),
 				};
