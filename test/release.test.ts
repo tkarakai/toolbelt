@@ -297,7 +297,10 @@ test("CLI missing arguments prints help before loading config or changing files"
   expect(result.exitCode).not.toBe(0);
   expect(result.stderr.toString()).not.toContain("Cannot find module");
 });
-test("real plugin archive passes bounded extraction and lifecycle on an isolated host", async () => {
+/** Packages a one-screen plugin fixture through the real release path; returns the asset paths. */
+async function packageFixture(
+  options: { capabilities?: string[]; source?: string } = {},
+) {
   const root = temp(),
     original = process.cwd();
   const pkg = join(root, "package");
@@ -312,7 +315,10 @@ test("real plugin archive passes bounded extraction and lifecycle on an isolated
     entry: "index.js",
     screens: [{ id: "main", title: "Main", default: true }],
     requires: { host: ">=0.1.0", bun: ">=1.3.0", platforms: ["portable"] },
-    capabilities: { required: ["ui.core", "lifecycle"], optional: [] },
+    capabilities: {
+      required: ["ui.core", "lifecycle", ...(options.capabilities ?? [])],
+      optional: [],
+    },
     data: { schema: 1 },
   });
   const sdk = join(import.meta.dir, "../src/sdk/index.ts");
@@ -320,7 +326,7 @@ test("real plugin archive passes bounded extraction and lifecycle on an isolated
   await Bun.write(join(pkg, "sdk.js"), built.outputs[0]!);
   writeFileSync(
     join(pkg, "index.js"),
-    `import {definePlugin} from './sdk.js';definePlugin({render:{'screen:main':()=>({type:'text',text:'Hello'})}});`,
+    `import {definePlugin} from './sdk.js';definePlugin(${options.source ?? `{render:{'screen:main':()=>({type:'text',text:'Hello'})}}`});`,
   );
   try {
     process.chdir(root);
@@ -336,14 +342,36 @@ test("real plugin archive passes bounded extraction and lifecycle on an isolated
       "-m",
       "fixture",
     ]);
-    const paths = await packagePlugin(pkg, join(root, "out"), "0.1.0");
-    expect(paths.length).toBe(3);
-    expect(
-      JSON.parse(readFileSync(paths[2]!, "utf8")).packages[0].sha256,
-    ).toHaveLength(64);
+    return await packagePlugin(pkg, join(root, "out"), "0.1.0");
   } finally {
     process.chdir(original);
   }
+}
+test("real plugin archive passes bounded extraction and lifecycle on an isolated host", async () => {
+  const paths = await packageFixture();
+  expect(paths.length).toBe(3);
+  expect(
+    JSON.parse(readFileSync(paths[2]!, "utf8")).packages[0].sha256,
+  ).toHaveLength(64);
+});
+// A settings screen with a Keychain field; `start` runs as the plugin starts.
+const secretScreen = (start = "") => `{
+  forms: { settings: { effect: "write" } },
+  ${start}
+  render: { "screen:main": () => ({ type: "form", id: "settings", fields: [{ type: "text", id: "key", label: "API key", value: "", secret: "api-key" }] }) },
+}`;
+test("the verifier renders secret fields of a plugin that declares secrets, from an empty in-memory store", async () => {
+  const paths = await packageFixture({
+    capabilities: ["secrets"],
+    // Reads its key the way plugins do: a fresh install has none, and asking isn't refused.
+    source: secretScreen(`async start(ctx) { if (await ctx.secrets.get("api-key") !== null) throw new Error("unexpected secret"); },`),
+  });
+  expect(paths.length).toBe(3);
+});
+test("the verifier still rejects secret fields from a plugin without the secrets capability", async () => {
+  await expect(packageFixture({ source: secretScreen() })).rejects.toThrow(
+    "ToolBelt rejected the screen:main render: Secret fields need the secrets capability in toolbelt.json",
+  );
 });
 
 for (const product of ["plugin", "sdk"] as const)

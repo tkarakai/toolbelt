@@ -71,7 +71,7 @@ import {
 } from "./secrets";
 
 /** Whether a manifest declares a capability, required or optional. */
-const declares = (manifest: Manifest, capability: string) => {
+export const declares = (manifest: Manifest, capability: string) => {
   const c = (manifest as PackageManifest).capabilities;
   return !!c && [...(c.required ?? []), ...(c.optional ?? [])].includes(capability);
 };
