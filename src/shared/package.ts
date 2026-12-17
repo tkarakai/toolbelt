@@ -87,6 +87,7 @@ export const CAPABILITIES = [
   "agent.summary-choices",
   "ui.row-swipe",
   "services",
+  "ui.composer-lines",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,

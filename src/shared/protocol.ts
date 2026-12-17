@@ -1592,8 +1592,13 @@ export type Node =
 	 * `ui.composer`). Sending runs `action` with `{ composer: id, text }` and empties the box;
 	 * an unsent draft is kept while the window is open. Markdown on several lines, sent with ⌘↵;
 	 * with `single`, one line sent with ↵. `key` focuses it from the rest of the surface.
+	 * `lines` (capability `ui.composer-lines`), with `single`: a paste of several lines (a list
+	 * copied from somewhere) is sent at once as one event, its `text` keeping the line breaks and
+	 * each line's indent, with any draft around the caret joined in; trailing spaces and blank
+	 * lines at either end are dropped. Typing still sends one line. Older hosts paste the lines
+	 * run together into the box.
 	 */
-	| { type: "composer"; id: string; action: Action; placeholder?: string; single?: boolean; key?: string; voice?: ComposerVoice }
+	| { type: "composer"; id: string; action: Action; placeholder?: string; single?: boolean; lines?: boolean; key?: string; voice?: ComposerVoice }
 	/**
 	 * Capability `ui.history`: a row's per-record history (docs/plugins.md, "The history element"),
 	 * meant for a row's details (`pane`). The host fills it before the tree goes anywhere: a

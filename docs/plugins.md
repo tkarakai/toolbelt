@@ -994,7 +994,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -2175,6 +2175,9 @@ definePlugin({
   ref?, suffix?, depth? }`, at most 50, `depth` nesting them, `more` counting the rest), in red
   with a cross for `tone: "danger"`. Agents read it as "question → answer (description): items".
   On a host without the capability the SDK leaves `choices` out.
+- `ui.composer-lines` (ToolBelt 0.41.0 or newer): a one-line composer's `lines` sends a paste of
+  several lines at once, line breaks and indents kept
+  ([composers](#composers-and-writing-in-place)). Older hosts run the lines together.
 - `ui.row-swipe` (ToolBelt 0.41.0 or newer): a table row action's `swipe` (`"leading"` or
   `"trailing"`) reveals it under a sideways swipe on touch screens, and the side's first action
   runs on a full swipe ([swipe actions](#swipe-actions)). Older hosts ignore it.
@@ -2410,7 +2413,12 @@ a quick task. Sending runs its `action` as an event named by the action id with
 `{composer, text}` (plus `rowId` in a row pane) and empties the box; an unsent draft is kept,
 per row, while the window is open. By default it's a Markdown editor that grows when focused
 and sends with ⌘↵. With `single: true` it's one line sent with ↵, which suits compact lists. `key` (one letter or digit) focuses it from the rest of
-the surface when nothing is being typed. Esc, or ↓ in a one-line composer, goes back to the list
+the surface when nothing is being typed. With `single` and `lines: true` (capability `ui.composer-lines`,
+ToolBelt 0.41.0 or newer), a paste of several lines is sent at once as one event: `text` keeps
+the line breaks and each line's indent, with any draft around the caret joined in, and drops
+trailing spaces and blank lines at either end. A plugin can make each line an item (a pasted
+shopping list becomes several tasks). Typing still sends one line; older hosts paste the lines
+run together into the box. Esc, or ↓ in a one-line composer, goes back to the list
 or table.
 
 A `timeline` with `edit` (an action) lets people edit an entry's text in place: the action's key,

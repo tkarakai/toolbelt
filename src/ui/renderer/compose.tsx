@@ -2,7 +2,7 @@
 // ⌘↵ and cancels on Esc, the `composer` node built on it, and the inline Markdown field of a
 // drawer's property sheet (formatted text that turns into an editor). Typing stays here; the
 // plugin hears what was sent or committed.
-import { createContext, forwardRef, lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
+import { createContext, forwardRef, lazy, Suspense, useContext, useEffect, useRef, useState, type ClipboardEvent } from "react";
 import type { Field, Node } from "../../shared/protocol";
 import { cn } from "@/lib/utils";
 import { Icon } from "@/lib/icon";
@@ -18,6 +18,7 @@ import { touchPrimary } from "@/lib/device";
 import { Markdown, type Emit } from "./Render";
 import { ReadOnly } from "./read-only";
 import { payloadFor } from "../../shared/actions";
+import { pastedLines } from "./pasted-lines";
 
 /** The row whose drawer pane holds what's rendered (its events carry it as `rowId`). */
 export const PaneRow = createContext<string | undefined>(undefined);
@@ -85,6 +86,17 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
 		emit(node.action.id, payloadFor({ kind: "action", action: node.action.id, composer: node.id, text: text.trim() }));
 		setDraft("");
 		box.current?.set("");
+	};
+	// `lines` (ui.composer-lines): a paste of several lines into a one-line box is sent at once,
+	// with its line breaks and indents, instead of being run together on one line.
+	const pasteLines = (e: ClipboardEvent<HTMLInputElement>) => {
+		if (!node.lines || node.action.disabled) return;
+		const target = e.currentTarget;
+		const text = pastedLines(draft, e.clipboardData.getData("text/plain"), target.selectionStart ?? draft.length, target.selectionEnd ?? draft.length);
+		if (text === undefined) return;
+		e.preventDefault();
+		emit(node.action.id, payloadFor({ kind: "action", action: node.action.id, composer: node.id, text }));
+		setDraft("");
 	};
 	// Its key focuses it while the keyboard is on this surface and nothing is being typed.
 	useEffect(() => {
@@ -164,6 +176,7 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
 					autoComplete="off"
 					enterKeyHint="send"
 					onChange={(e) => setDraft(e.target.value)}
+					onPaste={pasteLines}
 					onFocus={() => setFocused(true)}
 					onBlur={() => setFocused(false)}
 					onKeyDown={(e) => {
@@ -189,6 +202,7 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
 					aria-label={node.action.label}
 					placeholder={node.placeholder ?? node.action.label}
 					onChange={(e) => setDraft(e.target.value)}
+					onPaste={pasteLines}
 					onFocus={() => setFocused(true)}
 					onBlur={() => setFocused(false)}
 					onKeyDown={(e) => {

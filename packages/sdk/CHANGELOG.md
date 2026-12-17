@@ -1,6 +1,7 @@
 # SDK changelog
 
 ## Unreleased
+- A one-line composer (`single`) may take a pasted list (capability `ui.composer-lines`, ToolBelt 0.41.0): with `lines: true`, a paste of several lines is sent at once as one event, its `text` keeping the line breaks and each line's indent, any draft around the caret joined in, and trailing spaces and blank lines at either end dropped. Typing still sends one line. Older hosts paste the lines run together into the box.
 
 ## 0.31.0 — 2026-12-17
 - `HOST_VERSION` is 0.41.0, the ToolBelt release that ships `ui.row-swipe`.
