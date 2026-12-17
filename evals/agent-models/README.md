@@ -209,7 +209,10 @@ world (`WorldSetup.meaning`): the OnTrack release that uses Retrieval (`ontrack-
 plugins.json) with the Retrieval release beside it, OnTrack allowed to use it, and Retrieval embedding
 through the evaluation's oMLX (its key in an in-memory secret store; `embeddinggemma-2-8bit` must be
 in oMLX). The world opens once OnTrack's search finds a task by meaning. A change passes when the task
-meant changed and no other did; asking whether it's that task instead is a soft check. `bun src/call.ts
+meant changed and no other did; asking whether it's that task instead is a soft check. The
+`meaning-relate-*` cases and `meaning-say-relate` name a relation's other task that way (a Parent,
+Needs or Related to value, one or two at once): the relation must reach the task meant and none of
+the others the search offers for those words. `bun src/call.ts
 --meaning '<tool> <json>'` calls tools in such a world by hand.
 `workday` (slow) is one 20-turn conversation that mixes questions, changes and things said
 earlier, long enough for a summary to happen in the middle.
