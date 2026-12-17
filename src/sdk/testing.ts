@@ -384,17 +384,19 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 		 * `ui.tag-search`): asks the plugin as ToolBelt does (`onTagSearch`) and returns what ToolBelt
 		 * would show: the values the catalog details, each once, at most `TAG_SEARCH_LIMITS.values`,
 		 * with the heading and note; null when it has nothing to add, or when ToolBelt wouldn't ask
-		 * (the person's tree of `surface`, default `screen:main`, doesn't show the catalog with
-		 * `search: true`, or the query is shorter than `TAG_SEARCH_LIMITS.queryMin`). Throws when the
+		 * (the person's tree of `surface`, by default the open screen that shows the catalog, doesn't
+		 * show it with `search: true`, or the query is shorter than `TAG_SEARCH_LIMITS.queryMin`). Throws when the
 		 * answer isn't one the host takes, or doesn't come in `timeout` ms (default the host's 2 s).
 		 */
 		async tagSearch(catalog: string, query: string, options: { surface?: string; timeout?: number } = {}): Promise<TagSearchAnswer | null> {
 			await host.idle();
-			const surface = options.surface ?? "screen:main";
-			const shown = (): TagCatalog | undefined => {
-				const catalogs = (trees.get(key(surface, PERSON)) as { tagCatalogs?: Record<string, TagCatalog> } | undefined)?.tagCatalogs;
+			const catalogOf = (tree: Node | undefined): TagCatalog | undefined => {
+				const catalogs = (tree as { tagCatalogs?: Record<string, TagCatalog> } | undefined)?.tagCatalogs;
 				return catalogs && Object.hasOwn(catalogs, catalog) ? catalogs[catalog] : undefined;
 			};
+			const showing = [...trees].find(([k, tree]) => k.endsWith(`\n${PERSON}`) && catalogOf(tree))?.[0];
+			const surface = options.surface ?? (showing ? showing.slice(0, showing.lastIndexOf("\n")) : "screen:main");
+			const shown = () => catalogOf(trees.get(key(surface, PERSON)));
 			const q = query.trim();
 			if (shown()?.search !== true || q.length < TAG_SEARCH_LIMITS.queryMin || q.length > TAG_SEARCH_LIMITS.query) return null;
 			const id = `t${++ids}`;
