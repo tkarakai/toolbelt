@@ -748,7 +748,9 @@ manifest and require the capability:
 "capabilities": { "required": ["ui.core", "ui.composer", "ui.floating"], "optional": [] }
 ```
 
-`screens` may be empty for a floating plugin; it then has no place in the sidebar's tool list.
+`screens` may be empty for a floating plugin; it then has no place in the sidebar's tool list,
+nor does a floating plugin whose screens are all settings screens
+([screens and their roles](#screens-and-their-roles)).
 Floating plugins have their own items at the bottom of the sidebar, above Settings, stacked in
 install order. `shortcut` is one lowercase letter: ⌘ and that letter opens and focuses the
 window from anywhere in the window except Settings, and wins over a screen tab's ⌘ shortcut with
@@ -855,7 +857,8 @@ definePlugin({
 
 - `ctx.inView` is `{ plugin, name, screen, title }` (`InView`): the plugin's and the screen's
   manifest ids and the names people read. It is `null` while the main window shows none of a
-  plugin's screens (Settings, History, a paired device's For you page), while no window is open,
+  plugin's screens (Settings other than a plugin's settings screen, History, a paired device's
+  For you page), while no window is open,
   on hosts without the capability and for plugins that don't declare it.
 - It names the screen in the main area only. Floating windows are never in view, the asking
   plugin's own included; the menu-bar popover doesn't count either. A plugin with screens gets
@@ -962,12 +965,40 @@ Place `toolbelt.json` at the archive root beside the bundled entrypoint:
   },
   "data": { "schema": 1 },
   "screens": [
-    { "id": "main", "title": "Counter", "default": true, "shortcut": "c" }
+    { "id": "main", "title": "Counter", "role": "content", "default": true, "shortcut": "c" },
+    { "id": "settings", "title": "Settings", "role": "settings" }
   ]
 }
 ```
 
-`tabs` places a plugin's screen tabs when it has more than one: `"header"` (the default) along
+### Screens and their roles
+
+Every screen says what it is with `role`:
+
+- `"content"`: one of the plugin's tabs in the window. The first content screen with
+  `default: true` (or the first content screen) opens first.
+- `"settings"`: a page of the plugin's settings. It shows in ToolBelt's Settings, under **Plugin
+  settings**, in an entry named after the plugin; several settings screens are tabs in that entry.
+  A settings screen can't be the `default` or have a `shortcut`.
+
+Only content screens are tabs: a plugin with a single content screen shows no tabs at all. A
+plugin with settings screens gets a cog at the right of its header that opens its entry in
+Settings, and Settings → Plugins → Installed links to it from the plugin's details. A plugin with
+no content screens, such as a service other plugins use, has no place in the sidebar or the
+popover's row of tools: it lives in Settings alone. Its state shows there, and when it stops
+working the sidebar's Settings cog shows a red dot and names it. A floating plugin without content
+screens keeps its floating item, and its settings screens show in Settings too.
+
+A `navigate`, a line's `screen`, an agent's `show_screen` or a link (`#/<plugin>/<screen>`) to a
+settings screen opens it in Settings, as does a link to a plugin without content screens. Plugins
+that declare `in-view` hear a settings screen as in view while Settings shows it.
+
+The SDK's packaging (`validatePackage`, `packagePlugin`, `verifyPlugin`) refuses a screen without
+a `role`. ToolBelt itself reads a missing role as `content`, so plugins packaged before roles
+existed keep their screens as tabs; ToolBelt before 0.45.0 ignores `role` and shows every screen
+as a tab.
+
+`tabs` places a plugin's screen tabs when it has more than one content screen: `"header"` (the default) along
 the top bar, or `"sidebar"` as a column beside the content, like ToolBelt's Settings. Choose
 `sidebar` for many screens or longer titles. Each tab shows its icon and title; its ⌘ shortcut
 (the screen's `shortcut`, else ⌥⌘ and its place) shows while ⌘ is held. People can drag the column's edge to resize it or collapse it to a rail
