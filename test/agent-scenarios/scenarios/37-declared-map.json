@@ -15,7 +15,7 @@
 			"call": "read_map",
 			"expect": {
 				"contains": [
-					"- chores (Chores): Household chores by room, with who does them. Any recurring household job is a chore. You can read and act. Screens: list (default), settings."
+					"- chores (Chores): Household chores by room, with who does them. Any recurring household job is a chore. You can read and act. Screens: list (default), settings (settings)."
 				],
 				"absent": [
 					"A manifest description"
@@ -33,6 +33,7 @@
 					"it stays right until this plugin is updated. Vocabulary ",
 					"read it alone with read_map {plugin: \"chores\", part: \"vocabulary\"}",
 					"## Screen \"list\": Chores (the default screen). Every chore, one row each; its drawer edits it.",
+					"## Screen \"settings\": Settings (a settings screen: show_screen opens it in ToolBelt's Settings). Reminders, and the rooms chores are in.",
 					"Filter Status: Open, Doing, Done. It starts without Done: name them, or pass [] for all.",
 					"More filters: one for each of the \"tag-filters\" in Vocabulary, taking its values.",
 					"- New chore [new-chore]: Adds a chore. Opens a dialog; its values: Name (text); Room (one of the \"rooms\" in Vocabulary); Repeats (on or off); Every (one of: Day [daily], Week [weekly]; only when Repeats is on). Finishing it asks the person first when a chore has that name already.",

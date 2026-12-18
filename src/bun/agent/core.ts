@@ -7,7 +7,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sheetLines } from "../../shared/lines";
 import { summaryLines } from "../../shared/summary";
-import { defaultScreen, PERSON, type Action, type Cell, type Declarations, type Field, type Manifest, type Node, type PreviewSummary, type Row, type ViewDeclaration, type ViewState, type Vocabularies } from "../../shared/protocol";
+import { defaultScreen, PERSON, screenRole, type Action, type Cell, type Declarations, type Field, type Manifest, type Node, type PreviewSummary, type Row, type ViewDeclaration, type ViewState, type Vocabularies } from "../../shared/protocol";
 import type { PluginInfo } from "../../shared/plugin-state";
 import { cleanView as cleanAnyView, viewProblem, withoutFocus } from "../../shared/views";
 
@@ -685,7 +685,7 @@ function schemaText(v: ViewSchema) {
 	return parts.length ? `\n    view: ${parts.join("; ")}` : "";
 }
 
-export type ScreenRef = { plugin: string; screen: string; title: string; pluginName: string; default: boolean; /** The plugin's state: only running plugins can be read. */ state: string };
+export type ScreenRef = { plugin: string; screen: string; title: string; pluginName: string; default: boolean; /** A settings screen: the person sees it in ToolBelt's Settings. */ settings: boolean; /** The plugin's state: only running plugins can be read. */ state: string };
 
 export class AgentCore {
 	private sessions = new Map<string, AgentSession>();
@@ -774,16 +774,18 @@ export class AgentCore {
 	}
 
 	screens(): ScreenRef[] {
-		return this.visible().flatMap((p) =>
-			p.info.manifest.screens.map((s, i) => ({
+		return this.visible().flatMap((p) => {
+			const first = defaultScreen(p.info.manifest);
+			return p.info.manifest.screens.map((s) => ({
 				plugin: p.id,
 				screen: s.id,
 				title: s.title,
 				pluginName: p.name,
-				default: s.default ?? (i === 0 && !p.info.manifest.screens.some((x) => x.default)),
+				default: s.id === first,
+				settings: screenRole(s) === "settings",
 				state: p.info.state,
-			})),
-		);
+			}));
+		});
 	}
 
 	// ── the agent's view: instances opened on demand, released when idle ─
@@ -888,7 +890,7 @@ export class AgentCore {
 		const manifest = p.info.manifest as Manifest;
 		const wanted = typeof screenId === "string" ? screenId.trim().toLowerCase() : "";
 		const screen = screenId === undefined || screenId === null || screenId === ""
-			? (manifest.screens.find((s) => s.default) ?? manifest.screens[0])
+			? (manifest.screens.find((s) => s.id === defaultScreen(manifest)) ?? manifest.screens[0])
 			: (manifest.screens.find((s) => s.id === screenId) ?? manifest.screens.find((s) => s.id.toLowerCase() === wanted || s.title.toLowerCase() === wanted));
 		if (!screen) {
 			const close = suggest(wanted, manifest.screens);
@@ -1788,7 +1790,8 @@ export class AgentCore {
 				// A plugin in declared mode says what it is for, for agents; others give their manifest's description.
 				const purpose = this.o.host.declarations?.(p.id)?.purpose ?? p.info.manifest.description;
 				const about = purpose ? `: ${oneLine(purpose).slice(0, 200)}` : "";
-				const screens = p.info.manifest.screens.map((s, i) => `${s.id}${(s.default ?? (i === 0 && !p.info.manifest.screens.some((x) => x.default))) ? " (default)" : ""}`).join(", ");
+				const first = defaultScreen(p.info.manifest);
+				const screens = p.info.manifest.screens.map((s) => `${s.id}${s.id === first ? " (default)" : screenRole(s) === "settings" ? " (settings)" : ""}`).join(", ");
 				return `- ${p.id} (${p.name})${about}${about && !/[.!?]$/.test(about) ? "." : about ? "" : "."} ${p.effective === "act" ? "You can read and act" : p.ceiling === "act" ? "Read only (the person allows only reading)" : "Read only"}${p.info.state !== "running" ? `; ${p.info.state} now` : ""}. Screens: ${screens}.`;
 			}),
 			...(plugins.length ? [] : ["- none"]),
@@ -1810,7 +1813,7 @@ export class AgentCore {
 		if (isDeclared(declarations)) {
 			const map = declaredMap({
 				plugin: { id: p.id, name: p.name, version: p.info.manifest.version },
-				screens: this.screens().filter((s) => s.plugin === p.id).map((s) => ({ id: s.screen, title: s.title, default: s.default })),
+				screens: this.screens().filter((s) => s.plugin === p.id).map((s) => ({ id: s.screen, title: s.title, default: s.default, settings: s.settings })),
 				declarations,
 				vocabularies: this.o.host.vocabularies?.(p.id) ?? {},
 				acting: p.effective === "act",
@@ -1890,7 +1893,7 @@ export class AgentCore {
 				await Promise.all(probes);
 				if (samples.size) wide = (await this.withPanes(p.id, surface, wideAt, [...samples.values()])) ?? wide;
 			}
-			body.push("", ...screenMap({ screen: { id: screen.screen, title: screen.title, default: screen.default }, tree: redact(tree), wide: redact(wide), declared, acting, dialogs, samples, told }));
+			body.push("", ...screenMap({ screen: { id: screen.screen, title: screen.title, default: screen.default, settings: screen.settings }, tree: redact(tree), wide: redact(wide), declared, acting, dialogs, samples, told }));
 		}
 		const about = p.info.manifest.description ? ` ${oneLine(p.info.manifest.description)}` : "";
 		const rules = mapRules(acting, CHANGE_TOOLS);

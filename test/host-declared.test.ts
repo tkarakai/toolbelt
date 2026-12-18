@@ -98,6 +98,10 @@ describe("a plugin in declared mode", () => {
 		await until(() => host!.vocabularies("chores").rooms.length === 4);
 		const after = map();
 		expect(after.stamp).toBe(before.stamp);
+		// A settings screen says where the person sees it.
+		const roles = declaredMap({ plugin: { id: "chores", name: "Chores", version: "1.0.0" }, screens: [{ id: "list", title: "Chores", default: true }, { id: "settings", title: "Settings", default: false, settings: true }], declarations: host!.declarations("chores")!, vocabularies: host!.vocabularies("chores"), acting: true, change: "change" });
+		expect(roles.text).toContain(`## Screen "settings": Settings (a settings screen: show_screen opens it in ToolBelt's Settings).`);
+		expect(roles.text).toContain(`## Screen "list": Chores (the default screen).`);
 		expect(after.text).toContain("- Start: Rows: either (state Open) or (state Done; recurring).");
 		expect(after.vocabulary!.stamp).not.toBe(before.vocabulary!.stamp);
 		expect(after.vocabulary!.text).toContain("Yard; Garage.");

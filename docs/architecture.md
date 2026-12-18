@@ -360,6 +360,16 @@ filling the tab itself (`lib/sliding-thumb.ts`; `index.css`, "Sliding selection"
 (a fill, or a line in its line variant), `TabSidebar` and `MobileTabBar`. A tab in these groups
 sets its text color when chosen, never its background.
 
+The sidebar's tools and the popover's row list plugins with a content screen (`inToolsList` in
+`shared/protocol.ts`); a pane's tabs are its content screens only, and none show for a single
+one. Settings screens (`role: "settings"`, [plugins.md](plugins.md#screens-and-their-roles)) are
+entries under Plugin settings in Settings' `TabSidebar` (`PluginSettings` in `App.tsx`; section
+`plugin:<id>[:<screen>]`, `lib/plugin-settings.ts`). `go`, `show` and a hash effect send a route to
+a settings screen, or to a plugin with only those and no floating window, there instead
+(`settingsRedirect`). On Settings, `ToolbeltPage` reports the shown plugin settings screen to
+`in-view` itself; App reports for every other page. The sidebar's Settings cog carries a danger
+dot while a plugin that lives only in Settings has crashed.
+
 Plugin navigation order is a profile-scoped renderer preference shared between the sidebar and
 popover through local storage events. Dragging previews placement locally and saves on drop;
 new plugins append to the saved order, which also determines numbered navigation shortcuts.

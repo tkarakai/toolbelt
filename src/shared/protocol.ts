@@ -526,10 +526,13 @@ export type Manifest = {
 	/** The program, relative to the manifest; run with Bun. */
 	entry: string;
 	/**
-	 * Tabs in the window. The first one with `default: true` (or the first) opens first. A floating
-	 * plugin may have none: it then lives only in its floating window.
+	 * The plugin's screens. `role` says what each is: `content` screens are the plugin's tabs in the
+	 * window, and the first content screen with `default: true` (or the first) opens first;
+	 * `settings` screens show in ToolBelt's Settings, under Plugin settings, and can't be the
+	 * default or have a shortcut. A plugin without content screens has no place in the sidebar. A
+	 * floating plugin may have no screens at all: it then lives only in its floating window.
 	 */
-	screens: { id: string; title: string; icon?: string; default?: boolean; shortcut?: string }[];
+	screens: ScreenDeclaration[];
 	/**
 	 * Where the screens' tabs go when there are several: `header` (the default) along the top bar,
 	 * `sidebar` as a column beside the content, like Settings, for many screens or longer titles.
@@ -1984,6 +1987,11 @@ export type EventPayloads = {
 	reorder: { table: string; rowId: string; section: string; before: string | null; onto?: string };
 };
 
+/** What a screen is (`Manifest.screens`): one of the plugin's tabs, or a page of its settings. */
+export type ScreenRole = "content" | "settings";
+export const SCREEN_ROLES: readonly ScreenRole[] = ["content", "settings"];
+export type ScreenDeclaration = { id: string; title: string; icon?: string; default?: boolean; shortcut?: string; /** ToolBelt reads a missing role as `content`; the SDK's packaging requires it. */ role?: ScreenRole };
+
 /** Parse a manifest and check the parts Toolbelt relies on. Throws with a readable message. */
 export function parseManifest(json: unknown): Manifest {
 	const m = json as Partial<Manifest>;
@@ -2009,6 +2017,8 @@ export function parseManifest(json: unknown): Manifest {
 	const shortcuts = new Set<string>();
     for (const s of m.screens!) {
         need(typeof s.id === "string" && typeof s.title === "string", "each screen needs `id` and `title`");
+        if (s.role !== undefined) need(SCREEN_ROLES.includes(s.role), `screen "${s.id}": \`role\` must be content or settings`);
+        if (s.role === "settings") need(!s.default && s.shortcut === undefined, `screen "${s.id}": a settings screen can't be the default or have a shortcut`);
         if (s.shortcut !== undefined) {
             need(typeof s.shortcut === "string" && /^[a-z]$/.test(s.shortcut), "screen shortcut must be one lowercase letter");
             need(!shortcuts.has(s.shortcut), "screen shortcuts must be unique");
@@ -2036,8 +2046,16 @@ export function parseManifest(json: unknown): Manifest {
  */
 export const RESERVED_SHORTCUTS = ["a", "b", "c", "f", "h", "m", "o", "q", "v", "w", "x", "z"];
 
-/** A plugin that lives only in its floating window: no screens, so no place in the tools list. */
-export const floatingOnly = (m: Pick<Manifest, "screens" | "floating">) => !!m.floating && m.screens.length === 0;
+/** A screen's role, with a missing one read as `content`. */
+export const screenRole = (s: Pick<ScreenDeclaration, "role">): ScreenRole => s.role ?? "content";
+/** The plugin's tabs in the window, in manifest order. */
+export const contentScreens = <S extends Pick<ScreenDeclaration, "role">>(m: { screens: S[] }): S[] => m.screens.filter((s) => screenRole(s) === "content");
+/** The pages of its settings, shown in ToolBelt's Settings, in manifest order. */
+export const settingsScreens = <S extends Pick<ScreenDeclaration, "role">>(m: { screens: S[] }): S[] => m.screens.filter((s) => screenRole(s) === "settings");
+/** A plugin with a place in the sidebar's tools (and the popover's row): it has a content screen. */
+export const inToolsList = (m: Pick<Manifest, "screens">) => m.screens.some((s) => screenRole(s) === "content");
+/** A floating plugin without content screens: it lives in its floating window (and its settings, if any). */
+export const floatingOnly = (m: Pick<Manifest, "screens" | "floating">) => !!m.floating && !inToolsList(m);
 
 /** Refuses a plugin built for another plugin protocol than this ToolBelt speaks. */
 export function requireProtocol(m: Pick<Manifest, "protocol">) {
@@ -2045,8 +2063,11 @@ export function requireProtocol(m: Pick<Manifest, "protocol">) {
 		throw new Error(`Plugin needs an update: it was built for plugin protocol ${m.protocol}, and this ToolBelt speaks protocol ${PROTOCOL_VERSION}`);
 }
 
-/** The screen that opens first; undefined for a floating plugin without screens. */
-export const defaultScreen = (m: Pick<Manifest, "screens">): string => (m.screens.find((s) => s.default) ?? m.screens[0])?.id as string;
+/** The content screen that opens first; undefined for a plugin without content screens. */
+export const defaultScreen = (m: Pick<Manifest, "screens">): string => {
+	const content = contentScreens(m);
+	return (content.find((s) => s.default) ?? content[0])?.id as string;
+};
 
 /** Split a JSON-lines stream into messages; keeps the unfinished tail. */
 export function splitLines(buffer: string): { lines: string[]; rest: string } {

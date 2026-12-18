@@ -78,9 +78,13 @@ const choiceList = (choices: Choice[]) => some(choices.map((c) => labelled(c.lab
 const hash = (text: string) => new Bun.CryptoHasher("sha1").update(text).digest("hex").slice(0, 8);
 const sentence = (s: string) => (/[.!?…]$/.test(s) ? s : `${s}.`);
 
+/** After a screen's title in a map: the default screen, or where a settings screen shows. */
+export const screenNote = (s: { default: boolean; settings?: boolean }) =>
+	s.default ? " (the default screen)" : s.settings ? " (a settings screen: show_screen opens it in ToolBelt's Settings)" : "";
+
 export type DeclaredMapInput = {
 	plugin: { id: string; name: string; version: string };
-	screens: { id: string; title: string; default: boolean }[];
+	screens: { id: string; title: string; default: boolean; /** a settings screen: shown in ToolBelt's Settings */ settings?: boolean }[];
 	declarations: Declarations;
 	vocabularies: Vocabularies;
 	/** The plugin is at `act`: actions, dialogs and fillable fields are listed. */
@@ -260,7 +264,7 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 		const surface = `screen:${screen.id}`;
 		const s = d.surfaces[surface];
 		if (!s) continue;
-		body.push("", `## Screen ${JSON.stringify(screen.id)}: ${screen.title}${screen.default ? " (the default screen)" : ""}. ${sentence(oneLine(s.purpose))}`);
+		body.push("", `## Screen ${JSON.stringify(screen.id)}: ${screen.title}${screenNote(screen)}. ${sentence(oneLine(s.purpose))}`);
 		const view = Object.hasOwn(d.views, surface) ? d.views[surface] : undefined;
 		if (view?.search) body.push("Search: view.search takes words.");
 		for (const [id, f] of Object.entries(s.filters ?? {})) {

@@ -28,6 +28,8 @@ import { Label } from "./components/ui/label";
 import { Checkbox } from "./components/ui/checkbox";
 import { LocalSourceControl, ResetDataDialog } from "./Development";
 import { useDevelopment } from "./lib/store";
+import { settingsScreens } from "../shared/protocol";
+import { pluginSettingsSection } from "./lib/plugin-settings";
 import {
   Dialog,
   DialogContent,
@@ -390,6 +392,8 @@ export function PluginManager({
                       try { await adapter.restart!(p.id); } finally { if (mounted.current) setRestartingId(undefined); }
                     })}>{restartingId === p.id && <Loader2 className="animate-spin"/>}Reload</Button>
                   </dd>
+                  {p.enabled && settingsScreens(p.manifest).length > 0 && <><dt className="text-muted-foreground">Settings</dt>
+                  <dd><Button variant="link" size="sm" className="h-auto p-0 text-sm" onClick={() => { location.hash = `#/toolbelt/${pluginSettingsSection(p.id)}`; }}>Open {p.manifest.name} settings</Button></dd></>}
                   <dt className="text-muted-foreground">Version</dt>
                   <dd className="min-w-0 break-words"><span className="font-mono">{p.version}</span>{p.commit && <span className="font-mono text-muted-foreground"> ({p.commit.slice(0, 7)})</span>}</dd>
                   <dt className="text-muted-foreground">{p.local ? "Source archive" : "Repository"}</dt>
