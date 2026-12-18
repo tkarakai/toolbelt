@@ -1,6 +1,7 @@
 # SDK changelog
 
 ## Unreleased
+- Every screen in `toolbelt.json` says what it is with `role`: `"content"` for one of the plugin's tabs, or `"settings"` for a page shown in ToolBelt's Settings under Plugin settings (`ScreenRole`, `ScreenDeclaration`; docs/plugins.md, "Screens and their roles"). Packaging (`validatePackage`, `packagePlugin`, `verify-target`) refuses a screen without one, naming the screens that lack it. A settings screen can't be `default` or have a `shortcut`. New exports: `SCREEN_ROLES` and the `ScreenRole` and `ScreenDeclaration` types. ToolBelt reads a missing role as content, and versions before the one that ships roles ignore `role` and show every screen as a tab.
 
 ## 0.33.0 — 2026-12-17
 - `HOST_VERSION` is 0.43.0, the ToolBelt release that ships `ui.tag-search`.

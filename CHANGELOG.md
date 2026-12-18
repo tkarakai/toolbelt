@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A plugin's settings now live in Settings, not among your tools. Settings has a Plugin settings section with an entry for each plugin that has settings, and a plugin with several settings pages gets tabs inside its entry. A plugin whose only screen is its settings, such as a service other plugins use, no longer takes a row in the sidebar or a place in the popover's row of tools. A plugin left with one screen of its own shows no tabs. A cog at the right of a plugin's header opens its settings, as does a link in its details in Settings → Plugins. If a plugin that lives only in Settings stops working, the sidebar's Settings cog shows a red dot and names it. The ⌘1–9 shortcuts count only the plugins in the sidebar. Plugins need an update to mark their settings screens; until then their screens stay tabs. Plugin authors: see "Screens and their roles" in docs/plugins.md.
 - On a phone, the round button that opens a floating plugin such as the Assistant can be dragged out of the way. Let go, it moves to the nearer side of the screen at that height, between the header and the tab bar, and stays there the next time.
 
 ## 0.44.0 — 2026-12-17

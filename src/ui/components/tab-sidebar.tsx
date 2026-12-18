@@ -2,7 +2,7 @@
 // `"tabs": "sidebar"`; docs/plugins.md, "Tabs in a sidebar"). On a wide screen the tabs are a
 // column beside the content; on a phone they are a list that opens each tab as a page with a back
 // button, like iOS Settings (docs/remote-access.md, "Narrow screens").
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Icon } from "@/lib/icon";
@@ -15,7 +15,22 @@ import { Button } from "@/components/ui/button";
 import { ResizeHandle } from "@/components/resize-handle";
 import { ShortcutTooltip } from "@/components/shortcut-tooltip";
 
-export type SidebarTab = { id: string; label: string; /** a lucide icon name */ icon: string; /** "⌘P" */ keys?: string; indicator?: ReactNode };
+export type SidebarTab = {
+	id: string;
+	label: string;
+	/** a lucide icon name */
+	icon: string;
+	/** drawn instead of `icon` (a plugin's own glyph) */
+	glyph?: ReactNode;
+	/** "⌘P" */
+	keys?: string;
+	indicator?: ReactNode;
+	/** A heading the tab sits under (Settings' "Plugin settings"); tabs without one come first. */
+	group?: string;
+};
+
+/** Where a tab starts a new group: its heading goes before it. */
+const startsGroup = (tabs: SidebarTab[], i: number) => !!tabs[i].group && tabs[i].group !== tabs[i - 1]?.group;
 
 const TAB_SIDEBAR = { width: 208, min: 168, max: 360, rail: 52, collapseBelow: 120, /** the content keeps at least this much room, or the tabs fold to the rail */ content: 560 };
 
@@ -106,7 +121,7 @@ export function TabSidebar({ label, tabs, value, onChange }: { label: string; ta
 			<div ref={list} role="tablist" aria-orientation="vertical" aria-label={label} onKeyDown={roving} className="no-scrollbar relative flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto p-2">
 				{/* The selection, sliding to the chosen tab; it spans the column, so resizing never lags it. */}
 				<span data-slot="tabs-thumb" data-axis="y" role="presentation" />
-				{tabs.map((t) => {
+				{tabs.map((t, i) => {
 					const active = t.id === value;
 					const tab = (
 						<button
@@ -129,7 +144,7 @@ export function TabSidebar({ label, tabs, value, onChange }: { label: string; ta
 								active ? "text-selected-foreground" : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
 							)}
 						>
-							<Icon name={t.icon} />
+							{t.glyph ?? <Icon name={t.icon} />}
 							{collapsed ? (
 								hints && t.keys ? (
 									<Kbd className="absolute -right-0.5 -bottom-0.5 h-4 min-w-4 px-0.5 text-[10px] shadow-sm">{t.keys.replace("⌘", "")}</Kbd>
@@ -145,12 +160,21 @@ export function TabSidebar({ label, tabs, value, onChange }: { label: string; ta
 						</button>
 					);
 					// On the rail, the name (and shortcut) shows beside the icon on hover and keyboard focus.
-					return collapsed ? (
+					const item = collapsed ? (
 						<ShortcutTooltip key={t.id} label={t.label} keys={t.keys} side="right">
 							{tab}
 						</ShortcutTooltip>
 					) : (
 						tab
+					);
+					// A group's heading; on the rail, a rule.
+					return startsGroup(tabs, i) ? (
+						<Fragment key={t.id}>
+							{collapsed ? <div role="presentation" className="mx-2 my-1.5 shrink-0 border-t" /> : <div role="presentation" className="shrink-0 truncate px-2 pt-4 pb-1 text-xs font-medium text-muted-foreground">{t.group}</div>}
+							{item}
+						</Fragment>
+					) : (
+						item
 					);
 				})}
 			</div>
@@ -178,24 +202,36 @@ export function TabSidebar({ label, tabs, value, onChange }: { label: string; ta
 	);
 }
 
-/** On a phone: the tabs as a list of rows; choosing one opens it as a page. */
+/** Tabs in their groups, in order: the ungrouped first. */
+function groups(tabs: SidebarTab[]) {
+	const out: { group?: string; tabs: SidebarTab[] }[] = [];
+	tabs.forEach((t, i) => (i === 0 || startsGroup(tabs, i) ? out.push({ group: t.group, tabs: [t] }) : out[out.length - 1].tabs.push(t)));
+	return out;
+}
+
+/** On a phone: the tabs as a list of rows, in a card per group; choosing one opens it as a page. */
 export function TabList({ label, tabs, onChange }: { label: string; tabs: SidebarTab[]; onChange: (id: string) => void }) {
 	const list = useRef<HTMLDivElement>(null);
 	const roving = useRovingFocus(list, { items: "button", orientation: "vertical" });
 	return (
-		<div className="mx-auto max-w-4xl px-4 py-5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-left-4 motion-safe:duration-200">
-			<div ref={list} role="list" aria-label={label} onKeyDown={roving} className="overflow-hidden rounded-xl border bg-card">
-				{tabs.map((t) => (
-					<div role="listitem" key={t.id} className="border-b last:border-b-0">
-						<button type="button" onClick={() => onChange(t.id)} className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-[15px] outline-none select-none [-webkit-touch-callout:none] focus-visible:bg-accent active:bg-accent">
-							<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted [&_svg]:size-4"><Icon name={t.icon} /></span>
-							<span className="min-w-0 flex-1 truncate">{t.label}</span>
-							{t.indicator && <span className="inline-flex shrink-0">{t.indicator}</span>}
-							<ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-						</button>
+		<div ref={list} onKeyDown={roving} className="mx-auto max-w-4xl space-y-2 px-4 py-5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-left-4 motion-safe:duration-200">
+			{groups(tabs).map(({ group, tabs: rows }) => (
+				<Fragment key={group ?? ""}>
+					{group && <h2 className="px-4 pt-4 text-[13px] font-medium text-muted-foreground">{group}</h2>}
+					<div role="list" aria-label={group ?? label} className="overflow-hidden rounded-xl border bg-card">
+						{rows.map((t) => (
+							<div role="listitem" key={t.id} className="border-b last:border-b-0">
+								<button type="button" onClick={() => onChange(t.id)} className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-[15px] outline-none select-none [-webkit-touch-callout:none] focus-visible:bg-accent active:bg-accent">
+									<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted [&_svg]:size-4">{t.glyph ?? <Icon name={t.icon} />}</span>
+									<span className="min-w-0 flex-1 truncate">{t.label}</span>
+									{t.indicator && <span className="inline-flex shrink-0">{t.indicator}</span>}
+									<ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+								</button>
+							</div>
+						))}
 					</div>
-				))}
-			</div>
+				</Fragment>
+			))}
 		</div>
 	);
 }

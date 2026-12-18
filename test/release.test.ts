@@ -313,7 +313,7 @@ async function packageFixture(
     version: "1.0.0",
     protocol: 3, agent: { access: "read" },
     entry: "index.js",
-    screens: [{ id: "main", title: "Main", default: true }],
+    screens: [{ id: "main", title: "Main", default: true, role: "content" }],
     requires: { host: ">=0.1.0", bun: ">=1.3.0", platforms: ["portable"] },
     capabilities: {
       required: ["ui.core", "lifecycle", ...(options.capabilities ?? [])],

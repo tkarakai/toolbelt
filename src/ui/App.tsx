@@ -21,7 +21,8 @@ import { HISTORY_TABS, HistoryScreen, HistorySettings, type HistoryTab } from ".
 // ⌘W closes the window (app menu). The shared rules live in lib/keyboard.tsx.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowLeft, Box, ChevronLeft, ChevronRight, ExternalLink, Check, FlaskConical, History as HistoryIcon, ListChecks, Menu, PanelLeft, Puzzle, RotateCw, Settings, X } from "lucide-react";
-import { defaultScreen, floatingOnly, PROTOCOL_VERSION, type Manifest } from "../shared/protocol";
+import { contentScreens, defaultScreen, floatingOnly, inToolsList, PROTOCOL_VERSION, settingsScreens, type Manifest } from "../shared/protocol";
+import { parsePluginSettingsSection, pluginSettingsSection, settingsRedirect, withSettings } from "./lib/plugin-settings";
 import { FloatingLayer, FloatingProvider, FloatingSidebarItems } from "./Floating";
 import { VoiceLink } from "./VoiceLink";
 import type { PluginInfo } from "../shared/rpc";
@@ -122,8 +123,11 @@ function parseHash(): { plugin?: string; screen?: string } {
 
 export default function App() {
 	const all = usePlugins();
-	// Floating plugins without screens live only in their window and their item at the sidebar's bottom.
-	const plugins = useMemo(() => all.filter((p) => !floatingOnly(p.manifest)), [all]);
+	// The sidebar lists plugins with content screens. Floating plugins without them live in their
+	// window and their item at the sidebar's bottom; settings screens live in Settings.
+	const plugins = useMemo(() => all.filter((p) => inToolsList(p.manifest)), [all]);
+	const latestAll = useRef(all);
+	latestAll.current = all;
 	const pluginsKnown = usePluginsKnown();
 	const [route, setRoute] = useState(parseHash);
 	// Each tool's last tab, remembered across window closes and restarts.
@@ -141,6 +145,10 @@ export default function App() {
 	}, []);
 	const go = useCallback((plugin: string, screen?: string) => {
         setHandoff(null);
+		// A settings screen, or a plugin that has only those, opens in Settings.
+		const target = HOST_PAGES.includes(plugin) ? undefined : latestAll.current.find((p) => p.manifest.id === plugin);
+		const redirect = target && settingsRedirect(target.manifest, screen);
+		if (redirect) [plugin, screen] = [TOOLBELT, redirect];
 		if (HOST_PAGES.includes(plugin) && !HOST_PAGES.includes(parseHash().plugin ?? "")) before.current = location.hash;
 		setHash(`#/${plugin}${screen ? `/${screen}` : ""}`);
 	}, []);
@@ -151,13 +159,22 @@ export default function App() {
     const show = useCallback((plugin: string, screen?: string, selection?: NavigationSelection) => {
         // A floating plugin without screens opens its window instead (Floating.tsx).
         const target = all.find((p) => p.manifest.id === plugin);
-        if (target && floatingOnly(target.manifest)) return;
+        if (target && floatingOnly(target.manifest) && !settingsRedirect(target.manifest, screen)) return;
         if (selection) writeSharedSelection(plugin, selection);
         go(plugin, screen);
         if (plugin === TOOLBELT && screen === "updates") requestAnimationFrame(() => document.getElementById("updates")?.scrollIntoView({ block: "start" }));
         setHandoff(selection ? { plugin, selection, token: ++navigationToken.current } : null);
     }, [go, all]);
     useNavigate(show);
+	// A link straight to a settings screen (or a plugin with only those) goes to Settings, without a Back step.
+	useEffect(() => {
+		if (!route.plugin || HOST_PAGES.includes(route.plugin) || route.plugin === FOR_YOU) return;
+		const target = all.find((p) => p.manifest.id === route.plugin);
+		const redirect = target && settingsRedirect(target.manifest, route.screen);
+		if (!redirect) return;
+		history.replaceState(history.state, "", `#/${TOOLBELT}/${redirect}`);
+		window.dispatchEvent(new HashChangeEvent("hashchange"));
+	}, [route, all]);
 
 	// Default route: the remembered plugin, else the first.
 	// The sidebar offers it on paired devices only (the Mac has the popover); the route works anywhere.
@@ -167,8 +184,8 @@ export default function App() {
 		if (pluginId && !HOST_PAGES.includes(pluginId)) setLastPlugin(pluginId);
 	}, [pluginId, setLastPlugin]);
 	const current = plugins.find((p) => p.manifest.id === pluginId);
-	// A screen the plugin doesn't (or no longer) declare falls back to its default one.
-	const known = (id?: string) => (id && current?.manifest.screens.some((s) => s.id === id) ? id : undefined);
+	// A screen the plugin doesn't (or no longer) declare as content falls back to its default one.
+	const known = (id?: string) => (id && current && contentScreens(current.manifest).some((s) => s.id === id) ? id : undefined);
 	const screen = current ? (known(route.screen) ?? known(lastScreen.current[current.manifest.id]) ?? defaultScreen(current.manifest)) : undefined;
 	useEffect(() => {
 		if (!current || !screen || lastScreen.current[current.manifest.id] === screen) return;
@@ -180,7 +197,7 @@ export default function App() {
 		const onKey = (e: KeyboardEvent) => {
             if (e.defaultPrevented) return;
 			const n = Number(e.key) || Number(e.code.replace("Digit", ""));
-			const screens = current?.manifest.screens ?? [];
+			const screens = current ? contentScreens(current.manifest) : [];
             const tab = e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey ? screens.find(s => s.shortcut === e.key.toLowerCase()) : undefined;
             if (tab && current) { e.preventDefault(); go(current.manifest.id, tab.id); return; }
 			if (e.metaKey && !e.altKey && !e.ctrlKey && n >= 1 && n <= 9) {
@@ -199,11 +216,13 @@ export default function App() {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [current, screen, plugins, go]);
 
-	// Plugins that declare `in-view` hear which plugin screen this window shows (none on ToolBelt's own pages).
+	// Plugins that declare `in-view` hear which plugin screen this window shows: none on History,
+	// and on Settings whatever plugin settings page it shows (ToolbeltPage reports that itself).
 	const shownPlugin = route.plugin && HOST_PAGES.includes(route.plugin) ? undefined : current?.manifest.id;
+	const onSettings = route.plugin === TOOLBELT;
 	useEffect(() => {
-		if (pluginsKnown) reportInView(shownPlugin && screen ? { plugin: shownPlugin, screen } : null);
-	}, [pluginsKnown, shownPlugin, screen]);
+		if (pluginsKnown && !onSettings) reportInView(shownPlugin && screen ? { plugin: shownPlugin, screen } : null);
+	}, [pluginsKnown, shownPlugin, screen, onSettings]);
 
 	const [width, setWidth] = usePersisted("toolbelt.sidebarWidth", 240);
 	const [open, setOpen] = usePersisted("toolbelt.sidebarOpen", true);
@@ -287,6 +306,9 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 	const update = useAnyUpdateAvailable();
 	const drag = usePluginDrag(plugins.map(p => p.manifest.id));
 	const development = useDevelopment();
+	// A plugin that lives only in Settings has no row to show its trouble: the cog shows it.
+	const troubled = all.filter((p) => p.state === "crashed" && !inToolsList(p.manifest) && !p.manifest.floating && settingsScreens(p.manifest).length > 0);
+	const trouble = troubled.length ? `${troubled.map((p) => p.manifest.name).join(", ")} stopped working` : undefined;
 	return (
 		<Sidebar collapsible={focusChrome ? "offcanvas" : "icon"} inert={focusChrome || undefined} className="group-data-[side=left]:border-r-0" data-focus-region="sidebar" role="navigation" aria-label="Tools">
 			<SidebarCommands />
@@ -368,10 +390,10 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 					</SidebarMenuItem>
 					<SidebarMenuItem>
 						{/* ToolBelt's settings: the cog, its name and its shortcut. */}
-						<ShortcutTooltip label={current === TOOLBELT ? "Settings" : "Open settings"} detail={update ? "Updates available" : undefined} keys="⌘," side={state === "collapsed" ? "right" : "top"} align={state === "collapsed" ? "center" : "start"}>
-							<SidebarMenuButton isActive={current === TOOLBELT} aria-label={update ? "ToolBelt settings, updates available" : "ToolBelt settings"} aria-keyshortcuts="Meta+,"onClick={() => go(TOOLBELT)} className={cn("relative w-full", row, ACTIVE)}>
+						<ShortcutTooltip label={current === TOOLBELT ? "Settings" : "Open settings"} detail={[trouble, update && "Updates available"].filter(Boolean).join(" · ") || undefined} keys="⌘," side={state === "collapsed" ? "right" : "top"} align={state === "collapsed" ? "center" : "start"}>
+							<SidebarMenuButton isActive={current === TOOLBELT} aria-label={["ToolBelt settings", trouble, update && "updates available"].filter(Boolean).join(", ")} aria-keyshortcuts="Meta+,"onClick={() => go(TOOLBELT)} className={cn("relative w-full", row, ACTIVE)}>
 								{/* The menu button truncates its last span; keep the badge from being clipped. */}
-								<span className={cn("relative inline-flex shrink-0 overflow-visible!", isMobile ? "size-5" : "size-4")}><Settings className={isMobile ? "size-5" : "size-4"}/>{update && <UpdateIndicator className={cn("absolute -right-1 -top-1", hints && "group-data-[collapsible=icon]:hidden")} />}</span>
+								<span className={cn("relative inline-flex shrink-0 overflow-visible!", isMobile ? "size-5" : "size-4")}><Settings className={isMobile ? "size-5" : "size-4"}/>{trouble ? <Dot tone="danger" className={cn("absolute -right-1 -top-1", hints && "group-data-[collapsible=icon]:hidden")} /> : update && <UpdateIndicator className={cn("absolute -right-1 -top-1", hints && "group-data-[collapsible=icon]:hidden")} />}</span>
 								<span className="truncate">Settings</span>
 							</SidebarMenuButton>
 						</ShortcutTooltip>
@@ -492,11 +514,14 @@ function PluginPane({ info, screen, chosen, go, handoff, onHandoffApplied }: { i
 	const focusChrome = useFocusChrome();
 	// `"tabs": "sidebar"`: a column of tabs beside the content; on a phone, a list of them that
 	// opens each as a page (components/tab-sidebar.tsx).
-	const sidebarTabs = m.tabs === "sidebar" && m.screens.length > 1;
+	// Only content screens are tabs; one alone shows no tabs. Settings screens open in Settings (the cog).
+	const screens = contentScreens(m);
+	const hasSettings = settingsScreens(m).length > 0;
+	const sidebarTabs = m.tabs === "sidebar" && screens.length > 1;
 	const listing = isMobile && sidebarTabs && !chosen;
 	const paged = isMobile && sidebarTabs && chosen;
-	const tabs: SidebarTab[] = m.screens.map((s, i) => ({ id: s.id, label: s.title, icon: s.icon ?? "circle", keys: screenKeys(s, i) }));
-	const page = m.screens.find((s) => s.id === screen);
+	const tabs: SidebarTab[] = screens.map((s, i) => ({ id: s.id, label: s.title, icon: s.icon ?? "circle", keys: screenKeys(s, i) }));
+	const page = screens.find((s) => s.id === screen);
 	useEdgeBack(paged ? () => go(m.id) : null);
 	// On a phone, the header and tab bar slide away while the content scrolls down.
 	const root = useRef<HTMLDivElement>(null);
@@ -512,10 +537,10 @@ function PluginPane({ info, screen, chosen, go, handoff, onHandoffApplied }: { i
 			<MobileBar edge="top" mobile={isMobile} hidden={barsHidden} onFocus={showBars}>
 			<PaneHeader manifest={paged && page ? { name: page.title, icon: page.icon ?? m.icon } : m} plugin={m.id} back={paged ? { label: m.name, onBack: () => go(m.id) } : undefined}>
                 {development && <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">DEV</Badge>}
-				{m.screens.length > 1 && !isMobile && !sidebarTabs && !focusChrome && (
+				{screens.length > 1 && !isMobile && !sidebarTabs && !focusChrome && (
 					<Tabs value={screen} onValueChange={(s) => go(m.id, s)} className="electrobun-webkit-app-region-no-drag min-w-0 shrink self-stretch overflow-hidden">
 						<TabsList variant="folder">
-							{m.screens.map((s, i) => (
+							{screens.map((s, i) => (
 								<HeaderTab key={s.id} value={s.id} label={s.title} icon={s.icon && <Icon name={s.icon}/>} shortcut={screenKeys(s, i)} title={`${s.title}  ${screenKeys(s, i)}`}/>
 							))}
 						</TabsList>
@@ -527,14 +552,21 @@ function PluginPane({ info, screen, chosen, go, handoff, onHandoffApplied }: { i
 						{info.state}
 					</Badge>
 				)}
-				<div ref={setActions} className="electrobun-webkit-app-region-no-drag -mr-2 flex shrink-0 items-center gap-1 empty:hidden" />
+				<div ref={setActions} className={cn("electrobun-webkit-app-region-no-drag flex shrink-0 items-center gap-1 empty:hidden", !(hasSettings && !focusChrome) && "-mr-2")} />
+				{hasSettings && !focusChrome && (
+					<ShortcutTooltip label={`${m.name} settings`} align="end">
+						<Button variant="ghost" size={isMobile ? "icon" : "icon-sm"} className={cn("electrobun-webkit-app-region-no-drag shrink-0 text-muted-foreground", !isMobile && "-mr-2")} onClick={() => go(TOOLBELT, pluginSettingsSection(m.id))} aria-label={`${m.name} settings`}>
+							<Settings />
+						</Button>
+					</ShortcutTooltip>
+				)}
 			</PaneHeader>
 			</MobileBar>
 			<div className="flex min-h-0 flex-1">
 			{sidebarTabs && !isMobile && !focusChrome && <TabSidebar label={`${m.name} tabs`} tabs={tabs} value={screen} onChange={(s) => go(m.id, s)} />}
 			<div ref={pane} data-plugin-pane data-focus-region="content" tabIndex={0} role="region" aria-label={`${m.name} content`} className={cn("min-h-0 min-w-0 flex-1 focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring", listing && "settings-scroll", paged && "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-4 motion-safe:duration-200")}>{listing ? <TabList label={`${m.name} tabs`} tabs={tabs} onChange={(s) => go(m.id, s)} /> : info.state === "crashed" ? <Crashed info={info} go={go} /> : <PaneActionsContext.Provider value={actions}><Screen key={screen} plugin={m.id} surface={`screen:${screen}`} handoff={handoff} onHandoffApplied={onHandoffApplied} /></PaneActionsContext.Provider>}</div>
 			</div>
-			{isMobile && m.screens.length > 1 && !sidebarTabs && !focusChrome && <SlideAway edge="bottom" hidden={barsHidden} onFocus={showBars}><MobileTabBar hidden={barsHidden} label={`${m.name} tabs`} value={screen} onChange={(s) => go(m.id, s)} tabs={m.screens.map((s) => ({ id: s.id, label: s.title, icon: <Icon name={s.icon ?? "circle"} /> }))} /></SlideAway>}
+			{isMobile && screens.length > 1 && !sidebarTabs && !focusChrome && <SlideAway edge="bottom" hidden={barsHidden} onFocus={showBars}><MobileTabBar hidden={barsHidden} label={`${m.name} tabs`} value={screen} onChange={(s) => go(m.id, s)} tabs={screens.map((s) => ({ id: s.id, label: s.title, icon: <Icon name={s.icon ?? "circle"} /> }))} /></SlideAway>}
 		</div>
 	);
 }
@@ -713,42 +745,113 @@ const SETTINGS_TABS: { id: string; label: string; shortcut: string; icon: string
     {id: "agents", label: "Agent Access", shortcut: "g", icon: "bot"},
     {id: "about", label: "About", shortcut: "i", icon: "info"},
 ];
+/**
+ * A plugin's settings screens in Settings, under Plugin settings: tabs when there are several, a
+ * way to the plugin when it has a place in the sidebar, and its crash when it stopped working.
+ */
+function PluginSettings({ info, screen, onScreen }: { info: PluginInfo; screen: string; onScreen: (screen: string) => void }) {
+    const m = info.manifest;
+    const pages = settingsScreens(m);
+    const [actions, setActions] = useState<HTMLElement | null>(null);
+    const go = (plugin: string, screen?: string) => setHash(`#/${plugin}${screen ? `/${screen}` : ""}`);
+    return (
+        <div className="flex h-full min-h-0 flex-col">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-4 empty:hidden md:px-6">
+                {pages.length > 1 && (
+                    <Tabs value={screen} onValueChange={onScreen} className="min-w-0">
+                        <TabsList aria-label={`${m.name} settings`}>
+                            {pages.map(s => (
+                                <TabsTrigger key={s.id} value={s.id} className="flex-none gap-1.5 px-3 data-[state=active]:text-selected-foreground! data-[state=active]:hover:text-selected-foreground!">
+                                    {s.icon && <Icon name={s.icon} />}
+                                    {s.title}
+                                </TabsTrigger>
+                            ))}
+                        </TabsList>
+                    </Tabs>
+                )}
+                <div ref={setActions} className="ml-auto flex shrink-0 items-center gap-1 empty:hidden" />
+                {inToolsList(m) && (
+                    <Button variant="ghost" size="sm" className={cn("text-muted-foreground", pages.length < 2 && "ml-auto")} onClick={() => go(m.id)}>
+                        <PluginGlyph plugin={m.id} icon={m.icon} />
+                        Open {m.name}
+                    </Button>
+                )}
+            </div>
+            <div className="min-h-0 flex-1">
+                {info.state === "crashed" ? <Crashed info={info} go={go} /> : <PaneActionsContext.Provider value={actions}><Screen key={screen} plugin={m.id} surface={`screen:${screen}`} handoff={null} onHandoffApplied={() => {}} /></PaneActionsContext.Provider>}
+            </div>
+        </div>
+    );
+}
+
+/** The Settings tab a section opens (`#/toolbelt/<section>`); `plugin:<id>[:<screen>]` is that plugin's settings. */
+function settingsTabOf(section: string | undefined, fallback: string): string {
+    const plugin = parsePluginSettingsSection(section);
+    if (plugin) return pluginSettingsSection(plugin.plugin);
+    return section === "updates" ? "about" : section === "tools" || section === "plugin-development" || section?.startsWith("installed-plugins") ? "plugins" : section === "keyboard-shortcut" ? "keyboard" : section || fallback;
+}
+const PLUGIN_SETTINGS = "Plugin settings";
 function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: () => void; section?: string }) {
     const { isMobile } = useSidebar();
     const page = useRef<HTMLDivElement>(null);
     const pluginUpdates = usePluginUpdateAvailable();
     const appUpdate = useUpdateAvailable();
+    // Plugins with settings screens: a tab each, under Plugin settings.
+    const all = usePlugins();
+    const pluginsKnown = usePluginsKnown();
+    const configurable = useMemo(() => withSettings(all), [all]);
     const [remembered, remember] = usePersisted<string>("toolbelt.settings-tab", "appearance");
-    const fallback = SETTINGS_TABS.some(t => t.id === remembered) ? remembered : "appearance";
-    const initialTab = section === "updates" ? "about" : section === "tools" || section === "plugin-development" || section?.startsWith("installed-plugins") ? "plugins" : section === "keyboard-shortcut" ? "keyboard" : section || fallback;
-    const [tab, setTab] = useState(initialTab);
-    useEffect(() => { if (!section) return; setTab(section === "updates" ? "about" : section === "tools" || section === "plugin-development" || section?.startsWith("installed-plugins") ? "plugins" : section === "keyboard-shortcut" ? "keyboard" : section || fallback); }, [section]);
-
-    useEffect(() => { remember(tab); }, [tab]);
+    const [tab, setTab] = useState(() => settingsTabOf(section, remembered));
+    useEffect(() => { if (section) setTab(settingsTabOf(section, remembered)); }, [section]);
+    const openPlugin = configurable.find(p => pluginSettingsSection(p.manifest.id) === tab);
+    // A tab that isn't (or is no longer) there shows Appearance; a plugin's may just not have loaded yet.
+    const shown = openPlugin || SETTINGS_TABS.some(t => t.id === tab) ? tab : "appearance";
+    useEffect(() => { if (shown === tab) remember(tab); }, [tab, shown]);
+    // Each plugin's settings page last shown, when it has several.
+    const [pluginPages, setPluginPages] = usePersisted<Record<string, string>>("toolbelt.plugin-settings-pages", {});
+    const linkedPage = parsePluginSettingsSection(section);
+    useEffect(() => { if (linkedPage?.screen) setPluginPages({ ...pluginPages, [linkedPage.plugin]: linkedPage.screen }); }, [section]);
+    const pages = openPlugin ? settingsScreens(openPlugin.manifest) : [];
+    const pluginPage = openPlugin ? (pages.find(s => s.id === (linkedPage?.plugin === openPlugin.manifest.id ? linkedPage.screen : undefined)) ?? pages.find(s => s.id === pluginPages[openPlugin.manifest.id]) ?? pages[0])?.id : undefined;
     const choose = (next: string) => { setTab(next); setHash(`#/toolbelt/${next}`); };
+    const choosePage = (plugin: string, screen: string) => { setPluginPages({ ...pluginPages, [plugin]: screen }); setHash(`#/toolbelt/${pluginSettingsSection(plugin, screen)}`); };
     // The tabs are a second sidebar; on a phone, a list (#/toolbelt) that opens each tab as a page.
     const listing = isMobile && !section;
     const paged = isMobile && !!section;
-    const tabs: SidebarTab[] = SETTINGS_TABS.map(t => ({ id: t.id, label: t.label, icon: t.icon, keys: `⌘${t.shortcut.toUpperCase()}`, indicator: ((t.id === "plugins" && pluginUpdates) || (t.id === "about" && appUpdate)) ? <UpdateIndicator className="ring-0"/> : undefined }));
-    const current = SETTINGS_TABS.find(t => t.id === tab);
+    const tabs: SidebarTab[] = [
+        ...SETTINGS_TABS.map(t => ({ id: t.id, label: t.label, icon: t.icon, keys: `⌘${t.shortcut.toUpperCase()}`, indicator: ((t.id === "plugins" && pluginUpdates) || (t.id === "about" && appUpdate)) ? <UpdateIndicator className="ring-0"/> : undefined })),
+        ...configurable.map((p): SidebarTab => ({
+            id: pluginSettingsSection(p.manifest.id),
+            label: p.manifest.name,
+            icon: p.manifest.icon,
+            glyph: <PluginGlyph plugin={p.manifest.id} icon={p.manifest.icon} />,
+            group: PLUGIN_SETTINGS,
+            // Its state, as the sidebar shows it; a plugin without a sidebar row shows its badge here.
+            indicator: p.state !== "running" ? <Dot tone={p.state === "crashed" ? "danger" : "warning"} /> : !inToolsList(p.manifest) && p.badge !== null && p.badge !== undefined ? <span className="text-xs text-muted-foreground tabular-nums">{p.badge}</span> : undefined,
+        })),
+    ];
+    const current = tabs.find(t => t.id === shown);
     useEdgeBack(paged ? () => setHash("#/toolbelt") : null);
-    const { hidden: barsHidden, show: showBars } = useHideOnScroll(page, isMobile, listing ? "" : tab, () => barsHeight(page.current));
+    const { hidden: barsHidden, show: showBars } = useHideOnScroll(page, isMobile, listing ? "" : shown, () => barsHeight(page.current));
     const content = useRef<HTMLDivElement>(null);
-    useEffect(() => { if (focusIsIdle(content.current)) content.current?.focus({ preventScroll: true }); }, [tab]);
+    useEffect(() => { if (focusIsIdle(content.current)) content.current?.focus({ preventScroll: true }); }, [shown]);
+    // Plugins that declare `in-view` hear when their settings page is shown here.
+    const inView = !listing && openPlugin && pluginPage ? { plugin: openPlugin.manifest.id, screen: pluginPage } : null;
+    useEffect(() => { if (pluginsKnown) reportInView(inView); }, [pluginsKnown, inView?.plugin, inView?.screen]);
     useEffect(() => {
-        const tabs = SETTINGS_TABS.map(t => t.id);
+        const ids = tabs.map(t => t.id);
         const onKey = (e: KeyboardEvent) => {
             if (e.defaultPrevented || document.querySelector('[role="dialog"]')) return;
             const n = Number(e.code.replace("Digit", ""));
             let next: string | undefined;
             if (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && !isTyping(e)) next = SETTINGS_TABS.find(t => t.shortcut === e.key.toLowerCase())?.id;
-            if (e.metaKey && e.altKey && n >= 1 && n <= tabs.length) next = tabs[n - 1];
-            else if (e.ctrlKey && e.key === "Tab") next = tabs[(tabs.indexOf(tab) + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length];
+            if (e.metaKey && e.altKey && n >= 1 && n <= Math.min(9, ids.length)) next = ids[n - 1];
+            else if (e.ctrlKey && e.key === "Tab") next = ids[(ids.indexOf(shown) + (e.shiftKey ? -1 : 1) + ids.length) % ids.length];
             if (next) { e.preventDefault(); choose(next); }
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [tab]);
+    }, [shown, tabs.map(t => t.id).join(" ")]);
 	// Esc goes back to where you were — unless something on the page wants it (a dialog, a field).
 	useWindowKeys((e) => {
 		if (e.key !== "Escape" || e.defaultPrevented || isTyping(e) || overlayOpen()) return;
@@ -758,7 +861,7 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
 	return (
 		<div ref={page} className={cn("flex h-dvh min-h-0 flex-col animate-in fade-in-0 slide-in-from-bottom-1 duration-200", isMobile && "overflow-hidden")}>
 			<MobileBar edge="top" mobile={isMobile} hidden={barsHidden} onFocus={showBars}>
-			<PaneHeader manifest={paged && current ? { name: current.label, icon: current.icon } : { name: "Settings", icon: "settings" }} back={paged ? { label: "Settings", onBack: () => setHash("#/toolbelt") } : undefined}>
+			<PaneHeader manifest={paged && current ? { name: current.label, icon: current.icon } : { name: "Settings", icon: "settings" }} plugin={paged ? openPlugin?.manifest.id : undefined} back={paged ? { label: "Settings", onBack: () => setHash("#/toolbelt") } : undefined}>
                 <div data-window-drag-handle aria-hidden="true" className="electrobun-webkit-app-region-drag min-w-8 flex-1 self-stretch" />
 				<Button variant="ghost" size={isMobile ? "icon" : "icon-sm"} className={cn("electrobun-webkit-app-region-no-drag ml-auto text-muted-foreground", !isMobile && "-mr-2")} onClick={onClose} aria-label="Close settings" aria-keyshortcuts="Escape" title="Close  esc">
 					<X />
@@ -766,18 +869,19 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
 			</PaneHeader>
 			</MobileBar>
 			<div className="flex min-h-0 flex-1">
-			{!isMobile && <TabSidebar label="Settings tabs" tabs={tabs} value={tab} onChange={choose} />}
-			<div key={listing ? "" : tab} ref={content} data-focus-region="content" className={cn("settings-scroll min-h-0 min-w-0 flex-1 focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring", paged && "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-4 motion-safe:duration-200")} tabIndex={0} role="region" aria-label="Settings content">
+			{!isMobile && <TabSidebar label="Settings tabs" tabs={tabs} value={shown} onChange={choose} />}
+			<div key={listing ? "" : shown} ref={content} data-focus-region="content" className={cn("settings-scroll min-h-0 min-w-0 flex-1 focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring", paged && "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-4 motion-safe:duration-200")} tabIndex={0} role="region" aria-label="Settings content">
 				{listing ? <TabList label="Settings tabs" tabs={tabs} onChange={choose} /> :
+				openPlugin && pluginPage ? <PluginSettings info={openPlugin} screen={pluginPage} onScreen={(s) => choosePage(openPlugin.manifest.id, s)} /> :
 				<div className="mx-auto max-w-4xl space-y-8 px-4 py-5 md:px-6 md:py-8">
-                    {tab === "plugins" && <PluginsTab section={section} />}
+                    {shown === "plugins" && <PluginsTab section={section} />}
 
-                    {tab === "appearance" && <AppearanceSetting />}
-                    {tab === "popover" && <PopoverSettingsTab />}
-                    {tab === "about" && <AboutSettings />}
-                    {tab === "remote" && <RemoteAccessSettings />}
-                    {tab === "agents" && <AgentsSettings />}
-                    {tab === "keyboard" && <>
+                    {shown === "appearance" && <AppearanceSetting />}
+                    {shown === "popover" && <PopoverSettingsTab />}
+                    {shown === "about" && <AboutSettings />}
+                    {shown === "remote" && <RemoteAccessSettings />}
+                    {shown === "agents" && <AgentsSettings />}
+                    {shown === "keyboard" && <>
                     {/* The global shortcut is the Mac's: remote devices can't change it. */}
                     {touchPrimary && <TouchGestures />}
                     {!remoteClient && <SettingsGroup title="Menu bar"><div className={cn("p-5", section === "keyboard-shortcut" && "shortcut-attention")}><ShortcutSetting /></div></SettingsGroup>}

@@ -9,7 +9,7 @@
   "repo": "example/chores",
   "agent": { "access": "act" },
   "screens": [
-    { "id": "list", "title": "Chores", "default": true },
-    { "id": "settings", "title": "Settings" }
+    { "id": "list", "title": "Chores", "default": true, "role": "content" },
+    { "id": "settings", "title": "Settings", "role": "settings" }
   ]
 }

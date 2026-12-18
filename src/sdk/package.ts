@@ -12,6 +12,13 @@ export function validatePackage(root: string): PackageManifest {
     JSON.parse(readFileSync(join(root, "toolbelt.json"), "utf8")),
   );
   requireProtocol(manifest);
+  // ToolBelt reads a missing role as content, for plugins packaged before roles existed; a new
+  // package says what each screen is (docs/plugins.md, "Screens and their roles").
+  const unsaid = manifest.screens.filter((s) => s.role === undefined).map((s) => `"${s.id}"`);
+  if (unsaid.length)
+    throw new Error(
+      `toolbelt.json: every screen needs a "role": "content" (one of the plugin's tabs) or "settings" (a page in ToolBelt's Settings); missing on ${unsaid.join(", ")}`,
+    );
   const files = [
     manifest.entry,
     ...Object.values(manifest.assets ?? {}),
