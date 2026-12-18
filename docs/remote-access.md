@@ -444,6 +444,11 @@ unchanged.
   While the on-screen keyboard is open the sheet sits on top of it and full height is the
   visible part (`visualViewport`), so the title bar and composer stay on screen. Movement is
   200 ms ease-out, none with reduced motion. Row details stay one height.
+- **Floating button**: a minimized floating plugin is a round button above the tab bar. Moved
+  6 px (`DRAG_SLOP`), it follows the finger instead of opening; let go, it settles at the nearer
+  side, at its height as a share of the track between the header and the tab bar (`buttonSpot`),
+  so it keeps its place when the screen turns. The spot is remembered per profile on that device
+  (`toolbelt.floatingButton`).
 - **Targets and text**: row ⋯ and expand buttons get a larger hit area (`data-touch-target`),
   and text fields use 16 px so iOS doesn't zoom on focus. There's no tap highlight, no
   double-tap zoom delay on controls, no rubber-banding of the app, and rows don't select text

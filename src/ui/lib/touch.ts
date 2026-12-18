@@ -479,3 +479,18 @@ export function useSheetDrag({ side, onDismiss, detent = 0, onDetent, heights }:
 		};
 	}, [side]);
 }
+
+/**
+ * Where the floating plugin's round button sits on a phone, once dragged: at the `side` nearer to
+ * where it was let go, `at` the share of the way up its track (0: lowest, above the tab bar; 1:
+ * highest, below the header), so it keeps its place when the screen turns.
+ */
+export type ButtonSpot = { side: "left" | "right"; at: number };
+
+/**
+ * The spot for a button let go with its centre at `centerX` in a viewport `width` wide, `gap` px
+ * above the track's lowest place, on a track that lets it travel `travel` px.
+ */
+export function buttonSpot(centerX: number, width: number, gap: number, travel: number): ButtonSpot {
+	return { side: centerX < width / 2 ? "left" : "right", at: travel > 0 ? Math.min(1, Math.max(0, gap / travel)) : 0 };
+}
