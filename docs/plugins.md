@@ -995,7 +995,7 @@ that declare `in-view` hear a settings screen as in view while Settings shows it
 
 The SDK's packaging (`validatePackage`, `packagePlugin`, `verifyPlugin`) refuses a screen without
 a `role`. ToolBelt itself reads a missing role as `content`, so plugins packaged before roles
-existed keep their screens as tabs; ToolBelt before 0.45.0 ignores `role` and shows every screen
+existed keep their screens as tabs; ToolBelt before 0.46.0 ignores `role` and shows every screen
 as a tab.
 
 `tabs` places a plugin's screen tabs when it has more than one content screen: `"header"` (the default) along
