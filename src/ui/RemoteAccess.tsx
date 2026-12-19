@@ -17,7 +17,7 @@ import { inApp, remoteClient } from "./lib/device";
 import { badgePermission, badgeSupported, CopyAddressButton, InstallSteps, StepText, useInstall } from "./remote-client";
 import { pillClass, textClass } from "./renderer/colors";
 import { cn } from "./lib/utils";
-import { voiceComposerOf, voiceLink, voiceLinkSteps } from "./lib/voice-link";
+import { shortcutVoiceLink, voiceComposerOf, voiceLink, voiceLinkSteps } from "./lib/voice-link";
 import { pairingLink, validPort, type PairedDevice, type RemoteAccessRequest, type RemoteAccessState, type RemoteConnection } from "../shared/remote";
 
 const ADMIN_DNS = "https://login.tailscale.com/admin/dns";
@@ -187,7 +187,7 @@ function VoiceAddressRow({ url }: { url: string }) {
 			description={
 				<>
 					<span className="block break-all font-mono text-foreground">{voice}</span>
-					On your phone, it opens ToolBelt already listening to the plugin you talked to last. Put it in a Shortcut to start talking from the Lock Screen or the Action button: on your iPhone, Settings → Remote Control → This device shows how.
+					On your phone, it opens ToolBelt already listening to the plugin you talked to last. Put it in a Shortcut to start talking from the Lock Screen or the Action button: on your iPhone, Settings → Remote Control → This device shows how and gives the Shortcut's address, which opens in Safari even when another browser is the default.
 				</>
 			}
 		>
@@ -208,8 +208,9 @@ function VoiceLinkHelp() {
 	const context = useInstall().context;
 	const takesVoice = useTakesVoice();
 	if (!takesVoice) return null;
-	const url = voiceLink(location.origin);
 	const steps = voiceLinkSteps(context);
+	// A Shortcut's address opens in Safari whatever the default browser is.
+	const url = steps ? shortcutVoiceLink(location.origin) : voiceLink(location.origin);
 	return (
 		<div className="space-y-3 px-5 py-4">
 			<div className="space-y-1">
@@ -225,7 +226,7 @@ function VoiceLinkHelp() {
 			<div className="flex flex-wrap gap-2">
 				<Button size="sm" onClick={() => void copyVoiceAddress(url)}>
 					<Copy />
-					Copy voice address
+					{steps ? "Copy Shortcut address" : "Copy voice address"}
 				</Button>
 				{steps && (
 					<Button size="sm" variant="outline" asChild>

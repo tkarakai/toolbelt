@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Node } from "../src/shared/protocol";
 import { installContext, stepText } from "../src/ui/lib/install";
-import { voiceComposerOf, voiceLink, voiceLinkSteps, voiceRequest, voiceTarget, type VoiceCandidate } from "../src/ui/lib/voice-link";
+import { shortcutVoiceLink, voiceComposerOf, voiceLink, voiceLinkSteps, voiceRequest, voiceTarget, type VoiceCandidate } from "../src/ui/lib/voice-link";
 
 const composer = (id: string, voice: boolean): Node => ({ type: "composer", id, single: true, action: { id: "ask", label: "Ask" }, ...(voice ? { voice: {} } : {}) }) as Node;
 const floating = (...children: Node[]): Node => ({ type: "floating", mode: "bar", children }) as Node;
@@ -14,6 +14,11 @@ describe("voice link address", () => {
 		expect(voiceLink("https://mac.tail.ts.net:47380")).toBe("https://mac.tail.ts.net:47380/?voice");
 		expect(voiceLink("https://mac.tail.ts.net:47380/", "agent")).toBe("https://mac.tail.ts.net:47380/?voice=agent");
 		expect(voiceLink("http://localhost:5174", "a b")).toBe("http://localhost:5174/?voice=a%20b");
+	});
+
+	test("a Shortcut's address opens in Safari whatever the default browser", () => {
+		expect(shortcutVoiceLink("https://mac.tail.ts.net:47380")).toBe("x-safari-https://mac.tail.ts.net:47380/?voice");
+		expect(shortcutVoiceLink("https://mac.tail.ts.net:47380/", "agent")).toBe("x-safari-https://mac.tail.ts.net:47380/?voice=agent");
 	});
 
 	test("reads what an address asks for, with other parameters around it", () => {
@@ -94,7 +99,9 @@ describe("voice link steps", () => {
 		// The last step is a first run during setup: pairing and the microphone, not when it's needed.
 		const last = steps.at(-1)!;
 		expect(stepText(last.text)).toBe("Run it once now: unlock, pair Safari, and set its microphone to Allow");
-		expect(stepText(last.hint!)).toContain("Website Settings → Microphone → Allow");
+		expect(stepText(last.hint!)).toContain("Settings app → Apps → Safari → Microphone (under Settings for Websites) → Allow");
+		expect(stepText(last.hint!)).not.toContain("Website Settings");
+		expect(stepText(steps[0]!.hint!)).toContain("x-safari-https://");
 		expect(stepText(last.hint!)).toContain("Pair a device");
 	});
 

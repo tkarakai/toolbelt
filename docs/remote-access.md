@@ -534,27 +534,34 @@ worker and reloads once per build. The server sends `index.html`, `sw.js` and th
 
 A web page can't put a control on the iPhone's Lock Screen or the Action button, but a Shortcut can,
 and a Shortcut can open an address. ToolBelt's address with `?voice` opens it already talking.
-Settings → Remote Control → **This device**, on a phone or tablet, shows the address with **Copy voice
-address** while a floating plugin takes voice. On an iPhone or iPad it also shows how to set up the
-Shortcut, with **Open Shortcuts** (`shortcuts://create-shortcut`). On the Mac (or any computer), the
-same tab shows **Voice address** under Address, with **Copy voice address** and a pointer to the
-phone's This device section:
+Settings → Remote Control → **This device**, on a phone or tablet, shows the address while a floating
+plugin takes voice. On an iPhone or iPad it shows the Shortcut's address (`shortcutVoiceLink`) with
+**Copy Shortcut address**, how to set up the Shortcut, and **Open Shortcuts**
+(`shortcuts://create-shortcut`); on other phones and tablets, the plain address with **Copy voice
+address**. On the Mac (or any computer), the same tab shows **Voice address** under Address, with
+**Copy voice address** and a pointer to the phone's This device section:
 
-1. In Shortcuts, make a shortcut with one **Open URLs** action: `https://<machine>.<tailnet>.ts.net:<port>/?voice`.
-   Its name is what Siri answers to ("Talk to ToolBelt").
+1. In Shortcuts, make a shortcut with one **Open URLs** action: `x-safari-https://<machine>.<tailnet>.ts.net:<port>/?voice`.
+   Its name is what Siri answers to ("Talk to ToolBelt"). **Open URLs** opens the default browser,
+   which may be Chrome; the `x-safari-` prefix opens Safari instead, where the microphone can stay
+   allowed. The scheme is undocumented: it works from iOS 17 on (confirmed on iOS 26.6), not on iOS 16,
+   which has neither the Action button nor Lock Screen controls. Where it fails, making Safari the
+   default browser (Settings → Apps → Safari → Default Browser App) is the fallback.
 2. Put it on the **Action button** (Settings → Action Button → Shortcut, iPhone 15 Pro and later), on
    the Lock Screen (touch and hold it → Customize → Lock Screen → replace a control with
    **Shortcut**, iOS 18 and later), or in Control Center. [Apple: Action button](https://support.apple.com/guide/shortcuts/apdfea15680b/ios),
    [Control Center](https://support.apple.com/guide/shortcuts/run-shortcuts-from-control-center-apd06a9201d4/ios).
 3. **Run it once now:** unlock, pair Safari (its own pairing, apart from the Home Screen app: a code
-   from **Pair a device**), and set its **Microphone** to **Allow** (aA or More → Website Settings).
-   Pairing and the permission then happen during setup, and later runs start listening without a
-   tap.
+   from **Pair a device**), and allow the microphone: the Settings app → Apps → Safari → **Microphone**
+   (under Settings for Websites) → **Allow**. That setting covers every website in Safari; the
+   per-site menu older iOS versions had (aA → Website Settings) isn't there in iOS 26's Safari, so
+   the steps use the Settings app. Pairing and the permission then happen during setup, and later runs
+   start listening without a tap.
 
 What the person does: press the button (or tap the control, or ask Siri), unlock with Face ID when
-iOS asks (a shortcut that opens an address always asks), and talk. iOS opens the address in the
-default browser, never in the Home Screen app, so Safari pairs once on its own. That suits voice:
-Safari keeps the per-site microphone **Allow**, while the Home Screen app asks for the microphone
+iOS asks (a shortcut that opens an address always asks), and talk. The address opens in Safari
+(through `x-safari-`), never in the Home Screen app, so Safari pairs once on its own. That suits voice:
+Safari keeps the microphone **Allow**, while the Home Screen app asks for the microphone
 again on every launch ([webkit.org/b/327237](https://bugs.webkit.org/show_bug.cgi?id=327237)).
 A tab left from an earlier run went to the background when the phone locked, which ended its
 conversation, so the new one holds the microphone.

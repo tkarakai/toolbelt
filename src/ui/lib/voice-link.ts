@@ -12,6 +12,14 @@ export const VOICE_PARAM = "voice";
 export const voiceLink = (origin: string, plugin?: string) =>
 	`${origin.replace(/\/+$/, "")}/?${VOICE_PARAM}${plugin ? `=${encodeURIComponent(plugin)}` : ""}`;
 
+/**
+ * The voice link for a Shortcut on an iPhone or iPad: `x-safari-https://…` opens it in Safari even
+ * when another browser (Chrome) is the default. Safari is where the microphone can stay on Allow;
+ * the Home Screen app and other browsers ask again. The scheme is undocumented but works from
+ * iOS 17 on (not iOS 16), which the Action button and Lock Screen controls need anyway.
+ */
+export const shortcutVoiceLink = (origin: string, plugin?: string) => `x-safari-${voiceLink(origin, plugin)}`;
+
 /** What an address asks for: talking (to a plugin, or null for the one used last), or nothing. */
 export function voiceRequest(search: string): { plugin: string | null } | null {
 	const params = new URLSearchParams(search);
@@ -78,7 +86,7 @@ export function voiceLinkSteps(context: InstallContext): InstallStep[] | null {
 	if (context.device !== "iphone" && context.device !== "ipad") return null;
 	const iphone = context.device === "iphone";
 	return [
-		{ text: "Copy the voice address below" },
+		{ text: "Copy the Shortcut address below", hint: "It starts with **x-safari-https://** so it opens in Safari even when Chrome or another browser is your default." },
 		{ text: "In **Shortcuts**, tap [add:New shortcut], add the **Open URLs** action and paste the address", hint: "Name it **Talk to ToolBelt**: Siri runs it by that name." },
 		iphone
 			? {
@@ -88,7 +96,7 @@ export function voiceLinkSteps(context: InstallContext): InstallStep[] | null {
 			: { text: "Add it to **Control Center** or the Lock Screen as a **Shortcut** control" },
 		{
 			text: "**Run it once now:** unlock, pair Safari, and set its microphone to **Allow**",
-			hint: "Safari pairs on its own, apart from the Home Screen app: get a code from **Pair a device** on your Mac. For the microphone, tap [:aA] (or [more:More]) → **Website Settings** → **Microphone** → **Allow**. From then on it opens ToolBelt already listening, without a tap.",
+			hint: "Safari pairs on its own, apart from the Home Screen app: get a code from **Pair a device** on your Mac. For the microphone, open the **Settings** app → **Apps** → **Safari** → **Microphone** (under Settings for Websites) → **Allow**; this lets websites in Safari use it without asking. From then on it opens ToolBelt already listening, without a tap.",
 		},
 	];
 }
