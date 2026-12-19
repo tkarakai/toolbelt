@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.45.0 — 2026-12-19
 - Starting a voice conversation from your iPhone's Lock Screen or Action button now works when Chrome or another browser is your default: on an iPhone or iPad, Settings → Remote Control → This device gives the Shortcut an address starting with `x-safari-https://`, so it opens in Safari, where the microphone stays allowed, instead of asking for it on every run. The setup now allows the microphone in the Settings app (Apps → Safari → Microphone → Allow), since iOS 26's Safari moved the Website Settings menu the steps used to point to. If you set up the Shortcut before, change the start of its address from `https://` to `x-safari-https://`.
 - On a phone, the round button that opens a floating plugin such as the Assistant can be dragged out of the way. Let go, it moves to the nearer side of the screen at that height, between the header and the tab bar, and stays there the next time.
 
