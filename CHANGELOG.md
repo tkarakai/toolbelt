@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A long pill, such as a task's World connection in a narrow drawer, stays on one line and shortens its text with … instead of wrapping onto two cramped lines. Hover it to read it whole.
 
 ## 0.46.0 — 2026-12-20
 - **Back and Forward, like a browser.** ToolBelt remembers the screens you visit in its window: tabs, tools, Settings, and the jumps a plugin makes, such as opening an arrangement from a person's details. The ‹ and › buttons at the start of the header, ⌘[ and ⌘], and your mouse's side buttons go back and forward through them, and each screen comes back with the row you had selected. Hover a button to see where it goes.
