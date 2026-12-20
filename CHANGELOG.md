@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.46.0 — 2026-12-20
 - **Back and Forward, like a browser.** ToolBelt remembers the screens you visit in its window: tabs, tools, Settings, and the jumps a plugin makes, such as opening an arrangement from a person's details. The ‹ and › buttons at the start of the header, ⌘[ and ⌘], and your mouse's side buttons go back and forward through them, and each screen comes back with the row you had selected. Hover a button to see where it goes.
 - **Plugins can open each other's screens.** A plugin can now take you to another plugin's screen with the item selected there, such as a task's World connection opening that person or thing in World, and Back takes you back. Plugin authors: `ctx.navigate(screen, { plugin, select })` with the new `navigate.plugins` capability; see "Navigating to a screen" in docs/plugins.md.
 - In lists of two-line items, such as a drawer's linked records or roles, each item's icon now sits on its title's line instead of halfway down the item, level with the timeline dot. Its date or count on the right and its buttons line up with the title too.
