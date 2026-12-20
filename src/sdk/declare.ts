@@ -265,7 +265,7 @@ export function declarePlugin(declaration: PluginDeclaration): DeclaredPlugin {
       case "tags": {
         const keys: TagKey[] = entries(d.keys!.vocabulary).map((e) => ({ key: e.id, label: e.label, ...(e.flag ? { flag: true } : d.values ? {} : { values: entryChoices(e).map((c) => c.value), ...(e.freeform ? { freeform: true } : {}) }) }));
         // A field that adds to a list is only its Add button where its form saves as it changes (a row's drawer).
-        built = { ...base, type: "tags", value: [], keys, ...(d.adds !== undefined && declaration.forms?.[formId]?.effect === "write" ? { addOnly: true } : {}) };
+        built = { ...base, type: "tags", value: [], keys, ...(d.adds !== undefined && declaration.forms?.[formId]?.effect === "write" ? { addOnly: true } : {}), ...(d.required ? { required: true } : {}) };
         break;
       }
       case "options":

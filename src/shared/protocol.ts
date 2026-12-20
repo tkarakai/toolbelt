@@ -1119,7 +1119,7 @@ export type Field = (
 	 * In a drawer's property sheet, give the field an empty `label` to set the button on its own
 	 * line, left-aligned, rather than beside a label. Older hosts draw a plain Add.
 	 */
-	| { type: "tags"; id: string; label: string; value: TagValue[]; keys: TagKey[]; description?: string; open?: Action; create?: Action; addOnly?: boolean; add?: { label?: string; primary?: boolean } }
+	| { type: "tags"; id: string; label: string; value: TagValue[]; keys: TagKey[]; description?: string; open?: Action; create?: Action; addOnly?: boolean; add?: { label?: string; primary?: boolean }; /** It always holds a value: its last pill has no ×. Older hosts ignore it. */ required?: boolean }
 	/**
 	 * An editable list of choices (capability `ui.options-field`): add, rename, remove and, with
 	 * `reorder`, move items; with `colors`, each item has a color of its own. See `OptionItem`.

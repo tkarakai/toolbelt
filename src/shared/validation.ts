@@ -470,6 +470,7 @@ const field: Schema = (v, p) => {
         open: optional(action),
         create: optional(action),
         addOnly: optional(bool),
+        required: optional(bool),
         add: optional(object({ label: optional(text), primary: optional(bool) })),
         value: array(object({ key: text, value: optional(text) })),
         keys: array(
