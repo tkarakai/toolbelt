@@ -376,6 +376,8 @@ const TOAST_ACTIONS = 20;
 export const STALE_EVENT = "That item changed. Try again.";
 /** The capability a plugin's SDK has when it answers `tag-search`. */
 const TAG_SEARCH = "ui.tag-search";
+/** The capability of plugins that send and hear service change signals. */
+const SERVICE_CHANGES = "services.changes";
 /** How long the host waits for a plugin's approval preview (ms). */
 export const PREVIEW_MS = 2000;
 /**
@@ -1329,6 +1331,11 @@ export class PluginProcess implements ServiceEndpoint {
         }
         break;
       }
+      case "service-notify":
+        // A provider's data changed (`services.changes`); a probe has no consumers to tell.
+        if (this.opts.services) this.opts.services.notify(this, msg);
+        else this.log("service change ignored: services aren't available while ToolBelt checks an update");
+        break;
       case "moveOn": {
         // Like navigation, it goes back to the view that sent the event being handled.
         const event = msg.event !== undefined ? this.events.get(msg.event) : undefined;
@@ -1537,6 +1544,11 @@ export class PluginProcess implements ServiceEndpoint {
     this.log(line);
   }
 
+  /** Declares `services.changes` and its SDK speaks it (`ServiceEndpoint`). */
+  speaksChanges() {
+    return declares(this.manifest, SERVICE_CHANGES) && this.pluginCapabilities.has(SERVICE_CHANGES);
+  }
+
   /**
    * A service message that didn't validate: true when it was contained to its call (the caller is
    * answered, or the call it answers fails), false when it can't be and the plugin fails.
@@ -1544,6 +1556,11 @@ export class PluginProcess implements ServiceEndpoint {
   private serviceRefused(msg: unknown, reason: string) {
     const m = msg as { type?: unknown; id?: unknown; params?: unknown; data?: unknown; service?: unknown; method?: unknown } | null;
     if (!m || typeof m !== "object" || !this.greeted || !declares(this.manifest, "services")) return false;
+    // A change signal that doesn't fit is only dropped: no one waits for it.
+    if (m.type === "service-notify") {
+      this.log(`service change refused: ${reason}`);
+      return true;
+    }
     if (typeof m.id !== "string" || !/^[A-Za-z0-9_.:-]{1,64}$/.test(m.id)) return false;
     if (m.type === "service-call") {
       const tooLarge = serviceDataProblem(m.params) !== null;

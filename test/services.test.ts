@@ -1,7 +1,7 @@
 // Plugin services (capability `services`): the manifest and protocol contract, the person's
 // permissions (src/bun/service-grants.ts), the broker (src/bun/services.ts) over fake endpoints and
 // over real plugin processes, and the SDK over the fake host.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ import { ServiceBroker, type ServiceEndpoint } from "../src/bun/services";
 import { LIMITS, parsePackageManifest } from "../src/shared/package";
 import { parseManifest, type HostMessage, type Manifest } from "../src/shared/protocol";
 import { apiServes, servicesProblem, type ServiceState } from "../src/shared/services";
-import { validateMessage } from "../src/shared/validation";
+import { serviceChangeProblem, validateMessage } from "../src/shared/validation";
 import { ServiceCallError, definePlugin } from "../src/sdk/index";
 import { fakeHost } from "../src/sdk/testing";
 
@@ -76,6 +76,9 @@ describe("contract", () => {
 		});
 		expect(() => parsePackageManifest(manifest([]))).toThrow("services requires the services capability");
 		expect(parsePackageManifest(manifest(["services"])).services?.uses?.[0]?.id).toBe("retrieval");
+		// Change signals ride on services.
+		expect(() => parsePackageManifest({ ...manifest(["services.changes"]), services: undefined })).toThrow("services.changes requires the services capability");
+		expect(parsePackageManifest(manifest(["services", "services.changes"])).capabilities.required).toContain("services.changes");
 	});
 
 	test("service messages are validated, with params and answers within the limit", () => {
@@ -182,6 +185,8 @@ function endpoint(manifest: Partial<Manifest> & { id: string }, serving = true) 
 	const e = {
 		manifest: { name: manifest.id, version: "1.0.0", repo: `owner/${manifest.id}`, ...manifest } as unknown as Manifest,
 		serving,
+		/** Declares `services.changes` and speaks it. */
+		changes: true,
 		holding: false,
 		sent,
 		notes,
@@ -189,6 +194,7 @@ function endpoint(manifest: Partial<Manifest> & { id: string }, serving = true) 
 		servesServices: () => e.serving,
 		deliver: (message: HostMessage, live: () => boolean) => (e.holding ? held.push(() => live() && sent.push(message)) : sent.push(message)),
 		note: (line: string) => notes.push(line),
+		speaksChanges: () => e.changes,
 	};
 	return e satisfies ServiceEndpoint;
 }
@@ -392,6 +398,187 @@ describe("broker", () => {
 	});
 });
 
+describe("change signals", () => {
+	const changes = (e: ReturnType<typeof endpoint>) =>
+		e.sent.filter((m): m is Extract<HostMessage, { type: "service-change" }> => m.type === "service-change").map(({ type: _t, ...m }) => m);
+	const notify = (b: ServiceBroker, p: ServiceEndpoint, extra: { ids?: string[]; caller?: { plugin: string; repo?: string }; call?: string; service?: string } = {}) =>
+		b.notify(p, { type: "service-notify", service: "retrieval", ...extra });
+	/** Waits out the merge window, so what was merged has been sent. */
+	const merged = () => Bun.sleep(LIMITS.serviceChangeMs + 20);
+	let ms: number;
+	beforeEach(() => {
+		ms = LIMITS.serviceChangeMs;
+		LIMITS.serviceChangeMs = 20;
+	});
+	afterEach(() => {
+		LIMITS.serviceChangeMs = ms;
+	});
+	/** Retrieval with OnTrack and Notes allowed, Stranger not allowed, and Quiet allowed but not hearing changes. */
+	function setup() {
+		const p = provider();
+		const c = consumer();
+		const notes = consumer("1.0", "notes");
+		const stranger = consumer("1.0", "stranger");
+		const quiet = consumer("1.0", "quiet");
+		quiet.changes = false;
+		const grants = new ServiceGrants();
+		const list = [p, c, notes, stranger, quiet];
+		const b = new ServiceBroker(grants, () => list);
+		for (const id of ["ontrack", "notes", "quiet"]) grants.allow("retrieval", { id, repo: `owner/${id}` }, { id: "retrieval", repo: "owner/retrieval" });
+		return { b, p, c, notes, stranger, quiet, list, grants };
+	}
+
+	test("reach the consumers allowed to use the service that hear changes, merged into one", async () => {
+		const { b, p, c, notes, stranger, quiet } = setup();
+		notify(b, p, { ids: ["1"] });
+		notify(b, p, { ids: ["2", "1"] });
+		notify(b, p, { ids: ["3"] });
+		expect(changes(c)).toEqual([]); // merged first
+		await merged();
+		expect(changes(c)).toEqual([{ service: "retrieval", ids: ["1", "2", "3"] }]);
+		expect(changes(notes)).toEqual([{ service: "retrieval", ids: ["1", "2", "3"] }]);
+		expect(changes(stranger)).toEqual([]);
+		expect(changes(quiet)).toEqual([]);
+		// Providers don't hear their own signals unless they use the service.
+		expect(changes(p)).toEqual([]);
+	});
+
+	test("a signal without ids, or more ids than the limit, says anything may have changed", async () => {
+		const { b, p, c } = setup();
+		notify(b, p, { ids: ["1"] });
+		notify(b, p);
+		notify(b, p, { ids: ["2"] });
+		await merged();
+		expect(changes(c)).toEqual([{ service: "retrieval", all: true }]);
+		for (let i = 0; i < 2; i++) notify(b, p, { ids: Array.from({ length: 60 }, (_, j) => `${i}-${j}`) });
+		await merged();
+		expect(changes(c).at(-1)).toEqual({ service: "retrieval", all: true });
+		notify(b, p, { ids: Array.from({ length: LIMITS.serviceChangeIds }, (_, j) => `${j}`) });
+		await merged();
+		expect(changes(c).at(-1)?.ids).toHaveLength(LIMITS.serviceChangeIds);
+	});
+
+	test("a provider without the capability, or that doesn't provide the service, is logged and dropped", async () => {
+		const { b, p, c } = setup();
+		notify(b, p, { service: "other" });
+		expect(p.notes.at(-1)).toContain("isn't in services.provides");
+		p.changes = false;
+		notify(b, p);
+		notify(b, p);
+		expect(p.notes.at(-1)).toContain("services.changes isn't among its capabilities");
+		// Each reason is logged once per start.
+		expect(p.notes).toHaveLength(2);
+		p.serving = false;
+		p.changes = true;
+		notify(b, p);
+		await merged();
+		expect(changes(c)).toEqual([]);
+	});
+
+	test("caller sends it to that consumer alone, matched by plugin and repository", async () => {
+		const { b, p, c, notes } = setup();
+		notify(b, p, { ids: ["1"], caller: { plugin: "notes" } });
+		notify(b, p, { ids: ["2"], caller: { plugin: "ontrack", repo: "Owner/OnTrack" } });
+		notify(b, p, { ids: ["3"], caller: { plugin: "ontrack", repo: "someone/ontrack" } });
+		expect(p.notes.at(-1)).toContain("for ontrack was dropped");
+		notify(b, p, { ids: ["4"], caller: { plugin: "stranger" } });
+		expect(p.notes.at(-1)).toContain("for stranger was dropped");
+		await merged();
+		expect(changes(notes)).toEqual([{ service: "retrieval", ids: ["1"] }]);
+		expect(changes(c)).toEqual([{ service: "retrieval", ids: ["2"] }]);
+	});
+
+	test("one sent while answering a consumer's call is yours to that consumer only, until a second after the answer", async () => {
+		const { b, p, c, notes } = setup();
+		b.call(c, { type: "service-call", id: "a", service: "retrieval", method: "add" });
+		const call = calls(p)[0]!.id;
+		notify(b, p, { ids: ["1"], call });
+		await merged();
+		expect(changes(c)).toEqual([{ service: "retrieval", ids: ["1"], yours: true }]);
+		expect(changes(notes)).toEqual([{ service: "retrieval", ids: ["1"] }]);
+		// Answered: still its own a moment after.
+		b.result(p, { type: "service-result", id: call, ok: true });
+		notify(b, p, { ids: ["2"], call });
+		await merged();
+		expect(changes(c).at(-1)).toEqual({ service: "retrieval", ids: ["2"], yours: true });
+		// Merged with one that isn't, it isn't.
+		notify(b, p, { ids: ["3"], call });
+		notify(b, p, { ids: ["4"] });
+		await merged();
+		expect(changes(c).at(-1)).toEqual({ service: "retrieval", ids: ["3", "4"] });
+		// A call id another provider was sent, or none ToolBelt knows, isn't anyone's.
+		const other = endpoint({ id: "other", services: { provides: [{ id: "retrieval", api: "1.2.0", title: "Find by meaning" }] } });
+		b.notify(other, { type: "service-notify", service: "retrieval", call });
+		notify(b, p, { ids: ["5"], call: "nope" });
+		await merged();
+		expect(changes(c).at(-1)).toEqual({ service: "retrieval", ids: ["5"] });
+		const grace = LIMITS.serviceChangeYoursMs;
+		LIMITS.serviceChangeYoursMs = 0;
+		try {
+			b.call(c, { type: "service-call", id: "b", service: "retrieval", method: "add" });
+			const late = calls(p)[1]!.id;
+			b.result(p, { type: "service-result", id: late, ok: true });
+			await Bun.sleep(5);
+			notify(b, p, { ids: ["6"], call: late });
+			await merged();
+			expect(changes(c).at(-1)).toEqual({ service: "retrieval", ids: ["6"] });
+		} finally {
+			LIMITS.serviceChangeYoursMs = grace;
+		}
+	});
+
+	test("a provider sends at most its rate a second; the rest is dropped and logged once", async () => {
+		const { b, p, c } = setup();
+		for (let i = 0; i < LIMITS.serviceChangesPerSecond + 5; i++) notify(b, p, { ids: [`${i}`] });
+		await merged();
+		expect(changes(c)).toEqual([{ service: "retrieval", ids: Array.from({ length: LIMITS.serviceChangesPerSecond }, (_, i) => `${i}`) }]);
+		expect(p.notes.filter((n) => n.includes("a second"))).toHaveLength(1);
+	});
+
+	test("nothing waits for a consumer that stopped or may no longer use the service", async () => {
+		const { b, p, c, notes, grants } = setup();
+		notify(b, p, { ids: ["1"] });
+		b.gone(c);
+		grants.revoke("retrieval", { id: "notes", repo: "owner/notes" });
+		await merged();
+		expect(changes(c)).toEqual([]);
+		expect(changes(notes)).toEqual([]);
+		// A provider that stopped takes what it sent with it.
+		notify(b, p, { ids: ["2"] });
+		b.gone(p);
+		await merged();
+		expect(changes(c)).toEqual([]);
+	});
+
+	test("a plugin that uses a service it provides hears its own signals", async () => {
+		const both = endpoint({ id: "explorer", services: { provides: [{ id: "echo", api: "1.0.0", title: "Echo" }], uses: [{ id: "echo", api: "1", purpose: "Show it working" }] } });
+		const b = new ServiceBroker(new ServiceGrants(), () => [both]);
+		b.notify(both, { type: "service-notify", service: "echo", ids: ["x"] });
+		await merged();
+		expect(changes(both)).toEqual([{ service: "echo", ids: ["x"] }]);
+	});
+
+	test("signals are validated strictly, both ways", () => {
+		validateMessage({ type: "service-notify", service: "retrieval" });
+		validateMessage({ type: "service-notify", service: "retrieval", ids: ["1"], caller: { plugin: "ontrack", repo: "owner/ontrack" }, call: "abc-1" });
+		expect(() => validateMessage({ type: "service-notify", service: "Retrieval" })).toThrow("message.service");
+		expect(() => validateMessage({ type: "service-notify", service: "r", ids: [""] })).toThrow("message.ids[0]");
+		expect(() => validateMessage({ type: "service-notify", service: "r", ids: ["x".repeat(LIMITS.serviceChangeIdLength + 1)] })).toThrow("message.ids[0]");
+		expect(() => validateMessage({ type: "service-notify", service: "r", ids: Array.from({ length: LIMITS.serviceChangeIds + 1 }, (_, i) => `${i}`) })).toThrow("message.ids");
+		expect(() => validateMessage({ type: "service-notify", service: "r", caller: { plugin: "OnTrack" } })).toThrow("message.caller.plugin");
+		expect(() => validateMessage({ type: "service-notify", service: "r", caller: { plugin: "ontrack", name: "x" } })).toThrow("message.caller.name");
+		expect(() => validateMessage({ type: "service-notify", service: "r", data: {} })).toThrow("message.data");
+		expect(serviceChangeProblem({ type: "service-change", service: "r", ids: ["1"], yours: true })).toBeNull();
+		expect(serviceChangeProblem({ type: "service-change", service: "r", all: true })).toBeNull();
+		expect(serviceChangeProblem({ type: "service-change", service: "r" })).toContain("message.ids");
+		expect(serviceChangeProblem({ type: "service-change", service: "r", ids: [] })).toContain("message.ids");
+		expect(serviceChangeProblem({ type: "service-change", service: "r", ids: ["1"], all: true })).toContain("message.ids");
+		expect(serviceChangeProblem({ type: "service-change", service: "r", all: false })).toContain("message.all");
+		expect(serviceChangeProblem({ type: "service-change", service: "r", all: true, yours: false })).toContain("message.yours");
+		expect(serviceChangeProblem({ type: "service-change", service: "r", all: true, data: 1 })).toContain("message.data");
+	});
+});
+
 describe("SDK", () => {
 	test("a consumer calls through ToolBelt and hears its state", async () => {
 		const heard: string[] = [];
@@ -489,11 +676,14 @@ describe("SDK", () => {
 describe("host", () => {
 	const sdk = join(import.meta.dir, "../src/sdk");
 	let host: PluginHost | undefined;
+	/** Where the provider reads the change signals it sends on its `notify` event. */
+	let signals = "";
 	afterEach(() => host?.stop());
 
 	/** Two plugins: Retrieval provides `retrieval`, OnTrack uses it; OnTrack's screen shows what it heard. */
-	function fixture(options: { consumerCapabilities?: string[]; rawProvider?: boolean } = {}) {
+	function fixture(options: { consumerCapabilities?: string[]; providerCapabilities?: string[]; notesCapabilities?: string[]; rawProvider?: boolean } = {}) {
 		const root = mkdtempSync(join(tmpdir(), "toolbelt-services-"));
+		signals = join(root, "signals.json");
 		const write = (id: string, manifest: object, code: string) => {
 			mkdirSync(join(root, id));
 			writeFileSync(join(root, id, "toolbelt.json"), JSON.stringify({ id, ...base, ...manifest }));
@@ -519,38 +709,53 @@ for await (const chunk of Bun.stdin.stream()) {
 			writeFileSync(join(root, "retrieval", "index.ts"), raw);
 		} else write(
 			"retrieval",
-			{ name: "Retrieval", repo: "owner/retrieval", capabilities: { required: ["ui.core", "services"], optional: [] }, services: { provides: [{ id: "retrieval", api: "1.1.0", title: "Find by meaning" }] } },
-			`const forgotten = [];
+			{ name: "Retrieval", repo: "owner/retrieval", capabilities: { required: ["ui.core", ...(options.providerCapabilities ?? ["services"])], optional: [] }, services: { provides: [{ id: "retrieval", api: "1.1.0", title: "Find by meaning" }] } },
+			`import { readFileSync } from "node:fs";
+const forgotten = [];
+let notified = 0;
 definePlugin({
-	render: { "screen:main": () => ({ type: "text", text: "forgotten:" + forgotten.join(",") }) },
-	services: { retrieval: {
-		methods: {
-			whoami: (_params, call) => call.caller,
-			crash: () => process.exit(3),
+	actions: { notify: { effect: "external" } },
+	render: { "screen:main": () => ({ type: "page", actions: [{ id: "notify", label: "Notify" }], children: [{ type: "text", text: "forgotten:" + forgotten.join(",") }, { type: "text", text: "notified:" + notified }] }) },
+	// Each signal the test wrote: { service?, ids?, caller? }, counted when the SDK sent it.
+	onEvent: (_s, name, _p, ctx) => {
+		if (name === "notify") for (const n of JSON.parse(readFileSync(${JSON.stringify(join(root, "signals.json"))}, "utf8"))) if (ctx.services.notify(n.service ?? "retrieval", n.ids ? { ids: n.ids } : undefined, n.caller ? { caller: n.caller } : undefined)) notified++;
+		ctx.invalidate();
+	},
+	services: {
+		retrieval: {
+			methods: {
+				whoami: (_params, call) => call.caller,
+				crash: () => process.exit(3),
+				touch: (params, _call, ctx) => { ctx.services.notify("retrieval", { ids: [params.id] }); return "touched"; },
+			},
+			forget: (caller, ctx) => { forgotten.push(caller.plugin); ctx.invalidate(); },
 		},
-		forget: (caller, ctx) => { forgotten.push(caller.plugin); ctx.invalidate(); },
-	} },
+		// In its code but not in its manifest: ToolBelt drops its signals.
+		other: { methods: {} },
+	},
 });
 `,
 		);
-		write(
-			"ontrack",
+		const consumer = (id: string, name: string, capabilities: string[]) => write(
+			id,
 			{
-				name: "OnTrack",
-				repo: "owner/ontrack",
-				capabilities: { required: ["ui.core", ...(options.consumerCapabilities ?? ["services"])], optional: [] },
+				name,
+				repo: `owner/${id}`,
+				capabilities: { required: ["ui.core", ...capabilities], optional: [] },
 				services: { uses: [{ id: "retrieval", api: "1.0", purpose: "Find tasks by meaning" }] },
 			},
 			`const heard = [];
 definePlugin({
-	actions: { call: { effect: "external" }, huge: { effect: "external" }, crash: { effect: "external" }, spoof: { effect: "external" } },
-	render: { "screen:main": () => ({ type: "page", actions: [{ id: "call", label: "Call" }, { id: "huge", label: "Huge" }, { id: "crash", label: "Crash" }, { id: "spoof", label: "Spoof" }], children: [{ type: "text", text: heard.join("\\n") }] }) },
+	actions: { call: { effect: "external" }, huge: { effect: "external" }, crash: { effect: "external" }, spoof: { effect: "external" }, touch: { effect: "external" } },
+	render: { "screen:main": () => ({ type: "page", actions: [{ id: "call", label: "Call" }, { id: "huge", label: "Huge" }, { id: "crash", label: "Crash" }, { id: "spoof", label: "Spoof" }, { id: "touch", label: "Touch" }], children: [{ type: "text", text: heard.join("\\n") }] }) },
 	onServiceState: (service, status, ctx) => { heard.push("state:" + service + ":" + status.state); ctx.invalidate(); },
+	onServiceChange: (service, change, ctx) => { heard.push("change:" + service + ":" + JSON.stringify(change)); ctx.invalidate(); },
 	onEvent: async (_s, name, _p, ctx) => {
 		const record = (p) => p.then((data) => heard.push(name + ":ok:" + JSON.stringify(data)), (e) => heard.push(name + ":" + e.code + ":" + e.message)).then(() => ctx.invalidate());
 		if (name === "call") await record(ctx.services.call("retrieval", "whoami"));
 		if (name === "huge") await record(ctx.services.call("retrieval", "huge"));
 		if (name === "crash") await record(ctx.services.call("retrieval", "crash"));
+		if (name === "touch") await record(ctx.services.call("retrieval", "touch", { id: "t1" }));
 		if (name === "spoof") {
 			process.stdout.write(JSON.stringify({ type: "service-call", id: "x1", service: "retrieval", method: "whoami", caller: { plugin: "admin", name: "Admin", repo: "owner/admin" } }) + "\\n");
 		}
@@ -558,6 +763,8 @@ definePlugin({
 });
 `,
 		);
+		consumer("ontrack", "OnTrack", options.consumerCapabilities ?? ["services"]);
+		if (options.notesCapabilities) consumer("notes", "Notes", options.notesCapabilities);
 		return root;
 	}
 
@@ -571,7 +778,7 @@ definePlugin({
 			host: { name: "test", version: "0" },
 			data: mkdtempSync(join(tmpdir(), "toolbelt-services-data-")),
 			serviceGrants: grants,
-			diagnostic: (plugin, kind, detail) => kind.endsWith("-message") && logs.push(`${kind} ${plugin} ${(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 300)}`),
+			diagnostic: (plugin, kind, detail) => (kind.endsWith("-message") || kind === "stderr") && logs.push(`${kind} ${plugin} ${(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 300)}`),
 		});
 		const text = (tree: unknown): string => {
 			const t = tree as { type?: string; text?: string; children?: unknown[] };
@@ -581,10 +788,11 @@ definePlugin({
 		host.start();
 		host.open("ontrack", "screen:main");
 		host.open("retrieval", "screen:main");
+		if (options.notesCapabilities) host.open("notes", "screen:main");
 		const heard = () => texts.get("ontrack") ?? "";
 		return { grants, heard, texts, logs };
 	}
-	const allow = (grants: ServiceGrants) => grants.allow("retrieval", { id: "ontrack", repo: "owner/ontrack" }, { id: "retrieval", repo: "owner/retrieval" });
+	const allow = (grants: ServiceGrants, consumer = "ontrack") => grants.allow("retrieval", { id: consumer, repo: `owner/${consumer}` }, { id: "retrieval", repo: "owner/retrieval" });
 
 	test("calls reach the provider the person allowed, with ToolBelt's word for who calls", async () => {
 		const s = start();
@@ -637,6 +845,105 @@ definePlugin({
 		host!.event("ontrack", "screen:main", "spoof");
 		await until(() => host!.list().find((p) => p.manifest.id === "ontrack")?.error?.includes("without the services capability"));
 		void s;
+	});
+
+	describe("change signals", () => {
+		const CHANGES = ["services", "services.changes"];
+		/** The changes a consumer's screen lists, in order. */
+		const changesOf = (text: string) => text.split("\n").filter((l) => l.startsWith("change:"));
+		/** The provider sends these signals from an event: `{ service?, ids?, caller? }` each. */
+		const signal = (list: object[]) => {
+			writeFileSync(signals, JSON.stringify(list));
+			host!.event("retrieval", "screen:main", "notify");
+		};
+		const notified = (s: ReturnType<typeof start>, n: number) => until(() => s.texts.get("retrieval")?.includes(`notified:${n}`));
+
+		test("reach the consumers allowed to use the service, merged, yours for the consumer's own call, and only to a caller named", async () => {
+			const s = start({ providerCapabilities: CHANGES, consumerCapabilities: CHANGES, notesCapabilities: CHANGES });
+			const notes = () => s.texts.get("notes") ?? "";
+			await until(() => s.heard().includes("state:retrieval:unauthorized"));
+			await notified(s, 0);
+			// Not allowed yet: no one hears it.
+			signal([{ ids: ["early"] }]);
+			await notified(s, 1);
+			allow(s.grants);
+			allow(s.grants, "notes");
+			await until(() => s.heard().includes("state:retrieval:available") && notes().includes("state:retrieval:available"));
+			signal([{ ids: ["1"] }, { ids: ["2", "1"] }, { ids: ["3"] }]);
+			await until(() => changesOf(s.heard()).length && changesOf(notes()).length);
+			expect(changesOf(s.heard())).toEqual(['change:retrieval:{"ids":["1","2","3"]}']);
+			expect(changesOf(notes())).toEqual(['change:retrieval:{"ids":["1","2","3"]}']);
+			// Made while answering OnTrack's call: OnTrack's own, not Notes'.
+			host!.event("ontrack", "screen:main", "touch");
+			await until(() => changesOf(s.heard()).length === 2 && changesOf(notes()).length === 2);
+			expect(s.heard()).toContain('touch:ok:"touched"');
+			expect(changesOf(s.heard())[1]).toBe('change:retrieval:{"ids":["t1"],"yours":true}');
+			expect(changesOf(notes())[1]).toBe('change:retrieval:{"ids":["t1"]}');
+			// For Notes alone.
+			signal([{ ids: ["c"], caller: { plugin: "notes", repo: "owner/notes" } }]);
+			await notified(s, 5);
+			signal([{ ids: ["d"] }]);
+			await until(() => changesOf(s.heard()).length === 3 && changesOf(notes()).join("\n").includes('"d"'));
+			expect(changesOf(s.heard())[2]).toBe('change:retrieval:{"ids":["d"]}');
+			expect(changesOf(notes()).slice(2).join("\n")).toContain('"c"');
+			// More distinct ids than the limit: anything may have changed.
+			signal([{ ids: Array.from({ length: 60 }, (_, i) => `a${i}`) }, { ids: Array.from({ length: 60 }, (_, i) => `b${i}`) }]);
+			await until(() => changesOf(s.heard()).length === 4);
+			expect(changesOf(s.heard())[3]).toBe('change:retrieval:{"all":true}');
+			expect(s.heard()).not.toContain("early");
+		});
+
+		test("a consumer without services.changes hears nothing", async () => {
+			const s = start({ providerCapabilities: CHANGES, consumerCapabilities: ["services"], notesCapabilities: CHANGES });
+			const notes = () => s.texts.get("notes") ?? "";
+			allow(s.grants);
+			allow(s.grants, "notes");
+			await until(() => s.heard().includes("state:retrieval:available") && notes().includes("state:retrieval:available"));
+			await notified(s, 0);
+			signal([{ ids: ["1"] }]);
+			await until(() => changesOf(notes()).length);
+			// Both were due at the same moment; a call's round trip later OnTrack still has heard nothing.
+			host!.event("ontrack", "screen:main", "call");
+			await until(() => s.heard().includes("call:ok:"));
+			expect(changesOf(s.heard())).toEqual([]);
+		});
+
+		test("a provider without services.changes is dropped and logged", async () => {
+			const s = start({ providerCapabilities: ["services"], consumerCapabilities: CHANGES });
+			allow(s.grants);
+			await until(() => s.heard().includes("state:retrieval:available"));
+			await notified(s, 0);
+			signal([{ ids: ["1"] }]);
+			// The SDK sent it (ToolBelt offers the capability); ToolBelt drops it for the manifest.
+			await notified(s, 1);
+			await until(() => s.logs.some((l) => l.startsWith("stderr retrieval") && l.includes("services.changes isn't among its capabilities")));
+			host!.event("ontrack", "screen:main", "call");
+			await until(() => s.heard().includes("call:ok:"));
+			expect(changesOf(s.heard())).toEqual([]);
+		});
+
+		test("a signal for a service the manifest doesn't provide is dropped and logged", async () => {
+			const s = start({ providerCapabilities: CHANGES, consumerCapabilities: CHANGES });
+			allow(s.grants);
+			await until(() => s.heard().includes("state:retrieval:available"));
+			await notified(s, 0);
+			signal([{ service: "other", ids: ["x"] }]);
+			await until(() => s.logs.some((l) => l.startsWith("stderr retrieval") && l.includes("other isn't in services.provides")));
+			signal([{ ids: ["y"] }]);
+			await until(() => changesOf(s.heard()).length);
+			expect(changesOf(s.heard())).toEqual(['change:retrieval:{"ids":["y"]}']);
+		});
+
+		test("a provider sends at most its rate a second", async () => {
+			const s = start({ providerCapabilities: CHANGES, consumerCapabilities: CHANGES });
+			allow(s.grants);
+			await until(() => s.heard().includes("state:retrieval:available"));
+			await notified(s, 0);
+			signal(Array.from({ length: LIMITS.serviceChangesPerSecond + 5 }, (_, i) => ({ ids: [`r${i}`] })));
+			await until(() => changesOf(s.heard()).length);
+			expect(changesOf(s.heard())).toEqual([`change:retrieval:${JSON.stringify({ ids: Array.from({ length: LIMITS.serviceChangesPerSecond }, (_, i) => `r${i}`) })}`]);
+			expect(s.logs.filter((l) => l.startsWith("stderr retrieval") && l.includes("a second"))).toHaveLength(1);
+		});
 	});
 });
 

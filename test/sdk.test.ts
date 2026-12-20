@@ -448,3 +448,84 @@ test("in-view: ctx.inView and onInView follow what the host says, also during a 
 	expect(seen.at(-1)).toEqual([null, null]);
 	host.close();
 });
+
+test("a provider tells its consumers what changed, only with services.changes and for a service it provides", async () => {
+	const host = fakeHost({
+		render: {},
+		actions: { done: { effect: "write" } },
+		services: {
+			tasks: {
+				methods: {
+					// Sent from a call: ToolBelt marks it yours for that caller.
+					create: (_params, _call, ctx) => ctx.services.notify("tasks", { ids: ["79"] }),
+				},
+			},
+		},
+		onEvent: (_s, _name, payload, ctx) => {
+			ctx.services.notify("tasks", { ids: (payload as { ids: string[] }).ids });
+		},
+	});
+	const { context: ctx } = host;
+	// Not ready yet: nothing is sent.
+	expect(ctx.services.notify("tasks")).toBe(false);
+	await host.hello();
+	expect(ctx.services.notify("tasks")).toBe(true);
+	expect(ctx.services.notify("tasks", { ids: ["1", "2", "1"] }, { caller: { plugin: "world", repo: "owner/world" } })).toBe(true);
+	expect(ctx.services.notify("tasks", { ids: [] })).toBe(true);
+	// A service it doesn't provide, ids or a caller over the limits: refused in the SDK.
+	expect(ctx.services.notify("subjects", { ids: ["1"] })).toBe(false);
+	expect(ctx.services.notify("tasks", { ids: [""] })).toBe(false);
+	expect(ctx.services.notify("tasks", { ids: ["x".repeat(201)] })).toBe(false);
+	expect(ctx.services.notify("tasks", { ids: Array.from({ length: 101 }, (_, i) => `${i}`) })).toBe(false);
+	expect(ctx.services.notify("tasks", { ids: [1 as unknown as string] })).toBe(false);
+	expect(ctx.services.notify("tasks", undefined, { caller: { plugin: "World" } })).toBe(false);
+	expect(ctx.services.notify("tasks", { ids: Array.from({ length: 100 }, (_, i) => `${i}`) })).toBe(true);
+	await host.idle();
+	expect(host.serviceNotifies.slice(0, 3)).toEqual([{ service: "tasks" }, { service: "tasks", ids: ["1", "2"], caller: { plugin: "world", repo: "owner/world" } }, { service: "tasks" }]);
+	expect(host.serviceNotifies).toHaveLength(4);
+	expect(await host.call("tasks", "create", undefined, { caller: { plugin: "world" } })).toEqual({ ok: true, data: true });
+	expect(host.serviceNotifies.at(-1)).toEqual({ service: "tasks", ids: ["79"], answering: { plugin: "world", name: "Caller", repo: "example/caller" } });
+	// From an event: not anyone's call.
+	await host.event("screen:main", "done", { ids: ["5"] });
+	expect(host.serviceNotifies.at(-1)).toEqual({ service: "tasks", ids: ["5"] });
+	expect(host.invalid).toEqual([]);
+	host.close();
+});
+
+test("without services.changes, a provider's notify sends nothing", async () => {
+	const host = fakeHost({ render: {}, services: { tasks: { methods: {} } } });
+	await host.hello(["ui.core", "services"]);
+	expect(host.context.services.notify("tasks")).toBe(false);
+	await host.idle();
+	expect(host.serviceNotifies).toEqual([]);
+	host.close();
+});
+
+test("a consumer hears what changed, outside any event", async () => {
+	const heard: unknown[] = [];
+	let navigated: boolean | undefined;
+	const host = fakeHost({
+		render: {},
+		onServiceChange: async (service, change, ctx) => {
+			heard.push([service, change]);
+			navigated = ctx.navigate("main", { select: change.ids?.[0] });
+		},
+	});
+	await host.hello();
+	await host.serviceChange("tasks", { ids: ["79", "80"] });
+	await host.serviceChange("tasks", { all: true, yours: true });
+	expect(heard).toEqual([
+		["tasks", { ids: ["79", "80"] }],
+		["tasks", { all: true, yours: true }],
+	]);
+	// Not an event: a navigation from it carries none, so the host ignores it.
+	expect(navigated).toBe(true);
+	expect(host.messages.filter((m) => m.type === "navigate")).toEqual([{ type: "navigate", screen: "main", select: "79" }, { type: "navigate", screen: "main" }]);
+	// ToolBelt never sends a change without ids or all.
+	await expect(host.serviceChange("tasks", {})).rejects.toThrow("message.ids");
+	// One ToolBelt wouldn't send is ignored.
+	host.send({ type: "service-change", service: "tasks", ids: [""] } as HostMessage);
+	await host.idle();
+	expect(heard).toHaveLength(2);
+	host.close();
+});

@@ -1038,7 +1038,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1779,7 +1779,69 @@ read its answers, not what the provider may do. The SDK's fake host (`@toolbelt/
 fakes both sides: `fakeHost(plugin, { services: { retrieval: { methods: { search } } } })`
 answers a consumer's calls and records them in `serviceCalls`, `serviceState(service, status)`
 changes what it's told, and `call(service, method, params, { caller })` and `forget(service,
-caller)` call a provider as ToolBelt does.
+caller)` call a provider as ToolBelt does. With `services.changes`, a provider's notifies are in
+`serviceNotifies` (`{ service, ids?, caller?, answering? }`, `answering` naming who called when
+it was sent from a method answering `call`), and `serviceChange(service, change)` tells a
+consumer that a provider's data changed.
+
+#### When a provider's data changes
+
+A consumer otherwise learns that a provider's data changed only by asking again: when its screen
+comes into view, or on a timer. With the `services.changes` capability (required or optional,
+beside `services`, on both sides) a provider tells its consumers instead. The signal carries ids,
+not data: a consumer asks again through its ordinary `ctx.services.call`, so it learns nothing it
+couldn't learn by calling, and it needs no permission of its own. It isn't recorded in the history
+or shown to the person.
+
+```ts
+// Provider, once the change is committed:
+await db.update(task);
+ctx.services.notify("tasks", { ids: [task.id] });
+
+// Consumer:
+definePlugin({
+  onServiceChange: async (service, change, ctx) => {
+    if (service !== "tasks" || change.yours) return;
+    await refresh(change.all ? undefined : change.ids);
+    ctx.invalidate();
+  },
+  …
+});
+```
+
+`ctx.services.notify(service, change?, options?)` sends `{ ids }` (at most 100 ids,
+`LIMITS.serviceChangeIds`, each non-empty and at most 200 characters,
+`LIMITS.serviceChangeIdLength`), or with no ids "anything may have changed". Notify after the
+change is committed, so a consumer that asks again gets the new state. `options.caller`
+(`{ plugin, repo? }`) sends it only to that consumer, for a provider that keeps each caller's data
+apart; without it every consumer allowed to use the service from this provider hears it. It
+returns false and sends nothing without the capability, for a service not in `services` of
+`definePlugin`, before the plugin is ready, in probe mode or a preview, and for ids or a caller
+over the limits. ToolBelt drops, with a line in the provider's log, a signal from a plugin whose
+manifest doesn't declare `services.changes` or list the service in `services.provides`, and more
+than 20 a second from one provider (`LIMITS.serviceChangesPerSecond`).
+
+ToolBelt sends the signal to each consumer that uses the service, may use it from this provider
+now (allowed by the person, or the provider itself), is running and ready, and declares
+`services.changes`. Signals for one consumer within 250 ms (`LIMITS.serviceChangeMs`) reach it as
+one `onServiceChange(service, change, ctx)`: `change.ids` is the union of their ids, or `change.all`
+is true when one of them had no ids or more than 100 distinct ids changed. `change.yours` is true
+when every change in it was made while the provider answered a call from this consumer: the SDK
+marks a notify made inside a service method (in its async context) with that call, and ToolBelt
+counts it while the call waits for its answer and for 1 s after (`LIMITS.serviceChangeYoursMs`).
+Anything else, such as a change the person made in the provider meanwhile, isn't yours: a consumer
+may skip asking again only for what it just changed itself. `onServiceChange` isn't an event: it
+runs alongside events, ToolBelt ignores a navigation or move on from it (those answer events), and
+it shouldn't toast, since the person did nothing. It may `invalidate` and call services. Older
+hosts never call it.
+
+ToolBelt keeps nothing for a consumer that isn't running, and drops what waits when the provider
+stops. Treat `onServiceState` reaching `available`, including at start, as "anything may have
+changed", and keep a slow timer if the data matters while the screen isn't in view.
+
+A provider's contract (its README or architecture method table) says which ids each service
+reports, such as task ids for `tasks`. Starting to notify, or reporting a new kind of id, is a
+minor API bump (`1.2.0` → `1.3.0`); consumers that don't hear changes keep asking as before.
 
 ### Rich form fields
 

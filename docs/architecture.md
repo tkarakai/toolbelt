@@ -970,6 +970,20 @@ oversized `service-call` is answered with `invalid` or `too-large` and an invali
 its call (`PluginProcess.serviceRefused`); service messages from a plugin without the capability
 fail it, as other undeclared messages do.
 
+Change signals (`services.changes`) go the other way. A provider's `service-notify` is dropped,
+with a line in its log, when its manifest doesn't declare the capability or provide the service,
+and past `LIMITS.serviceChangesPerSecond` a second (logged once a second). It goes to each running
+consumer that declares and speaks `services.changes`, uses the service and may call it now from
+this provider, or only to `caller` when one is named; `ServiceBroker.notify` merges the signals
+for one consumer of one provider's service over `LIMITS.serviceChangeMs` (union of ids; `all`
+past `LIMITS.serviceChangeIds` ids or for a signal without ids) and checks the consumer again
+before sending the `service-change`. It is `yours` when every merged signal named, in `call`, a
+call ToolBelt delivered to this provider from that consumer, still waiting or answered within
+`LIMITS.serviceChangeYoursMs`; the SDK sets `call` for a notify made in a method's async context.
+Nothing is queued for a consumer that isn't running, `gone` drops what waits from or to an
+endpoint, and an invalid signal is only dropped (`serviceRefused`). Signals aren't journaled or
+shown.
+
 `refresh` runs whenever the plugin list changes and after each permission change: it tells every
 running consumer its `ServiceState` per used service when it differs from what that process was
 last told, and sends running providers the forgets they owe and haven't been sent since they

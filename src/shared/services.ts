@@ -51,6 +51,22 @@ export const SERVICE_ERRORS = ["unavailable", "unauthorized", "undeclared", "bus
 export type ServiceErrorCode = (typeof SERVICE_ERRORS)[number];
 export type ServiceError = { code: ServiceErrorCode; message: string };
 
+/**
+ * What a provider says changed in a service's data (capability `services.changes`,
+ * `ctx.services.notify`): the ids it reports (at most `LIMITS.serviceChangeIds`, each non-empty and
+ * at most `LIMITS.serviceChangeIdLength` characters), or none for "anything may have changed".
+ * Which ids a service reports is part of its contract.
+ */
+export type ServiceChangeNotice = { ids?: string[] };
+
+/**
+ * What a consumer hears changed in a service it uses (`onServiceChange`): ids to ask about again,
+ * or `all` when anything may have changed (the provider sent no ids, or more changed than
+ * `LIMITS.serviceChangeIds`). `yours`: every change in it was made while the provider answered a
+ * call from this consumer, so it already knows. It carries no data: ask the provider for it.
+ */
+export type ServiceChange = { ids?: string[]; all?: true; yours?: true };
+
 /** The provider serving a consumer: its plugin id and name, version and the API it provides. */
 export type ServiceProvider = { id: string; name: string; version: string; api: string };
 

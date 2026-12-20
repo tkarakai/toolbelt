@@ -54,8 +54,8 @@ import {
 } from "../shared/protocol";
 import type { DeclaredPlugin } from "./declare";
 import { applyView, cleanView as cleanAnyView, resolveView, viewChange as changeAnyView, viewProblem, withoutFocus, type View } from "../shared/views";
-import { checkRecords, previewProblem, resultDataProblem, serviceDataProblem } from "../shared/validation";
-import { SERVICE_ERRORS, SERVICE_ID, SERVICE_METHOD, type ServiceCaller, type ServiceErrorCode, type ServiceState } from "../shared/services";
+import { checkRecords, previewProblem, resultDataProblem, serviceChangeProblem, serviceDataProblem } from "../shared/validation";
+import { SERVICE_ERRORS, SERVICE_ID, SERVICE_METHOD, type ServiceCaller, type ServiceChange, type ServiceChangeNotice, type ServiceErrorCode, type ServiceState } from "../shared/services";
 import { summaryMarkdown } from "../shared/summary";
 import { offerings } from "../shared/actions";
 import { checkExpect, isFieldExpect, type FieldExpect } from "../shared/expect";
@@ -195,6 +195,8 @@ export {
   SERVICE_NEEDS,
   type ManifestServices,
   type ServiceCaller,
+  type ServiceChange,
+  type ServiceChangeNotice,
   type ServiceError,
   type ServiceErrorCode,
   type ServiceProvider,
@@ -321,6 +323,19 @@ export type Services = {
   call<T = unknown>(service: string, method: string, params?: unknown): Promise<T>;
   /** Whether it can call `service` now, as ToolBelt last said (`onServiceState` says when it changes). */
   state(service: string): ServiceState;
+  /**
+   * Tells the consumers of a service this plugin provides that its data changed (capability
+   * `services.changes`): the `ids` it changed, or without them, anything. Send it once the change is
+   * committed, so a consumer that asks again gets the new state. It carries no data: consumers ask
+   * through their own calls. With `caller`, only that consumer hears it (for a provider that keeps
+   * each caller's data apart); otherwise every consumer allowed to use it from this plugin. Sent
+   * from a method answering a call, its consumer hears it as `yours`. At most
+   * `LIMITS.serviceChangeIds` ids, each non-empty and at most `LIMITS.serviceChangeIdLength`
+   * characters. Returns false and sends nothing without the capability, for a service it doesn't
+   * provide (`services` in `definePlugin`), before it's ready, in probe mode or in a preview, and for
+   * ids or a caller over the limits.
+   */
+  notify(service: string, change?: ServiceChangeNotice, options?: { caller?: { plugin: string; repo?: string } }): boolean;
 };
 
 /** A call a provider's method is answering: the service, the method and who called (set by ToolBelt). */
@@ -626,6 +641,17 @@ export type PluginDefinition = {
    * `ctx.services.state(service)` already holds `status`. Called as soon as the host says so.
    */
   onServiceState?: (service: string, status: ServiceState, ctx: Context) => void;
+  /**
+   * A provider of a service it uses says its data changed (capability `services.changes`): the
+   * `ids` it changed, or `all` when anything may have (`ServiceChange`). Ask again through
+   * `ctx.services.call` and `invalidate` what shows it; `yours`: every change in it was made while
+   * the provider answered this plugin's own call, so it may already know. It isn't an event: it runs
+   * alongside events, ToolBelt ignores a navigation or move on from it, and it shouldn't toast (the
+   * person did nothing). ToolBelt keeps none while the
+   * plugin isn't running: treat `onServiceState` reaching `available` (also at start) as "anything
+   * may have changed". Hosts without the capability never call it.
+   */
+  onServiceChange?: (service: string, change: ServiceChange, ctx: Context) => void | Promise<void>;
   /** Called once after the host said hello. */
   start?: (ctx: Context) => void | Promise<void>;
   /**
@@ -851,6 +877,15 @@ export function definePlugin(
   let serviceCallId = 0;
   /** What the host last said about each service it uses. */
   const serviceStates = new Map<string, ServiceState>();
+  /** The host call a provider's method is answering: change signals sent from it carry its id (`yours`). */
+  const answering = new AsyncLocalStorage<string>();
+  /** It said `ready` since the last hello: ToolBelt takes change signals. */
+  let isReady = false;
+  /** Logs why a change signal wasn't sent, and says false. */
+  const unsent = (why: string) => {
+    console.error(`toolbelt sdk: ctx.services.notify sent nothing: ${why}`);
+    return false;
+  };
   const services: Services = {
     call: <T,>(service: string, method: string, params?: unknown) =>
       new Promise<T>((resolve, reject) => {
@@ -874,6 +909,25 @@ export function definePlugin(
       (capabilities.has("services")
         ? { state: "unavailable", reason: "ToolBelt hasn't said yet whether it can be used" }
         : { state: "unavailable", reason: "This ToolBelt doesn't pass service calls (no services capability)" }),
+    notify(service, change, options) {
+      if (quiet("services.notify") || !capabilities.has("services.changes") || ctx.mode === "probe" || !isReady) return false;
+      if (typeof service !== "string" || !def.services || !Object.hasOwn(def.services, service)) return unsent(`it doesn't provide ${String(service)}`);
+      const ids = change?.ids;
+      if (ids !== undefined && (!Array.isArray(ids) || ids.length > LIMITS.serviceChangeIds || ids.some((id) => typeof id !== "string" || id === "" || id.length > LIMITS.serviceChangeIdLength)))
+        return unsent(`ids are at most ${LIMITS.serviceChangeIds} non-empty strings of at most ${LIMITS.serviceChangeIdLength} characters`);
+      const caller = options?.caller;
+      if (caller !== undefined && (typeof caller?.plugin !== "string" || !/^[a-z0-9][a-z0-9-]{0,127}$/.test(caller.plugin) || (caller.repo !== undefined && (typeof caller.repo !== "string" || caller.repo === "" || caller.repo.length > 200))))
+        return unsent("caller needs a plugin id, and a repo of at most 200 characters when given");
+      const call = answering.getStore();
+      send({
+        type: "service-notify",
+        service,
+        ...(ids?.length ? { ids: [...new Set(ids)] } : {}),
+        ...(caller ? { caller: { plugin: caller.plugin, ...(caller.repo !== undefined ? { repo: caller.repo } : {}) } } : {}),
+        ...(call !== undefined ? { call } : {}),
+      });
+      return true;
+    },
   };
   /** Answers a host `service-call` with the provider's method, or why it couldn't. */
   const runServiceCall = async (msg: Extract<HostMessage, { type: "service-call" }>) => {
@@ -884,7 +938,7 @@ export function definePlugin(
     const method = provided && Object.hasOwn(provided.methods, msg.method) ? provided.methods[msg.method] : undefined;
     if (!method) return failed("unknown", provided ? `${msg.service} has no method ${msg.method}` : `This plugin doesn't provide ${msg.service}`);
     try {
-      const data = await method(msg.params, { service: msg.service, method: msg.method, caller: msg.caller }, ctx);
+      const data = await answering.run(msg.id, () => method(msg.params, { service: msg.service, method: msg.method, caller: msg.caller }, ctx));
       const problem = serviceDataProblem(data);
       if (problem) {
         console.error(`toolbelt sdk: ${msg.service}.${msg.method}'s answer was dropped: ${problem}`);
@@ -1251,6 +1305,7 @@ export function definePlugin(
     switch (msg.type) {
       case "hello": {
         capabilities.clear();
+        isReady = false;
         for (const capability of msg.capabilities ?? ["ui.core"])
           capabilities.add(capability);
         if (msg.protocol !== PROTOCOL_VERSION)
@@ -1269,6 +1324,7 @@ export function definePlugin(
         sentVocabularies = undefined;
         syncVocabularies();
         send({ type: "ready" });
+        isReady = true;
         break;
       }
       case "prepare": {
@@ -1360,6 +1416,17 @@ export function definePlugin(
         if (JSON.stringify(serviceStates.get(msg.service)) === JSON.stringify(status)) break;
         serviceStates.set(msg.service, status);
         def.onServiceState?.(msg.service, status, ctx);
+        break;
+      }
+      case "service-change": {
+        // Checked as strictly as the host checks a provider's signal; it isn't an event, so nothing it sends is tagged to one.
+        const problem = serviceChangeProblem(msg);
+        if (problem) {
+          console.error(`toolbelt sdk: a service change was ignored: ${problem}`);
+          break;
+        }
+        const { type: _t, service, ...change } = msg;
+        await def.onServiceChange?.(service, change, ctx);
         break;
       }
       case "service-call":

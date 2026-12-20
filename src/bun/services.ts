@@ -3,6 +3,8 @@
 // with the caller's identity (its own, never the caller's say) and a call id of its own, and passes
 // the answer back. It tells consumers whether they can call each service now, asks providers to
 // delete what they keep for callers that went, and contains every failure to the call it belongs to.
+// With `services.changes` it passes a provider's word that its data changed to the consumers allowed
+// to use it from that provider, merged per consumer (docs/plugins.md, "When a provider's data changes").
 import type { HostMessage, Manifest, PluginMessage } from "../shared/protocol";
 import type { PackageManifest } from "../shared/package";
 import { LIMITS } from "../shared/package";
@@ -18,6 +20,8 @@ export interface ServiceEndpoint {
 	deliver(message: HostMessage, live: () => boolean): void;
 	/** Logs a line in the plugin's log. */
 	note(line: string): void;
+	/** Its manifest declares `services.changes` and its SDK speaks it: it may send and hear change signals. */
+	speaksChanges(): boolean;
 }
 
 type Call = {
@@ -30,6 +34,18 @@ type Call = {
 	timer: ReturnType<typeof setTimeout>;
 };
 type Forgetting = { provider: ServiceEndpoint; forget: string; timer: ReturnType<typeof setTimeout> };
+/** Change signals for one consumer of one provider's service, merged until `timer` sends them. */
+type Change = {
+	provider: ServiceEndpoint;
+	consumer: ServiceEndpoint;
+	service: string;
+	ids: Set<string>;
+	/** Anything may have changed: a signal without ids, or more ids than `LIMITS.serviceChangeIds`. */
+	all: boolean;
+	/** Every signal merged was sent while answering a call from this consumer. */
+	yours: boolean;
+	timer: ReturnType<typeof setTimeout>;
+};
 
 /** Provider errors that would mislead a caller about its permission are reported as `failed`. */
 const HOST_ONLY: ServiceErrorCode[] = ["unauthorized", "undeclared"];
@@ -58,6 +74,14 @@ export class ServiceBroker {
 	private tried = new WeakMap<ServiceEndpoint, Set<string>>();
 	/** The last state each endpoint was told, per service (JSON). */
 	private told = new WeakMap<ServiceEndpoint, Map<string, string>>();
+	/** Change signals waiting to be sent, one per provider, service and consumer. */
+	private changes = new Set<Change>();
+	/** Calls answered lately (ToolBelt's id): a signal sent from one still counts as its consumer's. */
+	private answered = new Map<string, { provider: ServiceEndpoint; consumer: ServiceEndpoint; until: number }>();
+	/** Each provider's change signals in the current second. */
+	private rates = new WeakMap<ServiceEndpoint, { from: number; count: number; told: boolean }>();
+	/** Why an endpoint's change signals were dropped, logged once each since it started. */
+	private warned = new WeakMap<ServiceEndpoint, Set<string>>();
 
 	constructor(
 		readonly grants: ServiceGrants,
@@ -150,8 +174,42 @@ export class ServiceBroker {
 	}
 
 	/**
+	 * A provider's `service-notify`: its data changed. It goes to every consumer allowed to use the
+	 * service from this provider that is running and speaks `services.changes` (or only to `caller`),
+	 * merged per consumer over `LIMITS.serviceChangeMs`. A provider that doesn't provide the service
+	 * or speak the capability, or sends more than `LIMITS.serviceChangesPerSecond`, is logged and
+	 * dropped. Marked `yours` for the consumer of the call named by `call`, while ToolBelt waits for
+	 * its answer or within `LIMITS.serviceChangeYoursMs` after; any other signal isn't anyone's.
+	 */
+	notify(provider: ServiceEndpoint, message: Extract<PluginMessage, { type: "service-notify" }>) {
+		const { service } = message;
+		if (!provider.servesServices()) return;
+		if (!provider.speaksChanges()) return this.warn(provider, "capability", `services: changes were dropped: services.changes isn't among its capabilities`);
+		if (!provision(provider.manifest, service)) return this.warn(provider, `service ${service}`, `services: a change to ${service} was dropped: ${service} isn't in services.provides of toolbelt.json`);
+		const now = Date.now();
+		let rate = this.rates.get(provider);
+		if (!rate || now - rate.from >= 1000) this.rates.set(provider, (rate = { from: now, count: 0, told: false }));
+		if (++rate.count > LIMITS.serviceChangesPerSecond) {
+			if (!rate.told) provider.note(`services: changes dropped: more than ${LIMITS.serviceChangesPerSecond} a second`);
+			rate.told = true;
+			return;
+		}
+		const by = message.call === undefined ? undefined : this.causedBy(provider, message.call, now);
+		let consumers = [...this.endpoints()].filter((c) => c.servesServices() && c.speaksChanges() && this.serves(provider, c, service));
+		const { caller } = message;
+		if (caller) {
+			consumers = consumers.filter((c) => c.manifest.id === caller.plugin && (caller.repo === undefined || sameIdentity(identityOf(c.manifest), { id: caller.plugin, repo: caller.repo })));
+			if (!consumers.length)
+				this.warn(provider, `caller ${service} ${caller.plugin} ${caller.repo ?? ""}`, `services: a change to ${service} for ${caller.plugin.slice(0, 64)} was dropped: it isn't a running plugin allowed to use it that hears changes`);
+		}
+		for (const consumer of consumers) this.merge(provider, consumer, service, message.ids, by === consumer);
+	}
+
+	/**
 	 * An endpoint stopped, crashed or is starting again: calls it was answering fail, its own calls
-	 * are dropped (no one is left to answer), and it's told its states afresh once it's ready.
+	 * are dropped (no one is left to answer), and it's told its states afresh once it's ready. Change
+	 * signals from or to it are dropped: a consumer hears `available` again, which means anything
+	 * may have changed.
 	 */
 	gone(endpoint: ServiceEndpoint) {
 		for (const [id, call] of this.calls) {
@@ -167,8 +225,15 @@ export class ServiceBroker {
 				clearTimeout(f.timer);
 				this.forgetting.delete(id);
 			}
+		for (const change of this.changes)
+			if (change.provider === endpoint || change.consumer === endpoint) {
+				clearTimeout(change.timer);
+				this.changes.delete(change);
+			}
+		for (const [id, a] of this.answered) if (a.provider === endpoint || a.consumer === endpoint) this.answered.delete(id);
 		this.tried.delete(endpoint);
 		this.told.delete(endpoint);
+		this.warned.delete(endpoint);
 	}
 
 	/**
@@ -215,7 +280,56 @@ export class ServiceBroker {
 		if (!call) return;
 		clearTimeout(call.timer);
 		this.calls.delete(id);
+		const now = Date.now();
+		for (const [old, a] of this.answered) if (a.until < now) this.answered.delete(old);
+		this.answered.set(id, { provider: call.provider, consumer: call.consumer, until: now + LIMITS.serviceChangeYoursMs });
 		call.consumer.deliver({ type: "service-result", id: call.id, ...answer } as HostMessage, () => true);
+	}
+
+	/** Logs a line in the endpoint's log the first time since it started that `key` happens. */
+	private warn(endpoint: ServiceEndpoint, key: string, line: string) {
+		const warned = this.warned.get(endpoint) ?? new Set<string>();
+		this.warned.set(endpoint, warned);
+		if (warned.has(key)) return;
+		warned.add(key);
+		endpoint.note(line);
+	}
+
+	/** The consumer of the call `id` that `provider` is answering, or answered within `LIMITS.serviceChangeYoursMs`. */
+	private causedBy(provider: ServiceEndpoint, id: string, now: number) {
+		const call = this.calls.get(id);
+		if (call) return call.provider === provider ? call.consumer : undefined;
+		const answered = this.answered.get(id);
+		return answered && answered.provider === provider && answered.until >= now ? answered.consumer : undefined;
+	}
+
+	/** Whether `consumer` uses `service` and may call it now, from `provider`. */
+	private serves(provider: ServiceEndpoint, consumer: ServiceEndpoint, service: string) {
+		if (!use(consumer.manifest, service) || this.state(consumer.manifest, service).state !== "available") return false;
+		return this.find(this.allowedFor(consumer.manifest, service)!) === provider;
+	}
+
+	/** Adds a signal to what waits for `consumer`, sent `LIMITS.serviceChangeMs` after the first. */
+	private merge(provider: ServiceEndpoint, consumer: ServiceEndpoint, service: string, ids: string[] | undefined, yours: boolean) {
+		let change = [...this.changes].find((c) => c.provider === provider && c.consumer === consumer && c.service === service);
+		if (!change) {
+			const entry: Change = { provider, consumer, service, ids: new Set(), all: false, yours: true, timer: setTimeout(() => this.sendChange(entry), LIMITS.serviceChangeMs) };
+			this.changes.add(entry);
+			change = entry;
+		}
+		if (!ids?.length) change.all = true;
+		else if (!change.all) for (const id of ids) change.ids.add(id);
+		if (change.ids.size > LIMITS.serviceChangeIds) change.all = true;
+		if (change.all) change.ids.clear();
+		change.yours &&= yours;
+	}
+
+	/** Sends merged signals, if the consumer still may hear them. */
+	private sendChange(change: Change) {
+		if (!this.changes.delete(change)) return;
+		const { provider, consumer, service } = change;
+		if (!consumer.servesServices() || !consumer.speaksChanges() || !this.serves(provider, consumer, service)) return;
+		consumer.deliver({ type: "service-change", service, ...(change.all ? { all: true } : { ids: [...change.ids] }), ...(change.yours ? { yours: true } : {}) }, () => true);
 	}
 
 	private allowedFor(consumer: Manifest, service: string) {
