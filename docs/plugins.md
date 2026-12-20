@@ -1777,7 +1777,7 @@ With `ui.rich-fields`, forms accept five more field types. Each sends `field` wi
 | `datetime` | `""`, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM` | Local wall-clock date with an optional time. See [Date and time picker](#date-and-time-picker). `time: false` allows dates only. |
 | `color` | a hue | Swatches of the named theme colors, which stay legible in every theme. Arrow keys move the choice. |
 | `combobox` | text | A searchable list of `{value, label, sub?}`. `freeform: true` also offers “Use …” for typed text. |
-| `tags` | `[{key, value?}]` | Pills, at most one per key, drawn in the key's `color`. `keys` declares each key: `flag` keys have no value, `values` keys pick from a list (any text too with `freeform`), others take free text. Add, change and remove all send the whole array. |
+| `tags` | `[{key, value?}]` | Pills, at most one per key, drawn in the key's `color`, each reading `Key: value` (a flag its label); in a field of one key, whose label names it, the value alone. `keys` declares each key: `flag` keys have no value, `values` keys pick from a list (any text too with `freeform`), others take free text. Add, change and remove all send the whole array. |
 
 `textarea`, `tags` and `color` take the form's full width under their label. Hosts without the
 capability reject these field types, so require it.
@@ -2109,7 +2109,7 @@ definePlugin({
   can't take right now (`unavailable`: value → why). The picker lists Suggested first (with a
   sparkle and the reason as the row's second line), then the catalog's `groups` in order, then
   values without a group, then the unavailable ones, dimmed with their reason, which can't be
-  picked. Typing folds the groups into one list of the values matching every word (title, value,
+  picked. A pill whose value has an `icon` in its key's catalog shows it before its words. Typing folds the groups into one list of the values matching every word (title, value,
   prefix, second line, `search`), the ones it can take first, suggestions first among them, then
   by how well they match. ↵ picks; in an `addOnly` field ⌘↵ picks and keeps the picker open for
   the next, showing the values as the plugin renders them again. The list has no scrollbar of its
@@ -2237,7 +2237,8 @@ definePlugin({
   counted 0; without, options counted 0 move below a divider. Older hosts ignore `section`.
 - `ui.tag-open`: a `tags` field's `open` (an `Action`) makes each pill's value a link: clicking
   it sends that action with `{ form, field, key, value }`. The pill's key ("Blocks:") still opens
-  the value picker to change it. A flag pill, having no value, is a link as a whole.
+  the value picker to change it; a pill without its key (a field of one key) opens it from its
+  icon, or a chevron. A flag pill, having no value, is a link as a whole.
 
 In dialogs, form labels take one column width (7rem) across every form of the dialog, so
 stacked forms line up; longer labels wrap.

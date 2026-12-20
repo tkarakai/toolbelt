@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HUES, type Action, type Column, type Message, type Node, type Row, type TimelineEntry } from "../src/shared/protocol";
-import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, segmentRuns, SEGMENTS_EACH, historyStart, fitDock, followingRow, pickerSections, type DockWidths, type Placement, type Sent } from "../src/ui/renderer/pure";
+import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, segmentRuns, SEGMENTS_EACH, historyStart, fitDock, followingRow, pickerSections, pillIcon, pillText, type DockWidths, type Placement, type Sent } from "../src/ui/renderer/pure";
 
 const cols: Column[] = [
 	{ key: "name", title: "Process", grow: true, minWidth: 260 },
@@ -849,4 +849,15 @@ describe("followingRow", () => {
 		expect(followingRow([r("a"), r("a1", undefined, 1)], "a")).toBeNull();
 		expect(followingRow([r("a")], "missing")).toBeNull();
 	});
+});
+
+test("a tags pill reads Key: value, or the value alone in a field of one key, with its catalog icon", () => {
+	expect(pillText({ label: "Kind" }, "Insurance", false)).toBe("Kind: Insurance");
+	expect(pillText({ label: "Kind" }, "Insurance", true)).toBe("Insurance");
+	expect(pillText({ label: "Urgent", flag: true }, undefined, true)).toBe("Urgent");
+	const catalog = { details: { "paw-print": { title: "Paw print", icon: "paw-print" }, plain: { title: "Plain" } } };
+	expect(pillIcon(catalog, "paw-print")).toBe("paw-print");
+	expect(pillIcon(catalog, "plain")).toBeUndefined();
+	expect(pillIcon(undefined, "paw-print")).toBeUndefined();
+	expect(pillIcon(catalog, undefined)).toBeUndefined();
 });

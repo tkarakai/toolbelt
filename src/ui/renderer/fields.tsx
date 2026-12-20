@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { dotClass, pillClass, pillTint, shadeStyle, textClass } from "./colors";
-import { freshCommit, pickerSections, searchedSection, TAG_ADD_EVENT, tagSearchQuery, type PickerRow, type Sent } from "./pure";
+import { freshCommit, pickerSections, pillIcon, pillText, searchedSection, TAG_ADD_EVENT, tagSearchQuery, type PickerRow, type Sent } from "./pure";
 import { SurfaceContext } from "@/lib/uistate";
 import { rpc } from "@/lib/store";
 import { ENTERING, enterStyle } from "./row-motion";
@@ -412,7 +412,7 @@ export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: strin
 			<div id={id} role="group" aria-label={field.label} className="flex flex-wrap items-center gap-1.5">
 				{tags.map((tag) => {
 					const k = keyOf(tag.key);
-					return k ? <TagPill key={`${tag.key}\u0000${tag.value ?? ""}`} k={k} tag={tag} /> : null;
+					return k ? <TagPill key={`${tag.key}\u0000${tag.value ?? ""}`} k={k} tag={tag} bare={field.keys.length === 1} /> : null;
 				})}
 				{!tags.some((t) => keyOf(t.key)) && <span className="text-sm text-muted-foreground">None</span>}
 			</div>
@@ -442,7 +442,7 @@ export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: strin
 			{tags.map((tag, i) => {
 				const k = keyOf(tag.key);
 				if (!k) return null;
-				return <TagPillEditor key={k.multiple ? `${tag.key}\u0000${tag.value ?? ""}` : tag.key} k={k} tag={tag} onSet={(v) => set(tag.key, v, i)} onOpen={onOpen && (() => onOpen(tag))} onRemove={() => commit(tags.filter((_, n) => n !== i))} />;
+				return <TagPillEditor key={k.multiple ? `${tag.key}\u0000${tag.value ?? ""}` : tag.key} k={k} tag={tag} bare={field.keys.length === 1} onSet={(v) => set(tag.key, v, i)} onOpen={onOpen && (() => onOpen(tag))} onRemove={() => commit(tags.filter((_, n) => n !== i))} />;
 			})}
 			{unused.length > 0 && <AddTag keys={unused} onAdd={set} create={onCreate && field.create && { label: field.create.label, onCreate }} />}
 			{!tags.length && !unused.length && <span className="text-sm text-muted-foreground">No keys to add</span>}
@@ -450,13 +450,20 @@ export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: strin
 	);
 }
 
-/** A pill as the read-only mode draws it: its text in its colors, nothing to press. */
-function TagPill({ k, tag }: { k: TagKey; tag: TagValue }) {
+/** A pill's icon (its value's, from the key's catalog), before its words. */
+function PillIcon({ name }: { name?: string }) {
+	return name ? <Icon name={name} aria-hidden className="size-3 shrink-0" /> : null;
+}
+
+/** A pill as the read-only mode draws it: its icon and text in its colors, nothing to press. `bare`: the field's only key, so the value alone. */
+function TagPill({ k, tag, bare }: { k: TagKey; tag: TagValue; bare: boolean }) {
+	const catalogs = useContext(TagCatalogs);
 	const color = valueColor(k, tag.value);
 	const shaded = tag.value === undefined ? undefined : shadeStyle(color, k.shades?.[tag.value]);
 	return (
-		<span style={shaded} className={cn("inline-flex h-5 items-center rounded-md px-2 text-xs font-medium", !shaded && pillClass(color ?? "default"))}>
-			{k.flag ? k.label : `${k.label}: ${tag.value ?? ""}`}
+		<span style={shaded} className={cn("inline-flex h-5 items-center gap-1 rounded-md px-2 text-xs font-medium", !shaded && pillClass(color ?? "default"))}>
+			<PillIcon name={pillIcon(k.catalog ? catalogs?.[k.catalog] : undefined, tag.value)} />
+			{pillText(k, tag.value, bare)}
 		</span>
 	);
 }
@@ -464,11 +471,12 @@ function TagPill({ k, tag }: { k: TagKey; tag: TagValue }) {
 /** A pill part that follows a link: underlined on hover and focus. */
 const LINK = "flex h-full items-center gap-1 pl-2 outline-none hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
-function TagPillEditor({ k, tag, onSet, onOpen, onRemove }: { k: TagKey; tag: TagValue; onSet: (v: string) => void; onOpen?: () => void; onRemove: () => void }) {
+function TagPillEditor({ k, tag, bare, onSet, onOpen, onRemove }: { k: TagKey; tag: TagValue; bare: boolean; onSet: (v: string) => void; onOpen?: () => void; onRemove: () => void }) {
 	const [open, setOpen] = useState(false);
 	const catalogs = useContext(TagCatalogs);
 	const catalog = k.catalog ? catalogs?.[k.catalog] : undefined;
-	const text = k.flag ? k.label : `${k.label}: ${tag.value ?? ""}`;
+	const text = pillText(k, tag.value, bare);
+	const icon = pillIcon(catalog, tag.value);
 	const color = valueColor(k, tag.value);
 	const shaded = tag.value === undefined ? undefined : shadeStyle(color, k.shades?.[tag.value]);
 	return (
@@ -488,9 +496,10 @@ function TagPillEditor({ k, tag, onSet, onOpen, onRemove }: { k: TagKey; tag: Ta
 				<>
 					<Popover open={open} onOpenChange={setOpen}>
 						<PopoverTrigger asChild>
-							<button type="button" aria-label={`Change ${k.label}`} className={cn("h-full rounded-l-md pl-2 outline-none hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", onOpen && "pr-1")}>
-								{/* With `open`, the key picks another value and the value is the link. */}
-								{onOpen ? `${k.label}:` : text}
+							<button type="button" aria-label={`Change ${k.label}`} className={cn("flex h-full items-center gap-1 rounded-l-md pl-2 outline-none hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", onOpen && "pr-1")}>
+								<PillIcon name={icon} />
+								{/* With `open`, the key picks another value and the value is the link; a bare pill picks by its icon, or a chevron. */}
+								{onOpen ? (bare ? !icon && <ChevronsUpDown aria-hidden className="size-3 opacity-60" /> : `${k.label}:`) : text}
 							</button>
 						</PopoverTrigger>
 						<PopoverContent className={cn("p-0", catalog ? "w-[21rem] max-w-[calc(100vw-1rem)]" : "w-64")} align="start">

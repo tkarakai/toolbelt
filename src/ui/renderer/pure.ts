@@ -1,6 +1,6 @@
 // The renderer's pure parts — layout decisions and text helpers — kept free of React and the
 // web view, so the tests can import them.
-import { TAG_SEARCH_LIMITS, type Action, type Column, type DetailItem, type Filter, type Message, type Node, type Row, type Section, type Segment, type TagCatalog, type TagSearchAnswer, type TagValueDetail, type TimelineEntry, type ToolStatus } from "../../shared/protocol";
+import { TAG_SEARCH_LIMITS, type Action, type Column, type DetailItem, type Filter, type Message, type Node, type Row, type Section, type Segment, type TagCatalog, type TagKey, type TagSearchAnswer, type TagValueDetail, type TimelineEntry, type ToolStatus } from "../../shared/protocol";
 import { flatSections, rowSection, sectionAncestors, sectionDepth, sectionGroup } from "../../shared/sections";
 import { payloadFor, withAlternatives } from "../../shared/actions";
 export { rowSection };
@@ -1000,6 +1000,15 @@ function pickerScore(value: string, d: TagValueDetail | undefined, words: string
 	}
 	return score;
 }
+
+/**
+ * A tags pill's words: a flag's label; else "Key: value", or the value alone in a field of one
+ * key, whose label already names it ("Insurance" under Kind, not "Kind: Insurance").
+ */
+export const pillText = (k: Pick<TagKey, "label" | "flag">, value: string | undefined, bare: boolean) => (k.flag ? k.label : bare ? (value ?? "") : `${k.label}: ${value ?? ""}`);
+
+/** The icon a tags pill shows before its words: its value's, from the key's catalog (`ui.rich-tag-picker`). */
+export const pillIcon = (catalog: TagCatalog | undefined, value: string | undefined) => (value === undefined ? undefined : catalog?.details[value]?.icon);
 
 /**
  * A rich picker's rows for a key (`ui.rich-tag-picker`). Without a query: Suggested first (best
