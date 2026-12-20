@@ -334,6 +334,8 @@ export const VOICE_RATE = 16000;
  * reaching ToolBelt (a hidden window, a page the browser froze) while the session stayed open.
  */
 export const VOICE_SILENT_MS = 30_000;
+/** How long a session stays muted before it ends as `lost`: a forgotten Mute shouldn't hold the microphone for hours. */
+export const VOICE_MUTED_MS = 10 * 60_000;
 /** Where a person acts from, as the voice messages name it. */
 export const voiceDevice = (actor: PersonActor) => actor.device ?? (actor.via === "remote" ? "another device" : "the Mac");
 
@@ -518,6 +520,8 @@ export class PluginProcess implements ServiceEndpoint {
   voiceSession?: VoiceSession;
   /** When the session's microphone audio last arrived (or it started, or was unmuted). */
   private voiceHeard = 0;
+  /** When the session was muted (while it is). */
+  private voiceMutedAt = 0;
   private voiceTimer?: ReturnType<typeof setInterval>;
   private voiceWindow = 0;
   private voiceCount = 0;
@@ -556,6 +560,8 @@ export class PluginProcess implements ServiceEndpoint {
       screenOf?: (plugin: string, screen: string) => boolean;
       /** `VOICE_SILENT_MS`, shorter in tests. */
       voiceSilentMs?: number;
+      /** `VOICE_MUTED_MS`, shorter in tests. */
+      voiceMutedMs?: number;
     },
     private readonly changed: () => void,
     private readonly listener: Listener,
@@ -704,10 +710,21 @@ export class PluginProcess implements ServiceEndpoint {
     this.listener.voice?.(this.manifest.id, { type: "voice-end", session: v.session, why });
   }
 
-  /** An unmuted session whose microphone audio stopped arriving ends (`VOICE_SILENT_MS`). */
+  /**
+   * An unmuted session whose microphone audio stopped arriving ends (`VOICE_SILENT_MS`), and so
+   * does one left muted (`VOICE_MUTED_MS`).
+   */
   private checkVoiceHeard() {
     const v = this.voiceSession;
-    if (!v || v.muted) return;
+    if (!v) return;
+    if (v.muted) {
+      const muted = this.opts.voiceMutedMs ?? VOICE_MUTED_MS;
+      if (Date.now() - this.voiceMutedAt < muted) return;
+      const minutes = Math.round(muted / 60_000);
+      this.log(`voice: muted on ${voiceDevice(v.actor)} for ${Math.round(muted / 1000)} s; ending the session`);
+      this.endVoice("lost", `Talking ended: muted for ${minutes === 1 ? "a minute" : `${minutes} minutes`}`);
+      return;
+    }
     const limit = this.opts.voiceSilentMs ?? VOICE_SILENT_MS;
     if (Date.now() - this.voiceHeard < limit) return;
     this.log(`voice: no microphone audio from ${voiceDevice(v.actor)} for ${Math.round(limit / 1000)} s; ending the session`);
@@ -1655,7 +1672,8 @@ export class PluginProcess implements ServiceEndpoint {
     this.voiceSession = { session, surface, instance: PERSON, composer, actor };
     this.voiceHeard = Date.now();
     const limit = this.opts.voiceSilentMs ?? VOICE_SILENT_MS;
-    this.voiceTimer = setInterval(() => this.checkVoiceHeard(), Math.max(10, Math.min(5000, limit / 4)));
+    const muted = this.opts.voiceMutedMs ?? VOICE_MUTED_MS;
+    this.voiceTimer = setInterval(() => this.checkVoiceHeard(), Math.max(10, Math.min(5000, limit / 4, muted / 4)));
     (this.voiceTimer as { unref?: () => void }).unref?.();
     this.send({ type: "voice-start", session, surface, instance: PERSON, composer, rate: VOICE_RATE, via: actor.via, ...(actor.device ? { device: actor.device } : {}) });
     return { session };
@@ -1678,6 +1696,7 @@ export class PluginProcess implements ServiceEndpoint {
   voiceMute(session: string, on: boolean) {
     const v = this.voiceSession;
     if (v?.session !== session) return;
+    if (on && !v.muted) this.voiceMutedAt = Date.now();
     v.muted = on;
     // Unmuted, the microphone gets the whole quiet spell again before it counts as gone.
     if (!on) this.voiceHeard = Date.now();
@@ -2018,6 +2037,8 @@ export class PluginHost {
       serviceGrants?: ServiceGrants;
       /** `VOICE_SILENT_MS`, shorter in tests. */
       voiceSilentMs?: number;
+      /** `VOICE_MUTED_MS`, shorter in tests. */
+      voiceMutedMs?: number;
     },
   ) {
     this.services = new ServiceBroker(opts.serviceGrants ?? new ServiceGrants(), () => this.plugins.values());
@@ -2402,6 +2423,7 @@ export class PluginHost {
         services: this.services,
         screenOf: (plugin, screen) => !!this.plugins.get(plugin)?.info().manifest.screens.some((s) => s.id === screen),
         voiceSilentMs: this.opts.voiceSilentMs,
+        voiceMutedMs: this.opts.voiceMutedMs,
         verify: this.opts.registryRoot
           ? () => {
               const m = parsePackageManifest(manifest),

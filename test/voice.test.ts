@@ -99,7 +99,7 @@ describe("the host's voice sessions", () => {
   let host: PluginHost | undefined;
   afterEach(() => host?.stop());
 
-  function start(opts: { voiceSilentMs?: number } = {}) {
+  function start(opts: { voiceSilentMs?: number; voiceMutedMs?: number } = {}) {
     const voice: { plugin: string; message: VoiceOut }[] = [];
     const toasts: string[] = [];
     const trees: { plugin: string; tree: Node }[] = [];
@@ -182,6 +182,25 @@ describe("the host's voice sessions", () => {
     expect(end.message).toEqual({ type: "voice-end", session: started.session, why: "Talking ended: no sound came from the microphone for 0 seconds" });
     await until(() => s.toasts.includes("stopped lost"));
     expect(s.host.voiceOwner(started.session)).toBeUndefined();
+  });
+
+  test("a session left muted ends as lost; unmuting in time starts the count again", async () => {
+    const s = start({ voiceSilentMs: 60_000, voiceMutedMs: 400 });
+    await opened(s, "talker");
+    const started = s.host.voiceStart("talker", "floating", "ask") as { session: string };
+    await until(() => s.toasts.some((t) => t.startsWith("start")));
+    const owner = s.host.voiceOwner(started.session)!;
+    owner.voiceMute(started.session, true);
+    await Bun.sleep(250);
+    // Muting again doesn't move when it was muted; unmuting does.
+    owner.voiceMute(started.session, true);
+    owner.voiceMute(started.session, false);
+    owner.voiceMute(started.session, true);
+    await Bun.sleep(250);
+    expect(s.host.voiceOwner(started.session)).toBeDefined();
+    const end = await until(() => s.voice.find((v) => v.message.type === "voice-end"));
+    expect(end.message).toEqual({ type: "voice-end", session: started.session, why: "Talking ended: muted for 0 minutes" });
+    await until(() => s.toasts.includes("stopped lost"));
   });
 
   test("the person ends it: the plugin hears why", async () => {

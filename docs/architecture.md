@@ -150,7 +150,9 @@ plugin gets `voice-start`. One session per plugin: a session already on moves to
 tapped (the plugin hears `voice-stop` with `person` first, and the view that held it `voice-end`
 with `why`, "Talking moved to <device>"). An unmuted session that gets no `voiceAudio` for
 `VOICE_SILENT_MS` (30 s; devices send a chunk every 60 ms) ends as `lost` the same way, since its
-view kept it open without sending audio (a hidden window, a page the browser froze).
+view kept it open without sending audio (a hidden window, a page the browser froze), and so does a
+session left muted for `VOICE_MUTED_MS` (10 minutes). The renderer holds a screen wake lock while
+talking and lets it go while muted.
 `VoiceRoutes` (`src/bun/voice-routes.ts`, used by the app's `index.ts` and the browser preview)
 records the view that started it: only that view's `voiceAudio`, `voicePlayed` (times moved onto
 the Mac's clock) and `voiceStop` reach the plugin, and the plugin's `voice-audio`, `voice-duck`,

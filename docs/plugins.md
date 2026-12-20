@@ -917,8 +917,8 @@ it answers in.
   strip says "Muted", and the plugin gets `voice.mute(session, true)`, then `false` on Unmute. A
   plugin that ends a quiet conversation by itself shouldn't count the muted time.
 - **Ending.** End, or Esc while talking (a second Esc minimizes as usual), ends the session:
-  `voice.stop` with reason `person`. A closed window, a dropped connection, a phone that locks, or a
-  microphone whose audio stops arriving for 30 s while not muted gives `lost`. `ctx.voice.end(session)` ends it from the plugin (say, after a quiet spell): ToolBelt
+  `voice.stop` with reason `person`. A closed window, a dropped connection, a phone that locks, a
+  microphone whose audio stops arriving for 30 s while not muted, or 10 minutes muted gives `lost`. `ctx.voice.end(session)` ends it from the plugin (say, after a quiet spell): ToolBelt
   closes the microphone and plays a falling tone. A plugin that stops or crashes loses its session.
 - **One device at a time.** A plugin's microphone is held by the screen that tapped it; the others
   show "Listening on <device>" with **Talk here** instead of End. Talk here, or the microphone
