@@ -91,6 +91,7 @@ function Level({ live, state }: { live: boolean; state?: VoiceState }) {
  */
 export function VoiceStrip({ node, here, emit, mobile, onType, compact }: { node: ComposerNode; here: VoiceHere; emit: Emit; mobile?: boolean; onType?: () => void; compact?: boolean }) {
 	const v = node.voice!;
+	const where = useWhere();
 	const state = here.mine ? (here.starting ? undefined : (v.state ?? "listening")) : v.state;
 	const [defaultLabel, defaultHint] = here.muted ? ["Muted", "Unmute to talk"] : state ? LABELS[state] : here.starting ? ["Starting…", ""] : ["", ""];
 	const label = here.mine ? defaultLabel : `Listening on ${here.elsewhere}`;
@@ -140,6 +141,17 @@ export function VoiceStrip({ node, here, emit, mobile, onType, compact }: { node
 							{here.muted ? <Mic /> : <MicOff />}
 						</Button>
 					</ShortcutTooltip>
+				)}
+				{!here.mine && where && (
+					<Button
+						size={mobile ? "sm" : "xs"}
+						variant="ghost"
+						onMouseDown={(e) => e.preventDefault()}
+						onClick={() => void startVoice(where.plugin, where.surface, node.id)}
+						className={cn("shrink-0 rounded-full bg-violet-500/12 px-3 font-semibold text-violet-600 hover:bg-violet-500/20 hover:text-violet-700 dark:text-violet-300 dark:hover:text-violet-200", mobile && "h-9 px-4")}
+					>
+						Talk here
+					</Button>
 				)}
 				{here.mine && (
 					<Button

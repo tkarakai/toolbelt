@@ -145,13 +145,18 @@ stdout is protocol only; stderr is diagnostic output.
 
 **Voice** (`ui.voice`, [plugins.md](plugins.md#voice)). A view's `voiceStart` request (the person
 tapped a composer's microphone) reaches `PluginHost.voiceStart`, which opens a session when the
-plugin declares the capability, is running, its person tree shows that composer with `voice`, and no
-other view holds its microphone (one session per plugin); the plugin gets `voice-start`.
+plugin declares the capability, is running and its person tree shows that composer with `voice`; the
+plugin gets `voice-start`. One session per plugin: a session already on moves to the view that
+tapped (the plugin hears `voice-stop` with `person` first, and the view that held it `voice-end`
+with `why`, "Talking moved to <device>"). An unmuted session that gets no `voiceAudio` for
+`VOICE_SILENT_MS` (30 s; devices send a chunk every 60 ms) ends as `lost` the same way, since its
+view kept it open without sending audio (a hidden window, a page the browser froze).
 `VoiceRoutes` (`src/bun/voice-routes.ts`, used by the app's `index.ts` and the browser preview)
 records the view that started it: only that view's `voiceAudio`, `voicePlayed` (times moved onto
 the Mac's clock) and `voiceStop` reach the plugin, and the plugin's `voice-audio`, `voice-duck`,
 `voice-flush` and `voice-end` go to that view alone, as `voice` messages. Every view hears `held`
-when a plugin's microphone is taken or released. A view that closes or disconnects stops its
+when a plugin's microphone is taken or released, and a remote view or preview tab that connects
+later hears where each is held (`VoiceRoutes.replay`). A view that closes or disconnects stops its
 sessions (`lost`); a plugin that stops, fails or exits ends its session for the view. The renderer
 (`src/ui/lib/voice.ts`) captures 16 kHz PCM16 through an AudioWorklet in 60 ms chunks and plays
 the plugin's clips through Web Audio; `src/ui/renderer/voice.tsx` draws the microphone button and

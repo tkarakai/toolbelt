@@ -398,7 +398,11 @@ function onVoiceMessage(m: VoiceToView) {
 	if (m.op === "audio") player?.push(m.clip, fromBase64(m.pcm), m.rate, !!m.last);
 	else if (m.op === "duck") player?.duck(m.on);
 	else if (m.op === "flush") player?.flush();
-	else if (m.op === "end") teardown(true);
+	else if (m.op === "end") {
+		teardown(true);
+		// The host ended it: it moved to another device, or no sound came from the microphone.
+		if (m.why) toast(`${m.why}.`);
+	}
 }
 
 // A page that's hidden (a phone locking) loses its microphone: say so rather than go quiet.

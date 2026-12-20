@@ -319,12 +319,23 @@ type Listener = {
   started?(plugin: string): void;
 };
 
-/** What a plugin sends a voice session's device (`ui.voice`). */
-export type VoiceOut = Extract<PluginMessage, { type: "voice-audio" | "voice-duck" | "voice-flush" | "voice-end" }>;
+/**
+ * What a plugin sends a voice session's device (`ui.voice`). A `voice-end` the host makes (the
+ * session moved to another device, or its microphone went quiet) says `why`, for the person.
+ */
+export type VoiceOut = Extract<PluginMessage, { type: "voice-audio" | "voice-duck" | "voice-flush" }> | { type: "voice-end"; session: string; why?: string };
 /** A voice session the host opened for a plugin. */
-export type VoiceSession = { session: string; surface: string; instance: string; composer: string; actor: PersonActor };
+export type VoiceSession = { session: string; surface: string; instance: string; composer: string; actor: PersonActor; muted?: boolean };
 /** Microphone audio's sample rate (`voice-start`). */
 export const VOICE_RATE = 16000;
+/**
+ * How long an unmuted session goes without microphone audio before it ends as `lost`. A device
+ * sends audio every 60 ms while it listens, so a gap this long means its microphone stopped
+ * reaching ToolBelt (a hidden window, a page the browser froze) while the session stayed open.
+ */
+export const VOICE_SILENT_MS = 30_000;
+/** Where a person acts from, as the voice messages name it. */
+export const voiceDevice = (actor: PersonActor) => actor.device ?? (actor.via === "remote" ? "another device" : "the Mac");
 
 /** The composer `id` in a tree, when it takes voice (`ui.voice`). */
 export function voiceComposer(tree: Node | undefined, id: string): Extract<Node, { type: "composer" }> | null {
@@ -505,6 +516,9 @@ export class PluginProcess implements ServiceEndpoint {
   private tagSearches = new Map<string, (answer: Extract<PluginMessage, { type: "tag-search" }> | null) => void>();
   /** The voice session on, if any (`ui.voice`): one device holds a plugin's microphone at a time. */
   voiceSession?: VoiceSession;
+  /** When the session's microphone audio last arrived (or it started, or was unmuted). */
+  private voiceHeard = 0;
+  private voiceTimer?: ReturnType<typeof setInterval>;
   private voiceWindow = 0;
   private voiceCount = 0;
   private proc?: ReturnType<typeof Bun.spawn>;
@@ -540,6 +554,8 @@ export class PluginProcess implements ServiceEndpoint {
       services?: ServiceBroker;
       /** Whether another plugin that is installed and on declares `screen` (`navigate.plugins`). */
       screenOf?: (plugin: string, screen: string) => boolean;
+      /** `VOICE_SILENT_MS`, shorter in tests. */
+      voiceSilentMs?: number;
     },
     private readonly changed: () => void,
     private readonly listener: Listener,
@@ -665,8 +681,37 @@ export class PluginProcess implements ServiceEndpoint {
   private loseVoice() {
     const v = this.voiceSession;
     if (!v) return;
-    this.voiceSession = undefined;
+    this.clearVoice();
     this.listener.voice?.(this.manifest.id, { type: "voice-end", session: v.session });
+  }
+
+  /** The session is over on the host's side: no more audio is awaited for it. */
+  private clearVoice() {
+    this.voiceSession = undefined;
+    clearInterval(this.voiceTimer);
+    this.voiceTimer = undefined;
+  }
+
+  /**
+   * Ends the session from the host: the plugin hears `voice-stop` with `reason`, and the device
+   * holding it hears `voice-end` saying `why`.
+   */
+  private endVoice(reason: VoiceStopReason, why: string) {
+    const v = this.voiceSession;
+    if (!v) return;
+    this.clearVoice();
+    this.send({ type: "voice-stop", session: v.session, reason });
+    this.listener.voice?.(this.manifest.id, { type: "voice-end", session: v.session, why });
+  }
+
+  /** An unmuted session whose microphone audio stopped arriving ends (`VOICE_SILENT_MS`). */
+  private checkVoiceHeard() {
+    const v = this.voiceSession;
+    if (!v || v.muted) return;
+    const limit = this.opts.voiceSilentMs ?? VOICE_SILENT_MS;
+    if (Date.now() - this.voiceHeard < limit) return;
+    this.log(`voice: no microphone audio from ${voiceDevice(v.actor)} for ${Math.round(limit / 1000)} s; ending the session`);
+    this.endVoice("lost", `Talking ended: no sound came from the microphone for ${Math.round(limit / 1000)} seconds`);
   }
 
   stop() {
@@ -1091,8 +1136,10 @@ export class PluginProcess implements ServiceEndpoint {
       }
       // A session that already ended (the person tapped End as the plugin answered) drops it.
       if (this.state !== "running" || this.voiceSession?.session !== msg.session) return;
-      if (msg.type === "voice-end") this.voiceSession = undefined;
-      this.listener.voice?.(this.manifest.id, msg);
+      if (msg.type === "voice-end") {
+        this.clearVoice();
+        this.listener.voice?.(this.manifest.id, { type: "voice-end", session: msg.session });
+      } else this.listener.voice?.(this.manifest.id, msg);
       return;
     }
     if (this.state !== "running") {
@@ -1592,16 +1639,24 @@ export class PluginProcess implements ServiceEndpoint {
    */
   /**
    * The person tapped a composer's microphone (`ui.voice`): opens a voice session when the plugin
-   * declares the capability, is running, and the person's tree shows that composer with `voice`,
-   * and no other device holds its microphone.
+   * declares the capability, is running, and the person's tree shows that composer with `voice`.
+   * A session already on moves here: the person talks from one place at a time, so the device
+   * that held it hears `voice-end` and the plugin `voice-stop` (`person`) before the new start.
    */
   voiceStart(surface: string, composer: string, actor: PersonActor): { session: string } | { refused: string } {
     if (!declares(this.manifest, "ui.voice")) return { refused: `${this.manifest.name} doesn't take voice` };
     if (this.state !== "running") return { refused: `${this.manifest.name} isn't running` };
     if (!voiceComposer(this.trees.get(instanceKey(surface, PERSON)), composer)) return { refused: "that composer doesn't take voice" };
-    if (this.voiceSession) return { refused: this.voiceSession.actor.device ? `already talking on ${this.voiceSession.actor.device}` : "already talking on another screen" };
+    if (this.voiceSession) {
+      this.log(`voice: the session moves from ${voiceDevice(this.voiceSession.actor)} to ${voiceDevice(actor)}`);
+      this.endVoice("person", `Talking moved to ${voiceDevice(actor)}`);
+    }
     const session = `v${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
     this.voiceSession = { session, surface, instance: PERSON, composer, actor };
+    this.voiceHeard = Date.now();
+    const limit = this.opts.voiceSilentMs ?? VOICE_SILENT_MS;
+    this.voiceTimer = setInterval(() => this.checkVoiceHeard(), Math.max(10, Math.min(5000, limit / 4)));
+    (this.voiceTimer as { unref?: () => void }).unref?.();
     this.send({ type: "voice-start", session, surface, instance: PERSON, composer, rate: VOICE_RATE, via: actor.via, ...(actor.device ? { device: actor.device } : {}) });
     return { session };
   }
@@ -1610,6 +1665,7 @@ export class PluginProcess implements ServiceEndpoint {
   voiceAudio(session: string, pcm: string) {
     if (this.voiceSession?.session !== session) return;
     validateVoicePcm(pcm);
+    this.voiceHeard = Date.now();
     this.send({ type: "voice-audio", session, pcm });
   }
 
@@ -1620,14 +1676,18 @@ export class PluginProcess implements ServiceEndpoint {
 
   /** The person muted the session's microphone, or unmuted it. */
   voiceMute(session: string, on: boolean) {
-    if (this.voiceSession?.session !== session) return;
+    const v = this.voiceSession;
+    if (v?.session !== session) return;
+    v.muted = on;
+    // Unmuted, the microphone gets the whole quiet spell again before it counts as gone.
+    if (!on) this.voiceHeard = Date.now();
     this.send({ type: "voice-mute", session, on });
   }
 
   /** The session ends on the host's side: the person ended it, or its device went away. */
   voiceStop(session: string, reason: VoiceStopReason) {
     if (this.voiceSession?.session !== session) return;
-    this.voiceSession = undefined;
+    this.clearVoice();
     this.send({ type: "voice-stop", session, reason });
   }
 
@@ -1956,6 +2016,8 @@ export class PluginHost {
       history?: History;
       /** The person's service permissions; without them, ones kept only while ToolBelt runs. */
       serviceGrants?: ServiceGrants;
+      /** `VOICE_SILENT_MS`, shorter in tests. */
+      voiceSilentMs?: number;
     },
   ) {
     this.services = new ServiceBroker(opts.serviceGrants ?? new ServiceGrants(), () => this.plugins.values());
@@ -2339,6 +2401,7 @@ export class PluginHost {
         inView: () => this.inView,
         services: this.services,
         screenOf: (plugin, screen) => !!this.plugins.get(plugin)?.info().manifest.screens.some((s) => s.id === screen),
+        voiceSilentMs: this.opts.voiceSilentMs,
         verify: this.opts.registryRoot
           ? () => {
               const m = parsePackageManifest(manifest),

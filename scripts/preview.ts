@@ -635,6 +635,8 @@ const server = startRemoteServer({
     const icon = url.pathname.match(/^\/pwa\/icon-(180|192|512)\.png$/)?.[1];
     if (icon) return new Response(Bun.file(`assets/web-app-icon-${icon}.png`), { headers: { "content-type": "image/png" } });
   },
+  // A tab that connects hears where each voice session is held.
+  opened: (client) => voice.replay(client),
   request: (client, method, params) => {
     const handler = (handlers as Record<string, ((p: unknown, c: RemoteClient) => unknown) | undefined>)[method];
     if (!handler) throw new Error(`Unknown method ${method}`);
@@ -642,7 +644,7 @@ const server = startRemoteServer({
   },
   message: (client, name, payload) => {
     if (name === "selectionChanged") broadcast("selectionChanged", payload);
-    else if (name === "voiceAudio" || name === "voicePlayed" || name === "voiceStop") voice.message(client, name, payload);
+    else if (name === "voiceAudio" || name === "voicePlayed" || name === "voiceMute" || name === "voiceStop") voice.message(client, name, payload);
     else if (name === "inView") inView.report(client, payload);
     else if (name === "viewHidden") void ((payload as { hidden?: unknown } | null)?.hidden === true ? hiddenClients.add(client.id) : hiddenClients.delete(client.id));
   },

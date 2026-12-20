@@ -2,13 +2,15 @@
 // paired devices (src/bun/index.ts) and the browser preview's tabs (scripts/preview.ts) route the
 // same way. A session belongs to the view that tapped the microphone: its audio, ducking, flushing
 // and end go there alone, and only that view may send audio, playback reports or a stop for it.
-// Every view hears `held` when a plugin's microphone is taken or released.
+// Every view hears `held` when a plugin's microphone is taken or released, and a view that connects
+// later hears where it is held. Tapping the microphone where another view holds it moves the
+// session (PluginHost.voiceStart): the other view hears `end` with why.
 import type { PersonActor, PluginHost, VoiceOut } from "./host";
-import { VOICE_RATE } from "./host";
+import { VOICE_RATE, voiceDevice } from "./host";
 import type { VoiceToView } from "../shared/rpc";
 import type { VoiceStopReason } from "../shared/protocol";
 
-type Held<V> = { view: V; plugin: string; surface: string; composer: string };
+type Held<V> = { view: V; plugin: string; surface: string; composer: string; device: string };
 
 export class VoiceRoutes<V> {
   private sessions = new Map<string, Held<V>>();
@@ -34,8 +36,8 @@ export class VoiceRoutes<V> {
       return { refused: error instanceof Error ? error.message : String(error) };
     }
     if ("refused" in started) return started;
-    this.sessions.set(started.session, { view, plugin, surface, composer });
-    this.opts.broadcast({ op: "held", plugin, surface, composer, session: started.session, device: actor.device ?? (actor.via === "remote" ? "another device" : "this Mac") });
+    this.sessions.set(started.session, { view, plugin, surface, composer, device: voiceDevice(actor) });
+    this.opts.broadcast({ op: "held", plugin, surface, composer, session: started.session, device: voiceDevice(actor) });
     return { session: started.session, rate: VOICE_RATE };
   }
 
@@ -72,6 +74,11 @@ export class VoiceRoutes<V> {
     const { type, ...rest } = message;
     this.opts.send(held.view, { op: type.slice("voice-".length), ...rest } as VoiceToView);
     if (type === "voice-end") this.release(message.session);
+  }
+
+  /** A view that just connected hears where each microphone is held, as the others did. */
+  replay(view: V) {
+    for (const [session, held] of this.sessions) this.opts.send(view, { op: "held", plugin: held.plugin, surface: held.surface, composer: held.composer, session, device: held.device });
   }
 
   /** A view closed or disconnected: the sessions it held end. */
