@@ -1,10 +1,11 @@
-// A plugin's services in Settings → Plugins (capability `services`; docs/plugins.md, "Services"):
-// for each service it uses, which installed plugin it may use it from (the person's choice) and
-// whether it can now; for each service it provides, the plugins allowed to use it. Stopping a use, or
-// moving it to another provider, asks whether the provider it leaves should also delete what it keeps
-// for that plugin.
+// A plugin's services in Settings → Plugins (capability `services`; docs/plugins.md, "Services"), in
+// two directions the person reads as such: what it gets from other plugins (for each service it uses,
+// which installed plugin it may use it from, and whether it can now) and what it shares with them
+// (for each service it provides, the installed plugins that use it, each allowed or not by a switch).
+// Both sides set the same permission. Stopping a use, or moving it to another provider, asks whether
+// the provider it leaves should also delete what it keeps for that plugin.
 import { useState } from "react";
-import { ArrowRightLeft, Ban, CircleCheck, CircleDashed, Unplug } from "lucide-react";
+import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, Ban, CircleCheck, CircleDashed, Unplug, type LucideIcon } from "lucide-react";
 import { apiServes, type ServiceGrant, type ServiceState } from "../../shared/services";
 import type { ManagedPlugin } from "../plugin-manager-model";
 import { AboutSection } from "./about-section";
@@ -13,19 +14,34 @@ import { Checkbox } from "./ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Label } from "./ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { Switch } from "./ui/switch";
 import { cn } from "../lib/utils";
 
 const NONE = "\u0000none";
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const named = (plugins: ManagedPlugin[], id: string) => plugins.find((p) => p.id === id)?.manifest.name ?? id;
 
-/** What the person reads about a service: its provider's title when one is installed, else its id. */
-function titleOf(plugins: ManagedPlugin[], service: string) {
+/** What the person reads about a service: its provider's title when one is installed, else its id as words ("tasks" → "Tasks"). */
+export function titleOf(plugins: ManagedPlugin[], service: string) {
   for (const p of plugins) {
     const offered = p.manifest.services?.provides?.find((s) => s.id === service);
     if (offered) return offered.title;
   }
-  return service;
+  const words = service.replace(/[-_.]+/g, " ").trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : service;
+}
+
+/** A service's id and API version: for plugin authors, so it stays small and after what the person reads. */
+const Technical = ({ id, api }: { id: string; api: string }) => <p className="font-mono text-[11px] text-muted-foreground">{id} {api}</p>;
+
+/** Names a direction: what the plugin gets from other plugins, or shares with them. */
+function Direction({ icon: Icon, children }: { icon: LucideIcon; children: string }) {
+  return (
+    <h4 className="flex items-center gap-1.5 text-sm font-semibold">
+      <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      {children}
+    </h4>
+  );
 }
 
 function StateLine({ status }: { status?: ServiceState }) {
@@ -79,7 +95,9 @@ export function PluginServices({
   return (
     <AboutSection title="Services">
       {uses.length > 0 && (
-        <ul aria-label="Services it uses" className="space-y-3">
+        <div className="space-y-2">
+        <Direction icon={ArrowDownLeft}>Gets from other plugins</Direction>
+        <ul aria-label="Gets from other plugins" className="space-y-3 pl-5.5">
           {uses.map((use) => {
             const own = provides.some((p) => p.id === use.id);
             const grant = grantOf(plugin, use.id);
@@ -89,11 +107,10 @@ export function PluginServices({
             return (
               <li key={use.id} className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2">
                 <div className="min-w-[min(14rem,100%)] flex-1 space-y-1">
-                  <p className="text-sm font-medium">
-                    {title} <span className="font-mono text-xs font-normal text-muted-foreground">{use.id} {use.api}</span>
-                  </p>
+                  <p className="text-sm font-medium">{title}</p>
                   <p className="text-sm text-muted-foreground">{use.purpose}</p>
                   <StateLine status={plugin.serviceStates?.[use.id]} />
+                  <Technical id={use.id} api={use.api} />
                 </div>
                 {own ? (
                   <p className="text-sm text-muted-foreground">Provided by itself</p>
@@ -127,40 +144,65 @@ export function PluginServices({
             );
           })}
         </ul>
+        </div>
       )}
       {provides.length > 0 && (
-        <ul aria-label="Services it provides" className={cn("space-y-3", uses.length > 0 && "border-t pt-3")}>
-          {provides.map((offered) => {
-            const users = grants.filter((g) => g.service === offered.id && g.provider.id === plugin.id && same(g.provider.repo, plugin.repo));
-            return (
-              <li key={offered.id} className="min-w-0 space-y-1.5">
-                <p className="text-sm font-medium">
-                  {offered.title} <span className="font-mono text-xs font-normal text-muted-foreground">{offered.id} {offered.api}</span>
-                </p>
-                {offered.description && <p className="text-sm text-muted-foreground">{offered.description}</p>}
-                {users.length ? (
-                  <ul aria-label={`Plugins allowed to use ${offered.title}`} className="space-y-1">
-                    {users.map((g) => {
-                      const consumer = plugins.find((p) => p.id === g.consumer.id && same(p.repo, g.consumer.repo));
-                      return (
-                        <li key={`${g.consumer.id}:${g.consumer.repo}`} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
-                          <span className="min-w-0 truncate">{consumer?.manifest.name ?? g.consumer.id}</span>
-                          {consumer && (
-                            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" disabled={busy || !allow} onClick={() => ask({ consumer, service: offered.id, from: plugin.id, to: null })}>
-                              Stop
-                            </Button>
-                          )}
+        <div className={cn("space-y-2", uses.length > 0 && "border-t pt-3")}>
+          <Direction icon={ArrowUpRight}>Shares with other plugins</Direction>
+          <ul aria-label="Shares with other plugins" className="space-y-3 pl-5.5">
+            {provides.map((offered) => {
+              // Every installed plugin that uses it at an API it serves, and any other plugin allowed to (no longer installed, say).
+              const wanting = plugins.filter((p) => p.id !== plugin.id && p.manifest.services?.uses?.some((u) => u.id === offered.id && apiServes(offered.api, u.api)));
+              const granted = grants.filter((g) => g.service === offered.id && g.provider.id === plugin.id && same(g.provider.repo, plugin.repo));
+              const gone = granted.filter((g) => !wanting.some((p) => p.id === g.consumer.id && same(p.repo, g.consumer.repo)));
+              return (
+                <li key={offered.id} className="min-w-0 space-y-1.5">
+                  <p className="text-sm font-medium">{offered.title}</p>
+                  {offered.description && <p className="text-sm text-muted-foreground">{offered.description}</p>}
+                  {wanting.length || gone.length ? (
+                    <ul aria-label={`Plugins that use ${offered.title}`} className="space-y-1.5">
+                      {wanting.map((consumer) => {
+                        const grant = grantOf(consumer, offered.id);
+                        const mine = !!grant && grant.provider.id === plugin.id && same(grant.provider.repo, plugin.repo);
+                        const purpose = consumer.manifest.services?.uses?.find((u) => u.id === offered.id)?.purpose;
+                        return (
+                          <li key={`${consumer.id}:${consumer.repo}`} className="flex min-w-0 items-start justify-between gap-3 rounded-md border px-3 py-2">
+                            <div className="min-w-0 space-y-0.5">
+                              <p className="text-sm font-medium">{consumer.manifest.name}</p>
+                              {purpose && <p className="text-xs text-muted-foreground">{purpose}</p>}
+                              {grant && !mine && <p className="text-xs text-muted-foreground">Gets it from {named(plugins, grant.provider.id)} now.</p>}
+                            </div>
+                            <Switch
+                              className="mt-0.5"
+                              checked={mine}
+                              disabled={busy || !allow}
+                              aria-label={`Let ${consumer.manifest.name} use ${offered.title}`}
+                              onCheckedChange={(on) => {
+                                // Stopping, or moving it here from another provider, asks what the provider it leaves keeps.
+                                if (!on) ask({ consumer, service: offered.id, from: plugin.id, to: null });
+                                else if (grant) ask({ consumer, service: offered.id, from: grant.provider.id, to: plugin.id });
+                                else void allow?.(consumer.id, offered.id, plugin.id, false);
+                              }}
+                            />
+                          </li>
+                        );
+                      })}
+                      {gone.map((g) => (
+                        <li key={`${g.consumer.id}:${g.consumer.repo}`} className="flex min-w-0 items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm">
+                          <span className="min-w-0 truncate">{g.consumer.id}</span>
+                          <span className="text-xs text-muted-foreground">Allowed · not installed</span>
                         </li>
-                      );
-                    })}
-                  </ul>
-                ) : (
-                  <p className="text-xs text-muted-foreground">No plugin is allowed to use it. A plugin that uses it asks in its own Services section.</p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">No installed plugin uses it yet. Plugins that do appear here, to allow.</p>
+                  )}
+                  <Technical id={offered.id} api={offered.api} />
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
       <ChangeDialog open={asking} change={change} plugins={plugins} busy={busy} allow={allow} deleteData={deleteData} setDeleteData={setDeleteData} close={() => setAsking(false)} />
     </AboutSection>
@@ -235,13 +277,14 @@ export function ReviewServices({ services }: { services?: ManagedPlugin["manifes
       <h4 className="font-semibold">Services</h4>
       {provides.map((s) => (
         <p key={`p:${s.id}`} className="min-w-0 break-words">
-          <span className="text-muted-foreground">Provides</span> {s.title} <span className="font-mono text-xs text-muted-foreground">{s.id} {s.api}</span>
+          <span className="text-muted-foreground">Shares with other plugins:</span> {s.title} <span className="font-mono text-xs text-muted-foreground">{s.id} {s.api}</span>
           {s.description && <span className="block text-muted-foreground">{s.description}</span>}
         </p>
       ))}
       {uses.map((s) => (
         <p key={`u:${s.id}`} className="min-w-0 break-words">
-          <span className="text-muted-foreground">Uses</span> <span className="font-mono text-xs">{s.id} {s.api}</span>: {s.purpose}
+          <span className="text-muted-foreground">Gets from other plugins:</span> {titleOf([], s.id)} <span className="font-mono text-xs text-muted-foreground">{s.id} {s.api}</span>
+          <span className="block text-muted-foreground">{s.purpose}</span>
         </p>
       ))}
       {uses.length > 0 && <p className="text-xs text-muted-foreground">It can use another plugin’s service only once you allow it in Settings → Plugins.</p>}

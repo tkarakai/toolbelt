@@ -1681,11 +1681,16 @@ A consumer's `api` is the `MAJOR.MINOR` it was written for; a provider serves it
 the same and its minor at least as high (`apiServes`). `title` (at most 60 characters),
 `description` (at most 300) and `purpose` (at most 200) are what the person reads when they decide.
 
-Nothing passes until the person allows it. In Settings → Plugins, a plugin that uses a service
-picks, under Services, which installed provider it may use it from (one per service), or none;
-the provider lists the plugins allowed to use it. Stopping a plugin's use, or moving it to another
-provider, asks whether the provider it leaves should also delete what it keeps for that plugin. A plugin may use a service it
-provides itself without asking. The install review shows what a plugin provides and uses.
+Nothing passes until the person allows it. In Settings → Plugins, each plugin's Services section
+reads in two directions. Under **Gets from other plugins**, each service it uses picks which
+installed provider it may use it from (one per service), or none. Under **Shares with other
+plugins**, each service it provides lists the installed plugins that use it, with their `purpose`,
+each with a switch that allows it or not: the same permission, set from the provider's side. A
+service no installed plugin provides is named from its id (`tasks` reads "Tasks"); ids and API
+versions show small, after what the person reads. Stopping a plugin's use, or moving it to another
+provider (switching it on at one while another has it), asks whether the provider it leaves should
+also delete what it keeps for that plugin. A plugin may use a service it provides itself without
+asking. The install review shows what a plugin shares and gets the same way.
 
 Call a service with `ctx.services.call(service, method, params)`; it resolves with the
 provider's answer:
