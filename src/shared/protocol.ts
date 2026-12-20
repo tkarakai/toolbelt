@@ -28,7 +28,7 @@
 // (`~/Library/Application Support/Toolbelt/data/<id>/`).
 import type { Recurrence } from "./recurrence";
 import type { FieldExpect } from "./expect";
-import { servicesProblem, type ManifestServices, type ServiceCaller, type ServiceError, type ServiceState } from "./services";
+import { servicesProblem, type ManifestServices, type ServiceCaller, type ServiceChange, type ServiceError, type ServiceState } from "./services";
 
 export const PROTOCOL_VERSION = 3;
 
@@ -1791,6 +1791,12 @@ export type HostMessage =
 	 */
 	| { type: "service-forget"; id: string; service: string; caller: ServiceCaller }
 	/**
+	 * Capability `services.changes`, to a consumer allowed to use `service` from the provider that
+	 * sent it: what changed in its data (`ServiceChange`), merged over `LIMITS.serviceChangeMs`. It
+	 * carries ids, not data, and isn't an event; ToolBelt keeps none for a consumer not running.
+	 */
+	| { type: "service-change"; service: string } & ServiceChange
+	/**
 	 * Capability `ui.tag-search`, for plugins that have it: the person paused typing `query` in a
 	 * picker over catalog `catalog` (one with `search`) on the person's instance of `surface`.
 	 * Answered by a plugin `tag-search` with the same `id`, within `TAG_SEARCH_LIMITS.ms`. It changes
@@ -1890,6 +1896,15 @@ export type PluginMessage =
 	/** A provider's answer to a host `service-call` or `service-forget` with this `id`. */
 	| { type: "service-result"; id: string; ok: true; data?: unknown }
 	| { type: "service-result"; id: string; ok: false; error: ServiceError }
+	/**
+	 * Capability `services.changes`, from a provider of `service` (in its manifest's
+	 * `services.provides`): its data changed, these `ids` (at most `LIMITS.serviceChangeIds`) or,
+	 * without them, anything. `caller`: only that consumer hears it (its plugin id, and repository
+	 * when given); otherwise every consumer allowed to use it from this provider. `call`: the id of
+	 * the host `service-call` it was sent while answering (the SDK sets it), which marks it `yours`
+	 * for that call's consumer. Never answered.
+	 */
+	| { type: "service-notify"; service: string; ids?: string[]; caller?: { plugin: string; repo?: string }; call?: string }
 	/**
 	 * The answer to a host `tag-search` (`TagSearchAnswer`, within `TAG_SEARCH_LIMITS`); no
 	 * `values` (or none left) and no `note`: nothing to add.

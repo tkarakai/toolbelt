@@ -21,14 +21,17 @@
 //
 //   const host = fakeHost(plugin, { services: { retrieval: { methods: { search: ({ query }) => hits } } } });
 //   const answer = await provider.call("retrieval", "search", { query: "milk" }, { caller: { plugin: "ontrack" } });
+//
+// Change signals (capability `services.changes`): a provider's `ctx.services.notify` is recorded in
+// `serviceNotifies`, and `serviceChange(service, change)` tells a consumer, as ToolBelt does.
 import { definePlugin, ServiceCallError, type PluginDefinition } from "./index";
 import { isRevertible, PERSON, PROTOCOL_VERSION, TAG_SEARCH_LIMITS, type TagCatalog, type TagSearchAnswer, type Declarations, type HostMessage, type InView, type Line, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState, type Vocabularies } from "../shared/protocol";
 import { CAPABILITIES } from "../shared/package";
-import { checkLines, checkRecords, offeredLines, validateMessage } from "../shared/validation";
+import { checkLines, checkRecords, offeredLines, serviceChangeProblem, validateMessage } from "../shared/validation";
 import { undeclared } from "../shared/actions";
 import { declarationProblem, renderProblem } from "../shared/declared";
 import type { FieldExpect } from "../shared/expect";
-import type { ServiceCaller, ServiceError, ServiceState } from "../shared/services";
+import type { ServiceCaller, ServiceChange, ServiceError, ServiceState } from "../shared/services";
 
 type Result = Extract<PluginMessage, { type: "result" }>;
 type Preview = Extract<PluginMessage, { type: "preview" }>;
@@ -68,6 +71,13 @@ export type FakeService = {
 };
 /** A call the plugin made to a faked service (`serviceCalls`). */
 export type FakeServiceCall = { service: string; method: string; params?: unknown };
+/**
+ * A change signal the plugin sent as a provider (`ctx.services.notify`, `serviceNotifies`).
+ * `answering`: who called, when it was sent from a method answering one of the fake host's
+ * `call`s: ToolBelt marks it `yours` for that consumer (until `LIMITS.serviceChangeYoursMs` after
+ * the answer).
+ */
+export type FakeServiceNotify = { service: string; ids?: string[]; caller?: { plugin: string; repo?: string }; answering?: ServiceCaller };
 /** A provider's answer to `call` or `forget`. */
 export type FakeServiceAnswer = { ok: true; data?: unknown } | { ok: false; error: ServiceError };
 
@@ -104,6 +114,9 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 	/** The fake services a consumer calls, with what it's told about each. */
 	const fakeServices = new Map(Object.entries(options.services ?? {}).map(([id, f]) => [id, { ...f, state: f.state ?? ({ state: "available", provider: FAKE_PROVIDER } as ServiceState) }]));
 	const serviceCalls: FakeServiceCall[] = [];
+	const serviceNotifies: FakeServiceNotify[] = [];
+	/** Who made each `call` (by its id), to say whom a signal sent from it is for. */
+	const callers = new Map<string, ServiceCaller>();
 	/** Calls and forgets sent to a provider, waiting for its `service-result`. */
 	const serviceAnswers = new Map<string, (answer: FakeServiceAnswer) => void>();
 	/** Answers a consumer's call as ToolBelt would, from the fake services. */
@@ -165,6 +178,10 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 			// As ToolBelt tells a ready plugin whether it can call each service it uses.
 			for (const [service, fake] of fakeServices) send({ type: "service-state", service, status: fake.state });
 		} else if (m.type === "service-call") void answerCall(m);
+		else if (m.type === "service-notify") {
+			const answering = m.call !== undefined ? callers.get(m.call) : undefined;
+			serviceNotifies.push({ service: m.service, ...(m.ids ? { ids: m.ids } : {}), ...(m.caller ? { caller: m.caller } : {}), ...(answering ? { answering } : {}) });
+		}
 		else if (m.type === "service-result") {
 			serviceAnswers.get(m.id)?.(m.ok ? (m.data === undefined ? { ok: true } : { ok: true, data: m.data }) : { ok: false, error: m.error });
 			serviceAnswers.delete(m.id);
@@ -236,6 +253,8 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 		send,
 		/** The calls the plugin made to fake services, in order. */
 		serviceCalls,
+		/** The change signals the plugin sent as a provider (`ctx.services.notify`), in order. */
+		serviceNotifies,
 		close() {
 			ended = true;
 			wake?.();
@@ -470,12 +489,26 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 			await host.idle();
 		},
 		/**
+		 * Says a provider's data changed (capability `services.changes`), as ToolBelt does for a
+		 * consumer allowed to use `service`: `onServiceChange` hears `change` (`{ ids }` or
+		 * `{ all: true }`, with `yours: true` when the consumer's own call made it). Throws for a change
+		 * ToolBelt wouldn't send.
+		 */
+		async serviceChange(service: string, change: ServiceChange) {
+			const message = { type: "service-change" as const, service, ...change };
+			const problem = serviceChangeProblem(message);
+			if (problem) throw new Error(`ToolBelt wouldn't send this change: ${problem}`);
+			send(message);
+			await host.idle();
+		},
+		/**
 		 * Calls one of the plugin's services as ToolBelt does for a consumer, and waits for its answer.
 		 * `caller` defaults to a plugin `caller` from `example/caller`.
 		 */
 		async call(service: string, method: string, params?: unknown, options: { caller?: Partial<ServiceCaller>; timeout?: number } = {}): Promise<FakeServiceAnswer> {
 			const id = `s${++ids}`;
 			const caller = { ...FAKE_CALLER, ...options.caller };
+			callers.set(id, caller);
 			return serviceAnswer(id, `${service}.${method}`, { type: "service-call", id, service, method, ...(params !== undefined ? { params } : {}), caller }, options.timeout);
 		},
 		/** Asks the plugin to delete what one of its services keeps for `caller`, as ToolBelt does, and waits for its answer. */

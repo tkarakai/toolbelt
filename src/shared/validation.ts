@@ -1327,6 +1327,47 @@ const serviceData = (key: string): Schema => (v, p) => {
   const problem = serviceDataProblem(v);
   if (problem) throw new Error(`Invalid protocol value at ${p}: ${key} ${problem.replace(/^it /, "")}`);
 };
+/** Refuses keys other than these: change signals are checked strictly, both ways. */
+const only = (keys: string[]): Schema => (v, p) => {
+  for (const key of Object.keys(v as object)) if (!keys.includes(key)) fail(`${p}.${key}`);
+};
+/** A changed id: non-empty text of at most `LIMITS.serviceChangeIdLength` characters. */
+const changeId: Schema = (v, p) => {
+  text(v, p);
+  if ((v as string) === "" || (v as string).length > LIMITS.serviceChangeIdLength) fail(p);
+};
+/** At most `LIMITS.serviceChangeIds` changed ids. */
+const changeIds: Schema = (v, p) => {
+  array(changeId)(v, p);
+  if ((v as unknown[]).length > LIMITS.serviceChangeIds) fail(p);
+};
+const changeCaller: Schema = (v, p) => {
+  object({
+    plugin: (x, q) => (text(x, q), !/^[a-z0-9][a-z0-9-]{0,127}$/.test(x as string) && fail(q)),
+    repo: optional((x, q) => (text(x, q), ((x as string) === "" || (x as string).length > 200) && fail(q))),
+  })(v, p);
+  only(["plugin", "repo"])(v, p);
+};
+const serviceNotify: Schema = (v, p) => {
+  object({ type: literal("service-notify"), service: serviceId, ids: optional(changeIds), caller: optional(changeCaller), call: optional(serviceCallId) })(v, p);
+  only(["type", "service", "ids", "caller", "call"])(v, p);
+};
+/**
+ * Why a host `service-change` isn't one a consumer takes (capability `services.changes`), or null:
+ * a service id, and either ids (1 to `LIMITS.serviceChangeIds`, each within
+ * `LIMITS.serviceChangeIdLength`) or `all: true`, and `yours: true` or nothing; no other keys.
+ */
+export function serviceChangeProblem(value: unknown): string | null {
+  try {
+    object({ type: literal("service-change"), service: serviceId, ids: optional(changeIds), all: optional(literal(true)), yours: optional(literal(true)) })(value, "message");
+    only(["type", "service", "ids", "all", "yours"])(value, "message");
+    const m = value as { ids?: string[]; all?: true };
+    if ((m.ids === undefined) === (m.all === undefined) || m.ids?.length === 0) fail("message.ids");
+    return null;
+  } catch (error) {
+    return protocolReason(error);
+  }
+}
 
 export function validateMessage(
   value: unknown,
@@ -1423,6 +1464,7 @@ export function validateMessage(
           error: object({ code: enumeration(...SERVICE_ERRORS), message: (x, q) => (text(x, q), (x as string).length > 1000 && fail(q)) }),
         })(v, p);
     },
+    "service-notify": serviceNotify,
     "tag-search": (v, p) => {
       const short = (most: number): Schema => (x, q) => (text(x, q), (x as string).length > most && fail(q));
       object({ type: literal("tag-search"), id: eventId, values: optional(array(short(1000))), label: optional(short(TAG_SEARCH_LIMITS.label)), note: optional(short(TAG_SEARCH_LIMITS.note)) })(v, p);

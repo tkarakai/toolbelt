@@ -9,7 +9,7 @@ export const SDK_VERSION = "0.34.0";
  * a release config names another (docs/releases.md). A host change that adds to the protocol or the
  * capabilities, or to what a declaration may hold, sets it to the app version that will ship the change.
  */
-export const HOST_VERSION = "0.46.0";
+export const HOST_VERSION = "0.47.0";
 export const CAPABILITIES = [
   "ui.core",
   "ui.action-key",
@@ -90,6 +90,7 @@ export const CAPABILITIES = [
   "ui.composer-lines",
   "ui.tag-search",
   "navigate.plugins",
+  "services.changes",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,
@@ -130,6 +131,16 @@ export const LIMITS = {
   serviceCalls: 16,
   /** How long ToolBelt waits for a provider's answer before the call fails with `timeout` (`services`). */
   serviceMs: 30000,
+  /** The most ids one change signal carries, and a consumer hears before it reads "anything changed" (`services.changes`). */
+  serviceChangeIds: 100,
+  /** The longest id a change signal carries, in characters (`services.changes`). */
+  serviceChangeIdLength: 200,
+  /** Signals one provider sends one consumer for one service within this many ms reach it as one change (`services.changes`). */
+  serviceChangeMs: 250,
+  /** Change signals one provider may send per second; ToolBelt drops the rest (`services.changes`). */
+  serviceChangesPerSecond: 20,
+  /** How long after answering a consumer's call a signal sent from that call still counts as caused by it (`yours`, `services.changes`). */
+  serviceChangeYoursMs: 1000,
 };
 /**
  * A secret's name (`secrets`): what the plugin calls it, such as `openai/api-key`. Environment
@@ -230,6 +241,11 @@ export function parsePackageManifest(value: unknown): PackageManifest {
     ![...m.capabilities.required, ...m.capabilities.optional].includes("services")
   )
     throw new Error("services requires the services capability");
+  if (
+    [...m.capabilities.required, ...m.capabilities.optional].includes("services.changes") &&
+    ![...m.capabilities.required, ...m.capabilities.optional].includes("services")
+  )
+    throw new Error("services.changes requires the services capability");
   if (
     m.data.supports !== undefined &&
     (!Array.isArray(m.data.supports) ||
