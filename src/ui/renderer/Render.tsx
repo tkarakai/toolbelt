@@ -3990,8 +3990,9 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
                     // A planned item isn't there yet: nothing to open.
                     onClick={node.open && !node.open.disabled && !it.planned ? (e) => { if (!(e.target as HTMLElement).closest("button")) emit(node.open!.id, payloadFor({ kind: "action", action: node.open!.id, list: node.id, item: it.id })); } : undefined}
                     title={it.planned ? undefined : node.open?.label}
-                    className={cn("group/row flex items-center gap-3 rounded-lg px-2.5 py-2 data-[active=true]:bg-selected data-[active=true]:text-selected-foreground", subject && "items-start rounded-xl bg-muted/60 px-4 py-3.5 data-[active=true]:bg-muted/60 data-[active=true]:text-foreground dark:bg-muted/40", it.planned && "border border-dashed border-muted-foreground/40", node.open && !it.planned && "cursor-pointer hover:bg-accent", it.leaving ? LEAVING : motion.entering.has(it.id) && ENTERING)}>
-                    {it.icon ? <Icon name={it.icon} className="size-4 shrink-0" /> : node.inset && <span aria-hidden className="size-4 shrink-0" />}
+                    className={cn("group/row flex items-start gap-3 rounded-lg px-2.5 py-2 data-[active=true]:bg-selected data-[active=true]:text-selected-foreground", subject && "items-start rounded-xl bg-muted/60 px-4 py-3.5 data-[active=true]:bg-muted/60 data-[active=true]:text-foreground dark:bg-muted/40", it.planned && "border border-dashed border-muted-foreground/40", node.open && !it.planned && "cursor-pointer hover:bg-accent", it.leaving ? LEAVING : motion.entering.has(it.id) && ENTERING)}>
+                    {/* The icon, the meta and the actions sit on the title's line, not the middle of a taller item. */}
+                    {it.icon ? <Icon name={it.icon} className={cn("size-4 shrink-0", subject ? "mt-1" : "mt-0.5")} /> : node.inset && <span aria-hidden className="size-4 shrink-0" />}
 					<div className="min-w-0 flex-1">
 						{/* Every dot sits before the title, the unread one nearest it, as in tables. */}
 						<div className={cn("flex items-center gap-1.5 text-sm", it.unread ? "font-semibold" : it.planned ? "font-normal text-muted-foreground italic" : "font-medium", subject && "items-start gap-2 text-lg leading-snug font-semibold tracking-tight")}>
@@ -4016,16 +4017,16 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 						{markOf(it.id) && <MarkNote mark={markOf(it.id)!} />}
 					</div>
 					{/* The meta gives way to the item's actions when it's highlighted; with none, it stays. */}
-					{!it.planned && (it.meta || it.metaAt !== undefined) && <span className={cn("text-xs text-muted-foreground tabular-nums group-data-[active=true]/row:text-selected-foreground/70", it.actions?.length && "group-data-[active=true]/row:hidden", subject && "shrink-0 pt-1 group-data-[active=true]/row:text-muted-foreground")}>{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</span>}
+					{!it.planned && (it.meta || it.metaAt !== undefined) && <span className={cn("mt-0.5 text-xs text-muted-foreground tabular-nums group-data-[active=true]/row:text-selected-foreground/70", it.actions?.length && "group-data-[active=true]/row:hidden", subject && "mt-0 shrink-0 pt-1 group-data-[active=true]/row:text-muted-foreground")}>{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</span>}
 					{/* A planned item's actions are labeled buttons that always show. */}
 					{it.planned && it.actions?.map((a) => (
-						<Button key={a.id} type="button" size="xs" tabIndex={-1} className="shrink-0" disabled={a.disabled} onClick={() => runItem(a, it.id)}>
+						<Button key={a.id} type="button" size="xs" tabIndex={-1} className="-mt-0.5 shrink-0" disabled={a.disabled} onClick={() => runItem(a, it.id)}>
 							{a.icon && <Icon name={a.icon} />}
 							{a.label}
 						</Button>
 					))}
 					{!it.planned && it.actions && it.actions.length > 0 && (
-						<div className="hidden items-center gap-0.5 group-data-[active=true]/row:flex">
+						<div className="-my-0.5 hidden items-center gap-0.5 group-data-[active=true]/row:flex">
 							{withAlternatives(it.actions).map((a, i) => (
 								<Tooltip key={a.id}>
 									<TooltipTrigger asChild>
