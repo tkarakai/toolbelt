@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.46.1 — 2026-12-20
 - A long pill, such as a task's World connection in a narrow drawer, stays on one line and shortens its text with … instead of wrapping onto two cramped lines. Hover it to read it whole.
 
 ## 0.46.0 — 2026-12-20
