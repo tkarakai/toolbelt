@@ -1035,7 +1035,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1586,6 +1586,16 @@ Keys the system or host own with ⌘ (A, C, F, H, M, Q, V, W, X) are refused. Ol
 `key` and show the plain button, so it needs no fallback; mention the key in the toast's text
 only when the capability is present.
 Without the `navigate` capability, the SDK method returns false and sends nothing.
+
+**Another plugin's screen.** `ctx.navigate(screen, { plugin, select })` (capability
+`navigate.plugins`) shows a screen of another plugin and selects `select` there, by the same
+rules: tagged with a recent event, once per event, to the view that sent it. The host honors it
+only when that plugin is installed and on and declares the screen (a settings screen opens in
+Settings); otherwise it logs why and nothing moves. `select` is an id the other plugin uses for
+its rows, so take both from a service it provides: a provider whose results a consumer may want to
+show should say, in its contract, which screen shows an item and under which id (World's
+`subjects` and OnTrack's `tasks` do). Without `navigate.plugins` (ToolBelt before 0.46.0) the SDK
+method returns false and sends nothing, so keep the plain link or text as the fallback.
 
 ### Moving on from a row
 

@@ -89,6 +89,7 @@ export const CAPABILITIES = [
   "services",
   "ui.composer-lines",
   "ui.tag-search",
+  "navigate.plugins",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,
