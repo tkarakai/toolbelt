@@ -408,6 +408,17 @@ shared between the person's views through local-storage events and a host messag
 relay (hidden native WebKit views also refresh on focus/show). Collections map
 that stable ID into their own tree; an unavailable item has no visible selection there but
 does not clear the other surface's selection. Explicit clears propagate to both surfaces.
+
+The main window keeps a page history (`src/ui/lib/page-history.ts`, wired in `App.tsx`): every
+route it arrives at (a plugin's screen, Settings, History, For you) is a step, however it got
+there, and a `navigate` or handoff to another item on the screen already shown is a step too.
+Choosing an item where you are is not: a step records the plugin's shared selection when the
+window leaves it (read before a handoff overwrites it), and moving back or forward writes that
+selection back and hands it off, so the screen shows that item again. Moves skip steps whose
+plugin no longer has content screens; Settings pages keep their own Esc return (`before`).
+The header's Back and Forward buttons (`PageNavButtons`), ⌘[ and ⌘] outside text fields and
+overlays, and the mouse's side buttons move through it. It holds 50 steps in memory for the
+window's life and is off on touch screens, whose tabs replace their history entry.
 Each change is timestamped. A relayed copy or storage event older than the view's current
 selection is ignored, so late or out-of-order deliveries can't move the highlight back.
 Only the view that made a change saves it to storage. Hover selects an item only when the

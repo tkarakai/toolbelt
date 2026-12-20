@@ -1571,7 +1571,9 @@ Rejected calls are logged as diagnostics. An honored call goes to the screen tha
 from the window or the menu bar it opens or focuses the main window; from a paired device it
 navigates that device only. It shows the screen and selects `select` there through the same
 stable-ID handoff as a [line's link](#selecting-an-item-from-a-line-or-a-link). A toast button reaches the plugin as an event with
-`surface: "toast"`, so the plugin can respond to it by navigating.
+`surface: "toast"`, so the plugin can respond to it by navigating. In the main window each honored
+navigation is a step of its page history: Back returns to the screen the person left, with the
+item that was selected there, so a plugin needs no back link of its own.
 
 With `ui.toast-key`, a toast button can have a ⌘ shortcut: `key` is `cmd+`, optionally
 `shift+`, then a lowercase letter, such as `"cmd+z"` for Undo. While the toast shows, the main
