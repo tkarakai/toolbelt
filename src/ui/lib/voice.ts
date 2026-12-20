@@ -250,6 +250,17 @@ let pending: Int16Array[] = []; // captured before the host answered with a sess
 let chunk = new Int16Array(CHUNK);
 let filled = 0;
 let wake: { release(): Promise<void> } | null = null;
+/** The screen stays on while talking (a phone's would lock), but not while muted. */
+function holdAwake(session: string) {
+	void (navigator as Navigator & { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } }).wakeLock
+		?.request("screen")
+		.then((w) => (state.mine?.session === session && !state.mine.muted && !wake ? (wake = w) : void w.release()))
+		.catch(() => {});
+}
+function letSleep() {
+	void wake?.release().catch(() => {});
+	wake = null;
+}
 
 function sendChunk(pcm: Int16Array) {
 	const s = state.mine?.session;
@@ -283,8 +294,7 @@ function teardown(tone: boolean) {
 	if (levelTimer) clearInterval(levelTimer);
 	levelTimer = null;
 	levelListeners.forEach((l) => l());
-	void wake?.release().catch(() => {});
-	wake = null;
+	letSleep();
 	if (tone) earcon("close");
 	set({ mine: null });
 }
@@ -358,11 +368,7 @@ export async function startVoice(plugin: string, surface: string, composer: stri
 		micLevel *= 0.85;
 		levelListeners.forEach((l) => l());
 	}, 66);
-	// A phone's screen stays on while talking.
-	void (navigator as Navigator & { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } }).wakeLock
-		?.request("screen")
-		.then((w) => (state.mine?.session === session ? (wake = w) : void w.release()))
-		.catch(() => {});
+	holdAwake(session);
 	return "on";
 }
 
@@ -374,6 +380,8 @@ export function muteVoice(on: boolean) {
 	filled = 0; // a partial chunk from before muting isn't sent after it
 	micLevel = 0;
 	set({ mine: { ...m, muted: on } });
+	if (on) letSleep();
+	else holdAwake(m.session);
 	rpc.send.voiceMute({ session: m.session, on });
 }
 

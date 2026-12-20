@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A voice conversation left muted now ends after 10 minutes, and while it's muted the screen can sleep. Before, a forgotten Mute kept the microphone held, the Mac's screen awake and other devices locked out for as long as the window stayed open.
 - **A voice conversation moves to where you are.** Starting to talk on your phone while the Mac (or another device) still holds the conversation now moves it to the phone, instead of refusing with "already talking on another screen". The other screen ends its side and says "Talking moved to iPhone". A screen that shows another device's conversation has a **Talk here** button for the same thing, and a phone that opens ToolBelt during a conversation shows where it is right away.
 - A voice conversation whose microphone stops sending sound for 30 seconds while not muted, such as the Mac's window being hidden mid-conversation, now ends by itself. Before, it could stay on for hours, keeping the Mac's microphone open and its screen awake, and block talking from any other device.
 
