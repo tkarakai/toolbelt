@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.34.0 — 2026-12-20
 - `HOST_VERSION` is 0.46.0, the ToolBelt release that ships screen roles, required tags fields and `navigate.plugins`.
 - A plugin can open another plugin's screen (capability `navigate.plugins`, ToolBelt 0.46.0): `ctx.navigate(screen, { plugin, select })` shows that plugin's screen and selects `select` there, by the same rules as navigating within the plugin (tagged with a recent event, once per event, to the view that sent it). ToolBelt honors it only when that plugin is installed and on and declares the screen. Take the screen and id from a service the other plugin provides. Without the capability the method returns false and sends nothing. The `navigate` message gains `plugin`, and the fake host's `navigations` report it.
 - A `tags` field may be `required` (ToolBelt 0.46.0): it always holds a value, so its last pill has no × and is changed by clicking it. In declared mode a field definition takes `required: true`. Older hosts ignore it.
