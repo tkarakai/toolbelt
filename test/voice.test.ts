@@ -99,11 +99,11 @@ describe("the host's voice sessions", () => {
   let host: PluginHost | undefined;
   afterEach(() => host?.stop());
 
-  function start() {
+  function start(opts: { voiceSilentMs?: number } = {}) {
     const voice: { plugin: string; message: VoiceOut }[] = [];
     const toasts: string[] = [];
     const trees: { plugin: string; tree: Node }[] = [];
-    host = new PluginHost({ dirs: [join(fixtures, "talker"), join(fixtures, "mute")], bun: process.execPath, host: { name: "test", version: "0" }, data });
+    host = new PluginHost({ dirs: [join(fixtures, "talker"), join(fixtures, "mute")], bun: process.execPath, host: { name: "test", version: "0" }, data, ...opts });
     host.subscribe({ plugins: () => {}, tree: (plugin, _s, tree) => trees.push({ plugin, tree }), toast: (_p, t) => toasts.push(t), voice: (plugin, message) => voice.push({ plugin, message }) });
     host.start();
     return { host, voice, toasts, trees };
@@ -122,8 +122,6 @@ describe("the host's voice sessions", () => {
     if (!("session" in started)) throw new Error(started.refused);
     const session = started.session;
     await until(() => s.toasts.includes("start ask 16000 remote iPhone"));
-    // One device at a time.
-    expect(s.host.voiceStart("talker", "floating", "ask")).toEqual({ refused: "already talking on iPhone" });
     expect(s.host.voiceOwner(session)?.manifest.id).toBe("talker");
 
     s.host.voiceOwner(session)!.voiceAudio(session, chunk(1));
@@ -142,6 +140,48 @@ describe("the host's voice sessions", () => {
     expect(s.host.voiceOwner(session)).toBeUndefined();
     // Free again.
     expect(s.host.voiceStart("talker", "floating", "ask")).toMatchObject({ session: expect.any(String) });
+  });
+
+  test("talking on another device moves the session there: the first device hears why, the plugin a stop", async () => {
+    const s = start();
+    await opened(s, "talker");
+    const first = s.host.voiceStart("talker", "floating", "ask") as { session: string };
+    await until(() => s.toasts.includes("start ask 16000 window"));
+    const second = s.host.voiceStart("talker", "floating", "ask", { kind: "person", via: "remote", device: "iPhone" });
+    if (!("session" in second)) throw new Error(second.refused);
+    expect(s.voice.find((v) => v.message.type === "voice-end")?.message).toEqual({ type: "voice-end", session: first.session, why: "Talking moved to iPhone" });
+    await until(() => s.toasts.includes("start ask 16000 remote iPhone"));
+    // The plugin heard the first session stop before the second started.
+    expect(s.toasts.indexOf("stopped person")).toBeGreaterThan(-1);
+    expect(s.toasts.indexOf("stopped person")).toBeLessThan(s.toasts.indexOf("start ask 16000 remote iPhone"));
+    expect(s.host.voiceOwner(first.session)).toBeUndefined();
+    expect(s.host.voiceOwner(second.session)?.manifest.id).toBe("talker");
+    // The first device's late audio goes nowhere.
+    s.host.voiceOwner(first.session)?.voiceAudio(first.session, chunk(4));
+    expect(s.host.voiceOwner(second.session)).toBeDefined();
+  });
+
+  test("a session whose microphone audio stops arriving ends as lost; muted, it waits", async () => {
+    const s = start({ voiceSilentMs: 300 });
+    await opened(s, "talker");
+    const started = s.host.voiceStart("talker", "floating", "ask") as { session: string };
+    await until(() => s.toasts.some((t) => t.startsWith("start")));
+    // Audio keeps it on.
+    for (let i = 0; i < 6; i++) {
+      s.host.voiceOwner(started.session)?.voiceAudio(started.session, chunk(0));
+      await Bun.sleep(100);
+    }
+    expect(s.host.voiceOwner(started.session)).toBeDefined();
+    // Muted, no audio is expected.
+    s.host.voiceOwner(started.session)!.voiceMute(started.session, true);
+    await Bun.sleep(600);
+    expect(s.host.voiceOwner(started.session)).toBeDefined();
+    // Unmuted and silent, it ends.
+    s.host.voiceOwner(started.session)!.voiceMute(started.session, false);
+    const end = await until(() => s.voice.find((v) => v.message.type === "voice-end"));
+    expect(end.message).toEqual({ type: "voice-end", session: started.session, why: "Talking ended: no sound came from the microphone for 0 seconds" });
+    await until(() => s.toasts.includes("stopped lost"));
+    expect(s.host.voiceOwner(started.session)).toBeUndefined();
   });
 
   test("the person ends it: the plugin hears why", async () => {
@@ -223,6 +263,18 @@ describe("voice routes between views", () => {
     expect(r.sent).toEqual([{ view: "phone", message: { op: "audio", session: "v1", clip: "c", pcm: "AAAA", rate: 24000 } }]);
   });
 
+  test("a view that connects later hears where the microphone is; a host-made end says why", () => {
+    const r = setup();
+    r.routes.start(mac, { kind: "person", via: "window" }, { plugin: "agent", surface: "floating", composer: "ask" });
+    r.routes.replay(phone);
+    expect(r.sent).toEqual([{ view: "phone", message: { op: "held", plugin: "agent", surface: "floating", composer: "ask", session: "v1", device: "the Mac" } }]);
+    r.routes.fromPlugin({ type: "voice-end", session: "v1", why: "Talking moved to iPhone" });
+    expect(r.sent.at(-1)).toEqual({ view: "mac", message: { op: "end", session: "v1", why: "Talking moved to iPhone" } });
+    expect(r.broadcast.at(-1)).toMatchObject({ session: null });
+    r.routes.replay(phone);
+    expect(r.sent).toHaveLength(2);
+  });
+
   test("the holder mutes and unmutes; anything else is ignored", () => {
     const r = setup();
     r.routes.start(phone, { kind: "person", via: "remote" }, { plugin: "agent", surface: "floating", composer: "ask" });
@@ -254,7 +306,7 @@ describe("voice routes between views", () => {
     expect(r.broadcast.at(-1)).toEqual({ op: "held", plugin: "agent", surface: "floating", composer: "ask", session: null, device: null });
 
     r.routes.start(mac, { kind: "person", via: "window" }, { plugin: "agent", surface: "floating", composer: "ask" });
-    expect(r.broadcast.at(-1)).toMatchObject({ session: "v2", device: "this Mac" });
+    expect(r.broadcast.at(-1)).toMatchObject({ session: "v2", device: "the Mac" });
     r.routes.fromPlugin({ type: "voice-end", session: "v2" });
     expect(r.sent.at(-1)).toEqual({ view: "mac", message: { op: "end", session: "v2" } });
     expect(r.broadcast.at(-1)).toMatchObject({ session: null });

@@ -19,7 +19,8 @@ export type VoiceToView =
 	| { op: "audio"; session: string; clip: string; pcm: string; rate: number; last?: boolean }
 	| { op: "duck"; session: string; on: boolean }
 	| { op: "flush"; session: string }
-	| { op: "end"; session: string }
+	/** `why`: the host ended it (it moved to another device, or its microphone went quiet), for the person. */
+	| { op: "end"; session: string; why?: string }
 	| { op: "held"; plugin: string; surface: string; composer: string; session: string | null; device: string | null };
 
 export type ToolbeltRPC = {

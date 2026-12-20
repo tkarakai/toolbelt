@@ -664,6 +664,8 @@ const remoteAccess = new RemoteAccess({
       views.add(view);
       opened.set(view, client.opened);
       remoteClients.set(client.id, { view, handlers: requestHandlers(() => view) });
+      // It hears where each voice session is held, as the views already connected did.
+      voice.replay(view);
     },
     closed: (client) => {
       const entry = remoteClients.get(client.id);
