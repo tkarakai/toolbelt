@@ -318,10 +318,14 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 				<SidebarHeader className="h-14 shrink-0 flex-row items-center gap-2.5 border-b px-4 pt-[env(safe-area-inset-top)]">
 					<img src="./pwa/icon-180.png" alt="" className="size-7 rounded-[7px]" />
 					<span className="text-[15px] font-semibold">ToolBelt</span>
+					<ProfileChip className="ml-auto" onClick={() => go(TOOLBELT, "plugin-development")} />
 				</SidebarHeader>
 			) : (
 				<SidebarHeader onDoubleClick={zoomOnDoubleClick} className="electrobun-webkit-app-region-drag h-12 shrink-0 flex-row items-center justify-end px-3 group-data-[collapsible=icon]:border-b group-data-[collapsible=icon]:bg-background">
-					{state === "expanded" && <CollapseButton />}
+					{state === "expanded" && <>
+						<ProfileChip className="mr-1" onClick={() => go(TOOLBELT, "plugin-development")} />
+						<CollapseButton />
+					</>}
 				</SidebarHeader>
 			)}
 			<SidebarContent>
@@ -367,16 +371,17 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 						</SidebarMenu>
 					</SidebarGroupContent>
 				</SidebarGroup>
+				<FloatingSidebarItems row={row} active={isMobile ? "" : "bg-sidebar-accent"} hints={hints} />
 			</SidebarContent>
 			<SidebarFooter className={cn(isMobile && "pb-[max(env(safe-area-inset-bottom),0.5rem)]")}>
-				<FloatingSidebarItems row={row} active={isMobile ? "" : "bg-sidebar-accent"} hints={hints} />
 				<SidebarMenu>
-					{development?.active ? <SidebarMenuItem>
+					{/* Expanded, the header's chip shows the profile; the collapsed rail has no room for it. */}
+					{development?.active ? <SidebarMenuItem className="hidden group-data-[collapsible=icon]:block">
 						<SidebarMenuButton tooltip={`Plugin development: ${development.profile}${development.sandbox ? " (sandbox)" : ""}`} onClick={() => go(TOOLBELT, "plugin-development")} className={cn(row, pillClass("warning"), "hover:bg-amber-500/25")}>
 							<FlaskConical />
 							<span className="truncate">Development · <span className="font-mono">{development.profile}</span>{development.sandbox && " · sandbox"}</span>
 						</SidebarMenuButton>
-					</SidebarMenuItem> : development?.sandbox && <SidebarMenuItem>
+					</SidebarMenuItem> : development?.sandbox && <SidebarMenuItem className="hidden group-data-[collapsible=icon]:block">
 						<SidebarMenuButton tooltip="Sandbox: plugins use fakes, not real software or services" onClick={() => go(TOOLBELT, "plugin-development")} className={cn(row, pillClass("warning"), "hover:bg-amber-500/25")}>
 							<Box />
 							<span className="truncate">Sandbox</span>
@@ -407,6 +412,30 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 			<SidebarResize width={width} onResize={onResize} onCollapse={() => setOpen(false)} onExpand={() => setOpen(true)} collapsed={state === "collapsed"} />
 		</Sidebar>
 	);
+}
+
+/** The development profile or sandbox this ToolBelt runs in, as a chip in the sidebar's header:
+ *  plugins there use fakes or a profile of their own, so it stays in sight. Opens Plugin development. */
+function ProfileChip({ className, onClick }: { className?: string; onClick: () => void }) {
+	const development = useDevelopment();
+	const { isMobile } = useSidebar();
+	if (!development?.active && !development?.sandbox) return null;
+	const label = development.active
+		? `Plugin development: ${development.profile}${development.sandbox ? " (sandbox)" : ""}`
+		: "Sandbox: plugins use fakes, not real software or services";
+	const chip = (
+			<button
+				type="button"
+				onClick={onClick}
+				aria-label={label}
+				className={cn("electrobun-webkit-app-region-no-drag inline-flex min-w-0 items-center gap-1 truncate rounded-full px-2 font-medium transition-colors hover:bg-amber-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", pillClass("warning"), isMobile ? "h-7 text-[13px]" : "h-5 text-[11px]", className)}
+			>
+				{development.active ? <FlaskConical className="size-3 shrink-0" /> : <Box className="size-3 shrink-0" />}
+				<span className="truncate">{development.active ? <span className="font-mono">{development.profile}</span> : "Sandbox"}{development.active && development.sandbox && " · sandbox"}</span>
+			</button>
+	);
+	// On a phone the open sheet focuses the chip first: a tooltip would pop up every time.
+	return isMobile ? chip : <ShortcutTooltip label={label} align="end">{chip}</ShortcutTooltip>;
 }
 
 function CollapseButton() {

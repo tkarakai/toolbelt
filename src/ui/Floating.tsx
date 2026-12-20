@@ -27,7 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { ShortcutTooltip } from "@/components/shortcut-tooltip";
 import { keyboardInset } from "@/hooks/use-keyboard-inset";
-import { SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
+import { SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 
 type FloatingNode = Extract<Node, { type: "floating" }>;
 /** Where a window sits: `x` from the left and `bottom` from the bottom of the window, so an ask
@@ -262,11 +262,16 @@ export function FloatingSidebarItems({ row, active, hints = false }: { row: stri
 	const f = useFloating();
 	if (!f?.plugins.length) return null;
 	return (
-		<SidebarMenu data-floating-items aria-label="Floating tools" className="border-t border-sidebar-border pt-2">
-			{f.plugins.map((p) => (
-				<FloatingItem key={p.manifest.id} info={p} row={row} active={active} hints={hints} />
-			))}
-		</SidebarMenu>
+		<SidebarGroup className="pt-0">
+			<SidebarGroupLabel>Floating</SidebarGroupLabel>
+			<SidebarGroupContent>
+				<SidebarMenu data-floating-items aria-label="Floating tools">
+					{f.plugins.map((p) => (
+						<FloatingItem key={p.manifest.id} info={p} row={row} active={active} hints={hints} />
+					))}
+				</SidebarMenu>
+			</SidebarGroupContent>
+		</SidebarGroup>
 	);
 }
 

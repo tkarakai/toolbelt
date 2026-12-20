@@ -751,8 +751,8 @@ manifest and require the capability:
 `screens` may be empty for a floating plugin; it then has no place in the sidebar's tool list,
 nor does a floating plugin whose screens are all settings screens
 ([screens and their roles](#screens-and-their-roles)).
-Floating plugins have their own items at the bottom of the sidebar, above Settings, stacked in
-install order. `shortcut` is one lowercase letter: ⌘ and that letter opens and focuses the
+Floating plugins have their own group in the sidebar, Floating, below the tools, in install
+order. `shortcut` is one lowercase letter: ⌘ and that letter opens and focuses the
 window from anywhere in the window except Settings, and wins over a screen tab's ⌘ shortcut with
 the same letter. Letters ToolBelt keeps for itself (A, B, C, F, H, M, O, Q, V, W, X, Z) are refused.
 
@@ -1370,7 +1370,7 @@ On the app's own profile (`~/Library/Application Support/Toolbelt`, or ToolBelt 
 ignores `TOOLBELT_SANDBOX` and logs `sandbox: TOOLBELT_SANDBOX=1 ignored on ToolBelt's own profile`,
 so the plugins people use never pretend over their real data. Plugins never inherit the variable
 from ToolBelt's environment: the host sets it from its own decision, fixed for the process, and
-changing it relaunches. A sandboxed profile shows "sandbox" next to its name in the sidebar footer,
+changing it relaunches. A sandboxed profile shows "sandbox" next to its name in the sidebar header,
 the popover header and the window title; the agent interface's status says so too.
 
 When `TOOLBELT_SANDBOX` is `1`:
