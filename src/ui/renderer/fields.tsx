@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { dotClass, pillClass, pillTint, shadeStyle, textClass } from "./colors";
-import { freshCommit, pickerSections, pillIcon, pillText, searchedSection, TAG_ADD_EVENT, tagSearchQuery, type PickerRow, type Sent } from "./pure";
+import { freshCommit, pickerSections, pillIcon, pillRemovable, pillText, searchedSection, TAG_ADD_EVENT, tagSearchQuery, type PickerRow, type Sent } from "./pure";
 import { SurfaceContext } from "@/lib/uistate";
 import { rpc } from "@/lib/store";
 import { ENTERING, enterStyle } from "./row-motion";
@@ -442,7 +442,7 @@ export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: strin
 			{tags.map((tag, i) => {
 				const k = keyOf(tag.key);
 				if (!k) return null;
-				return <TagPillEditor key={k.multiple ? `${tag.key}\u0000${tag.value ?? ""}` : tag.key} k={k} tag={tag} bare={field.keys.length === 1} onSet={(v) => set(tag.key, v, i)} onOpen={onOpen && (() => onOpen(tag))} onRemove={() => commit(tags.filter((_, n) => n !== i))} />;
+				return <TagPillEditor key={k.multiple ? `${tag.key}\u0000${tag.value ?? ""}` : tag.key} k={k} tag={tag} bare={field.keys.length === 1} onSet={(v) => set(tag.key, v, i)} onOpen={onOpen && (() => onOpen(tag))} onRemove={pillRemovable(field.required, tags.length) ? () => commit(tags.filter((_, n) => n !== i)) : undefined} />;
 			})}
 			{unused.length > 0 && <AddTag keys={unused} onAdd={set} create={onCreate && field.create && { label: field.create.label, onCreate }} />}
 			{!tags.length && !unused.length && <span className="text-sm text-muted-foreground">No keys to add</span>}
@@ -471,7 +471,7 @@ function TagPill({ k, tag, bare }: { k: TagKey; tag: TagValue; bare: boolean }) 
 /** A pill part that follows a link: underlined on hover and focus. */
 const LINK = "flex h-full items-center gap-1 pl-2 outline-none hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
-function TagPillEditor({ k, tag, bare, onSet, onOpen, onRemove }: { k: TagKey; tag: TagValue; bare: boolean; onSet: (v: string) => void; onOpen?: () => void; onRemove: () => void }) {
+function TagPillEditor({ k, tag, bare, onSet, onOpen, onRemove }: { k: TagKey; tag: TagValue; bare: boolean; onSet: (v: string) => void; onOpen?: () => void; onRemove?: () => void }) {
 	const [open, setOpen] = useState(false);
 	const catalogs = useContext(TagCatalogs);
 	const catalog = k.catalog ? catalogs?.[k.catalog] : undefined;
@@ -518,9 +518,14 @@ function TagPillEditor({ k, tag, bare, onSet, onOpen, onRemove }: { k: TagKey; t
 					)}
 				</>
 			)}
-			<button type="button" aria-label={`Remove ${k.label}`} onClick={onRemove} className="flex h-full items-center rounded-r-md px-1.5 opacity-70 outline-none hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-				<X className="size-3" />
-			</button>
+			{/* A required field's last pill has no ×: it is changed, never emptied. */}
+			{onRemove ? (
+				<button type="button" aria-label={`Remove ${k.label}`} onClick={onRemove} className="flex h-full items-center rounded-r-md px-1.5 opacity-70 outline-none hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+					<X className="size-3" />
+				</button>
+			) : (
+				<span aria-hidden className="pr-2" />
+			)}
 		</span>
 	);
 }

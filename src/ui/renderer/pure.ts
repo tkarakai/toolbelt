@@ -1009,6 +1009,8 @@ export const pillText = (k: Pick<TagKey, "label" | "flag">, value: string | unde
 
 /** The icon a tags pill shows before its words: its value's, from the key's catalog (`ui.rich-tag-picker`). */
 export const pillIcon = (catalog: TagCatalog | undefined, value: string | undefined) => (value === undefined ? undefined : catalog?.details[value]?.icon);
+/** Whether a tags field's pill has its ×: not the last one of a `required` field, which always holds a value (the person picks another from the pill instead). */
+export const pillRemovable = (required: boolean | undefined, pills: number) => !(required && pills <= 1);
 
 /**
  * A rich picker's rows for a key (`ui.rich-tag-picker`). Without a query: Suggested first (best

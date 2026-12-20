@@ -1777,7 +1777,7 @@ With `ui.rich-fields`, forms accept five more field types. Each sends `field` wi
 | `datetime` | `""`, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM` | Local wall-clock date with an optional time. See [Date and time picker](#date-and-time-picker). `time: false` allows dates only. |
 | `color` | a hue | Swatches of the named theme colors, which stay legible in every theme. Arrow keys move the choice. |
 | `combobox` | text | A searchable list of `{value, label, sub?}`. `freeform: true` also offers “Use …” for typed text. |
-| `tags` | `[{key, value?}]` | Pills, at most one per key, drawn in the key's `color`, each reading `Key: value` (a flag its label); in a field of one key, whose label names it, the value alone. `keys` declares each key: `flag` keys have no value, `values` keys pick from a list (any text too with `freeform`), others take free text. Add, change and remove all send the whole array. |
+| `tags` | `[{key, value?}]` | Pills, at most one per key, drawn in the key's `color`, each reading `Key: value` (a flag its label); in a field of one key, whose label names it, the value alone. `keys` declares each key: `flag` keys have no value, `values` keys pick from a list (any text too with `freeform`), others take free text. Add, change and remove all send the whole array. With `required` (a declared field's `required` passes it on) it always holds a value: its last pill has no ×, and the person picks another value from it instead; older hosts show the × and the plugin refuses the empty list. |
 
 `textarea`, `tags` and `color` take the form's full width under their label. Hosts without the
 capability reject these field types, so require it.
