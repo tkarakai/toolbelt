@@ -1,6 +1,9 @@
 # SDK changelog
 
 ## Unreleased
+- `HOST_VERSION` is 0.46.0, the ToolBelt release that ships screen roles, required tags fields and `navigate.plugins`.
+- A plugin can open another plugin's screen (capability `navigate.plugins`, ToolBelt 0.46.0): `ctx.navigate(screen, { plugin, select })` shows that plugin's screen and selects `select` there, by the same rules as navigating within the plugin (tagged with a recent event, once per event, to the view that sent it). ToolBelt honors it only when that plugin is installed and on and declares the screen. Take the screen and id from a service the other plugin provides. Without the capability the method returns false and sends nothing. The `navigate` message gains `plugin`, and the fake host's `navigations` report it.
+- A `tags` field may be `required` (ToolBelt 0.46.0): it always holds a value, so its last pill has no × and is changed by clicking it. In declared mode a field definition takes `required: true`. Older hosts ignore it.
 - Every screen in `toolbelt.json` says what it is with `role`: `"content"` for one of the plugin's tabs, or `"settings"` for a page shown in ToolBelt's Settings under Plugin settings (`ScreenRole`, `ScreenDeclaration`; docs/plugins.md, "Screens and their roles"). Packaging (`validatePackage`, `packagePlugin`, `verify-target`) refuses a screen without one, naming the screens that lack it. A settings screen can't be `default` or have a `shortcut`. New exports: `SCREEN_ROLES` and the `ScreenRole` and `ScreenDeclaration` types. ToolBelt reads a missing role as content, and versions before the one that ships roles ignore `role` and show every screen as a tab.
 
 ## 0.33.0 — 2026-12-17

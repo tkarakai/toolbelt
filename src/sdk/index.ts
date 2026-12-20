@@ -403,8 +403,13 @@ export type Context = {
    * while handling an event (`onEvent`, including a toast button): the host ignores navigation
    * that isn't tagged with an event it sent shortly before. Returns false (and sends nothing) when
    * the host lacks the `navigate` capability.
+   *
+   * With `plugin`, it shows another installed plugin's screen instead, selecting `select` there
+   * (an id that plugin uses, as a service it provides tells you). Returns false without the
+   * `navigate.plugins` capability; the host ignores it when that plugin isn't installed and on, or
+   * doesn't declare the screen.
    */
-  navigate(screen: string, options?: { select?: string }): boolean;
+  navigate(screen: string, options?: { select?: string; plugin?: string }): boolean;
   /**
    * Say the person is done with row `row` (it went out of their way: watched, scheduled,
    * settled), on the screen that sent the event being handled. Where that row is selected, a
@@ -974,7 +979,8 @@ export function definePlugin(
     copy: (text) => void (quiet("copy") || send({ type: "clipboard", text, ...tag() })),
     navigate(screen, options) {
       if (quiet("navigate") || !capabilities.has("navigate")) return false;
-      send({ type: "navigate", screen, ...(options?.select !== undefined && { select: options.select }), ...tag() });
+      if (options?.plugin !== undefined && !capabilities.has("navigate.plugins")) return false;
+      send({ type: "navigate", screen, ...(options?.select !== undefined && { select: options.select }), ...(options?.plugin !== undefined && { plugin: options.plugin }), ...tag() });
       return true;
     },
     moveOn(row) {

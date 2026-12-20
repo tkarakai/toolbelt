@@ -517,6 +517,39 @@ describe("protocol 3: declarations, results, tags and instances (the acts fixtur
     expect(s.logs.filter((l) => l.includes("not in response to a recent event"))).toHaveLength(3);
   });
 
+  test("navigation to another plugin's screen goes there when that plugin is installed and declares it", async () => {
+    const navigations: { plugin: string; screen: string; select?: string; event: EventTag }[] = [];
+    const logs: string[] = [];
+    const settled: EventSettled[] = [];
+    host = new PluginHost({
+      dirs: [join(fixtures, "acts"), join(fixtures, "echo")],
+      bun: process.execPath,
+      host: { name: "test", version: "0" },
+      data,
+      diagnostic: (_p, kind, line) => kind === "stderr" && logs.push(String(line)),
+    });
+    host.subscribe({ plugins: () => {}, tree: () => {}, toast: () => {}, navigate: (plugin, screen, select, event) => navigations.push({ plugin, screen, select, event }), settled: (e) => settled.push(e) });
+    host.start();
+    await until(() => host!.list().length === 2 && host!.list().every((p) => p.state === "running"));
+    host.open("acts", "screen:main");
+    await until(() => host!.snapshot("acts", "screen:main")?.tree);
+    const act = async (name: string) => {
+      const id = host!.event("acts", "screen:main", name, {});
+      await until(() => settled.find((e) => e.id === id));
+      return id!;
+    };
+    const id = await act("elsewhere");
+    expect(await until(() => navigations[0])).toEqual({ plugin: "echo", screen: "main", select: "e-1", event: { id, actor: { kind: "person", via: "window" } } });
+    // Still one navigation per event, whichever plugin it goes to.
+    await until(() => logs.some((l) => l.includes("the event already navigated")));
+    // A screen the other plugin doesn't declare, or a plugin that isn't installed, goes nowhere.
+    await act("nowhere");
+    await act("ghost");
+    await until(() => logs.filter((l) => l.includes("navigate ignored: no plugin")).length === 2);
+    expect(logs.find((l) => l.includes('no plugin "ghost"'))).toBeDefined();
+    expect(navigations).toHaveLength(1);
+  });
+
   test("moving on from a row is tagged with its event; untagged moving on is ignored", async () => {
     const s = await opened();
     const actor = { kind: "person", via: "remote", device: "Phone" } as const;

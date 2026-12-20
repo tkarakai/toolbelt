@@ -6,13 +6,14 @@
 // destructive and an undeclared action, one that doesn't fit), `undo-toast` (a toast with
 // a declared Undo), `bad-toast` (a toast whose button isn't declared), `copy`, `break` (the next
 // render uses an undeclared action id) and `mend` (offered only while broken, it never reaches the
-// plugin: the error tree offers nothing). The mode control allows list and board; onView refuses
-// the search "no".
+// plugin: the error tree offers nothing), `elsewhere` (shows the echo plugin's screen, then tries
+// again), `nowhere` (a screen echo doesn't have) and `ghost` (a plugin that isn't installed). The
+// mode control allows list and board; onView refuses the search "no".
 import { definePlugin, type Node } from "../../../src/sdk";
 
 const hooks: string[] = [];
 let broken = false;
-const ids = ["ok", "skip", "fail", "data", "hang", "go", "done", "lines", "undo-toast", "bad-toast", "copy", "break"];
+const ids = ["ok", "skip", "fail", "data", "hang", "go", "done", "lines", "undo-toast", "bad-toast", "copy", "break", "elsewhere", "nowhere", "ghost"];
 
 definePlugin({
 	views: { "screen:main": { search: true, controls: { mode: "list" }, options: { controls: { mode: ["list", "board"] } } } },
@@ -23,6 +24,9 @@ definePlugin({
 		data: { effect: "write", describe: "Creates a record and returns its id" },
 		hang: { effect: "external" },
 		go: { effect: "view" },
+		elsewhere: { effect: "view" },
+		nowhere: { effect: "view" },
+		ghost: { effect: "view" },
 		done: { effect: "write" },
 		lines: { effect: "view" },
 		"undo-toast": { effect: "destructive" },
@@ -79,6 +83,12 @@ definePlugin({
 			// Background work after the handler: untagged, so it's ignored.
 			setTimeout(() => ctx.navigate("other"), 50);
 		}
+		if (name === "elsewhere") {
+			ctx.navigate("main", { plugin: "echo", select: "e-1" });
+			ctx.navigate("main", { plugin: "echo" });
+		}
+		if (name === "nowhere") ctx.navigate("missing", { plugin: "echo" });
+		if (name === "ghost") ctx.navigate("main", { plugin: "ghost" });
 		if (name === "done") {
 			ctx.moveOn("row-1");
 			setTimeout(() => ctx.moveOn("row-2"), 50);

@@ -46,7 +46,7 @@ export type FakeResult = Omit<Result, "records"> & {
 	records: RecordChange[];
 	toasts: Extract<PluginMessage, { type: "toast" }>[];
 	clipboard: string[];
-	navigations: { screen: string; select?: string }[];
+	navigations: { screen: string; select?: string; plugin?: string }[];
 	movedOn: string[];
 };
 
@@ -213,7 +213,7 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 			records: checked.records,
 			toasts: tagged.filter((m) => m.type === "toast"),
 			clipboard: tagged.flatMap((m) => (m.type === "clipboard" ? [m.text] : [])),
-			navigations: tagged.flatMap((m) => (m.type === "navigate" ? [{ screen: m.screen, ...(m.select !== undefined ? { select: m.select } : {}) }] : [])),
+			navigations: tagged.flatMap((m) => (m.type === "navigate" ? [{ screen: m.screen, ...(m.select !== undefined ? { select: m.select } : {}), ...(m.plugin !== undefined ? { plugin: m.plugin } : {}) }] : [])),
 			movedOn: tagged.flatMap((m) => (m.type === "moveOn" ? [m.row] : [])),
 		};
 	};

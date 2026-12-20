@@ -538,6 +538,8 @@ export class PluginProcess implements ServiceEndpoint {
       inView?: () => InView | null;
       /** Passes its service calls on (`services`); a probe has none, so its calls are refused. */
       services?: ServiceBroker;
+      /** Whether another plugin that is installed and on declares `screen` (`navigate.plugins`). */
+      screenOf?: (plugin: string, screen: string) => boolean;
     },
     private readonly changed: () => void,
     private readonly listener: Listener,
@@ -1247,14 +1249,19 @@ export class PluginProcess implements ServiceEndpoint {
       case "navigate": {
         // Navigation goes back to the view that sent the event the plugin was handling.
         const event = msg.event !== undefined ? this.events.get(msg.event) : undefined;
-        if (!this.manifest.screens.some((s) => s.id === msg.screen))
+        // `plugin`: another plugin's screen (`navigate.plugins`), which must be installed, on and declare it.
+        const target = msg.plugin ?? this.manifest.id;
+        const elsewhere = target !== this.manifest.id;
+        if (elsewhere && !this.opts.screenOf?.(target, msg.screen))
+          this.log(`navigate ignored: no plugin ${JSON.stringify(target.slice(0, 64))} with screen ${JSON.stringify(msg.screen.slice(0, 64))}`);
+        else if (!elsewhere && !this.manifest.screens.some((s) => s.id === msg.screen))
           this.log(`navigate ignored: undeclared screen ${JSON.stringify(msg.screen.slice(0, 64))}`);
         else if (!event || Date.now() - event.sentAt > NAVIGATE_GRACE_MS)
           this.log("navigate ignored: not in response to a recent event");
         else if (event.navigated) this.log("navigate ignored: the event already navigated");
         else {
           event.navigated = true; // one navigation per event
-          this.listener.navigate?.(this.manifest.id, msg.screen, msg.select, { id: msg.event!, actor: event.actor });
+          this.listener.navigate?.(target, msg.screen, msg.select, { id: msg.event!, actor: event.actor });
         }
         break;
       }
@@ -2331,6 +2338,7 @@ export class PluginHost {
         records: (row) => this.opts.history?.rowRecords(manifest.id, row, HISTORY_PAGE) ?? { records: [], more: false },
         inView: () => this.inView,
         services: this.services,
+        screenOf: (plugin, screen) => !!this.plugins.get(plugin)?.info().manifest.screens.some((s) => s.id === screen),
         verify: this.opts.registryRoot
           ? () => {
               const m = parsePackageManifest(manifest),

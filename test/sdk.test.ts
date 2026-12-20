@@ -140,6 +140,13 @@ test("navigate is sent only when the host offers it", async () => {
 	expect(ctx.navigate("main", { select: "row-1" })).toBe(true);
 	expect(ctx.navigate("other")).toBe(true);
 	expect(h.out).toEqual([{ type: "navigate", screen: "main", select: "row-1" }, { type: "navigate", screen: "other" }]);
+	// Another plugin's screen needs `navigate.plugins` too.
+	expect(ctx.navigate("things", { plugin: "world", select: "7" })).toBe(false);
+	expect(h.out).toHaveLength(2);
+	h.send({ type: "hello", protocol: 3, capabilities: ["ui.core", "navigate", "navigate.plugins"], plugin: { id: "t" }, host: { name: "test", version: "0" } });
+	await tick();
+	expect(ctx.navigate("things", { plugin: "world", select: "7" })).toBe(true);
+	expect(h.out.at(-1)).toEqual({ type: "navigate", screen: "things", select: "7", plugin: "world" });
 });
 
 test("SDK carries context rows, drops onto rows and choice controls through the fake host", async () => {

@@ -1390,6 +1390,7 @@ export function validateMessage(
       type: literal("navigate"),
       screen: text,
       select: optional(text),
+      plugin: optional(text),
       event: optional(eventId),
     }),
     moveOn: object({ type: literal("moveOn"), row: text, event: optional(eventId) }),

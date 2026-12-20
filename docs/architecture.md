@@ -183,7 +183,9 @@ refused, such as data over 64 KiB) or `no-answer` (including events a stopped or
 process never answered). `change` is what the event may have changed, taken when it was sent (see
 "Change journal"). A late or unknown result is logged and ignored. Toasts, clipboard and
 navigation carry the event the plugin was handling (`event`); listeners get it with its actor.
-The host honors navigation only for a declared screen, tagged with an event it sent within
+A `navigate` with `plugin` (`navigate.plugins`) names another plugin's screen: `PluginHost`
+checks that plugin is running here and declares it (`screenOf`), and the listener gets the target
+plugin's id. The host honors navigation only for a declared screen, tagged with an event it sent within
 `NAVIGATE_GRACE_MS` (10 s), once per event; untagged navigation is ignored. `index.ts` records
 which view sent each event (`EventRoutes`) and sends navigation back there: a paired device's
 connection navigates that device only, the window and popover navigate the main window, reusing

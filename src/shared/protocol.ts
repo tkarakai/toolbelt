@@ -1853,7 +1853,8 @@ export type PluginMessage =
 	 * shortly before, on the screen that sent it, so it never steals focus. Needs the `navigate`
 	 * capability.
 	 */
-	| { type: "navigate"; screen: string; select?: string; event?: string }
+	/** `plugin`: another installed plugin's screen (capability `navigate.plugins`); this plugin's when left out. */
+	| { type: "navigate"; screen: string; select?: string; plugin?: string; event?: string }
 	/**
 	 * The person is done with row `row` (it went somewhere out of their way: watched, scheduled,
 	 * settled). On the view that sent the event, a table where it's selected moves on: where its
