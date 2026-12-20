@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Box, FlaskConical, Keyboard, ListTree, Power, Settings, SlidersHorizontal } from "lucide-react";
 import { pillClass } from "@/renderer/colors";
-import { defaultScreen, floatingOnly } from "../shared/protocol";
+import { defaultScreen, inToolsList } from "../shared/protocol";
 import { POPOVER_DEFAULTS, pressing, type PopoverSettings, type SheetLine } from "../shared/lines";
 import { POPOVER_MAX_HEIGHT, POPOVER_WIDTH } from "../shared/popover";
 import { assignLetters } from "../shared/letters";
@@ -46,8 +46,8 @@ const DOCK_MAX = 10;
 
 export default function Popover() {
 	const all = usePlugins();
-	// Floating plugins without screens have no place in the window's tools, so none in the row.
-	const tools = useMemo(() => all.filter((p) => !floatingOnly(p.manifest)), [all]);
+	// The row holds the window's tools: plugins with content screens.
+	const tools = useMemo(() => all.filter((p) => inToolsList(p.manifest)), [all]);
 	const development = useUpdateState()?.channel === "dev";
 	const pluginDevelopment = useDevelopment();
 	const [settings] = useSettings();

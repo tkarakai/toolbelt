@@ -159,7 +159,8 @@ export type {
 } from "../shared/protocol";
 export { declarePlugin, type ActionDefinition, type DeclaredPlugin, type DialogDefinition, type DialogOptions, type FactDefinition, type FieldDefinition, type FormDefinition, type FormOptions, type PluginDeclaration, type RuleDefinition, type SurfaceDefinition, type TableDefinition, type VocabularyDefinition, type WhenDefinition } from "./declare";
 export { declarationProblem, fillTemplate, fitsTemplate, isDeclared, passes, renderProblem } from "../shared/declared";
-export { DECLARED_LIMITS, FIELD_TYPES, HUES, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS, TAG_SEARCH_LIMITS } from "../shared/protocol";
+export { DECLARED_LIMITS, FIELD_TYPES, HUES, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SCREEN_ROLES, SUMMARY_LIMITS, TAG_SEARCH_LIMITS } from "../shared/protocol";
+export type { ScreenDeclaration, ScreenRole } from "../shared/protocol";
 
 /**
  * Thrown from `onRevert` to refuse a revert, with a message the person reads ("#12 moved again

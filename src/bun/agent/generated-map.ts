@@ -10,7 +10,7 @@ import { offerings } from "../../shared/actions";
 import { formForAgents, forAgents, openDialog } from "./act";
 import { labelled } from "./names";
 import { effectNote, oneLine, type Declared } from "./serialize";
-import { clip, fieldSpec, VALUES_SHOWN, type Told } from "./map";
+import { clip, fieldSpec, screenNote, VALUES_SHOWN, type Told } from "./map";
 
 const labelOf = (g: GroupLabel) => (typeof g === "string" ? g : g.label);
 const idOf = (g: GroupLabel) => (typeof g === "string" ? g : (g.id ?? g.label));
@@ -47,7 +47,7 @@ function sectionOf(row: Row, declared: Map<string, string[]>): string {
 }
 
 export type MapInput = {
-	screen: { id: string; title: string; default: boolean };
+	screen: { id: string; title: string; default: boolean; settings?: boolean };
 	/** The screen as it starts, and with its search and filters cleared (the same tree when nothing hides rows). */
 	tree: Node;
 	wide: Node;
@@ -136,7 +136,7 @@ function tableLines(node: Extract<Node, { type: "table" }>, o: MapInput): string
 /** One screen's part of the map. */
 export function screenMap(o: MapInput): string[] {
 	const { tree, wide, declared } = o;
-	const lines = [`## Screen ${JSON.stringify(o.screen.id)}: ${o.screen.title}${o.screen.default ? " (the default screen)" : ""}`];
+	const lines = [`## Screen ${JSON.stringify(o.screen.id)}: ${o.screen.title}${screenNote(o.screen)}`];
 	if (tree.type !== "page") return [...lines, "Not a page of filters, tables and forms: read it to see what it shows."];
 	if (tree.search) lines.push("Search: view.search takes words.");
 	for (const f of tree.filters ?? []) {

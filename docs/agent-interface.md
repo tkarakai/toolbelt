@@ -202,7 +202,10 @@ short question, one thing their own words point to that the map can record (anot
 named as the row's parent or as what it needs, a label value for a reason they gave), never fields
 in general. `evals/agent-models`' `think-*` cases measure it. They end with `Plugins now:` and the
 plugin list `read_map` gives without a plugin, as it stands when the client connects
-(`McpServer.instructions`), so an agent knows what each plugin is for before its first call. The
+(`McpServer.instructions`), so an agent knows what each plugin is for before its first call. Its
+`Screens:` mark the default screen `(default)` and settings screens `(settings)`; a map's
+`## Screen` heading for a settings screen says `show_screen` opens it in ToolBelt's Settings
+([plugins.md](plugins.md#screens-and-their-roles)). The
 shim answering for an unreachable ToolBelt sends the instructions without the list.
 
 **Waiting for approval, both eras.** While `change` or `show_screen` waits for the person, a
@@ -603,7 +606,9 @@ change journal with its per-record history ([architecture.md](architecture.md#hi
 
 `show_screen({ plugin, screen?, view?, row?, open_window? })` changes the person's view: it is
 what an agent uses when the person asks "show me my overdue tasks" or "open the passport task".
-It needs the plugin at `read` access.
+It needs the plugin at `read` access. Without `screen` it shows the default content screen (the
+first screen for a plugin with only settings screens); a settings screen opens in ToolBelt's
+Settings.
 
 - **The person's screens.** The app gives the core `PersonScreens`: the devices (the Mac, showing
   while its window is open, and each paired device, showing while it has ToolBelt open), opening
