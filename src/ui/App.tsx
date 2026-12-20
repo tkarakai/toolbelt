@@ -1,4 +1,5 @@
-import { SharedSelectionProvider, writeSharedSelection } from "./lib/shared-selection";
+import { readSharedSelection, SharedSelectionProvider, writeSharedSelection } from "./lib/shared-selection";
+import { createPageHistory, type Page } from "./lib/page-history";
 import { findSelectionTarget, settingsReturnHash, type NavigationSelection } from "../shared/navigation";
 import { SelectionHandoffContext, SelectionRequestContext } from "./lib/selection-handoff";
 import { PaneActionsContext } from "./lib/pane-actions";
@@ -19,7 +20,7 @@ import { HISTORY_TABS, HistoryScreen, HistorySettings, type HistoryTab } from ".
 // Keyboard: ⌘1…9 tools (hold ⌘ to see the numbers) · manifest-declared tab shortcuts · ⌃⇥ / ⌃⇧⇥ next and
 // previous tab · F6 / ⇧F6 next and previous region (sidebar, header, content, drawer) · ⌘B sidebar ·
 // ⌘W closes the window (app menu). The shared rules live in lib/keyboard.tsx.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { ArrowLeft, Box, ChevronLeft, ChevronRight, ExternalLink, Check, FlaskConical, History as HistoryIcon, ListChecks, Menu, PanelLeft, Puzzle, RotateCw, Settings, X } from "lucide-react";
 import { contentScreens, defaultScreen, floatingOnly, inToolsList, PROTOCOL_VERSION, settingsScreens, type Manifest } from "../shared/protocol";
 import { parsePluginSettingsSection, pluginSettingsSection, settingsRedirect, withSettings } from "./lib/plugin-settings";
@@ -121,6 +122,17 @@ function parseHash(): { plugin?: string; screen?: string } {
 	return { plugin: plugin || undefined, screen: screen || undefined };
 }
 
+/**
+ * Back and Forward through the screens this window showed (lib/page-history.ts): the header's
+ * buttons, ⌘[ and ⌘], and the mouse's side buttons. Not on touch screens, where tabs replace
+ * their history entry and a page's own back button goes back.
+ */
+const pageHistoryOn = !touchPrimary;
+type PageNav = { back?: string; forward?: string; go: (by: -1 | 1) => void };
+const PageNavContext = createContext<PageNav | null>(null);
+/** A page with a plugin's selection: not Settings, History or For you. */
+const pluginPage = (p: Page) => !HOST_PAGES.includes(p.plugin) && p.plugin !== FOR_YOU;
+
 export default function App() {
 	const all = usePlugins();
 	// The sidebar lists plugins with content screens. Floating plugins without them live in their
@@ -156,15 +168,28 @@ export default function App() {
         setHash(settingsReturnHash(before.current, lastPlugin, plugins.map(p => p.manifest.id)));
     }, [plugins, lastPlugin]);
     const navigationToken = useRef(0);
+	const pages = useMemo(() => createPageHistory(), []);
+	useSyncExternalStore(pages.subscribe, pages.version);
+	// The page shown, and what was selected on it before a jump changed that (see `show`).
+	const here = useRef<Page | null>(null);
+	const leaving = useRef<{ plugin: string; selection: NavigationSelection | null } | null>(null);
     const show = useCallback((plugin: string, screen?: string, selection?: NavigationSelection) => {
         // A floating plugin without screens opens its window instead (Floating.tsx).
         const target = all.find((p) => p.manifest.id === plugin);
         if (target && floatingOnly(target.manifest) && !settingsRedirect(target.manifest, screen)) return;
+		// The page being left keeps what was selected there, before the jump selects something else.
+		const from = here.current;
+		if (pageHistoryOn && from && pluginPage(from)) {
+			const was = readSharedSelection(from.plugin) ?? null;
+			// A jump to another item on the same screen changes no route: it's a step of its own.
+			if (selection && from.plugin === plugin && (!screen || screen === from.screen)) pages.push({ ...from, selection }, was);
+			else leaving.current = { plugin: from.plugin, selection: was };
+		}
         if (selection) writeSharedSelection(plugin, selection);
         go(plugin, screen);
         if (plugin === TOOLBELT && screen === "updates") requestAnimationFrame(() => document.getElementById("updates")?.scrollIntoView({ block: "start" }));
         setHandoff(selection ? { plugin, selection, token: ++navigationToken.current } : null);
-    }, [go, all]);
+    }, [go, all, pages]);
     useNavigate(show);
 	// A link straight to a settings screen (or a plugin with only those) goes to Settings, without a Back step.
 	useEffect(() => {
@@ -224,6 +249,70 @@ export default function App() {
 		if (pluginsKnown && !onSettings) reportInView(shownPlugin && screen ? { plugin: shownPlugin, screen } : null);
 	}, [pluginsKnown, shownPlugin, screen, onSettings]);
 
+	// Every page the window arrives at is a step in its history, however it got there.
+	const page: Page | null = route.plugin && HOST_PAGES.includes(route.plugin) ? { plugin: route.plugin, ...(route.screen && { screen: route.screen }) } : forYou ? { plugin: FOR_YOU } : current && screen ? { plugin: current.manifest.id, screen } : null;
+	here.current = page;
+	useEffect(() => {
+		if (!pageHistoryOn || !page) return;
+		const left = leaving.current;
+		leaving.current = null;
+		pages.arrive(page, (from) => (!pluginPage(from) ? undefined : left?.plugin === from.plugin ? left.selection : (readSharedSelection(from.plugin) ?? null)));
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [page?.plugin, page?.screen, pages]);
+	// A step whose plugin is gone, or no longer has screens of its own, is skipped.
+	const usable = useCallback((p: Page) => !pluginPage(p) || latestAll.current.some((x) => x.manifest.id === p.plugin && inToolsList(x.manifest)), []);
+	const move = useCallback((by: -1 | 1) => {
+		const from = here.current;
+		const to = pages.go(by, from && pluginPage(from) ? (readSharedSelection(from.plugin) ?? null) : undefined, usable);
+		if (!to) return;
+		setHandoff(null);
+		if (pluginPage(to) && to.selection !== undefined) {
+			writeSharedSelection(to.plugin, to.selection);
+			if (to.selection) setHandoff({ plugin: to.plugin, selection: to.selection, token: ++navigationToken.current });
+		}
+		if (HOST_PAGES.includes(to.plugin) && !HOST_PAGES.includes(parseHash().plugin ?? "")) before.current = location.hash;
+		setHash(`#/${to.plugin}${to.screen ? `/${to.screen}` : ""}`);
+	}, [pages, usable]);
+	useEffect(() => {
+		if (!pageHistoryOn) return;
+		const onKey = (e: KeyboardEvent) => {
+			if (e.defaultPrevented || !e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
+			const by = e.key === "[" || e.code === "BracketLeft" ? -1 : e.key === "]" || e.code === "BracketRight" ? 1 : 0;
+			// Text fields and editors keep ⌘[ and ⌘] (indent); a dialog or menu holds the page.
+			if (!by || isTyping(e) || overlayOpen()) return;
+			e.preventDefault();
+			move(by);
+		};
+		// The mouse's side buttons: 3 is Back, 4 Forward. Taken on press, so a browser doesn't go too.
+		const onMouse = (e: MouseEvent) => {
+			if (e.button !== 3 && e.button !== 4) return;
+			e.preventDefault();
+			if (e.type === "mouseup" && !overlayOpen()) move(e.button === 3 ? -1 : 1);
+		};
+		window.addEventListener("keydown", onKey);
+		window.addEventListener("mousedown", onMouse);
+		window.addEventListener("mouseup", onMouse);
+		return () => {
+			window.removeEventListener("keydown", onKey);
+			window.removeEventListener("mousedown", onMouse);
+			window.removeEventListener("mouseup", onMouse);
+		};
+	}, [move]);
+	const pageName = (p: Page) => {
+		if (p.plugin === TOOLBELT) return "Settings";
+		if (p.plugin === HISTORY) return "History";
+		if (p.plugin === FOR_YOU) return "For you";
+		const m = all.find((x) => x.manifest.id === p.plugin)?.manifest;
+		if (!m) return p.plugin;
+		const s = contentScreens(m).find((x) => x.id === p.screen);
+		return s && contentScreens(m).length > 1 ? `${m.name} · ${s.title}` : m.name;
+	};
+	const backTo = pages.peek(-1, usable);
+	const forwardTo = pages.peek(1, usable);
+	const nav = useMemo<PageNav | null>(() => (pageHistoryOn ? { back: backTo && pageName(backTo), forward: forwardTo && pageName(forwardTo), go: move } : null),
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+		[backTo, forwardTo, move, all]);
+
 	const [width, setWidth] = usePersisted("toolbelt.sidebarWidth", 240);
 	const [open, setOpen] = usePersisted("toolbelt.sidebarOpen", true);
 
@@ -243,6 +332,7 @@ export default function App() {
 			<ZoomKeys />
 			<WindowZoom />
 			<AppSidebar plugins={plugins} current={forYou ? FOR_YOU : route.plugin && HOST_PAGES.includes(route.plugin) ? route.plugin : pluginId} go={go} all={all} width={width} onResize={setWidth} />
+			<PageNavContext.Provider value={nav}>
 			<SidebarInset className="min-w-0" onPointerDownCapture={() => setHandoff(null)} onKeyDownCapture={() => setHandoff(null)}>
 				{route.plugin === TOOLBELT ? (
 					<ToolbeltPage plugins={plugins} onClose={back} section={route.screen} />
@@ -256,6 +346,7 @@ export default function App() {
 					<div className="p-8"><h1 className="text-lg font-medium">Welcome to ToolBelt</h1><p className="my-3 text-muted-foreground">Install a plugin to get started.</p><Button onClick={()=>go(TOOLBELT)}>Manage plugins</Button></div>
 				)}
 			</SidebarInset>
+			</PageNavContext.Provider>
 			<FloatingLayer />
 			<VoiceLink />
 			</FloatingProvider>
@@ -522,6 +613,8 @@ function PaneHeader({ manifest, plugin, back, children }: { manifest: Pick<Manif
 					<CollapseButton />
 				</div>
 			)}
+			{/* A narrow window on a Mac keeps them; a phone has its own back. */}
+			{!(isMobile && back) && <PageNavButtons className={isMobile ? "-ml-2" : collapsed && !focusChrome ? "-ml-2" : "-ml-1"} />}
 			{/* On a narrow screen the tabs move to the bottom bar: the name may take the room. */}
 			<div className={cn("flex min-w-0 items-center gap-2.5", isMobile ? "max-w-[60%] shrink" : "shrink")}>
 				<PluginTile plugin={plugin} icon={manifest.icon} plain="border-transparent bg-primary text-primary-foreground" className="size-7 rounded-lg" iconClassName="size-4" />
@@ -530,6 +623,28 @@ function PaneHeader({ manifest, plugin, back, children }: { manifest: Pick<Manif
 			</div>
 			{children}
 		</header>
+	);
+}
+
+/** Back and Forward at the start of the header: each says where it goes, and is off with nowhere to go. */
+function PageNavButtons({ className }: { className?: string }) {
+	const nav = useContext(PageNavContext);
+	if (!nav) return null;
+	const button = (by: -1 | 1, to: string | undefined) => {
+		const label = to ? `${by < 0 ? "Back" : "Forward"} to ${to}` : by < 0 ? "Back" : "Forward";
+		const keys = by < 0 ? "⌘[" : "⌘]";
+		const b = (
+			<Button variant="ghost" size="icon-sm" className="text-muted-foreground" disabled={!to} onClick={() => nav.go(by)} aria-label={label} aria-keyshortcuts={by < 0 ? "Meta+[" : "Meta+]"}>
+				{by < 0 ? <ChevronLeft /> : <ChevronRight />}
+			</Button>
+		);
+		return to ? <ShortcutTooltip label={label} keys={keys} align="start">{b}</ShortcutTooltip> : b;
+	};
+	return (
+		<div role="group" aria-label="Page history" className={cn("electrobun-webkit-app-region-no-drag flex shrink-0 items-center", className)}>
+			{button(-1, nav.back)}
+			{button(1, nav.forward)}
+		</div>
 	);
 }
 
