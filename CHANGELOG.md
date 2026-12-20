@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.47.0 — 2026-12-20
 - **Plugins that share data tell each other when it changes.** A task you change in OnTrack shows up at once in World, and a person or thing you change in World shows up at once in OnTrack, instead of when you next open the screen or up to 30 seconds later. Nothing new to allow: it rides on the permission you already gave one plugin to use the other. The plugins need an update to use it. Plugin authors: `ctx.services.notify` and `onServiceChange` with the new `services.changes` capability; see "When a provider's data changes" in docs/plugins.md.
 - A voice conversation left muted now ends after 10 minutes, and while it's muted the screen can sleep. Before, a forgotten Mute kept the microphone held, the Mac's screen awake and other devices locked out for as long as the window stayed open.
 - **A voice conversation moves to where you are.** Starting to talk on your phone while the Mac (or another device) still holds the conversation now moves it to the phone, instead of refusing with "already talking on another screen". The other screen ends its side and says "Talking moved to iPhone". A screen that shows another device's conversation has a **Talk here** button for the same thing, and a phone that opens ToolBelt during a conversation shows where it is right away.
