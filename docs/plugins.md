@@ -1843,6 +1843,192 @@ A provider's contract (its README or architecture method table) says which ids e
 reports, such as task ids for `tasks`. Starting to notify, or reporting a new kind of id, is a
 minor API bump (`1.2.0` → `1.3.0`); consumers that don't hear changes keep asking as before.
 
+A provider whose records have a state other plugins react to (a payment due, a passport's
+validity, a car's service) describes it with [record facets](#record-facets), and its consumers
+reconcile their own items from them on each signal.
+
+### Record facets
+
+Record facets are a shared vocabulary for the state of a plugin's records, so another plugin can
+react to them without knowing the first one: OnTrack settles a task when World says the payment
+it's about succeeded, or moves the task's due date when the payment's deadline moves. A provider
+puts facets on the records its [service](#services) answers with; a consumer keeps a **link
+policy** on its own link to a record and runs the SDK's pure `reconcile` to decide what its item
+should become. Facets are a shape in service answers and the SDK's types, validation and
+reconciler: no host message, capability or permission of their own.
+
+```ts
+import { facetsProblem, reconcile, type RecordFacets, type LinkPolicy, type LinkMemory } from "@toolbelt/sdk";
+```
+
+#### The facets
+
+Every facet is optional and has one fixed meaning in every plugin:
+
+- **`status`** `{ state, reason?, since? }`: the outcome of a duty or an occurrence, `open`,
+  `succeeded`, `failed` or `canceled`. A rent payment due, a car service due, a software update,
+  a library book to return. `failed` means it should have happened and didn't: a person's or the
+  source's verdict (written off, the update failed to install), never merely overdue. `canceled`
+  means it's no longer required (the trip was called off, the update was withdrawn).
+- **`phase`** `{ state, starts?, ends?, reason? }`: where an arrangement, a document with a
+  validity or a warranty is in its life, `upcoming`, `active` or `ended`. A lease that starts in
+  March, a passport valid until 2031, a laptop's warranty that ended.
+- **`dates`** `[{ id, label, date, kind, repeats? }]`: named dates (`YYYY-MM-DD`). `kind` is one
+  of `RECORD_DATE_KINDS`: `due`, `deadline`, `starts`, `ends`, `renews`, `cancel-by`, `expires`,
+  `birthday`, `anniversary`, `other`. `due` is a duty's own deadline, owned by the provider.
+  A date that repeats carries a `Recurrence` (the rule the `recurrence` field edits) and is then
+  the rule's anchor: a birthday is the birth date with `repeats: { freq: "yearly", interval: 1 }`,
+  and `recordDateOn(date, today)` gives the next occurrence, today included (Feb 29 falls on
+  Feb 28 in other years).
+- **`conditions`** `[{ id, label, on, reason?, since? }]`: named on/off states, after Kubernetes
+  conditions. `on` is `true`, `false` or `"unknown"` (the provider can't tell now). "Service
+  due" on a car when its odometer passes the next service mileage, "Low balance" on an account,
+  "File missing" on a document whose scan was moved, "Update available" on an app.
+- **`progress`** `{ value, target, unit?, text? }`: how far along, as numbers and a line to show.
+  "€1,200 of €2,000" saved, "48,000 of 60,000 mi" to the next service, "3 of 12" lessons.
+- **`existence`**: `active`, `archived` or `deleted`. Left out, the record is active.
+- **`summary`**: a short line for people ("Paid on 3 Jan", "Expires in 4 years").
+
+Ids are `FACET_ID` (lowercase letters, digits, dots, dashes, underscores), at most 64 characters
+and distinct within their list. Labels are at most 80 characters, `summary` 200, a `reason` 300,
+a `unit` 24, a progress `text` 120; a record has at most 32 dates and 32 conditions
+(`FACET_LIMITS`). `since` is a local date, with or without a time (`YYYY-MM-DDTHH:MM`).
+`facetsProblem(facets)` says what's wrong as a path and a reason (`dates[1].kind: one of due, …`),
+or `undefined`; `isFacets` is its guard. Properties it doesn't know are ignored, so a provider on
+a newer SDK can say more than an older consumer reads.
+
+#### Providing facets
+
+A provider adds a `facets` property to the records its own service answers with: it's part of
+that service's contract, documented in its README beside the methods. Adding facets is a minor API
+bump (`1.3.0` → `1.4.0`).
+
+```ts
+services: {
+  records: {
+    methods: {
+      get: async (params) => {
+        const r = await db.record(parse(params).id);
+        return r ? { id: r.id, title: r.title, facets: facetsOf(r) } : null; // null: no such record
+      },
+    },
+  },
+},
+```
+
+- Compute facets when answering, from the record's current state, so they are always the level
+  now. Say only what is known: leave a facet out rather than guess, and use `"unknown"` for a
+  condition the provider can't tell.
+- A status or phase may move from any state to any other at any time. Corrections happen: the
+  event that completed a service is deleted (back to `open`), a late payment arrives after a
+  write-off (`failed` to `succeeded`). Say why in `reason`: consumers put it in their reason lines.
+- With `services.changes`, notify the record's id once a change is committed
+  ([When a provider's data changes](#when-a-providers-data-changes)).
+- Answer for a record that no longer exists with what the contract names, such as `null`, not
+  with an error: consumers reconcile that answer as `{ existence: "deleted" }`. A provider that
+  keeps deleted records for a while may answer with `existence: "deleted"` itself.
+
+#### Link policies
+
+A consumer holds a `LinkPolicy` on each link to a record, shows it to the person and lets them edit
+it. Every rule is optional; an empty policy does nothing:
+
+- `outcomes`: when the record's status is one of these (`succeeded`, `failed`, `canceled`), move
+  the item to the same outcome.
+- `cancelWhen`: cancel the item when the record is `archived`, `deleted` or its phase `ended`.
+- `due: { date, daysBefore? }`: take the item's due date from the record's date with that id,
+  optionally that many days before (0 to 366).
+- `condition`: the item is open while that condition is on and succeeds when it turns off.
+- `mirror`: when what closed the item goes away (the record is open again, the condition is on
+  again, the record is back from the archive or no longer ended), reopen the item.
+
+Outcomes stay abstract (`ItemOutcome`: `open`, `succeeded`, `failed`, `canceled`): each consumer
+maps them to its own states, such as a task's To do, Done, Failed and Dropped. When several rules
+ask for an outcome, the status comes first, then existence, phase and condition; any rule that
+closes beats one that says open.
+
+**The policy only undoes what it did itself.** A `LinkMemory` kept beside the link records the
+outcome and due date the policy gave the item. When the item no longer has them, or the consumer
+says so with `item.manual`, someone else (the person, an agent, another rule) changed it, and
+that change stands: the policy doesn't override it, and where it would have acted it returns a
+note instead. Archiving or deleting a record that succeeded, a phase ending or a condition
+turning off doesn't recast an outcome that still holds; a new status does (a late payment moves a `failed`
+the policy set to `succeeded`). The due date starts as the record's date and follows it while the
+item keeps the policy's date. Once the person changes the item's own date, theirs wins and a note
+says each time the record's deadline moves. Changing the policy's due rule is the person's choice,
+so the new rule applies again. Due dates don't move while the item is closed and catch up when it
+reopens. A repeating date follows its next occurrence, so a week before a birthday moves to next
+year's once the day has passed.
+
+#### Reconciling
+
+Reconciliation is level-triggered, not event-driven. The consumer never relies on seeing a
+transition: on each change signal (`onServiceChange`), each re-read (the screen coming into view,
+a timer, `onServiceState` reaching `available`), it reads the record's current facets and calls
+
+```ts
+reconcile(facets, policy, memory, item, { title, source, today }): Reconciliation
+// → { outcome?: { to, rule, reason }, due?: { to, reason }, notes, memory }
+```
+
+with `item` as `{ outcome, due?, manual?: { outcome?, due? } }`, and stores the returned `memory`.
+Because it looks only at the current facets, the policy and its memory, a missed signal (open,
+succeeded and open again while the consumer wasn't running) or a repeated one does no harm, and
+calling it again with its own result returns no changes and no notes. Statuses and phases may
+move between any two states, and every transition is handled.
+
+```ts
+onServiceChange: async (service, change, ctx) => {
+  if (service !== "records") return;
+  for (const link of linksFor(change)) {
+    let record: { title: string; facets: unknown } | null;
+    try {
+      record = await ctx.services.call("records", "get", { id: link.record });
+    } catch {
+      continue; // unavailable, not allowed or failing says nothing about the record
+    }
+    const facets = record ? record.facets : { existence: "deleted" };
+    if (facetsProblem(facets)) continue;
+    const r = reconcile(facets as RecordFacets, link.policy, link.memory, link.item, { title: link.title, source: "World", today: localToday() });
+    if (r.outcome) await setOutcome(link.item, r.outcome.to, r.outcome.reason);
+    if (r.due) await setDue(link.item, r.due.to, r.due.reason);
+    for (const note of r.notes) await addNote(link.item, note);
+    await saveMemory(link, r.memory);
+  }
+  ctx.invalidate();
+},
+```
+
+Only a record the provider says doesn't exist is `deleted`: a provider that is unavailable, not
+allowed or failing says nothing about the record, so skip reconciling until it answers. Check
+facets with `facetsProblem` first; `reconcile` throws a `TypeError` naming the problem for
+invalid arguments (`linkPolicyProblem` and `linkMemoryProblem` check the consumer's own).
+Changes the policy makes are the plugin's, not the person's: record them as automatic in the
+item's history, and don't toast.
+
+#### Reason lines and notes
+
+Every automatic change carries a reason line, written for people and agents alike, that names
+the change, the record, the source plugin and the provider's `reason` when it gave one:
+
+- `Settled: Rent, Jan 2027 succeeded (World)`
+- `Reopened: Car service is open again (World: the event that completed it was deleted)`
+- `Failed: Rent, Jan 2027 failed (World: written off)`
+- `Canceled: Lease ended (World: not renewed)`, `Canceled: Rent, Jan 2027 was archived (World)`
+- `Settled: Service due is off for Car (World: serviced at 60,000 mi)`
+- `Due date: 2027-03-05, 7 days before “Birthday” of Mum (World)`, `Due date moved: …`
+
+Notes say what the policy didn't do and why, once per new state of the record:
+
+- `Not changed: Rent, Jan 2027 succeeded (World); it was set to failed by hand`
+- `Not reopened: Car service is open again (World); this link doesn't reopen what it closed`
+- `Deadline moved: 2027-01-20, “Due” of Rent, Jan 2027 (World); kept the date set by hand, 2027-01-09`
+- `No deadline: Rent, Jan 2027 has no date “due” now (World); kept 2027-01-05`
+
+`title` and `source` (the provider's name, from `ctx.services.state`) fill them in; without a
+title the record is "The linked record". `outcome.rule` says which rule asked, for a consumer that
+writes its own wording.
+
 ### Rich form fields
 
 With `ui.rich-fields`, forms accept five more field types. Each sends `field` with

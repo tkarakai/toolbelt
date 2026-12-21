@@ -20,6 +20,7 @@ import { definePlugin, dataDir, packageRoot, payload, asset } from "@toolbelt/sd
 | `@toolbelt/sdk/validation` | Runtime message/tree validation |
 | `@toolbelt/sdk/testing` | `fakeHost`: the production SDK in memory with the host's checks (results, tags, refusals, undeclared ids, side-effect-free previews) |
 | `@toolbelt/sdk/search` | Search, edit distance and highlighting helpers |
+| `RecordFacets`, `facetsProblem`, `LinkPolicy`, `reconcile` | Describe a record's state for other plugins, and decide what a linked item becomes |
 
 Render keys are `screen:<manifest-screen-id>` (and `floating` for a floating plugin).
 `Context.invalidate()` coalesces renders; unchanged trees are not resent.
@@ -189,6 +190,19 @@ same way. `TagKey.colors` gives `tags` values colors of their own; older hosts i
 Tables with `appearance: "document"` drop row lines and tinted section headers; `Tag.shade`
 (0–1) and `TagKey.shades` draw tags as steps of their color's intensity. Older hosts ignore
 both. Page toolbar actions can have a `key` too.
+
+Record facets describe the state of a plugin's records in one vocabulary every plugin shares, so
+another plugin can react without knowing it: `status` (`open`, `succeeded`, `failed`,
+`canceled`), `phase` (`upcoming`, `active`, `ended`, with `starts`/`ends`), named `dates` (of a
+`kind` in `RECORD_DATE_KINDS`, optionally repeating by a `Recurrence`; `recordDateOn` gives the
+next occurrence), `conditions` (on, off or `"unknown"`), `progress`, `existence` (`active`,
+`archived`, `deleted`) and a `summary` line. A provider puts them in its service's answers;
+`facetsProblem` checks them within `FACET_LIMITS`. A consumer keeps a `LinkPolicy` on its link
+(`outcomes`, `cancelWhen`, `due`, `condition`, `mirror`) and a `LinkMemory` beside it, and on every
+change signal or re-read calls `reconcile(facets, policy, memory, item, { title, source, today })`,
+a pure, level-triggered function that returns the item's new outcome and due date with reason
+lines, notes where it left a change made by hand alone, and the memory to store. The policy only
+undoes what it did itself. See docs/plugins.md, "Record facets".
 
 `secrets` keeps values such as API keys in the macOS Keychain, owned by ToolBelt per plugin and
 publisher: `Context.secrets` has `get(name)` (string or null), `has`, `set(name, value)` and
