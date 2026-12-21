@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.40.0 — 2026-12-21
 - `HOST_VERSION` is 0.51.0, the ToolBelt release that will ship `ui.section-button-label`.
 - An action's `showLabel: true` writes its label beside its icon on a drawer section's header (a `card`'s actions in a row's pane), instead of only in a tooltip (capability `ui.section-button-label`, ToolBelt 0.51.0; docs/plugins.md, "Collapsible cards"). With `primary` it's the section's main action as a small filled button ("Settle it"); without, an outlined one. The header moves its buttons under the title when the title side would get narrower than 12 rem. Older hosts ignore it and draw the icon alone, so give the action an `icon`.
 - The fake host's `close()` stops the plugin as ToolBelt does: once it was said hello to, it's sent `shutdown` after the events already sent, so the plugin's `stop` runs before the reader is released. It returns a promise that resolves when `stop` has finished (or after 2 s); calling it again returns the same promise. Before, `close()` only ended the transport, and a plugin's timers and service reads kept running into later tests. Wrappers that called `stop` themselves after `close()` can go; keeping one would now run `stop` twice.
