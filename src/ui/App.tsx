@@ -38,7 +38,7 @@ import { QuitDialog } from "./QuitDialog";
 import { ShownNotice, ViewApprovalDialog } from "./AgentPrompts";
 import { SurfaceContext, isTyping, useHeldModifiers, usePersisted } from "@/lib/uistate";
 import { WindowZoom, ZoomKeys } from "@/lib/zoom";
-import { FocusHint, FocusRegions, FocusRescue, TabbableControls, focusIsIdle, overlayOpen, useRovingFocus, useWindowKeys } from "@/lib/keyboard";
+import { FocusHint, FocusRegions, FocusRescue, TabbableControls, focusIsIdle, overlayOpen, ownsKey, useRovingFocus, useWindowKeys } from "@/lib/keyboard";
 import { ResizeHandle } from "@/components/resize-handle";
 import { UpdateIndicator, UpdatesCard, useAnyUpdateAvailable, usePluginUpdateAvailable, usePluginUpdateCount, useUpdateAvailable, useUpdateState } from "./Updates";
 import { EmptyState, Dot } from "@/renderer/Render";
@@ -224,7 +224,8 @@ export default function App() {
             if (e.defaultPrevented) return;
 			const n = Number(e.key) || Number(e.code.replace("Digit", ""));
 			const screens = current ? contentScreens(current.manifest) : [];
-            const tab = e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey ? screens.find(s => s.shortcut === e.key.toLowerCase()) : undefined;
+            // A text field keeps its editing keys (⌘A, ⌘C, ⌘V, ⌘X, ⌘Z): a tab's ⌘A never takes Select All.
+            const tab = e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && !ownsKey(e) ? screens.find(s => s.shortcut === e.key.toLowerCase()) : undefined;
             if (tab && current) { e.preventDefault(); go(current.manifest.id, tab.id); return; }
 			if (e.metaKey && !e.altKey && !e.ctrlKey && n >= 1 && n <= 9) {
 				const p = plugins[n - 1];

@@ -17,6 +17,11 @@ describe("widget keys", () => {
 			expect(claims(keys, press("Tab"))).toBe(false);
 			expect(claims(keys, press("F6"))).toBe(false);
 			expect(claims(keys, press("f", { metaKey: true }))).toBe(false);
+			// Editing keys stay with the field: a plugin's ⌘A must not take Select All.
+			for (const key of ["a", "c", "x", "v", "z", "Z", "ArrowLeft", "Backspace"]) expect(claims(keys, press(key, { metaKey: true }))).toBe(true);
+			expect(claims(keys, press("a", { ctrlKey: true }))).toBe(true);
+			expect(claims(keys, press("Enter", { metaKey: true }))).toBe(false);
+			expect(claims(keys, press("a", { metaKey: true, altKey: true }))).toBe(false);
 		}
 	});
 	test("horizontal tabs keep ←/→, leaving ↑/↓ to the page", () => {

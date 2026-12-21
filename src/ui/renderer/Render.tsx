@@ -4836,7 +4836,8 @@ function DescriptionAt({ text, at }: { text?: string; at: number }) {
 		<>
 			{text ? `${text} ` : ""}
 			<time dateTime={new Date(at).toISOString()} title={moment(at, prefs)}>
-				{text ? when.charAt(0).toLowerCase() + when.slice(1) : when}
+				{/* After words, "Just now", "Today" and "Yesterday" read lowercase; a date ("Dec 12") keeps its capital. */}
+				{text && /^(Just now|Today|Yesterday)\b/.test(when) ? when.charAt(0).toLowerCase() + when.slice(1) : when}
 			</time>
 		</>
 	);

@@ -21,7 +21,7 @@ export function placeThumb(list: HTMLElement, target: HTMLElement | null) {
 	if (!("placed" in list.dataset)) requestAnimationFrame(() => { list.dataset.placed = ""; });
 }
 
-/** Keep a list's shape on its chosen tab (`target`, a selector within the list) as tabs change and resize. */
+/** Keep a list's shape on its chosen tab (`target`, a selector within the list) as tabs change and resize. Tabs mark the chosen one with `aria-selected`, radios (segmented fields) with `aria-checked`. */
 export function useSlidingThumb(list: RefObject<HTMLElement | null>, target = '[role="tab"][aria-selected="true"]') {
 	useLayoutEffect(() => {
 		const el = list.current;
@@ -30,7 +30,7 @@ export function useSlidingThumb(list: RefObject<HTMLElement | null>, target = '[
 		const resize = new ResizeObserver(place);
 		resize.observe(el);
 		const mutation = new MutationObserver(place);
-		mutation.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-selected"] });
+		mutation.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-selected", "aria-checked"] });
 		place();
 		return () => { resize.disconnect(); mutation.disconnect(); };
 	}, [list, target]);
