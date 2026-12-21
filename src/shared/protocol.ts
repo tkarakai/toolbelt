@@ -1072,8 +1072,14 @@ export type Field = (
 	 * is outlined and tinted in it. In a dialog the field takes the dialog's width, its label (the
 	 * question) above the cards. A dropdown (the default) shows a `description` as a quieter second
 	 * line and ignores `tone`. Older hosts draw a dropdown.
+	 *
+	 * `appearance: "segmented"` (capability `ui.segmented-field`): two to four short options side by
+	 * side in one control (In/Out, Fixed/Variable), the picked one highlighted; a radio group that
+	 * arrow keys move through. The segments share the width and wrap onto a second row where their
+	 * labels don't fit. A `description` is the segment's tooltip. Hosts without the capability refuse
+	 * it: the SDK sends them the field without it, a dropdown.
 	 */
-	| { type: "select"; id: string; label: string; value: string; options: { value: string; label: string; description?: string; tone?: Tone }[]; description?: string; appearance?: "cards" }
+	| { type: "select"; id: string; label: string; value: string; options: { value: string; label: string; description?: string; tone?: Tone }[]; description?: string; appearance?: "cards" | "segmented" }
 	| { type: "switch"; id: string; label: string; value: boolean; description?: string }
 	/**
 	 * `heading`: the title of what's edited, drawn large (inline forms). `note` (capability

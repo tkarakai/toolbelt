@@ -6,6 +6,7 @@
 // See docs/plugins.md, "Record facets".
 
 import { isLocalDate, nextOccurrence, recurrenceProblem, type Recurrence } from "../shared/recurrence";
+import { formatDate, localPreferences, preferencesOf, type Preferences } from "../shared/formats";
 
 // ── facets ──────────────────────────────────────────────────────────────
 
@@ -255,8 +256,13 @@ export type LinkMemory = {
  */
 export type LinkedItem = { outcome: ItemOutcome; due?: string; manual?: { outcome?: boolean; due?: boolean } };
 
-/** For reason lines and repeating dates: the record's `title`, its `source` plugin's name, `today`. */
-export type ReconcileContext = { title?: string; source?: string; today?: string };
+/**
+ * For reason lines and repeating dates: the record's `title`, its `source` plugin's name, `today`
+ * (in the person's time zone: `ctx.today()`), and `prefs`, the preferences the lines' dates are
+ * written by (`ctx.preferences`; without them, `localPreferences()`, which in a plugin are the
+ * person's once ToolBelt has sent them).
+ */
+export type ReconcileContext = { title?: string; source?: string; today?: string; prefs?: Pick<Preferences, "region" | "hourCycle"> };
 
 /**
  * What the consumer's item should become. Apply `outcome` and `due` (each with a reason line to
@@ -326,34 +332,40 @@ function itemProblem(item: unknown): string | undefined {
 /** One rule's view of the record: the outcome it asks for (none when undefined), and in words. */
 type Verdict = { rule: PolicyRule; says?: ItemOutcome; what: string; why?: string };
 
+/** How a record's status reads after its title: "Rent, Jan 2027 is done". */
+const STATUS_WORDS: Record<RecordStatus, string> = { open: "is open again", succeeded: "is done", failed: "didn't happen", canceled: "was canceled" };
+/** How a phase the record is back in reads: "Lease is coming up again". */
+const PHASE_AGAIN: Record<Exclude<RecordPhase, "ended">, string> = { upcoming: "is coming up again", active: "is under way again" };
+
 function verdicts(f: RecordFacets, p: LinkPolicy, title: string): Verdict[] {
   const out: Verdict[] = [];
   const outcomes = p.outcomes ?? [];
   if (outcomes.length && f.status) {
     const s = f.status.state;
     const why = f.status.reason;
-    if (s === "open") out.push({ rule: "status", says: "open", what: `${title} is open again`, why });
-    else out.push({ rule: "status", says: outcomes.includes(s) ? s : undefined, what: `${title} ${s === "canceled" ? "was canceled" : s}`, why });
+    out.push({ rule: "status", says: s === "open" ? "open" : outcomes.includes(s) ? s : undefined, what: `${title} ${STATUS_WORDS[s]}`, why });
   }
   const cancel = p.cancelWhen ?? [];
   if (cancel.includes("archived") || cancel.includes("deleted")) {
     const e = f.existence ?? "active";
-    if (e === "active") out.push({ rule: "existence", says: "open", what: `${title} is active again` });
+    if (e === "active") out.push({ rule: "existence", says: "open", what: `${title} is back` });
     else if (cancel.includes(e)) out.push({ rule: "existence", says: "canceled", what: `${title} was ${e}` });
   }
   if (cancel.includes("ended") && f.phase) {
     const s = f.phase.state;
-    out.push({ rule: "phase", says: s === "ended" ? "canceled" : "open", what: s === "ended" ? `${title} ended` : `${title} is ${s} again`, why: f.phase.reason });
+    out.push({ rule: "phase", says: s === "ended" ? "canceled" : "open", what: s === "ended" ? `${title} has ended` : `${title} ${PHASE_AGAIN[s]}`, why: f.phase.reason });
   }
   if (p.condition) {
     const c = f.conditions?.find((x) => x.id === p.condition);
-    if (c && c.on === false) out.push({ rule: "condition", says: "succeeded", what: `${c.label} is off for ${title}`, why: c.reason });
-    else if (c && c.on === true) out.push({ rule: "condition", says: "open", what: `${c.label} is on again for ${title}`, why: c.reason });
+    if (c && c.on === false) out.push({ rule: "condition", says: "succeeded", what: `${c.label} no longer applies to ${title}`, why: c.reason });
+    else if (c && c.on === true) out.push({ rule: "condition", says: "open", what: `${c.label} applies to ${title} again`, why: c.reason });
   }
   return out;
 }
 
 const VERB: Record<ItemOutcome, string> = { open: "Reopened", succeeded: "Settled", failed: "Failed", canceled: "Canceled" };
+/** An item's outcome in a note: "it stays done", "marked failed by hand". */
+const OUTCOME_WORD: Record<ItemOutcome, string> = { open: "open", succeeded: "done", failed: "failed", canceled: "canceled" };
 const isClosed = (o: ItemOutcome | undefined): o is ClosedOutcome => o !== undefined && o !== "open";
 const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 
@@ -380,11 +392,14 @@ export function reconcile(facets: RecordFacets, policy: LinkPolicy, memory: Link
     itemProblem(item) ??
     (context.today !== undefined && !isLocalDate(context.today) ? "context.today: a local date, YYYY-MM-DD" : undefined) ??
     (!optText(context.title, 200) ? "context.title: text, at most 200 characters" : undefined) ??
-    (!optText(context.source, 200) ? "context.source: text, at most 200 characters" : undefined);
+    (!optText(context.source, 200) ? "context.source: text, at most 200 characters" : undefined) ??
+    (context.prefs !== undefined && (!isObj(context.prefs) || typeof context.prefs.region !== "string") ? "context.prefs: preferences, such as ctx.preferences" : undefined);
   if (problem) throw new TypeError(`reconcile: ${problem}`);
 
   const title = context.title ?? "The linked record";
   const source = context.source;
+  const prefs = preferencesOf(context.prefs, localPreferences());
+  const day = (date: string) => formatDate(date, prefs);
   const paren = (why?: string) => (source && why ? ` (${source}: ${why})` : source ? ` (${source})` : why ? ` (${why})` : "");
   const next: LinkMemory = { ...memory };
   const notes: string[] = [];
@@ -424,7 +439,7 @@ export function reconcile(facets: RecordFacets, policy: LinkPolicy, memory: Link
         delete next.cause;
       } else if (fresh) notes.push(`Not reopened: ${cause.what}${paren(cause.why)}; this link doesn't reopen what it closed`);
     } else if (!closing && cause && cause.says === undefined && fresh) {
-      notes.push(`Not changed: ${cause.what}${paren(cause.why)}; it stays ${applied}`);
+      notes.push(`Not changed: ${cause.what}${paren(cause.why)}; it stays ${OUTCOME_WORD[applied]}`);
     }
   } else if (fresh && closing) {
     if (item.outcome === "open") {
@@ -432,11 +447,11 @@ export function reconcile(facets: RecordFacets, policy: LinkPolicy, memory: Link
       next.applied = closing.says as ClosedOutcome;
       next.cause = closing.rule;
     } else if (item.outcome !== closing.says) {
-      notes.push(`Not changed: ${closing.what}${paren(closing.why)}; it was set to ${item.outcome} by hand`);
+      notes.push(`Not changed: ${closing.what}${paren(closing.why)}; it was marked ${OUTCOME_WORD[item.outcome]} by hand`);
     }
   } else if (fresh && want === "open" && isClosed(memory.wanted) && isClosed(item.outcome)) {
     const v = opening[0]!;
-    notes.push(`Not reopened: ${v.what}${paren(v.why)}; it was set to ${item.outcome} by hand`);
+    notes.push(`Not reopened: ${v.what}${paren(v.why)}; it was marked ${OUTCOME_WORD[item.outcome]} by hand`);
   }
   if (want === undefined) delete next.wanted;
   else next.wanted = want;
@@ -454,30 +469,30 @@ export function reconcile(facets: RecordFacets, policy: LinkPolicy, memory: Link
     const date = facets.dates?.find((d) => d.id === policy.due!.date);
     const target = date ? addDays(recordDateOn(date, context.today), -n) : undefined;
     const from = date ? `${n ? `${days(n)} before ` : ""}“${date.label}” of ${title}${paren()}` : "";
-    const gone = `${title} has no date “${policy.due.date}” now${paren()}`;
+    const gone = `${title} has no “${policy.due.date}” date any more${paren()}`;
     if (memory.dueRule !== key) {
       // A new rule (or a new link): the item starts with the record's date.
       delete next.dueRule;
       delete next.due;
       delete next.deadline;
       if (target) {
-        if (item.due !== target) due = { to: target, reason: `Due date: ${target}, ${from}` };
+        if (item.due !== target) due = { to: target, reason: `Due ${day(target)}: ${from}` };
         Object.assign(next, { dueRule: key, due: target, deadline: target });
       }
     } else if (memory.due !== undefined && item.due === memory.due && !item.manual?.due) {
       // Still the policy's date: follow the record.
       if (target && target !== memory.due) {
-        due = { to: target, reason: `Due date moved: ${target}, ${from}` };
+        due = { to: target, reason: `Due date moved to ${day(target)}: ${from}` };
         next.due = target;
-      } else if (!target && memory.deadline !== undefined) notes.push(`No deadline: ${gone}; kept ${memory.due}`);
+      } else if (!target && memory.deadline !== undefined) notes.push(`No deadline: ${gone}; kept ${day(memory.due)}`);
       if (target) next.deadline = target;
       else delete next.deadline;
     } else {
       // Someone else set the item's date: theirs wins, and a note says when the record's moves.
       delete next.due;
       if (target !== memory.deadline) {
-        const kept = item.due ? `kept the date set by hand, ${item.due}` : "kept no due date, as set by hand";
-        notes.push(target ? `Deadline moved: ${target}, ${from}; ${kept}` : `No deadline: ${gone}; ${kept}`);
+        const kept = item.due ? `kept ${day(item.due)}, set by hand` : "kept no due date, as set by hand";
+        notes.push(target ? `Deadline moved to ${day(target)}: ${from}; ${kept}` : `No deadline: ${gone}; ${kept}`);
       }
       if (target) next.deadline = target;
       else delete next.deadline;

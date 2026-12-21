@@ -461,7 +461,7 @@ const field: Schema = (v, p) => {
         type: literal("select"),
         value: text,
         options: array(option),
-        appearance: optional(literal("cards")),
+        appearance: optional(enumeration("cards", "segmented")),
       })(v, p);
       break;
     case "switch":

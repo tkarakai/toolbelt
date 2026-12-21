@@ -309,6 +309,7 @@ test("a select can be drawn as cards, each option saying what picking it does, i
   expect(() => validateTree(form({ appearance: "cards" }))).not.toThrow();
   // Descriptions are drawn in a dropdown too.
   expect(() => validateTree(form({}))).not.toThrow();
+  expect(() => validateTree(form({ appearance: "segmented" }))).not.toThrow();
   expect(() => validateTree(form({ appearance: "radio" }))).toThrow();
   expect(() => validateTree(form({ options: [{ value: "keep", label: "Keep", tone: "red" }] }))).toThrow();
   expect(() => validateTree(form({ options: [{ value: "keep", label: "Keep", description: 3 }] }))).toThrow();

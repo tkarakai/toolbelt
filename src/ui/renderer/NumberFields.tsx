@@ -14,6 +14,10 @@ import { cn } from "@/lib/utils";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ReadOnly } from "./read-only";
+import { EnterSubmit } from "@/lib/keyboard";
+
+/** ↵ in a one-line field: commit, then in a dialog run its default action when what's typed reads. */
+const plainEnter = (e: React.KeyboardEvent) => e.key === "Enter" && !e.nativeEvent.isComposing && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
 
 type MoneyField = Extract<Field, { type: "money" }>;
 type NumberField = Extract<Field, { type: "number" }>;
@@ -24,6 +28,7 @@ const moneyText = (v: Money | null, prefs: ReturnType<typeof usePreferences>) =>
 export function MoneyField({ id, field, onChange, fill }: { id: string; field: MoneyField; onChange: (v: Money | null, currency: string) => void; fill?: boolean }) {
 	const prefs = usePreferences();
 	const readOnly = useContext(ReadOnly);
+	const submit = useContext(EnterSubmit);
 	const hint = useId();
 	const [currency, setCurrency] = useState(field.value?.currency ?? field.currency);
 	const [text, setText] = useState(() => moneyText(field.value, prefs));
@@ -45,21 +50,22 @@ export function MoneyField({ id, field, onChange, fill }: { id: string; field: M
 	 * Reads what's typed in `code`, and sends it when it's an amount that changed. An empty amount
 	 * sends null with `code`, when the field had an amount or showed another currency.
 	 */
-	const commit = (code = currency) => {
+	const commit = (code = currency): boolean => {
 		if (!text.trim()) {
 			setBad(false);
 			if (field.value !== null || code !== (emptySent.current ?? field.currency)) {
 				emptySent.current = code;
 				onChange(null, code);
 			}
-			return;
+			return true;
 		}
 		const minor = parseMoney(text, code, prefs);
-		if (minor === null) return setBad(true);
+		if (minor === null) return (setBad(true), false);
 		setBad(false);
 		const next = { minor, currency: code };
 		setText(moneyText(next, prefs));
 		if (!field.value || field.value.minor !== minor || field.value.currency !== code) onChange(next, code);
+		return true;
 	};
 	const symbol = currencySymbol(currency, prefs);
 	const after = regionOf(prefs.region).money === "suffix";
@@ -107,8 +113,9 @@ export function MoneyField({ id, field, onChange, fill }: { id: string; field: M
 					}}
 					onBlur={() => commit()}
 					onKeyDown={(e) => {
-						if (e.key === "Enter" && !e.nativeEvent.isComposing) commit();
-						else if (e.key === "Escape" && (bad || text !== moneyText(field.value, prefs))) {
+						if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+							if (commit() && submit && plainEnter(e)) (e.preventDefault(), submit());
+						} else if (e.key === "Escape" && (bad || text !== moneyText(field.value, prefs))) {
 							e.stopPropagation();
 							setText(moneyText(field.value, prefs));
 							setBad(false);
@@ -131,6 +138,7 @@ const numberText = (v: number | null, field: NumberField, prefs: ReturnType<type
 export function NumberField({ id, field, onChange, fill }: { id: string; field: NumberField; onChange: (v: number | null) => void; fill?: boolean }) {
 	const prefs = usePreferences();
 	const readOnly = useContext(ReadOnly);
+	const submit = useContext(EnterSubmit);
 	const hint = useId();
 	const [text, setText] = useState(() => numberText(field.value, field, prefs));
 	const [problem, setProblem] = useState<string | null>(null);
@@ -150,18 +158,19 @@ export function NumberField({ id, field, onChange, fill }: { id: string; field: 
 		if (field.max !== undefined && n > field.max) return `At most ${formatNumber(field.max, prefs)}.`;
 		return null;
 	};
-	const commit = () => {
+	const commit = (): boolean => {
 		if (!text.trim()) {
 			setProblem(null);
 			if (field.value !== null) onChange(null);
-			return;
+			return true;
 		}
 		const why = misfit(text);
 		setProblem(why);
-		if (why) return;
+		if (why) return false;
 		const n = parseNumber(text, prefs, field.decimals)!;
 		setText(numberText(n, field, prefs));
 		if (n !== field.value) onChange(n);
+		return true;
 	};
 	return (
 		<div className={cn("flex flex-col gap-1", fill ? "w-full max-w-sm" : "w-48")}>
@@ -181,8 +190,9 @@ export function NumberField({ id, field, onChange, fill }: { id: string; field: 
 					}}
 					onBlur={commit}
 					onKeyDown={(e) => {
-						if (e.key === "Enter" && !e.nativeEvent.isComposing) commit();
-						else if (e.key === "Escape" && (problem || text !== numberText(field.value, field, prefs))) {
+						if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+							if (commit() && submit && plainEnter(e)) (e.preventDefault(), submit());
+						} else if (e.key === "Escape" && (problem || text !== numberText(field.value, field, prefs))) {
 							e.stopPropagation();
 							setText(numberText(field.value, field, prefs));
 							setProblem(null);

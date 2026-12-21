@@ -4,11 +4,11 @@ import { SelectionHandoffContext, SelectionRequestContext } from "@/lib/selectio
 import { PaneActionsContext } from "@/lib/pane-actions";
 import { PaneAskContext } from "@/lib/pane-ask";
 import { ownsCollectionKeyboard, focusPopoverCollection, canHoverNavigate, pointerTracker } from "@/lib/pane-navigation";
-import { firstFocusable, focusIsIdle, focusRegion, itemDomId, overlayOpen, ownsKey, useDefaultAction, useWindowKeys } from "@/lib/keyboard";
+import { EnterSubmit, firstFocusable, focusIsIdle, focusRegion, itemDomId, overlayOpen, ownsKey, useDefaultAction, useWindowKeys } from "@/lib/keyboard";
 import { EnvironmentEditor } from "./EnvironmentEditor";
 import { SecretField } from "./SecretField";
 import { ColorField, ComboboxField, isWide, TagCatalogs, TagsField, TextAreaField, useCommit } from "./fields";
-import { ChoiceCards } from "./ChoiceCards";
+import { ChoiceCards, SegmentedField } from "./ChoiceCards";
 import { OptionsField } from "./OptionsField";
 import { DateTimeField } from "./DateTimeField";
 import { DurationField } from "./DurationField";
@@ -1153,7 +1153,17 @@ function PageDialog({ dialog, emit }: { dialog?: DialogNode; emit: Emit }) {
 /** What a dialog focuses when it opens: the first of these in a form. */
 /** What can take the keyboard in a drawer pane. */
 const PANE_FOCUS = "input:not([type=hidden]):not(:disabled), textarea:not(:disabled), [contenteditable=true], button:not(:disabled), [tabindex='0']";
-const FIRST_FIELD = "input:not([type=hidden]):not(:disabled), textarea:not(:disabled), [contenteditable=true], button[role=combobox]:not(:disabled), [role=radio][tabindex='0'], [role=switch]:not(:disabled)";
+const FIRST_FIELD = "input:not([type=hidden]):not(:disabled), textarea:not(:disabled), [contenteditable=true], button[role=combobox]:not(:disabled), [role=radio][tabindex='0'], [role=switch]:not(:disabled), button[data-tag-add]:not(:disabled)";
+
+/**
+ * Where the keyboard goes when a plugin points at a pane element or field (`Action.focus`): its
+ * first control, except that a `tags` field (a chip picker) takes it on its Add button rather
+ * than on its first chip.
+ */
+function focusTarget(box: HTMLElement): HTMLElement | null {
+	const el = box.matches(PANE_FOCUS) ? box : box.querySelector<HTMLElement>(PANE_FOCUS);
+	return el?.closest<HTMLElement>("[data-tags-field]")?.querySelector<HTMLElement>("[data-tag-add]:not(:disabled)") ?? el;
+}
 
 /**
  * A dialog's footer on a phone: buttons at thumb height (46 px), as an approval sheet's, without
@@ -1212,8 +1222,9 @@ function DialogBody({ d, emit, close, className, style, header, children }: { d:
 	// A plugin's floating window shows no "esc" hints.
 	const floating = useContext(FloatingSurface);
 	const fills = d.children.some((c) => FILLS.has(c.type));
-	// The main action runs on ⌘↵ from anywhere; plain ↵ gets into the focused control (opens a
-	// picker, flips a toggle, presses a button). See `useDefaultAction`. Esc is Cancel / Close.
+	// The main action runs on ⌘↵ from anywhere, and on ↵ from a one-line field (`EnterSubmit`);
+	// elsewhere ↵ gets into the focused control (opens a picker, flips a toggle, presses a button).
+	// See `useDefaultAction`. Esc is Cancel / Close.
 	const main = d.actions?.find((a) => a.primary && !a.disabled && a.checked === undefined);
 	const defaultAction = useDefaultAction(main && (() => emit(main.id, payloadFor({ kind: "action", action: main.id, dialog: d.id }))));
 	const content = useRef<HTMLDivElement>(null);
@@ -1245,7 +1256,9 @@ function DialogBody({ d, emit, close, className, style, header, children }: { d:
                 <LocalSelectionProvider>
                     <SelectionHandoffContext.Provider value={null}>
                         <SelectionRequestContext.Provider value={null}>
-                            <InDialog.Provider value={true}>{d.children.map((c, i) => <Render key={i} node={c} emit={emit} />)}</InDialog.Provider>
+                            <InDialog.Provider value={true}>
+                                <EnterSubmit.Provider value={defaultAction.submit}>{d.children.map((c, i) => <Render key={i} node={c} emit={emit} />)}</EnterSubmit.Provider>
+                            </InDialog.Provider>
                         </SelectionRequestContext.Provider>
                     </SelectionHandoffContext.Provider>
                 </LocalSelectionProvider>
@@ -2679,7 +2692,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 		const go = () => {
 			const aside = outer.current?.querySelector<HTMLElement>("[data-inspector]");
 			const box = aside?.querySelector<HTMLElement>(target === null ? "[data-pane]" : `[data-pane-id="${CSS.escape(target)}"]`);
-			const el = box?.matches(PANE_FOCUS) ? box : box?.querySelector<HTMLElement>(PANE_FOCUS);
+			const el = box ? focusTarget(box) : null;
 			el?.focus();
 		};
 		if (!drawerOpen) setDrawerOpen(true);
@@ -4535,6 +4548,7 @@ function FieldControlOf({ id, field, onChange, onOpen, onCreate, fill }: { id: s
             return <EnvironmentEditor value={field.value} onChange={onChange} keychain={field.secretPrefix !== undefined} />;
         case "select":
 			if (field.appearance === "cards") return <ChoiceCards id={id} field={field} onChange={onChange} />;
+			if (field.appearance === "segmented") return <SegmentedField id={id} field={field} onChange={onChange} />;
 			return (
 				// Read-only, Radix's own `disabled` too: it opens on pointerdown, which a disabled fieldset doesn't stop.
 				<Select value={field.value} onValueChange={onChange} disabled={readOnly}>
@@ -4603,7 +4617,24 @@ function PlainTextField({ id, field, onChange, className }: { id: string; field:
 	// ↵ then leaving is one commit.
 	const send = useCommit(field.value, onChange);
 	const commit = () => send(v);
-	return <Input id={id} type={field.sensitive ? "password" : "text"} className={className} value={v} placeholder={field.placeholder} onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && commit()} />;
+	// In a dialog, ↵ also runs its default action, after the value.
+	const submit = useContext(EnterSubmit);
+	return (
+		<Input
+			id={id}
+			type={field.sensitive ? "password" : "text"}
+			className={className}
+			value={v}
+			placeholder={field.placeholder}
+			onChange={(e) => setV(e.target.value)}
+			onBlur={commit}
+			onKeyDown={(e) => {
+				if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+				commit();
+				if (submit && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) (e.preventDefault(), submit());
+			}}
+		/>
+	);
 }
 
 // ── cards, details, logs, progress ───────────────────────────────────────
@@ -4678,7 +4709,7 @@ function focusInThisPane(from: HTMLElement, a: Action): boolean {
 		add.dispatchEvent(new CustomEvent(TAG_ADD_EVENT, { detail: { key: a.focusKey, anchor: from } }));
 		return true;
 	}
-	const el = box.matches(PANE_FOCUS) ? box : box.querySelector<HTMLElement>(PANE_FOCUS);
+	const el = focusTarget(box);
 	if (!el) return false;
 	el.scrollIntoView({ block: "nearest" });
 	el.focus();

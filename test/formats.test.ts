@@ -22,10 +22,16 @@ import {
 	formatTime,
 	formatTree,
 	formatTyped,
+	formatMonth,
+	formatMonthDay,
+	formatNewerDateStyles,
+	formatTimeOfDay,
 	formatWeekdayDate,
 	hasTyped,
 	isTyped,
 	localDateOf,
+	localPreferences,
+	localToday,
 	parseMoney,
 	parseNumber,
 	plainText,
@@ -36,6 +42,7 @@ import {
 	regionOf,
 	replaceTyped,
 	samePreferences,
+	setLocalPreferences,
 	typed,
 	UNITS,
 	type Preferences,
@@ -262,6 +269,43 @@ describe("dates and times", () => {
 		expect(formatWeekdayDate({ year: 2027, month: 1, day: 12 }, us, true)).toBe("Tue, Jan 12, 2027");
 		expect(formatWeekdayDate({ year: 2027, month: 1, day: 12 }, gb)).toBe("Tue 12 Jan");
 	});
+	test("without the year, and the month alone (ui.date-styles)", () => {
+		const us = P("US", { timeZone: "UTC" });
+		const gb = P("GB", { timeZone: "UTC" });
+		expect(formatDate("2026-12-20", us, "day")).toBe("Dec 20");
+		expect(formatDate("2026-12-20", gb, "day")).toBe("20 Dec");
+		expect(formatDate("2026-12-20", us, "weekday")).toBe("Sun, Dec 20");
+		expect(formatDate("2026-12-20", gb, "weekday")).toBe("Sun 20 Dec");
+		expect(formatDate("2027-01-31", us, "month")).toBe("Jan 2027");
+		expect(formatDate("2027-01-31", P("HU"), "month")).toBe("Jan 2027");
+		expect(formatDate("2026-12-20T15:05", us, "day")).toBe("Dec 20, 3:05 PM");
+		expect(formatDate("2026-12-20T15:05", us, "month")).toBe("Dec 2026");
+		const at = Date.UTC(2026, 11, 20, 22, 5);
+		expect(formatDateTime(at, us, "weekday")).toBe("Sun, Dec 20, 10:05 PM");
+		expect(formatDateTime(at, P("HU", { timeZone: "Europe/Budapest" }), "day")).toBe("20 Dec, 23:05");
+		expect(formatDateTime(at, P("JP", { timeZone: "Asia/Tokyo" }), "month")).toBe("Dec 2026");
+		expect(formatMonth({ year: 2027, month: 1 }, true)).toBe("January 2027");
+		// The helpers take a "YYYY-MM-DD" date as well as parts.
+		expect(formatMonthDay("2026-12-20", us)).toBe("Dec 20");
+		expect(formatMonthDay("2026-12-20", gb, true)).toBe("20 December");
+		expect(formatWeekdayDate("2027-01-12", us, true)).toBe("Tue, Jan 12, 2027");
+		expect(formatMonthDay("soon", us)).toBe("soon");
+		expect(formatTimeOfDay(14, 30, us)).toBe("2:30 PM");
+		expect(formatTimeOfDay(14, 30, gb)).toBe("14:30");
+	});
+	test("today and the standing preferences: the person's time zone, not the process's", () => {
+		const at = Date.UTC(2026, 11, 20, 23, 30);
+		expect(localToday({ timeZone: "Asia/Tokyo" }, at)).toBe("2026-12-21");
+		expect(localToday({ timeZone: "America/Denver" }, at)).toBe("2026-12-20");
+		try {
+			setLocalPreferences(P("HU", { timeZone: "Asia/Tokyo" }));
+			expect(localPreferences().region).toBe("HU");
+			expect(localToday(undefined, at)).toBe("2026-12-21");
+		} finally {
+			setLocalPreferences(null);
+		}
+		expect(localPreferences().region).toBe("US");
+	});
 });
 
 describe("quantities", () => {
@@ -318,6 +362,15 @@ describe("typed values", () => {
 		expect(isTyped({ typed: "money", minor: 1, currency: "USD" })).toBe(true);
 		expect(isTyped({ typed: "other" })).toBe(false);
 		expect(isTyped([typed.number(1)])).toBe(false);
+	});
+	test("newer date styles formatted for older hosts, other typed values kept", () => {
+		const keep = { a: "x" };
+		const tree = { keep, day: typed.date("2026-12-20", "day"), plain: typed.date("2026-12-20"), month: typed.dateTime(Date.UTC(2026, 11, 20), "month"), text: typed.text`On ${typed.date("2026-12-20", "weekday")}`, money: typed.money(100, "USD") };
+		const out = formatNewerDateStyles(tree, P("US", { timeZone: "UTC" }));
+		expect(out).toEqual({ keep, day: "Dec 20", plain: tree.plain, month: "Dec 2026", text: "On Sun, Dec 20", money: tree.money } as never);
+		expect(out.keep).toBe(keep);
+		const old = { plain: typed.date("2026-12-20", "long") };
+		expect(formatNewerDateStyles(old, DEFAULT_PREFERENCES)).toBe(old);
 	});
 	test("trees: typed values replaced, untouched parts kept as the same objects", () => {
 		const columns = [{ key: "amount", label: "Amount" }];

@@ -22,7 +22,7 @@
 // Visible focus: every control shows `:focus-visible` (index.css). Collections (tables, lists)
 // keep DOM focus on their container and show the selected item; with nothing selected the
 // container shows the ring instead, and any arrow selects an item.
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { createContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { claims, nearestInDirection, stepIndex, widgetKeys, type Direction } from "./keys";
 
@@ -365,11 +365,19 @@ export function FocusHint() {
 
 // ── dialogs: the default action ────────────────────────────────────────────
 /**
+ * The open dialog's default action, for its one-line fields (text, amounts, numbers): ↵ in one
+ * commits what's typed and, when it reads, runs this. Null outside a dialog or without a default
+ * action. Fields that take ↵ for something else (several lines, pickers, list editors) don't use it.
+ */
+export const EnterSubmit = createContext<(() => void) | null>(null);
+
+/**
  * A dialog's default action: ⌘↵ runs it from anywhere in the dialog, fields and editors included
- * (what's being typed is committed first). Plain ↵ never submits: it "gets into" the focused
- * control as Space does (opens a picker, flips a toggle, presses a button, starts a new line).
- * Spread `handlers` on the dialog's content and show `hint` on the default button. With no `run`
- * (no default action, or it's disabled), ⌘↵ does nothing.
+ * (what's being typed is committed first). Plain ↵ runs it only from a one-line field
+ * (`EnterSubmit`); elsewhere it "gets into" the focused control as Space does (opens a picker,
+ * flips a toggle, presses a button, starts a new line). Spread `handlers` on the dialog's content,
+ * provide `submit` as `EnterSubmit` and show `hint` on the default button. With no `run` (no
+ * default action, or it's disabled), neither key submits.
  */
 export function useDefaultAction(run: (() => void) | undefined) {
 	const handlers = {
@@ -383,5 +391,5 @@ export function useDefaultAction(run: (() => void) | undefined) {
 			run();
 		},
 	};
-	return { handlers, hint: "⌘↵", ariaKeys: "Meta+Enter" };
+	return { handlers, submit: run ?? null, hint: "⌘↵", ariaKeys: "Meta+Enter" };
 }
