@@ -53,7 +53,12 @@ export type ToolbeltRPC = {
 			 */
 			voiceStart: { params: Surface & { composer: string }; response: { session: string; rate: number } | { refused: string } };
 			restartPlugin: { params: { plugin: string }; response: true };
-			settings: { params: {}; response: { shortcut: string; shortcutLabel: string; shortcutError: string | null; theme: string; mode: "system" | "light" | "dark"; badgePlugins: string[]; popover: import("./lines").PopoverSettings; pluginColors: Record<string, import("./protocol").Hue> } };
+			settings: { params: {}; response: { shortcut: string; shortcutLabel: string; shortcutError: string | null; theme: string; mode: "system" | "light" | "dark"; badgePlugins: string[]; popover: import("./lines").PopoverSettings; pluginColors: Record<string, import("./protocol").Hue>; preferences: import("./preferences").PreferencesState } };
+			/**
+			 * Settings → Language & region: picks preferences (null: follow the Mac again) and returns
+			 * the new state; every view hears `settingsChanged`. `{}` only reads the Mac again.
+			 */
+			setPreferences: { params: import("./preferences").PreferenceChange; response: import("./preferences").PreferencesState };
 			/** The color of a plugin's icon wherever it shows (null: the plain icon). Every person's screen. */
 			setPluginColor: { params: { plugin: string; color: import("./protocol").Hue | null }; response: true };
 			/** Settings → Popover: changes how lines show (the fields given; the rest stay). */

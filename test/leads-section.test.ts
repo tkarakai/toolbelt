@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { leadsSection } from "../src/ui/renderer/pure";
-import type { Node } from "../src/shared/protocol";
+import type { Node } from "../src/shared/formatted";
 
 const button = (label = "", addOnly = true): Node => ({ type: "form", id: "related-form", appearance: "inline", fields: [{ type: "tags", id: "related", label, value: [], keys: [], addOnly, add: { label: "Add relationship", primary: true } }] });
 const card = (focus?: string): Node => ({ type: "card", id: "blocks", title: "Blocks", collapsible: true, actions: [{ id: "add", label: "Add to Blocks…", ...(focus ? { focus } : {}) }], children: [] });

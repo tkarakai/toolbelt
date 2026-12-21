@@ -5,6 +5,7 @@
 // `resolve`. It maps event names and payloads (`EventPayloads` in protocol.ts) back onto the tree,
 // and `undeclared` finds action and form ids a tree uses without the plugin declaring them.
 import { isRecurrence } from "./recurrence";
+import { isTyped, plainText } from "./formats";
 import { HUES, type Action, type Cell, type Dialog, type EventPayloads, type Facts, type Field, type Node, type Row, type TagValue, type TimelineEntry, type ViewDeclaration } from "./protocol";
 import { flatSections, rowSection, tableGroups } from "./sections";
 import { viewChange } from "./views";
@@ -189,7 +190,7 @@ type Offered = {
 };
 
 const cellText = (cell: Cell | undefined): string =>
-	cell === undefined || cell === null ? "" : typeof cell === "object" ? cell.text : String(cell);
+	cell === undefined || cell === null ? "" : typeof cell === "object" ? plainText(isTyped(cell) ? cell : cell.text) : String(cell);
 const quote = (s: string) => JSON.stringify(s.length > 64 ? `${s.slice(0, 63)}…` : s);
 
 /** Everything a tree offers the person: actions, fields, tables and pages. */
@@ -440,6 +441,11 @@ function valueFits(field: Field | Control, value: unknown): boolean {
 			return str && (HUES as readonly string[]).includes(value);
 		case "duration":
 			return value === null || (typeof value === "number" && Number.isFinite(value));
+		case "money":
+			// Exact minor units of the field's currency, or one the person may pick.
+			return value === null || (isRecord(value) && Object.keys(value).length === 2 && Number.isSafeInteger(value.minor) && typeof value.currency === "string" && (value.currency === field.currency || (field.currencies ?? []).includes(value.currency)));
+		case "number":
+			return value === null || (typeof value === "number" && Number.isFinite(value) && (field.min === undefined || value >= field.min) && (field.max === undefined || value <= field.max));
 		case "recurrence":
 			return value === null ? field.none !== undefined : typeof value === "string" ? (field.choices ?? []).some((c) => c.value === value) : isRecurrence(value);
 		case "tags":

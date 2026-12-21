@@ -16,6 +16,7 @@ import { definePlugin, dataDir, packageRoot, payload, asset } from "@toolbelt/sd
 | `dataDir()`, `packageRoot()`, `payload(relative)`, `asset(name)` | Separate writable data from immutable package files and declared assets |
 | `defineMigration` | Initialize/migrate staged managed data and report bounded completion |
 | `validatePackage(root)` | Check a built output directory before archiving |
+| `typed`, `formatMoney`, `parseMoney`, `formatNumber`, `parseNumber`, `formatDate`, `formatDateTime`, `formatQuantity`, `CURRENCIES`, `currencyOf` | The person's language and region (`ctx.preferences`, `onPreferences`): typed values ToolBelt formats on screens, and the same formatting for text the plugin writes; see "Language & region" in docs/plugins.md |
 | `@toolbelt/sdk/package` | Manifest types, schema parser, capabilities and limits |
 | `@toolbelt/sdk/validation` | Runtime message/tree validation |
 | `@toolbelt/sdk/testing` | `fakeHost`: the production SDK in memory with the host's checks (results, tags, refusals, undeclared ids, side-effect-free previews) |

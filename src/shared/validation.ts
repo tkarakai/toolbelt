@@ -1,5 +1,6 @@
 import { isLocalDate, RECURRENCE_LIMITS, recurrenceProblem } from "./recurrence";
 import { LIMITS, SECRET_NAME } from "./package";
+import { currencyOf, DATE_STYLES, isTyped, localDateParts, TYPED_LIMITS } from "./formats";
 import { SERVICE_ERRORS, SERVICE_ID, SERVICE_METHOD } from "./services";
 import { DECLARED_LIMITS, FIELD_TYPES, HISTORY_LIMITS, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS, TAG_SEARCH_LIMITS, type Declarations, type Line, type LineAction, type Node, type PluginMessage, type RecordChange } from "./protocol";
 
@@ -93,6 +94,57 @@ const hue = enumeration(
   "stone",
 );
 const color = union(tone, hue);
+/** A whole number JavaScript holds exactly (an amount in minor units). */
+const safeInteger: Schema = (v, p) => {
+  if (!Number.isSafeInteger(v)) fail(p);
+};
+/** An ISO 4217 code from ToolBelt's table (src/shared/currencies.ts). */
+const currencyCode: Schema = (v, p) => {
+  if (!currencyOf(v)) fail(p);
+};
+/** Digits after the decimal mark: 0 to 10. */
+const decimals: Schema = (v, p) => {
+  if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 10) fail(p);
+};
+const unitText: Schema = (v, p) => {
+  text(v, p);
+  if (!(v as string).trim() || (v as string).length > TYPED_LIMITS.unit) fail(p);
+};
+const dateStyle = optional(enumeration(...DATE_STYLES));
+/**
+ * A typed value (capability `ui.typed-values`, src/shared/formats.ts): an amount, a date, a
+ * moment, a number, a quantity, or text with those inside it (`text`, one level).
+ */
+const typedValueAt =
+  (nested: boolean): Schema =>
+  (v, p) => {
+    if (!isTyped(v)) fail(p);
+    const t = v as { typed: string };
+    const typed = literal(t.typed);
+    switch (t.typed) {
+      case "money":
+        return object({ typed, minor: safeInteger, currency: currencyCode })(v, p);
+      case "date":
+        return object({ typed, date: (x, at) => (localDateParts(x) ? undefined : fail(at)), style: dateStyle })(v, p);
+      case "datetime":
+        return object({ typed, at: timestamp, style: dateStyle })(v, p);
+      case "number":
+        return object({ typed, value: number, decimals: optional(decimals) })(v, p);
+      case "quantity":
+        return object({ typed, value: number, unit: unitText, decimals: optional(decimals), fixed: optional(bool) })(v, p);
+      case "text": {
+        if (nested) fail(`${p}.typed`);
+        object({ typed, parts: array(union((x, at) => (typeof x === "string" && x.length <= TYPED_LIMITS.part ? undefined : fail(at)), typedValueAt(true))) })(v, p);
+        const parts = (v as { parts: unknown[] }).parts;
+        if (!parts.length || parts.length > TYPED_LIMITS.parts) fail(`${p}.parts`);
+        return;
+      }
+    }
+    fail(`${p}.typed`);
+  };
+const typedValue = typedValueAt(false);
+/** Text, or a typed value in its place (capability `ui.typed-values`). */
+const display = union(text, typedValue);
 /** One key, or `alt+`/`shift+` (in that order) before a key or an arrow name. */
 export const ACTION_KEY = /^(?:.|(?:alt\+(?:shift\+)?|shift\+)(?:[^+\s]|up|down|left|right))$/u;
 /**
@@ -183,9 +235,10 @@ const cell = union(
   text,
   number,
   literal(null),
+  typedValue,
   object({
-    text,
-    sub: optional(text),
+    text: display,
+    sub: optional(display),
     mono: optional(bool),
     tone: optional(tone),
     style: optional(textStyle),
@@ -210,7 +263,7 @@ const target = object({
 });
 const detail = object({
   label: text,
-  value: text,
+  value: display,
   mono: optional(bool),
   tone: optional(tone),
   section: optional(text),
@@ -223,7 +276,7 @@ const detail = object({
 });
 const stat = object({
   label: text,
-  value: text,
+  value: display,
   spark: optional(array(number)),
   tone: optional(tone),
 });
@@ -236,7 +289,7 @@ const group = union(
     sub: optional(text),
     tag: optional(text),
     summary: optional(
-      object({ label: text, value: text, description: optional(text), column: optional(text) }),
+      object({ label: text, value: display, description: optional(text), column: optional(text) }),
     ),
     muted: optional(bool),
     icon: optional(text),
@@ -550,6 +603,37 @@ const field: Schema = (v, p) => {
       if (f.value === null ? f.none === undefined : typeof f.value === "string" && !(f.choices ?? []).some((c) => c.value === f.value)) fail(`${p}.value`);
       break;
     }
+    case "money": {
+      object({
+        ...base,
+        type: literal("money"),
+        value: (x, at) => (x === null ? undefined : object({ minor: safeInteger, currency: currencyCode })(x, at)),
+        currency: currencyCode,
+        currencies: optional(array(currencyCode)),
+        placeholder: optional(text),
+      })(v, p);
+      // An amount is in the field's currency, or one the person may pick.
+      const f = v as { value: { currency: string } | null; currency: string; currencies?: string[] };
+      if (f.value && f.value.currency !== f.currency && !(f.currencies ?? []).includes(f.value.currency)) fail(`${p}.value.currency`);
+      if (f.currencies && (f.currencies.length > 200 || new Set(f.currencies).size !== f.currencies.length)) fail(`${p}.currencies`);
+      break;
+    }
+    case "number": {
+      object({
+        ...base,
+        type: literal("number"),
+        value: (x, at) => (x === null ? undefined : number(x, at)),
+        decimals: optional(decimals),
+        unit: optional(unitText),
+        min: optional(number),
+        max: optional(number),
+        placeholder: optional(text),
+      })(v, p);
+      const f = v as { value: number | null; min?: number; max?: number };
+      if (f.min !== undefined && f.max !== undefined && f.min > f.max) fail(`${p}.max`);
+      if (f.value !== null && ((f.min !== undefined && f.value < f.min) || (f.max !== undefined && f.value > f.max))) fail(`${p}.value`);
+      break;
+    }
     default:
       fail(p);
   }
@@ -617,7 +701,7 @@ const node: Schema = (v, p) => {
       search: optional(object({ placeholder: text, query: optional(text) })),
       controls: optional(array(union(segmented, choice))),
       actions,
-      summary: optional(text),
+      summary: optional(display),
       filters: optional(array(filter)),
       highlight: optional(array(text)),
       children,
@@ -655,10 +739,10 @@ const node: Schema = (v, p) => {
           id: text,
           title: text,
           titleStyle: optional(textStyle),
-          subtitle: optional(text),
+          subtitle: optional(display),
           icon: optional(text),
           dot: optional(dot),
-          meta: optional(text),
+          meta: optional(display),
           metaAt: optional(timestamp),
           actions,
           unread: optional(bool),
@@ -683,7 +767,7 @@ const node: Schema = (v, p) => {
       items: array(
         object({
           label: text,
-          value: text,
+          value: display,
           at: optional(timestamp),
           hint: optional(text),
           tone: optional(tone),
@@ -704,7 +788,7 @@ const node: Schema = (v, p) => {
       description: optional(text),
       icon: optional(text),
     }),
-    text: object({ ...base, text, tone: optional(tone), mono: optional(bool) }),
+    text: object({ ...base, text: display, tone: optional(tone), mono: optional(bool) }),
     card: (v, p) => {
       object({
         ...base,
@@ -733,7 +817,7 @@ const node: Schema = (v, p) => {
       items: array(
         object({
           label: text,
-          value: text,
+          value: display,
           mono: optional(bool),
           tone: optional(tone),
         }),

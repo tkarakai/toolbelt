@@ -24,6 +24,14 @@
 //
 // Change signals (capability `services.changes`): a provider's `ctx.services.notify` is recorded in
 // `serviceNotifies`, and `serviceChange(service, change)` tells a consumer, as ToolBelt does.
+//
+// Language and region (capability `preferences`): hello carries `DEFAULT_PREFERENCES` (US English,
+// UTC) or the `preferences` option, and `preferences(change)` changes them as Settings does.
+// `shown(surface)` is a tree as the person reads it, typed values formatted by them:
+//
+//   const host = fakeHost(plugin, { preferences: { region: "HU" } });
+//   await host.preferences({ region: "DE", currency: "EUR" });
+//   expect(JSON.stringify(host.shown("screen:main"))).toContain("2.000,00 €");
 import { definePlugin, ServiceCallError, type PluginDefinition } from "./index";
 import { isRevertible, PERSON, PROTOCOL_VERSION, TAG_SEARCH_LIMITS, type TagCatalog, type TagSearchAnswer, type Declarations, type HostMessage, type InView, type Line, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState, type Vocabularies } from "../shared/protocol";
 import { CAPABILITIES } from "../shared/package";
@@ -32,6 +40,7 @@ import { undeclared } from "../shared/actions";
 import { declarationProblem, renderProblem } from "../shared/declared";
 import type { FieldExpect } from "../shared/expect";
 import type { ServiceCaller, ServiceChange, ServiceError, ServiceState } from "../shared/services";
+import { DEFAULT_PREFERENCES, formatTree, preferencesOf, type Formatted, type Preferences } from "../shared/formats";
 
 type Result = Extract<PluginMessage, { type: "result" }>;
 type Preview = Extract<PluginMessage, { type: "preview" }>;
@@ -91,8 +100,12 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 /**
  * In-memory transport using the production SDK; call close() to release the reader. `sandbox`
  * sets `ctx.sandbox` as `TOOLBELT_SANDBOX=1` would (default: the test process's environment).
+ * `preferences`: the person's language and region preferences hello carries, over
+ * `DEFAULT_PREFERENCES` (US English, UTC); null for a plugin whose manifest doesn't declare the
+ * `preferences` capability, which ToolBelt tells nothing.
  */
-export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; services?: Record<string, FakeService> } = {}) {
+export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; services?: Record<string, FakeService>; preferences?: Partial<Preferences> | null } = {}) {
+	let prefs: Preferences = preferencesOf({ ...DEFAULT_PREFERENCES, ...options.preferences });
 	const messages: PluginMessage[] = [];
 	/** Messages that failed the host's validation, with why. */
 	const invalid: { message: unknown; reason: string }[] = [];
@@ -273,7 +286,8 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 		},
 		/** Says hello with these capabilities (all of this SDK's by default) and waits until the plugin is ready. */
 		async hello(capabilities: string[] = [...CAPABILITIES]) {
-			send({ type: "hello", protocol: PROTOCOL_VERSION, capabilities, plugin: { id: "test" }, host: { name: "fake host", version: "0.0.0" } });
+			const told = options.preferences !== null && capabilities.includes("preferences");
+			send({ type: "hello", protocol: PROTOCOL_VERSION, capabilities, plugin: { id: "test" }, host: { name: "fake host", version: "0.0.0" }, ...(told ? { preferences: prefs } : {}) });
 			for (let i = 0; i < 500 && !ready; i++) await settle();
 			if (!ready) throw new Error("the plugin didn't become ready");
 		},
@@ -327,6 +341,25 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 		/** The latest accepted tree of an instance. */
 		tree(surface: string, instance: string = PERSON): Node | undefined {
 			return trees.get(key(surface, instance));
+		},
+		/** The latest accepted tree of an instance as the person reads it: typed values formatted by the current preferences. */
+		shown(surface: string, instance: string = PERSON): Formatted<Node> | undefined {
+			const tree = trees.get(key(surface, instance));
+			return tree && formatTree(tree, prefs);
+		},
+		/** The person's current preferences, as hello and `preferences` told them. */
+		get currentPreferences(): Preferences {
+			return prefs;
+		},
+		/**
+		 * Changes the person's preferences as Settings → Language & region does, and lets the plugin
+		 * render again: `ctx.preferences`, `onPreferences`. A plugin whose manifest doesn't declare the
+		 * capability (`preferences: null`) isn't told, but `shown` follows.
+		 */
+		async preferences(change: Partial<Preferences>) {
+			prefs = preferencesOf({ ...prefs, ...change });
+			if (options.preferences !== null) send({ type: "preferences", preferences: prefs });
+			await host.idle();
 		},
 		/**
 		 * Sends an event and waits for its result (at most `timeout` ms), with what the plugin tagged

@@ -10,7 +10,8 @@
 // Read-only mode (View details) shows the records and the legend without Revert, paging or filtering.
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Loader2, RotateCcw } from "lucide-react";
-import type { FilledHistory, HistoryNodeRecord } from "../../shared/protocol";
+import type { HistoryNodeRecord } from "../../shared/protocol";
+import type { FilledHistory } from "../../shared/formatted";
 import { actorGroup, matchesActors, sortActorGroups, type HistoryActorCount, type HistoryActorFilter, type HistoryActorGroup, type RevertResult } from "../../shared/history";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -18,7 +19,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SurfaceContext } from "@/lib/uistate";
 import { rpc } from "@/lib/store";
 import { byWho, mergeRecords, recordText, revertOutcome, revertText, shown } from "@/lib/history-names";
-import { relative, useNow } from "@/lib/time";
+import { dayOf, moment, relative, timeOfDay, useNow } from "@/lib/time";
+import { preferences } from "@/lib/preferences";
+import { daysBefore } from "../../shared/formats";
 import { PaneRow } from "./compose";
 import { ReadOnly } from "./read-only";
 import { ENTERING, enterStyle, LEAVING, leavingProps, useRowMotion } from "./row-motion";
@@ -41,17 +44,15 @@ function dotClass(group: HistoryActorGroup, groups: readonly HistoryActorGroup[]
 	return AGENT_DOTS[(at < 0 ? 0 : at) % AGENT_DOTS.length]!;
 }
 
-const DAY = 86_400_000;
-const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
-/** The day a record falls under: "Today", "Yesterday", "28 Nov" (with the year when it isn't this one). */
+/** The day a record falls under: "Today", "Yesterday", "Nov 28" ("28 Nov"; with the year when it isn't this one). */
 function dayLabel(at: number, now: number) {
-	if (sameDay(at, now)) return "Today";
-	if (sameDay(at, now - DAY)) return "Yesterday";
-	const d = new Date(at);
-	return d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() !== new Date(now).getFullYear() ? { year: "numeric" } : {}) });
+	const days = daysBefore(at, now, preferences());
+	if (days === 0) return "Today";
+	if (days === 1) return "Yesterday";
+	return dayOf(at, now);
 }
 /** When, beside a record under its day: how long ago for the last six hours, else the time of day. */
-const timeLabel = (at: number, now: number) => (now - at < 6 * 3_600_000 ? relative(at, now) : new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+const timeLabel = (at: number, now: number) => (now - at < 6 * 3_600_000 ? relative(at, now) : timeOfDay(at));
 
 /** A record's line: what it names (the field, or that something was added or removed) and the value it shows closed. */
 function lineOf(r: HistoryNodeRecord, creates = false): { label: string; value?: string; gone?: boolean } {
@@ -105,7 +106,7 @@ function DayHeading({ label, first }: { label: string; first: boolean }) {
 /** Where a row's history starts (`created`): "Created" at its time, under its day, the line's last entry. */
 function CreatedEntry({ at, now, first, newDay }: { at: number; now: number; first: boolean; newDay: boolean }) {
 	return (
-		<li data-created title={new Date(at).toLocaleString()} className={cn("relative", RAIL_PAD)}>
+		<li data-created title={moment(at)} className={cn("relative", RAIL_PAD)}>
 			{newDay && <DayHeading label={dayLabel(at, now)} first={first} />}
 			<div className={cn("relative", RAIL_PULL, RAIL_PAD)}>
 				{/* Hollow: the row came to be here; who made it isn't recorded. */}
@@ -362,7 +363,7 @@ export function HistoryTimeline({ node }: { node: FilledHistory }) {
 								key={item.id}
 								{...(item.leaving ? leavingProps : motion.entering.has(item.id) ? { style: enterStyle } : {})}
 								data-record={item.id}
-								title={`${byWho(r.by)} · ${new Date(r.at).toLocaleString()}`}
+								title={`${byWho(r.by)} · ${moment(r.at)}`}
 								className={cn("relative", RAIL_PAD, item.leaving ? LEAVING : motion.entering.has(item.id) && ENTERING)}
 							>
 								{newDay && <DayHeading label={day} first={i === 0} />}

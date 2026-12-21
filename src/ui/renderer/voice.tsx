@@ -4,7 +4,8 @@
 // on every screen, and the screen holding the microphone adds its level and End.
 import { useContext, useMemo } from "react";
 import { Keyboard, Mic, MicOff } from "lucide-react";
-import type { Node, VoiceState } from "../../shared/protocol";
+import type { VoiceState } from "../../shared/protocol";
+import type { Node } from "../../shared/formatted";
 import { payloadFor } from "../../shared/actions";
 import { cn } from "@/lib/utils";
 import { SurfaceContext } from "@/lib/uistate";

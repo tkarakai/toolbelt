@@ -12,6 +12,7 @@ JSON-lines and do not inject browser JavaScript, HTML or React components.
 | App windows, menu, tray, shortcut, RPC and app updater | `src/bun/index.ts`, `native-popover.ts`, `hotkey.ts`, `updater.ts` |
 | Which view sent each plugin event, for its navigation | `src/bun/event-routes.ts` (the app and the browser preview) |
 | Which plugin screen the person has open, for plugins that declare `in-view` | `src/bun/in-view.ts` (the app and the browser preview), `PluginHost.setInView` |
+| Language & region: the Mac's values, the person's picks, formats, typed values, Settings → Language & region (capabilities `preferences`, `ui.typed-values`) | `src/bun/preferences.ts`, `src/shared/preferences.ts`, `formats.ts` (with `currencies.ts`, `regions.ts`), `src/ui/lib/preferences.ts`, `src/ui/LanguageRegion.tsx`, `src/ui/renderer/NumberFields.tsx` |
 | Plugin processes, handshake, message bounds, restart and diagnostics | `src/bun/host.ts`, `owned-process.ts` |
 | Package storage, verification, transactions and recovery | `src/bun/packages.ts`, `durability.ts` |
 | GitHub release selection, downloads and source identity | `src/bun/plugin-github.ts` |
@@ -71,7 +72,7 @@ A development profile's `profile.json` records whether it is sandboxed.
 
 | Relative path | Purpose |
 | --- | --- |
-| `settings.json` | Host appearance, shortcut, remote access and agent access preferences, and each plugin's icon color (`pluginColors`) |
+| `settings.json` | Host appearance, shortcut, remote access and agent access preferences, each plugin's icon color (`pluginColors`), and language and region (`preferences`: the person's picks and the effective values) |
 | `agent.sock` | The agent interface's Unix socket while it is on (config folder, not the development profile) |
 | `agent-audit.jsonl` | Every agent operation, append-only ([agent-interface.md](agent-interface.md)) |
 | `journal/changes-<YYYY-MM>.jsonl` | Every change made through a plugin's screens, one file per month, append-only and hash-chained across files; `journal/changes.jsonl`, from before monthly files, is the first file (see "Change journal") |
@@ -445,6 +446,53 @@ the manifest's asset map. The host bounds image bytes, checks supported image co
 rejects unsafe SVG content. Lucide names (current names and Lucide's aliases, which
 `src/ui/lib/lucide.ts` resolves) and Finder `app:`/`file:` icons are also supported.
 Assets cannot supply executable webview code.
+
+## Language & region
+
+ToolBelt owns the person's language and region preferences (`Preferences` in
+`shared/formats.ts`; authoring in [plugins.md](plugins.md#language--region)): region format,
+clock, first day of the week, measurement system, time zone, default currency and language
+(English only; the setting exists, plugin text isn't translated).
+
+- **The Mac (`bun/preferences.ts`).** `readMacPreferences` runs `defaults export -g -`, which
+  only reads, and `macPreferencesFrom` (`shared/preferences.ts`) takes `AppleLocale` (its region
+  and `rg`, `currency`/`cu`, `ms`, `fw`, `hours` keywords), `AppleFirstWeekday`,
+  `AppleMeasurementUnits` with `AppleMetricUnits`, `AppleICUForce24HourTime`/`12HourTime`, and the
+  system time zone. A key the Mac doesn't set is left out, so it comes with the region.
+  `TOOLBELT_MAC_PREFERENCES` (JSON) stands in for the Mac in tests and the preview. ToolBelt never
+  writes the Mac's defaults.
+- **Effective values.** Each preference is the person's pick, else the Mac's, else the region's
+  (`effectivePreferences`). `PreferencesService` reads the Mac at start, once a minute and when
+  Settings → Language & region opens (`setPreferences({})`), saves the picks and the effective
+  values in `settings.json` (`preferences`), and on a change calls `PluginHost.setPreferences`
+  and broadcasts `settingsChanged`. Until the first read, the values saved last time stand.
+- **Plugins.** A plugin whose manifest declares `preferences` gets them in `hello` and a
+  `preferences` message on each change (deduplicated per process; a restart gets the current ones
+  in its hello). Others are told nothing.
+- **Formats (`shared/formats.ts`).** One implementation for the renderer, the host's agent text
+  and the SDK: ToolBelt's own tables (`currencies.ts`, ISO 4217 code, name, decimals and
+  symbols; `regions.ts`, grouping, decimal mark, money placement, date pattern, clock, week start,
+  measurement, currency), not `Intl`, so output is the same on macOS and Linux. `Intl` is used
+  only for a time zone's wall clock. The region decides the number and date; the currency only its
+  symbol and decimals. Parsing (`parseMoney`, `parseNumber`) is exact: minor units are built from
+  digits, never by float multiplication.
+- **Typed values.** With `ui.typed-values`, a plugin's tree may hold `{ typed: … }` values at the
+  text positions `validation.ts` lists (`display`). The host keeps them in the trees it forwards;
+  the renderer formats them (`formatTree`, cached per tree and preferences in `lib/store.ts`), so a
+  preference change redraws every screen without a round trip. Agents' copies
+  (`readable` in `host.ts`, cached per tree and preferences) replace each with `agentTyped`:
+  formatted, then the plain form in parentheses. Hosts without the capability make the SDK
+  format trees itself.
+- **The renderer's own dates.** `ui/lib/preferences.ts` holds the effective values (from
+  `settings`, kept in localStorage for the next first paint); `lib/time.ts`, `shared/time.ts`,
+  `renderer/datetime.ts` and `recurrence.ts` format History, timelines, conversations, the date
+  picker (its week starts on `firstDayOfWeek`) and Settings' own times by them, never by the
+  WebView's locale. Components showing times subscribe through `usePreferences` or `useNow`.
+  Relative wording ("Today", "Yesterday") uses the preference's time zone; date fields' values
+  are wall-clock strings and aren't shifted.
+- **Fields.** `money` and `number` fields (`renderer/NumberFields.tsx`) parse on blur or ↵ by
+  the region; `actions.ts` `valueFits` checks agents' values (exact keys, allowed currency,
+  range) before the plugin hears them.
 
 ## Lines
 

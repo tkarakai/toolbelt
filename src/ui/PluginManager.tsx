@@ -12,7 +12,7 @@ import { Activity, TriangleAlert, CircleCheck, CircleX, Check, ChevronRight, Sea
 import { AboutSection, When } from "./components/about-section";
 import { DiagnosticDisclosure } from "./components/diagnostic-disclosure";
 import { ENTERING, enterStyle } from "./renderer/row-motion";
-import { elapsedTime } from "./lib/time";
+import { elapsedTime, moment } from "./lib/time";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./components/ui/select";
 import { ResizableDialogContent } from "./components/ui/resizable-dialog-content";
 import { MoreHorizontal, Power, RotateCw, Trash2, Download, Loader2, GitBranch, Eraser } from "lucide-react";
@@ -58,7 +58,7 @@ import {
 } from "./plugin-manager-model";
 export type { PluginManagerAdapter } from "./plugin-manager-model";
 const date = (at?: number) =>
-  at ? new Date(at).toLocaleString() : "Not yet checked";
+  at ? moment(at) : "Not yet checked";
 /** Compatibility fallback uses only endpoints present in shared/rpc.ts. */
 const legacy: PluginManagerAdapter = {
   async restart(id) { await rpc.request.restartPlugin({plugin: id}); },

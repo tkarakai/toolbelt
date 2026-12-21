@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Node } from "../src/shared/protocol";
+import type { Node } from "../src/shared/formatted";
 import { installContext, stepText } from "../src/ui/lib/install";
 import { shortcutVoiceLink, voiceComposerOf, voiceLink, voiceLinkSteps, voiceRequest, voiceTarget, type VoiceCandidate } from "../src/ui/lib/voice-link";
 

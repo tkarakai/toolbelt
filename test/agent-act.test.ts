@@ -175,6 +175,46 @@ describe("which form and values", () => {
 		expect(coerce({ ...repeat, none: undefined } as Field, null)).toMatchObject({ refused: expect.any(String) });
 		expect(coerce({ type: "color", id: "c", label: "C", value: "red" }, "Blue")).toEqual({ value: "blue" });
 	});
+	test("money and number fields: plain digits, exact minor units, the currency by its code", () => {
+		const amount: Field = { type: "money", id: "a", label: "Amount", value: null, currency: "USD", currencies: ["EUR", "JPY"] };
+		expect(coerce(amount, "1234.50 USD")).toEqual({ value: { minor: 123450, currency: "USD" } });
+		expect(coerce(amount, "1,234.5")).toEqual({ value: { minor: 123450, currency: "USD" } });
+		expect(coerce(amount, "EUR 12")).toEqual({ value: { minor: 1200, currency: "EUR" } });
+		expect(coerce(amount, "-5 jpy")).toEqual({ value: { minor: -5, currency: "JPY" } });
+		expect(coerce(amount, 12.5)).toEqual({ value: { minor: 1250, currency: "USD" } });
+		expect(coerce(amount, { amount: "3.10", currency: "eur" })).toEqual({ value: { minor: 310, currency: "EUR" } });
+		expect(coerce(amount, { minor: 99, currency: "EUR" })).toEqual({ value: { minor: 99, currency: "EUR" } });
+		expect(coerce(amount, null)).toEqual({ value: null });
+		expect(coerce(amount, "none")).toEqual({ value: null });
+		expect(coerce(amount, "12.345 USD")).toMatchObject({ refused: expect.stringContaining('"1234.50 USD"') });
+		expect(coerce(amount, "1.5 JPY")).toMatchObject({ refused: expect.stringContaining("JPY") });
+		// A currency the field doesn't take.
+		expect(coerce(amount, "12 HUF")).toMatchObject({ refused: expect.any(String) });
+		const distance: Field = { type: "number", id: "d", label: "Distance", value: null, unit: "km", decimals: 1, min: 0, max: 100 };
+		expect(coerce(distance, "12.5 km")).toEqual({ value: 12.5 });
+		expect(coerce(distance, 7)).toEqual({ value: 7 });
+		expect(coerce(distance, "")).toEqual({ value: null });
+		expect(coerce(distance, "12.55")).toMatchObject({ refused: expect.stringContaining("at most 1 decimals") });
+		expect(coerce(distance, 150)).toMatchObject({ refused: expect.any(String) });
+		expect(coerce(distance, "far")).toMatchObject({ refused: expect.any(String) });
+	});
+	test("typed values read as text: the form that can't be misread", () => {
+		const t: Node = {
+			type: "page",
+			summary: { typed: "text", parts: [{ typed: "number", value: 2 }, " payments"] },
+			children: [
+				{ type: "table", id: "t", columns: [{ key: "a", title: "Amount" }, { key: "d", title: "Due" }], rows: [{ id: "1", cells: { a: { typed: "money", minor: 200000, currency: "EUR" }, d: { text: { typed: "date", date: "2026-12-20" }, sub: "rent" } } }] },
+				{ type: "form", id: "f", fields: [{ type: "money", id: "m", label: "Paid", value: { minor: 1250, currency: "USD" }, currency: "USD" }, { type: "number", id: "n", label: "Km", value: 5, unit: "km" }] },
+			],
+		};
+		const text = treeText(t, { declared }).text;
+		expect(text).toContain("2000.00 EUR");
+		expect(text).toContain("2026-12-20");
+		expect(text).toContain("2 payments");
+		expect(text).toContain("12.50 USD");
+		expect(text).toContain("5 km");
+		expect(text).not.toContain("[object Object]");
+	});
 });
 
 describe("what changed between renders", () => {

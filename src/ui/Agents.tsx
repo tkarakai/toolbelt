@@ -21,6 +21,7 @@ import { connectCommands, type CommandTab } from "./lib/agent-commands";
 import { AgentActivity } from "./AgentActivity";
 import { useActivityLink } from "./lib/activity-link";
 import { OPERATION_LABELS, type AgentAccess, type AgentPlugin, type AgentsState, type ActionSound, type ActionSoundId, type ApprovalChime, type ChimeSound } from "../shared/agents";
+import { dayOf, timeOfDay } from "@/lib/time";
 
 const ACCESS_LABEL: Record<AgentAccess, string> = { none: "No access", read: "Read only", act: "Read and act" };
 
@@ -119,7 +120,7 @@ const ago = (at: number) => {
 	if (m < 1) return "just now";
 	if (m < 60) return `${m}m ago`;
 	if (m < 24 * 60) return `${Math.floor(m / 60)}h ago`;
-	return new Date(at).toLocaleDateString([], { month: "short", day: "numeric" });
+	return dayOf(at);
 };
 
 function readableHint(plugins: AgentPlugin[]) {
@@ -330,7 +331,7 @@ function PluginAccessGroup({ plugins }: { plugins: AgentPlugin[] }) {
 }
 
 const until = (g: AgentsState["grants"][number]) =>
-	g.session ? "Until it disconnects" : `Until ${new Date(g.until).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+	g.session ? "Until it disconnects" : `Until ${dayOf(g.until)}, ${timeOfDay(g.until)}`;
 
 /** One moment that makes a sound, as a card: what it is, its switch, its sound and play buttons. */
 function SoundCard({

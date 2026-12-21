@@ -5,8 +5,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { Button } from "./ui/button";
 import { cn } from "../lib/utils";
 import { DisclosureContent, DisclosureIndicator } from "./diagnostic-disclosure";
+import { dayOf, moment, timeOfDay } from "../lib/time";
+import { preferences } from "../lib/preferences";
 
-const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+const time = (at: number) => timeOfDay(at, true);
 const triggers: Record<string, string> = { manual:"Manual", startup:"App started", scheduled:"Scheduled", window:"Window opened", wake:"Wake from sleep", "plugin-resolve":"Release review" };
 function endpoint(call: GitHubCall) {
   const url = new URL(call.url);
@@ -37,13 +39,13 @@ function QuotaCell({ call }: { call: GitHubCall }) {
       {limit !== undefined && limit > 0 && <div className="h-1 overflow-hidden rounded-full bg-muted" role="meter" aria-label="Quota remaining" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.min(remaining,limit)}><div className={cn("h-full rounded-full bg-primary",remaining === 0 && "bg-destructive")} style={{width:`${Math.min(100,remaining/limit*100)}%`}}/></div>}
     </>}
     <div className="text-[10px] text-muted-foreground">{used !== undefined ? `${used} used` : "Used count unknown"}{call.headers["x-ratelimit-resource"] ? ` · ${call.headers["x-ratelimit-resource"]}` : ""}</div>
-    {reset !== undefined && Number.isFinite(new Date(reset*1000).getTime()) && <div className="text-[10px] text-muted-foreground" title={new Date(reset*1000).toLocaleString()}>Reset {time(reset*1000)}</div>}
+    {reset !== undefined && Number.isFinite(new Date(reset*1000).getTime()) && <div className="text-[10px] text-muted-foreground" title={moment(reset*1000)}>Reset {time(reset*1000)}</div>}
   </div>;
 }
 function QuotaReset({ call }: { call: GitHubCall }) {
   const seconds = quotaNumber(call, "reset");
   const resetAt = seconds !== undefined && seconds > 0 && Number.isFinite(new Date(seconds * 1000).getTime()) ? seconds * 1000 : undefined;
-  return <div><dt className="text-muted-foreground">x-ratelimit-reset</dt><dd className="font-mono">{call.headers["x-ratelimit-reset"] ?? "Not reported"}</dd>{resetAt !== undefined && <dd className="mt-0.5 tabular-nums"><time dateTime={new Date(resetAt).toISOString()}>{new Date(resetAt).toLocaleString([], { month:"short", day:"numeric", hour:"numeric", minute:"2-digit", second:"2-digit", timeZoneName:"short" })}</time></dd>}</div>;
+  return <div><dt className="text-muted-foreground">x-ratelimit-reset</dt><dd className="font-mono">{call.headers["x-ratelimit-reset"] ?? "Not reported"}</dd>{resetAt !== undefined && <dd className="mt-0.5 tabular-nums"><time dateTime={new Date(resetAt).toISOString()}>{dayOf(resetAt)}, {timeOfDay(resetAt, true)} {preferences().timeZone}</time></dd>}</div>;
 }
 function TimelineRequestRow({ call, calls }: { call: GitHubCall; calls: GitHubCall[] }) {
   const [open, setOpen] = useState(false);
@@ -51,7 +53,7 @@ function TimelineRequestRow({ call, calls }: { call: GitHubCall; calls: GitHubCa
   const comparison = quotaComparison(call, calls);
   return <>
     <TableRow className="align-top">
-      <TableCell className="align-top"><time dateTime={new Date(call.at).toISOString()} className="font-medium tabular-nums">{time(call.at)}</time><div className="mt-1 text-[10px] text-muted-foreground">{new Date(call.at).toLocaleDateString([], {month:"short",day:"numeric"})}</div><span className={cn("mt-2 inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium", (call.status ?? 0)>=400 || call.networkError ? "border-destructive/25 text-destructive" : "text-muted-foreground")}>{call.networkError ? "Network error" : call.status ? `HTTP ${call.status}` : "No response yet"}</span></TableCell>
+      <TableCell className="align-top"><time dateTime={new Date(call.at).toISOString()} className="font-medium tabular-nums">{time(call.at)}</time><div className="mt-1 text-[10px] text-muted-foreground">{dayOf(call.at)}</div><span className={cn("mt-2 inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium", (call.status ?? 0)>=400 || call.networkError ? "border-destructive/25 text-destructive" : "text-muted-foreground")}>{call.networkError ? "Network error" : call.status ? `HTTP ${call.status}` : "No response yet"}</span></TableCell>
       <TableCell className="max-w-64 whitespace-normal align-top"><div className="font-medium break-words [overflow-wrap:anywhere]">{endpoint(call)}</div><p className="mt-1 text-[10px] text-muted-foreground">{triggers[call.trigger ?? ""] ?? "Unknown trigger"} · {call.purpose === "metadata" ? "Release metadata" : "Asset download"}{call.conditional ? " · Conditional" : ""}</p>
         <Button type="button" variant="outline" size="xs" className="mt-2 gap-2 text-[10px]" id={`${id}-trigger`} aria-expanded={open} aria-controls={`${id}-content`} onClick={() => setOpen(!open)}>Request details<DisclosureIndicator open={open} compact/></Button>
       </TableCell>

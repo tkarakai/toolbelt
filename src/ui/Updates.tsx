@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/dialog";
 import { getPluginManagerAdapter } from "./plugin-manager-model";
 import { Progress } from "@/components/ui/progress";
+import { dateOf } from "@/lib/time";
 
 // One copy of the state for every component in this view.
 let current: UpdateState | null = null;
@@ -116,12 +117,7 @@ export function UpdatedToast() {
 export const useUpdateAvailable = () => useUpdateState()?.available ?? null;
 
 const mb = (b: number) => `${(b / 1_048_576).toFixed(1)} MB`;
-const date = (ms: number) =>
-  new Date(ms).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+const date = (ms: number) => dateOf(ms);
 
 /** Shared exclamation badge for update navigation. */
 export function UpdateIndicator({ className }: { className?: string }) {

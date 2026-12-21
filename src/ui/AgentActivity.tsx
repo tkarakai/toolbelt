@@ -13,7 +13,7 @@ import { ACTIVE_QUERY, FilterMenu } from "./renderer/Render";
 import { TimeRangeFilter, rangeBounds, type TimeRange } from "./components/time-range-filter";
 import { agentAudit } from "./lib/store";
 import { AROUND_MS, takeActivityLink, useActivityLink, type ActivityLink } from "./lib/activity-link";
-import { relative, useNow } from "./lib/time";
+import { moment, relative, useNow } from "./lib/time";
 import { OPERATION_LABELS, type AgentMode, type AgentPlugin, type AuditEntry, type AuditFilter, type AuditRecord } from "../shared/agents";
 
 const PAGE = 50;
@@ -244,7 +244,7 @@ export function AgentActivity({ plugins, newest }: { plugins: AgentPlugin[]; new
 								{rows.map((e) => (
 									<TableRow key={e.id} className={cn("align-top", fresh.has(e.id) && ENTERING)} style={fresh.has(e.id) ? enterStyle : undefined}>
 										<TableCell className="pl-5 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-											<time dateTime={new Date(e.at).toISOString()} title={new Date(e.at).toLocaleString()}>
+											<time dateTime={new Date(e.at).toISOString()} title={moment(e.at)}>
 												{relative(e.at, now)}
 											</time>
 										</TableCell>

@@ -1,0 +1,2 @@
+{ "id": "ledger", "name": "Ledger", "icon": "wallet", "version": "1.0.0", "protocol": 3, "agent": { "access": "read" }, "entry": "index.ts",
+  "screens": [{ "id": "main", "title": "Payments", "default": true }], "capabilities": { "required": [], "optional": ["preferences", "ui.typed-values", "ui.rich-fields"] } }

@@ -5,8 +5,9 @@ import type { ManagedPlugin } from "../plugin-manager-model";
 import { cn } from "../lib/utils";
 import { pillClass } from "../renderer/colors";
 import { DiagnosticDisclosure } from "./diagnostic-disclosure";
+import { dateOf } from "../lib/time";
 
-const day = (at?: number) => (at ? new Date(at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : undefined);
+const day = (at?: number) => (at ? dateOf(at) : undefined);
 
 /** Requirements the plugin declares that this host doesn't meet, in words. */
 export function unmetRequirements(i: PluginInspection) {

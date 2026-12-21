@@ -15,7 +15,10 @@ import type { AgentsRequest, AgentsState, ApprovalDetails, AuditFilter, AuditPag
 import { chimeFor } from "./chime";
 import { playAction } from "./action-sound";
 import { closeAnsweredNotifications, syncPush } from "./push";
-import type { Node } from "../../shared/protocol";
+import type { Node } from "../../shared/formatted";
+import type { Node as SentNode } from "../../shared/protocol";
+import { formatTree, type Preferences } from "../../shared/formats";
+import { preferences, setPreferences, subscribePreferences } from "./preferences";
 import type { PluginInfo, ToolbeltRPC, UpdateState } from "../../shared/rpc";
 import {
   UNAVAILABLE_DEVELOPMENT,
@@ -25,7 +28,7 @@ import {
 } from "../../shared/development";
 
 /** `pluginsKnown`: the host has sent the plugin list (an empty list means none installed). */
-type State = { plugins: PluginInfo[]; pluginsKnown: boolean; trees: Record<string, Node> };
+type State = { plugins: PluginInfo[]; pluginsKnown: boolean; trees: Record<string, SentNode> };
 let state: State = { plugins: [], pluginsKnown: false, trees: {} };
 const listeners = new Set<() => void>();
 const set = (next: Partial<State>) => {
@@ -118,7 +121,10 @@ const handlers: { [K in keyof Messages]: (p: Messages[K]) => void } = {
   moveOn: ({ plugin, row }) => moveOnListeners.forEach((l) => l(plugin, row)),
   popoverShown: () => shownListeners.forEach((l) => l()),
   popoverHiding: () => hidingListeners.forEach((l) => l()),
-  settingsChanged: () => settingsListeners.forEach((l) => l()),
+  settingsChanged: () => {
+    loadPreferences();
+    settingsListeners.forEach((l) => l());
+  },
   updateState: (s) => updateListeners.forEach((l) => l(s)),
   developmentState: (s) => setDevelopment(s),
   remoteAccessState: (s) => setRemoteAccess(s),
@@ -241,6 +247,11 @@ async function checkBuild() {
 }
 
 export const rpc = connect();
+/** The person's language and region preferences, as the main process applies them. */
+function loadPreferences() {
+  void rpc.request.settings({}).then((s) => setPreferences(s.preferences.effective)).catch(() => {});
+}
+loadPreferences();
 (window as { __tbReport?: unknown }).__tbReport = (
   id: number,
   value: unknown,
@@ -288,6 +299,7 @@ export function reportInView(shown: { plugin: string; screen: string } | null) {
 }
 /** After a reconnect or a return to the foreground: fresh plugins and current trees. */
 function resync() {
+  loadPreferences();
   void rpc.request.plugins({}).then((plugins) => handlers.plugins(plugins)).catch(() => {});
   // A new connection is a new view to the main process: say again what this one shows.
   if (inViewSent) rpc.send.inView(inViewSent);
@@ -352,8 +364,25 @@ export function askPanes(plugin: string, surface: string, asker: symbol, rows: R
   sendPanesSoon(plugin, surface);
 }
 
+/**
+ * A tree as this view draws it: its typed values (`ui.typed-values`) formatted by the person's
+ * preferences. Made once per tree and preferences, so a redraw gets the same object back.
+ */
+const formatted = new WeakMap<SentNode, { prefs: Preferences; tree: Node }>();
+function shown(tree: SentNode | undefined): Node | null {
+  if (!tree) return null;
+  const prefs = preferences();
+  const done = formatted.get(tree);
+  if (done?.prefs === prefs) return done.tree;
+  const out = formatTree(tree, prefs);
+  formatted.set(tree, { prefs, tree: out });
+  return out;
+}
+// A preference change redraws every screen: trees are formatted again as they're read.
+subscribePreferences(() => listeners.forEach((l) => l()));
+
 /** A surface's latest tree, if this view has one (for keyboard shortcuts outside React). */
-export const treeOf = (plugin: string, surface: string): Node | null => state.trees[key(plugin, surface)] ?? null;
+export const treeOf = (plugin: string, surface: string): Node | null => shown(state.trees[key(plugin, surface)]);
 /** Re-renders as trees arrive, for reading surfaces other components watch with `treeOf`. */
 export const useTreesChanged = () => void useSyncExternalStore(subscribe, () => state.trees);
 
@@ -380,7 +409,7 @@ export function useSurface(plugin: string, surface: string): Node | null {
       void rpc.request.close({ plugin, surface }).catch(() => {});
     };
   }, [plugin, surface, k]);
-  return useSyncExternalStore(subscribe, () => state.trees[k] ?? null);
+  return useSyncExternalStore(subscribe, () => shown(state.trees[k]));
 }
 
 /** Open a web link in the person's browser (only http, https and mailto). */

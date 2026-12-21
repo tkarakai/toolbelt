@@ -28,6 +28,8 @@
 // (`~/Library/Application Support/Toolbelt/data/<id>/`).
 import type { Recurrence } from "./recurrence";
 import type { FieldExpect } from "./expect";
+import type { Money, Preferences, TextValue, TypedValue } from "./formats";
+export type { Money, Preferences, TextValue, TypedValue, DateStyle } from "./formats";
 import { servicesProblem, type ManifestServices, type ServiceCaller, type ServiceChange, type ServiceError, type ServiceState } from "./services";
 
 export const PROTOCOL_VERSION = 3;
@@ -177,7 +179,7 @@ export type RecurrenceChoice = { value: string; label: string; description?: str
 export type FactDeclaration = { values?: Choice[]; label?: string; describe?: string };
 
 /** The types a declared form field may have: a `Field`'s `type`. */
-export const FIELD_TYPES = ["text", "textarea", "select", "combobox", "switch", "datetime", "duration", "recurrence", "tags", "options", "color", "environment"] as const;
+export const FIELD_TYPES = ["text", "textarea", "select", "combobox", "switch", "datetime", "duration", "recurrence", "tags", "options", "color", "environment", "money", "number"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
 /** Where a field's choices come from: fixed ones, a vocabulary's entries, or a table's rows (named by the person's words; never listed). */
@@ -616,15 +618,20 @@ export type Segment = { color?: Tone | Hue; hollow?: boolean };
 /** A small icon after a cell's text, with an instant tooltip (a bookmark: "kept as …"). */
 export type Mark = { icon: string; tooltip: string; color?: Tone | Hue };
 
-/** A table cell: plain text, or text with decoration. */
+/**
+ * A table cell: plain text, a typed value (capability `ui.typed-values`: an amount, a date, a
+ * number or a quantity ToolBelt formats by the person's preferences), or text with decoration.
+ */
 export type Cell =
 	| string
 	| number
 	| null
+	| TypedValue
 	| {
-			text: string;
-			/** Second line, smaller and muted. */
-			sub?: string;
+			/** The text, or a typed value (`ui.typed-values`). */
+			text: TextValue;
+			/** Second line, smaller and muted (text or a typed value). */
+			sub?: TextValue;
 			mono?: boolean;
 			tone?: Tone;
 			/** How the text is drawn; its `color` wins over `tone`. Older hosts ignore it. */
@@ -846,7 +853,7 @@ export type GroupLabel =
 			/** a small badge ("app", "no terminal") */
 			tag?: string;
 			/** Informational aggregate, displayed independently of sorting and collapsed state. */
-            summary?: { label: string; value: string; description?: string; /** Table column key; hidden with that column. Omit for a trailing summary. */ column?: string };
+            summary?: { label: string; /** Text, or a typed value (`ui.typed-values`): a group's total. */ value: TextValue; description?: string; /** Table column key; hidden with that column. Omit for a trailing summary. */ column?: string };
 			/** dimmed (app sections) */
 			muted?: boolean;
 			icon?: string;
@@ -869,7 +876,7 @@ export type Row = {
 	/** Shown in the inspector when the row is selected. */
 	details?: DetailItem[];
 	/** Small figures at the top of the inspector (CPU, memory, uptime), with optional trends. */
-	stats?: { label: string; value: string; spark?: number[]; tone?: Tone }[];
+	stats?: { label: string; value: TextValue; spark?: number[]; tone?: Tone }[];
 	/** Rows nested under this one (a process's children); the person expands them. */
 	children?: Row[];
 	/**
@@ -970,7 +977,8 @@ export type Section = {
  */
 export type DetailItem = {
 	label: string;
-	value: string;
+	/** Text, or a typed value (`ui.typed-values`). */
+	value: TextValue;
 	mono?: boolean;
 	tone?: Tone;
 	section?: string;
@@ -1151,6 +1159,24 @@ export type Field = (
 	 * Older hosts refuse the field, so require the capability before sending it.
 	 */
 	| { type: "recurrence"; id: string; label: string; value: Recurrence | string | null; anchor?: string; presets?: { label?: string; value: Recurrence }[]; choices?: RecurrenceChoice[]; none?: string; placeholder?: string; description?: string }
+	/**
+	 * An amount (capability `ui.typed-values`): what the person types is read by their region's
+	 * grouping and decimal mark, with `currency`'s decimals, a sign or parentheses for negatives
+	 * (`parseMoney`), and shown by their preferences when they leave it. The value is exact: whole
+	 * minor units (cents) of its currency, or `null` when empty. `currency` is what a new amount is
+	 * in; with `currencies`, the person can pick one of those instead (the value's currency is
+	 * `currency` or one of them). Sent as `{ minor, currency }` (or `null`) when it changes: on
+	 * leaving it, ↵ or picking a currency. Older hosts refuse the field.
+	 */
+	| { type: "money"; id: string; label: string; value: Money | null; currency: string; currencies?: string[]; placeholder?: string; description?: string }
+	/**
+	 * A number (capability `ui.typed-values`), read by the person's region as they type it
+	 * (`parseNumber`: grouping, decimal mark, a sign, parentheses) and shown by it. `decimals`
+	 * fixes the digits after the mark (more is refused, not rounded); `unit` is shown after it
+	 * ("kg"), as given; `min`/`max` bound it. Sent as a number (or `null` when empty) when it
+	 * changes: on leaving it or ↵. Older hosts refuse the field.
+	 */
+	| { type: "number"; id: string; label: string; value: number | null; decimals?: number; unit?: string; min?: number; max?: number; placeholder?: string; description?: string }
 ) & {
 	/**
 	 * Focus this field when it appears in an open dialog (also when the plugin swaps one form for
@@ -1361,8 +1387,8 @@ export type Node =
 			 * filters are arranged (`Filter.group`), they follow the filters, after a divider.
 			 */
 			controls?: Extract<Node, { type: "segmented" | "choice" }>[];
-			/** Muted text in the toolbar ("12 processes"). */
-			summary?: string;
+			/** Muted text in the toolbar ("12 processes"); a typed value with `ui.typed-values` (a total). */
+			summary?: TextValue;
 			/** Multi-select filters, after the search box. */
 			filters?: Filter[];
 			/** Words to mark on the page (search hits), case-insensitive. */
@@ -1487,7 +1513,7 @@ export type Node =
 			 * `planned` items keep their own dots. Outside a drawer section there's no rail, so
 			 * nothing shows. Older hosts ignore it.
 			 */
-			items: { id: string; title: string; titleStyle?: TextStyle; subtitle?: string; icon?: string; dot?: Dot; meta?: string; metaAt?: number; actions?: Action[]; unread?: boolean; prefix?: Tag; suffix?: Tag; tags?: Tag[]; current?: boolean; number?: string; planned?: boolean; railDot?: Segment }[];
+			items: { id: string; title: string; titleStyle?: TextStyle; /** Text or a typed value (`ui.typed-values`). */ subtitle?: TextValue; icon?: string; dot?: Dot; /** Text or a typed value (`ui.typed-values`). */ meta?: TextValue; metaAt?: number; actions?: Action[]; unread?: boolean; prefix?: Tag; suffix?: Tag; tags?: Tag[]; current?: boolean; number?: string; planned?: boolean; railDot?: Segment }[];
 			empty?: { title: string; description?: string; icon?: string };
 			/**
 			 * Capability `ui.list-open`: clicking an item (or ↵ on it) sends this action with
@@ -1521,7 +1547,7 @@ export type Node =
 			inset?: boolean;
 	  }
 	/** `at` shows a moment (epoch ms) relative to now instead of `value`. */
-	| { type: "stats"; items: { label: string; value: string; at?: number; hint?: string; tone?: Tone }[] }
+	| { type: "stats"; items: { label: string; /** Text or a typed value (`ui.typed-values`). */ value: TextValue; at?: number; hint?: string; tone?: Tone }[] }
 	/**
 	 * `appearance: "inline"` (capability `ui.row-pane`): a dense property sheet for a details
 	 * drawer. Labels sit in a narrow column, controls look like text until hovered or focused,
@@ -1530,7 +1556,7 @@ export type Node =
 	 */
 	| { type: "form"; id: string; title?: string; description?: string; fields: Field[]; appearance?: "inline" }
 	| { type: "empty"; title: string; description?: string; icon?: string }
-	| { type: "text"; text: string; tone?: Tone; mono?: boolean }
+	| { type: "text"; /** Text or a typed value (`ui.typed-values`). */ text: TextValue; tone?: Tone; mono?: boolean }
 	/** A titled box. Its actions arrive with `{ rowId: id }`. */
 	| {
 			type: "card";
@@ -1589,7 +1615,7 @@ export type Node =
 			pinned?: Node[];
 	  }
 	/** Label / value pairs. */
-	| { type: "details"; items: { label: string; value: string; mono?: boolean; tone?: Tone }[] }
+	| { type: "details"; items: { label: string; /** Text or a typed value (`ui.typed-values`). */ value: TextValue; mono?: boolean; tone?: Tone }[] }
 	/** Output of a command: monospace, scrolls; `follow` keeps the newest line in view. */
 	| { type: "log"; id: string; lines: LogLine[]; follow?: boolean; empty?: string }
 	/**
@@ -1713,7 +1739,16 @@ export type InView = { plugin: string; name: string; screen: string; title: stri
 export type HostMessage =
 	| { type: "prepare"; requestId: string; reason: string }
 	| { type: "shutdown" }
-	| { type: "hello"; protocol: number; capabilities?: string[]; plugin: { id: string }; host: { name: string; version: string } }
+	/**
+	 * `preferences`: the person's language and region preferences, for plugins whose manifest
+	 * declares the `preferences` capability (docs/plugins.md, "Language & region").
+	 */
+	| { type: "hello"; protocol: number; capabilities?: string[]; plugin: { id: string }; host: { name: string; version: string }; preferences?: Preferences }
+	/**
+	 * Capability `preferences`, for plugins whose manifest declares it: the person's language and
+	 * region preferences changed (Settings → Language & region, or the Mac's). The whole set.
+	 */
+	| { type: "preferences"; preferences: Preferences }
 	/** An instance of a surface opens, starting with `view` (else the declared defaults). */
 	| { type: "open"; surface: string; instance: string; view?: ViewState }
 	| { type: "close"; surface: string; instance: string }
@@ -1986,11 +2021,11 @@ export type EventPayloads = {
 	 * `text`, `textarea`, `datetime`, `select` and `combobox`; a boolean for `switch`; a hue for
 	 * `color`; minutes or null for `duration`; a `Recurrence`, a choice's `value` or null for `recurrence`; `TagValue[]`
 	 * for `tags`; `OptionItem[]` (without `count`) for `options`; `EnvironmentEntry[]` for
-	 * `environment`. `rowId`: the row whose `pane`
+	 * `environment`; `{ minor, currency }` or null for `money`; a number or null for `number`. `rowId`: the row whose `pane`
 	 * holds the form. `secret`: a secret `text` field's name; its `value` is then whether the secret
 	 * is stored now (true: saved, false: removed).
 	 */
-	field: { form: string; field: string; value: string | boolean | number | null | EnvironmentEntry[] | TagValue[] | OptionItem[] | Recurrence; rowId?: string; secret?: string };
+	field: { form: string; field: string; value: string | boolean | number | null | EnvironmentEntry[] | TagValue[] | OptionItem[] | Recurrence | Money; rowId?: string; secret?: string };
 	/** A filter's checked options changed. */
 	filter: { filter: string; values: string[] };
 	/**

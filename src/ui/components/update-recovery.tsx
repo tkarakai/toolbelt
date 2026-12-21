@@ -1,4 +1,6 @@
-import { elapsedTime } from "../lib/time";
+import { dayOf, elapsedTime, moment, timeOfDay } from "../lib/time";
+import { preferences } from "../lib/preferences";
+import { daysBefore } from "../../shared/formats";
 import { useEffect, useState } from "react";
 import { Clock3, CircleCheck, TriangleAlert } from "lucide-react";
 import { visibleGitHubFailure, isRateLimit, type GitHubFailure } from "../../shared/github";
@@ -16,8 +18,8 @@ export function useRecoveryClock() {
 export function recoveryTiming(retryAt: number, now: number) {
   const minutes = Math.max(1, Math.ceil((retryAt - now) / 60000));
   const duration = minutes < 60 ? `${minutes} minute${minutes === 1 ? "" : "s"}` : minutes < 1440 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${Math.floor(minutes / 1440)}d ${Math.floor(minutes % 1440 / 60)}h`;
-  const time = new Date(retryAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const day = new Date(retryAt).toDateString() === new Date(now).toDateString() ? "" : `${new Date(retryAt).toLocaleDateString()}, `;
+  const time = timeOfDay(retryAt);
+  const day = daysBefore(retryAt, now, preferences()) === 0 ? "" : `${dayOf(retryAt, now)}, `;
   return `Try again in ${duration}, at ${day}${time}`;
 }
 function expired(failure: GitHubFailure, now: number) {
@@ -36,7 +38,7 @@ export function UpdateRecovery({ failure, failures = [], checkedAt, history = []
   const lastCallAt = lastCall ? lastCall.completedAt ?? lastCall.at : undefined;
   const lastCallSummary = lastCall && <>
     {(lastCall.status || lastCall.networkError) && <span className="shrink-0 rounded-md border bg-background/70 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">{lastCall.status ? `HTTP ${lastCall.status}` : "Network error"}</span>}
-    {lastCallAt !== undefined && <span className="text-[10px] tabular-nums text-muted-foreground"><time dateTime={new Date(lastCallAt).toISOString()} title={new Date(lastCallAt).toLocaleString()}>{new Date(lastCallAt).toLocaleTimeString([], {hour:"numeric",minute:"2-digit",second:"2-digit"})}</time> · {elapsedTime(now-lastCallAt)}</span>}
+    {lastCallAt !== undefined && <span className="text-[10px] tabular-nums text-muted-foreground"><time dateTime={new Date(lastCallAt).toISOString()} title={moment(lastCallAt)}>{timeOfDay(lastCallAt, true)}</time> · {elapsedTime(now-lastCallAt)}</span>}
   </>;
   return <DiagnosticDisclosure notice showAction={false} icon={<Icon className="size-4"/>}
     title={<span className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><span role="heading" aria-level={4} className="text-sm font-semibold">{ready ? "Ready to check again" : waiting ? "Update checks are paused" : "Your last update check couldn’t finish"}</span>{waiting && <span className="text-xs font-normal tabular-nums">{recoveryTiming(retryAt, now)}</span>}</span>}
@@ -51,7 +53,7 @@ export function UpdateRecovery({ failure, failures = [], checkedAt, history = []
           {!isRateLimit(item) && <p>Please try again later.</p>}
         </>}
       </div>)}
-      {checkedAt && <p className="text-xs leading-relaxed opacity-80">Last successful check: {new Date(checkedAt).toLocaleString()}. Previously found releases may have changed.</p>}
+      {checkedAt && <p className="text-xs leading-relaxed opacity-80">Last successful check: {moment(checkedAt)}. Previously found releases may have changed.</p>}
       <GitHubQuotaHistory calls={history} now={now}/>
     </div>
   </DiagnosticDisclosure>;

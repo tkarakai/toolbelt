@@ -5,7 +5,8 @@
 // (capability `ui.composer`), that action edits the entry's text in place: ⌘↵ or leaving saves
 // (one `edit` event either way), Esc cancels.
 import { useContext, useEffect, useRef, useState } from "react";
-import type { Action, Node, TimelineEntry } from "../../shared/protocol";
+import type { Action, TimelineEntry } from "../../shared/protocol";
+import type { Node } from "../../shared/formatted";
 import { cn } from "@/lib/utils";
 import { Icon } from "@/lib/icon";
 import { Button } from "@/components/ui/button";
@@ -17,17 +18,16 @@ import { entryActions } from "../../shared/actions";
 import { actionForEvent, editSession, entryEditPayload, formatKey } from "./pure";
 import { ENTERING, enterStyle, LEAVING, leavingProps, useRowMotion } from "./row-motion";
 import { MarkNote, Marks, markAt } from "./read-only";
+import { dayOf, moment, timeOfDay } from "@/lib/time";
+import { usePreferences } from "@/lib/preferences";
 
 type TimelineNode = Extract<Node, { type: "timeline" }>;
 
-/** "Nov 14, 2026, 9:30 AM": the moment in full; the year is left out when it's this year's. */
-const stamp = (at: number) => {
-	const d = new Date(at);
-	const sameYear = d.getFullYear() === new Date().getFullYear();
-	return d.toLocaleString(undefined, { month: "short", day: "numeric", ...(!sameYear && { year: "numeric" }), hour: "numeric", minute: "2-digit" });
-};
+/** "Nov 14, 9:30 AM" ("14 Nov, 09:30"): the moment in full; the year is there when it isn't this year's. */
+const stamp = (at: number) => `${dayOf(at)}, ${timeOfDay(at)}`;
 
 export function Timeline({ node, emit }: { node: TimelineNode; emit: Emit }) {
+	usePreferences();
 	const { run, dialog } = useConfirm(emit);
 	const inPane = useContext(PaneRow) !== undefined;
 	const marks = useContext(Marks);
@@ -143,7 +143,7 @@ export function Timeline({ node, emit }: { node: TimelineNode; emit: Emit }) {
 									<span aria-hidden>·</span>
 									<When at={e.at} />
 									{edited && (
-										<span title={`Edited ${new Date(e.edited!).toLocaleString()}`}>
+										<span title={`Edited ${moment(e.edited!)}`}>
 											· edited <When at={e.edited!} />
 										</span>
 									)}

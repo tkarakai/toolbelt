@@ -8,7 +8,8 @@
 // menu-bar popover doesn't list floating plugins: they belong with the screens they float over.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, ChevronsUpDown, GripVertical, Loader2, Mic, Minus, Sparkles, X } from "lucide-react";
-import type { Meter, Node, Suggestion } from "../shared/protocol";
+import type { Meter, Suggestion } from "../shared/protocol";
+import type { Node } from "../shared/formatted";
 import type { PluginInfo } from "../shared/rpc";
 import { payloadFor } from "../shared/actions";
 import { Icon } from "@/lib/icon";

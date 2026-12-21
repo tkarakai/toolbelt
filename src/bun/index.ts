@@ -54,6 +54,7 @@ import {
   settingsDir,
   type Settings,
 } from "./settings";
+import { PreferencesService } from "./preferences";
 import {
   setTrayHighlighted,
   setTrayTemplate,
@@ -172,7 +173,20 @@ let agentCommand: string[] | null = null;
 const secrets = new SecretStore(new KeychainBackend(), profileKey(profileRoot, configDir(homedir(), {})));
 // Which plugins may use which plugins' services, as the person allowed (src/bun/service-grants.ts).
 const serviceGrants = new ServiceGrants(join(profileRoot, "services.json"));
+// Settings → Language & region: each preference follows the Mac until the person picks another.
+const preferences = new PreferencesService({
+  saved: settings.preferences,
+  save: (p) => {
+    settings = { ...settings, preferences: p };
+    saveSettings(settings);
+  },
+  changed: (p) => {
+    host.setPreferences(p);
+    views.forEach((v) => v.send.settingsChanged({}));
+  },
+});
 const host = new PluginHost({
+  preferences: preferences.preferences,
   agentCommand: () => agentCommand,
   sandbox,
   secrets,
@@ -483,7 +497,14 @@ function requestHandlers(view: () => View): RequestHandlers {
           badgePlugins: settings.remote.badgePlugins,
           popover: settings.popover,
           pluginColors: settings.pluginColors,
+          preferences: preferences.state(),
         }),
+        setPreferences: async (change) => {
+          if (Object.keys(change ?? {}).length) preferences.choose(change);
+          else await preferences.refresh();
+          views.forEach((v) => v.send.settingsChanged({}));
+          return preferences.state();
+        },
         setPluginColor: ({ plugin, color }) => {
           const { [plugin]: _, ...rest } = settings.pluginColors;
           settings = { ...settings, pluginColors: pluginColors(color === null ? rest : { ...rest, [plugin]: color }) };
@@ -1216,6 +1237,7 @@ if (
 }
 
 Utils.setDockIconVisible(false);
+void preferences.start();
 host.start();
 // Pruning at start (also clears what an interrupted snapshot left) and daily, with the journal's old files.
 void history.pruneAll();

@@ -8,7 +8,7 @@ import { WrapText } from "lucide-react";
 import { Terminal as XTerm, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import type { Node } from "../../shared/protocol";
+import type { Node } from "../../shared/formatted";
 import { continuation, looksLikeScreen, visibleWidth } from "./pure";
 import { cn } from "@/lib/utils";
 import { useZoomLevel, useZoomTarget, ZoomIndicator } from "@/lib/zoom";

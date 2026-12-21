@@ -3,7 +3,8 @@
 // drawer's property sheet (formatted text that turns into an editor). Typing stays here; the
 // plugin hears what was sent or committed.
 import { createContext, forwardRef, lazy, Suspense, useContext, useEffect, useRef, useState, type ClipboardEvent } from "react";
-import type { Field, Node } from "../../shared/protocol";
+import type { Field } from "../../shared/protocol";
+import type { Node } from "../../shared/formatted";
 import { cn } from "@/lib/utils";
 import { Icon } from "@/lib/icon";
 import { isTyping, useUIState } from "@/lib/uistate";

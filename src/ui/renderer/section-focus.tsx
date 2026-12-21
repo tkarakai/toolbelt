@@ -4,7 +4,8 @@
 // tray; the table draws the reduced sections; the app hides its own chrome while a page says so.
 import { createContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CircleDot, Plus, X } from "lucide-react";
-import type { Node, Row, Section } from "../../shared/protocol";
+import type { Section } from "../../shared/protocol";
+import type { Node, Row } from "../../shared/formatted";
 import { flatSections, groupKey, sectionAncestors, sectionDepth, sectionGroup } from "../../shared/sections";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";

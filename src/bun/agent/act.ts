@@ -14,7 +14,8 @@ import { LIMITS } from "../../shared/package";
 import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark, TargetSuffix } from "../../shared/agents";
 import { labelled, unbracket } from "./names";
 import { ruleText } from "./map";
-import { cellText, choices, fieldText, fillable, fieldKind, oneLine, personOnly, recurrenceChoices, redact, type Declared } from "./serialize";
+import { currencyOf, isTyped, parseMoney, parseNumber, plainText } from "../../shared/formats";
+import { cellText, choices, txt, fieldText, fillable, fieldKind, oneLine, personOnly, recurrenceChoices, redact, type Declared } from "./serialize";
 
 /** Why a pick failed: the message for the agent, a fixed reason for the audit log (no text). */
 export type Refusal = { refused: string; reason: string; missing?: MissingValue[] };
@@ -659,8 +660,9 @@ export function detailsRow(found: Found, now: number): Row {
 		.map((c) => {
 			const cell = row.cells[c.key];
 			const value = cellText(cell, now);
-			const tone = cell && typeof cell === "object" ? cell.tone : undefined;
-			return { label: c.title || c.key, value, ...(c.mono || (cell && typeof cell === "object" && cell.mono) ? { mono: true } : {}), ...(tone ? { tone } : {}) };
+			const deco = cell && typeof cell === "object" && !isTyped(cell) ? cell : undefined;
+			const tone = deco?.tone;
+			return { label: c.title || c.key, value, ...(c.mono || deco?.mono ? { mono: true } : {}), ...(tone ? { tone } : {}) };
 		})
 		.filter((d) => d.value);
 	return { ...base, details, ...(row.stats ? { stats: row.stats } : {}) };
@@ -895,6 +897,38 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 			if (raw === null || (typeof raw === "string" && ["none", "null", ""].includes(norm(raw)))) return fits(null);
 			const n = typeof raw === "string" ? Number(raw) : raw;
 			return typeof n === "number" && Number.isFinite(n) ? fits(Math.round(n)) : fits(raw);
+		}
+		case "money": {
+			if (raw === null || (typeof raw === "string" && ["none", "null", ""].includes(norm(raw)))) return fits(null);
+			// Agents write amounts in the form that can't be misread: "1234.50 EUR" (`fieldKind`).
+			const current = field.value?.currency ?? field.currency;
+			const read = (given: string, code?: string) => {
+				const named = (code ?? /(?:^|[^A-Za-z])([A-Za-z]{3})(?:$|[^A-Za-z])/.exec(given)?.[1] ?? "").toUpperCase();
+				const currency = currencyOf(named) ? named : current;
+				const minor = parseMoney(given.replace(new RegExp(`\\b${currency}\\b`, "i"), "").trim(), currency, { region: "US" });
+				return minor === null
+					? { refused: `${name} can't read ${JSON.stringify(raw)} as an amount in ${currency}: write plain digits with "." before the decimals (at most ${currencyOf(currency)?.decimals ?? 2}) and the code, such as "1234.50 ${currency}".` }
+					: fits({ minor, currency });
+			};
+			if (typeof raw === "number") return read(String(raw));
+			if (typeof raw === "string") return read(raw);
+			if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+				const o = raw as Record<string, unknown>;
+				const code = typeof o.currency === "string" ? o.currency.toUpperCase() : undefined;
+				if (Number.isSafeInteger(o.minor)) return fits({ minor: o.minor, currency: code ?? current });
+				if (typeof o.amount === "number" || typeof o.amount === "string") return read(String(o.amount), code);
+			}
+			return fits(raw);
+		}
+		case "number": {
+			if (raw === null || (typeof raw === "string" && ["none", "null", ""].includes(norm(raw)))) return fits(null);
+			if (typeof raw === "number") return fits(raw);
+			if (typeof raw === "string") {
+				const plain = field.unit && raw.trim().toLowerCase().endsWith(field.unit.toLowerCase()) ? raw.trim().slice(0, -field.unit.length) : raw;
+				const n = parseNumber(plain, { region: "US" }, field.decimals);
+				return n === null ? { refused: `${name} can't read ${JSON.stringify(raw)} as a number: write plain digits with "." as the decimal mark${field.decimals !== undefined ? `, at most ${field.decimals} decimals` : ""}.` } : fits(n);
+			}
+			return fits(raw);
 		}
 		case "color": {
 			const hue = typeof text === "string" ? HUES.find((h) => h === norm(text)) : undefined;
@@ -1340,7 +1374,7 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 }
 
 /** A cell's words alone. */
-const plainTitle = (cell: Cell | undefined) => (cell && typeof cell === "object" ? oneLine(cell.text ?? "") : cellText(cell, 0, false));
+const plainTitle = (cell: Cell | undefined) => (cell && typeof cell === "object" && !isTyped(cell) ? oneLine(txt(cell.text)) : cellText(cell, 0, false));
 
 /**
  * Every table row's id, title (its first cell's text), number (that cell's prefix) and the pill
@@ -1356,7 +1390,8 @@ export function rowTitles(tree: Node): { id: string; title: string; ref?: string
 			const first = (o.columns as Column[])[0]?.key;
 			const rows = (list: Row[]) => {
 				for (const r of list) {
-					const cell = first ? r.cells[first] : undefined;
+					const found = first ? r.cells[first] : undefined;
+					const cell = found && typeof found === "object" && !isTyped(found) ? found : found && typeof found === "object" ? plainText(found) : found;
 					const ref = cell && typeof cell === "object" && cell.prefix?.text ? oneLine(cell.prefix.text) : undefined;
 					const tag = cell && typeof cell === "object" ? cell.suffix : undefined;
 					const suffix: TargetSuffix | undefined = tag?.text ? { text: oneLine(tag.text), ...(tag.icon ? { icon: tag.icon } : {}), ...(tag.tooltip ? { tooltip: oneLine(tag.tooltip) } : {}) } : undefined;
@@ -1453,7 +1488,7 @@ function inventory(tree: Node, now: number) {
 		}
 		if (o.type === "list" && Array.isArray(o.items)) {
 			const l = o as Extract<Node, { type: "list" }>;
-			for (const i of l.items) rows.set(`${l.id}\n${i.id}`, { line: `${oneLine(i.title)}${i.subtitle ? ` — ${oneLine(i.subtitle)}` : ""}  {id: ${i.id}}`, where: "" });
+			for (const i of l.items) rows.set(`${l.id}\n${i.id}`, { line: `${oneLine(i.title)}${i.subtitle ? ` — ${oneLine(txt(i.subtitle))}` : ""}  {id: ${i.id}}`, where: "" });
 			return;
 		}
 		if (o.type === "form" && Array.isArray(o.fields)) {
@@ -1465,7 +1500,7 @@ function inventory(tree: Node, now: number) {
 		for (const v of Object.values(o)) if (v && typeof v === "object") walk(v, pane);
 	};
 	walk(tree);
-	return { rows, fields, dialog: openDialog(tree)?.title ?? null, summary: tree.type === "page" ? (tree.summary ?? "") : "" };
+	return { rows, fields, dialog: openDialog(tree)?.title ?? null, summary: tree.type === "page" ? plainText(tree.summary) : "" };
 }
 
 /** At most this many lines of changes in a result, then a pointer to read the screen. */

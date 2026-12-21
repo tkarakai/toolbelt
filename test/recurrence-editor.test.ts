@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { dayBefore, dayMode, occurrenceLabel, readMonthDays, readWhole, ruleFor, unitWord, weekdayIndex, withDayMode, writeMonthDays } from "../src/ui/renderer/recurrence";
+import { DEFAULT_PREFERENCES } from "../src/shared/formats";
 
 // Thu Dec 10 2026.
 const anchor = "2026-12-10";
@@ -38,6 +39,7 @@ test("typed days, numbers, units and preview dates", () => {
 	expect(unitWord("weekly", 1)).toBe("week");
 	expect(unitWord("monthly", 3)).toBe("months");
 	expect(dayBefore("2027-01-01")).toBe("2026-12-31");
-	expect(occurrenceLabel("2026-12-15", "2026-12-01", "en-US")).toBe("Tue, Dec 15");
-	expect(occurrenceLabel("2027-01-12T09:00", "2026-12-01", "en-US")).toBe("Tue, Jan 12, 2027 · 9:00 AM");
+	expect(occurrenceLabel("2026-12-15", "2026-12-01", DEFAULT_PREFERENCES)).toBe("Tue, Dec 15");
+	expect(occurrenceLabel("2027-01-12T09:00", "2026-12-01", DEFAULT_PREFERENCES)).toBe("Tue, Jan 12, 2027 · 9:00 AM");
+	expect(occurrenceLabel("2027-01-12T09:00", "2026-12-01", { ...DEFAULT_PREFERENCES, region: "GB", hourCycle: "h23" })).toBe("Tue 12 Jan 2027 · 09:00");
 });
