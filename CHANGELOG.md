@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.48.0 — 2026-12-21
 - **Add to a group from its header.** On a grouped list, hovering a group's header shows a + button at its right end: it opens the plugin's new item dialog with that group already filled in, and the groups above it too, so a task added under To do › Home starts in To do with the Home label. A selected header takes the plugin's New key (N) the same way, and the header's right-click menu and its summary in the details drawer offer it as well. Groups that can't take new items, such as Stalled, have none. A group header's count now comes right after its name, and its hover-only buttons (Focus and the new +) sit at the header's right end. Plugins need an update to use it. Plugin authors: a table's `groupAdd` with the new `ui.group-add` capability; see "Adding to a group" in docs/plugins.md.
 
 ## 0.47.0 — 2026-12-20
