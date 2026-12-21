@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.39.0 — 2026-12-21
 - `HOST_VERSION` is 0.50.0, the ToolBelt release that ships `ui.segmented-field` and `ui.date-styles`.
 - A `select` field's `appearance: "segmented"` draws two to four short, exclusive options as a segmented control (capability `ui.segmented-field`, ToolBelt 0.50.0; docs/plugins.md, "Row dots, section pills and pane buttons"): a radio group the arrow keys move through, wrapping onto a second row on a phone. For hosts without the capability the SDK drops the appearance before sending (`withoutSegmentedFields`), so they show a dropdown with the same options and value.
 - Typed dates take three more styles (capability `ui.date-styles`, ToolBelt 0.50.0): `"day"` ("Dec 28"), `"weekday"` ("Mon, Dec 28") and `"month"` ("Jan 2027"). For hosts without the capability the SDK formats values in these styles by `ctx.preferences` before sending; `DATE_STYLES` lists them.
