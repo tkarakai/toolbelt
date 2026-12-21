@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+- A list item's `subtitleMono: true` sets its `subtitle` in monospace, for a path, an id or a command. ToolBelt 0.50.0 sets subtitles in the body font otherwise; 0.49.0 and older set every subtitle of an item without `tags` in monospace, so the option needs no capability.
+- A `field` event may carry `currency` (`EventPayloads["field"]`): a `money` field's currency when its `value` is null, sent when the person empties the amount or picks another currency beside an empty one (ToolBelt 0.50.0). Render the field again with it as `currency` to keep the pick. The host refuses a `currency` the field doesn't offer, one beside an amount, or one on another field type.
 
 ## 0.38.0 — 2026-12-21
 - `HOST_VERSION` is 0.49.0, the ToolBelt release that ships `preferences` and `ui.typed-values`.

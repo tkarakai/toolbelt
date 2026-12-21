@@ -740,6 +740,7 @@ const node: Schema = (v, p) => {
           title: text,
           titleStyle: optional(textStyle),
           subtitle: optional(display),
+          subtitleMono: optional(bool),
           icon: optional(text),
           dot: optional(dot),
           meta: optional(display),

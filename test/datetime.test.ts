@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { addMonths, defaultPresets, join, monthGrid, moveFocus, parseInput, parseTime, relativeDay, split } from "../src/ui/renderer/datetime";
+import { addMonths, defaultPresets, formatValue, join, monthGrid, moveFocus, parseInput, parseTime, relativeDay, split } from "../src/ui/renderer/datetime";
 
 // Sunday, November 15, 2026.
 const today = "2026-11-15";
@@ -125,5 +125,28 @@ describe("values, grid and wording", () => {
 	});
 	test("default presets", () => {
 		expect(defaultPresets(today).map((p) => p.value)).toEqual([today, "2026-11-16", "2026-11-16", "2026-11-22"]);
+	});
+});
+
+describe("formatValue", () => {
+	const us = { region: "US", hourCycle: "h12" as const };
+	const gb = { region: "GB", hourCycle: "h23" as const };
+	// Without its year a date reads as the nearest one with that day and month: the year is left
+	// out within about three months of today, whichever year that is, and shown further away.
+	test.each([
+		[{ date: "2026-11-20" }, "Fri, Nov 20"],
+		[{ date: "2027-01-01" }, "Fri, Jan 1"],
+		[{ date: "2027-02-13" }, "Sat, Feb 13"],
+		[{ date: "2026-08-18" }, "Tue, Aug 18"],
+		[{ date: "2027-02-14" }, "Sun, Feb 14, 2027"],
+		[{ date: "2026-01-01" }, "Thu, Jan 1, 2026"],
+		[{ date: "2026-08-16" }, "Sun, Aug 16, 2026"],
+		[{ date: "2027-11-20" }, "Sat, Nov 20, 2027"],
+		[{ date: "2026-11-20", time: "14:30" }, "Fri, Nov 20 · 2:30 PM"],
+		[{ date: "2026-01-01", time: "09:05" }, "Thu, Jan 1, 2026 · 9:05 AM"],
+	])("%p → %p", (parts, out) => expect(formatValue(parts, today, us)).toBe(out));
+	test("the region's order", () => {
+		expect(formatValue({ date: "2026-11-20", time: "14:30" }, today, gb)).toBe("Fri 20 Nov · 14:30");
+		expect(formatValue({ date: "2026-01-01" }, today, gb)).toBe("Thu 1 Jan 2026");
 	});
 });

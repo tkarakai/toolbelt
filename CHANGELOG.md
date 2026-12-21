@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Plugin screens fit a phone better.** Stat tiles, such as a total and a count, sit two to a row on a phone, in a narrow drawer and in the menu-bar popover instead of squeezing four into one row; the wide window keeps up to four. The round button of a floating plugin, such as the Assistant, no longer covers the last lines of a page or of Settings: they now scroll up clear of it. A screen with a table under other content, such as cards, scrolls as a whole on a phone, and the table keeps a usable height, instead of shrinking to nothing and cutting off the cards above it.
+- A list's second line, such as "Automatic, 12 months", is now in the normal font instead of a typewriter one; plugins keep the typewriter font for paths and ids.
+- Picking another currency beside an empty amount, such as euros before you type the amount, now reaches the plugin, so it can keep your choice. Before, nothing was sent until you typed an amount.
+- Date fields show the year whenever the date is more than about three months away, so January 1 of this year no longer reads as "Thu, Jan 1" in December. Dates near today still leave it out.
 
 ## 0.49.0 — 2026-12-21
 - **Settings → Language & Region.** Choose how ToolBelt writes numbers, amounts, dates and times: your region's format, 12- or 24-hour clock, the first day of the week, metric, US or UK measurements, your time zone and default currency. Each follows your Mac until you pick something else, and "Same as Mac" goes back. ToolBelt's own dates follow them, in History, timelines, chats and the date picker, whose weeks now start on the day you choose, instead of your browser's defaults. The language stays English for now. ToolBelt only reads your Mac's settings, never changes them.

@@ -833,6 +833,12 @@ the currency's decimals), show it formatted once the person leaves the field, an
 with an exact value on leaving it or ↵. Text that can't be read stays, marked, with a hint; Esc
 puts the value back; emptying the field sends `null`.
 
+A money field's `null` comes with the currency beside the empty amount, `{ form, field, value:
+null, currency }`, and so does picking another currency while the amount is empty, so the plugin
+can keep the person's pick: render the field again with that `currency` (and the others in
+`currencies`). The host refuses a `currency` the field doesn't offer, one beside an amount, or one
+on any other field. ToolBelt 0.49.0 sends nothing when only the currency changes.
+
 | Type | Value | Notes |
 | --- | --- | --- |
 | `money` | `{ minor, currency }` or `null` | `currency` (required) is the field's; `currencies` lists others the person can pick beside the amount (at most 200). The symbol sits where the region puts it. "(1,234.50)" is -123450 cents. More decimals than the currency has (other than zeros) aren't read. |
@@ -2235,7 +2241,9 @@ bordered box as a `composer`, so opening it to edit changes nothing but the care
 The `datetime` field reads its value in words on a button, as the person's region writes it
 ("Fri, Nov 20 · 2:30 PM", "Fri 20 Nov · 14:30"), with
 "in 5 days" beside it) and shows `placeholder` ("No due date"; default "No date") when it has
-none. ⌫ on the button clears it; ↓, Space, Return or typing opens the picker:
+none. The year is left out only within about three months (90 days) of today, before or after,
+where a date without one can only mean the nearest such day; further away it shows ("Thu, Jan
+1, 2026"), whether or not it's this year. ⌫ on the button clears it; ↓, Space, Return or typing opens the picker:
 
 - a box that reads typed dates: `today`, `tomorrow`, weekdays (`fri`, `next fri`), offsets
   (`+3d`, `in 2 weeks`, `+1m`), `nov 20`, `11/20`, `2026-11-20`, a day of the month (`20`),
@@ -2567,6 +2575,10 @@ definePlugin({
   keep their buttons and keys). Items then also take `prefix` (a pill before the title) and
   `tags` (pills on the second line, before the subtitle). In a drawer pane the event carries
   the pane's `rowId` too; to go to another row, answer with `navigate(screen, { select })`.
+- A list item's `subtitle` is set in the body font, like prose ("Automatic, 12 months");
+  `subtitleMono: true` sets it in monospace, for a path, an id or a command (ToolBelt 0.50.0 or
+  newer). ToolBelt 0.49.0 and older set the subtitle of every item without `tags` in monospace,
+  so `subtitleMono` keeps the same look on every host and needs no capability.
 - `ui.list-inset`: a `list`'s `inset: true` keeps an icon's space before items without an
   `icon`, so their text starts where it would after one and the list reads as indented.
 - `ui.list-subject` (ToolBelt 0.38.0 or newer): a `list`'s `appearance: "subject"` draws what a

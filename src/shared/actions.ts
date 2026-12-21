@@ -42,8 +42,11 @@ export type ActionAddress = {
 /** Where an action or field event points in a tree. */
 export type Address =
 	| ActionAddress
-	/** `row`: the row whose drawer holds the form. `secret`: the renderer's mark on a Keychain-backed field. */
-	| { kind: "field"; form: string; field: string; row?: string; value: FieldValue; secret?: string }
+	/**
+	 * `row`: the row whose drawer holds the form. `secret`: the renderer's mark on a Keychain-backed
+	 * field. `currency`: a money field's currency beside an empty amount (`value` null).
+	 */
+	| { kind: "field"; form: string; field: string; row?: string; value: FieldValue; secret?: string; currency?: string }
 	| { kind: "dialog-close"; dialog: string }
 	| { kind: "reorder"; table: string; row: string; section: string; before: string | null; onto?: string }
 	| { kind: "select"; table: string; row: string | null };
@@ -93,6 +96,7 @@ export function payloadFor(address: Address): Record<string, unknown> {
 				form: address.form,
 				field: address.field,
 				value: address.value,
+				...(address.currency !== undefined ? { currency: address.currency } : {}),
 				...(address.secret !== undefined ? { secret: address.secret } : {}),
 				...(address.row !== undefined ? { rowId: address.row } : {}),
 			};
@@ -463,7 +467,7 @@ function valueFits(field: Field | Control, value: unknown): boolean {
 const secretOf = (f: Field | Control) => (f.type === "text" ? f.secret : f.type === "environment" ? f.secretPrefix : undefined);
 
 function checkField(found: Offered, p: Record<string, unknown>, declared?: ViewDeclaration): Resolved | Refused {
-	const bad = onlyKeys(p, ["form", "field", "value"], ["rowId", "secret"]);
+	const bad = onlyKeys(p, ["form", "field", "value"], ["rowId", "secret", "currency"]);
 	if (bad) return refuse(bad);
 	if (typeof p.form !== "string" || typeof p.field !== "string") return refuse("its form and field must be text");
 	if (p.rowId !== undefined && typeof p.rowId !== "string") return refuse("its rowId must be text");
@@ -477,6 +481,13 @@ function checkField(found: Offered, p: Record<string, unknown>, declared?: ViewD
 	}
 	if (p.secret !== undefined && p.secret !== secretOf(spot.field)) return refuse(`field ${quote(`${p.form}.${p.field}`)} isn't a secret field`);
 	if (!valueFits(spot.field, p.value)) return refuse(`its value doesn't fit ${quote(`${p.form}.${p.field}`)} (a ${spot.field.type} field)`);
+	if (p.currency !== undefined) {
+		// A money field's currency beside an empty amount: one the field offers.
+		const f = spot.field;
+		if (f.type !== "money") return refuse(`field ${quote(`${p.form}.${p.field}`)} takes no currency`);
+		if (p.value !== null) return refuse(`a currency goes with an empty amount only (${quote(`${p.form}.${p.field}`)})`);
+		if (typeof p.currency !== "string" || (p.currency !== f.currency && !(f.currencies ?? []).includes(p.currency))) return refuse(`currency ${quote(String(p.currency))} isn't offered by ${quote(`${p.form}.${p.field}`)}`);
+	}
 	return { name: "field", payload: p, place: spot.place, rows: spot.row !== undefined ? [{ id: spot.row, title: "" }] : [] };
 }
 

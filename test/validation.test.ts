@@ -282,6 +282,13 @@ test("a tags field can offer to create a value", () => {
   expect(() => validateTree(form({ id: "new-related", label: "New task" }))).not.toThrow();
   expect(() => validateTree(form("new-related"))).toThrow();
 });
+test("a list item's subtitle can be set in monospace", () => {
+  const list = (subtitleMono: unknown) => ({ type: "list", id: "files", items: [{ id: "a", title: "Config", subtitle: "~/.config/toolbelt", subtitleMono }] });
+  expect(() => validateTree(list(true))).not.toThrow();
+  expect(() => validateTree(list(false))).not.toThrow();
+  expect(() => validateTree(list("yes"))).toThrow();
+});
+
 test("a list can be inset", () => {
   const list = (inset: unknown) => ({ type: "list", id: "children", inset, items: [{ id: "rel:2", title: "Write notes" }] });
   expect(() => validateTree(list(true))).not.toThrow();

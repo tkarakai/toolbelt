@@ -649,6 +649,10 @@ function Page({ node, emit }: { node: Extract<Node, { type: "page" }>; emit: Emi
 	}, [!!hasToolbar]);
 	// Pages without a table read better as a centered column.
 	const narrow = !node.children.some((c) => c.type === "table");
+	// A table among other content: that content keeps its height and the page scrolls when it
+	// all doesn't fit (a phone), the table filling what's left but never squeezed below a
+	// usable height, scrolling its rows itself.
+	const mixed = !narrow && node.children.some((c) => c.type !== "table");
 	// A phone-width toolbar stacks: the filter box and the actions on one row, the view controls
 	// (filters, segmented controls, summary) scrolling sideways on a row of their own.
 const stacked = compact && toolbarWidth < STACK_TOOLBAR && document.documentElement.dataset.surface !== "popover";
@@ -741,8 +745,18 @@ const stacked = compact && toolbarWidth < STACK_TOOLBAR && document.documentElem
 					)}
 				</div>
 			)}
-			<div className={cn("min-h-0 flex-1", narrow ? "overflow-auto" : "flex")}>
-				<div className={cn("flex min-h-0 min-w-0 flex-1 flex-col gap-6", narrow && "mx-auto w-full max-w-4xl px-3 py-3 @min-[40rem]/page:px-6 @min-[40rem]/page:py-4")}>
+			{/* `data-page-scroll`, a `data-mixed` column or a page's last table: end with room for a phone's floating button (index.css). */}
+			<div data-page-scroll={narrow || undefined} className={cn("min-h-0 flex-1", narrow ? "overflow-auto" : mixed ? "flex overflow-y-auto overscroll-contain" : "flex")}>
+				<div
+					data-page-column
+					data-mixed={mixed || undefined}
+					className={cn(
+						"flex min-h-0 min-w-0 flex-1 flex-col gap-6",
+						narrow && "mx-auto w-full max-w-4xl px-3 py-3 @min-[40rem]/page:px-6 @min-[40rem]/page:py-4",
+						// The table starts from a fixed height (not its rows') and grows into what's left.
+						mixed && "h-max min-h-full [&>*:not([data-table])]:shrink-0 [&>[data-table]]:min-h-48 [&>[data-table]]:basis-48 phone:[&>[data-table]]:min-h-[60svh] phone:[&>[data-table]]:basis-[60svh]",
+					)}
+				>
 					{node.children.map((c, i) => (
 						<Render key={i} node={c} emit={emit} />
 					))}
@@ -2810,7 +2824,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 	return (
 		<SectionMore.Provider value={sendMore}>
 		<GroupAdd.Provider value={groupAdd}>
-		<div ref={outer} className="@container flex min-h-0 min-w-0 w-full flex-1">
+		<div ref={outer} data-table className="@container flex min-h-0 min-w-0 w-full flex-1">
 			<div className="flex min-w-0 flex-1 flex-col">
 				{checked.size > 0 && (
 					<div className="flex shrink-0 items-center gap-2 border-b bg-muted/40 px-4 py-2 animate-in fade-in-0 slide-in-from-top-1 duration-200">
@@ -4100,10 +4114,11 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 							// Pills on the second line, before the subtitle, as in a table's cell.
 							<div className={cn("mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground", subject && "mt-1.5")}>
 								{it.tags.map((t) => <TagPill key={t.text} tag={t} />)}
-								{it.subtitle && <span className="truncate">{it.subtitle}</span>}
+								{it.subtitle && <span className={cn("truncate", it.subtitleMono && "font-mono")}>{it.subtitle}</span>}
 							</div>
 						) : (
-							it.subtitle && <div className="truncate font-mono text-xs text-muted-foreground">{it.subtitle}</div>
+							// Prose by default; `subtitleMono` for a path, an id or a command.
+							it.subtitle && <div className={cn("truncate text-xs text-muted-foreground", it.subtitleMono && "font-mono")}>{it.subtitle}</div>
 						)}
 						{/* A planned item's meta is its second line, leaving the right side to its buttons. */}
 						{it.planned && (it.meta || it.metaAt !== undefined) && <div className="mt-0.5 text-xs break-words text-muted-foreground tabular-nums">{it.metaAt !== undefined ? <When at={it.metaAt} /> : it.meta}</div>}
@@ -4195,18 +4210,26 @@ function ItemInput({ action, onSend, onCancel }: { action: Action; onSend: (text
 	);
 }
 
+/** Stats tiles per row by count: up to two where the stats are narrow (a phone, a drawer, the popover), up to four from 36rem. */
+const STATS_NARROW = ["grid-cols-1", "grid-cols-1", "grid-cols-2"] as const;
+const STATS_WIDE = ["@xl/stats:grid-cols-1", "@xl/stats:grid-cols-1", "@xl/stats:grid-cols-2", "@xl/stats:grid-cols-3", "@xl/stats:grid-cols-4"] as const;
+
 function Stats({ node }: { node: Extract<Node, { type: "stats" }> }) {
+	const n = node.items.length;
 	return (
-		<div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.min(node.items.length, 4)}, minmax(0, 1fr))` }}>
-			{node.items.map((s) => (
-				<Card key={s.label} className="gap-1 py-4">
-					<CardHeader className="px-4">
-						<CardDescription className="text-xs">{s.label}</CardDescription>
-						<CardTitle className={cn("text-2xl font-semibold tabular-nums", textClass(s.tone ?? "default"))}>{s.at !== undefined ? <When at={s.at} /> : s.value}</CardTitle>
-					</CardHeader>
-					{s.hint && <CardContent className="px-4 text-xs text-muted-foreground">{s.hint}</CardContent>}
-				</Card>
-			))}
+		// Measured on its own width, not the window's: the same stats sit in pages, drawers and dialogs.
+		<div className="@container/stats min-w-0">
+			<div className={cn("grid gap-3", STATS_NARROW[Math.min(n, 2)], STATS_WIDE[Math.min(n, 4)])}>
+				{node.items.map((s) => (
+					<Card key={s.label} className="min-w-0 gap-1 py-3 @xl/stats:py-4">
+						<CardHeader className="px-3 @xl/stats:px-4">
+							<CardDescription className="text-xs">{s.label}</CardDescription>
+							<CardTitle className={cn("text-xl font-semibold break-words tabular-nums @xl/stats:text-2xl", textClass(s.tone ?? "default"))}>{s.at !== undefined ? <When at={s.at} /> : s.value}</CardTitle>
+						</CardHeader>
+						{s.hint && <CardContent className="px-3 text-xs text-muted-foreground @xl/stats:px-4">{s.hint}</CardContent>}
+					</Card>
+				))}
+			</div>
 		</div>
 	);
 }
@@ -4230,7 +4253,7 @@ const SUB_LABEL = "relative pl-7";
  * or focused (see `[data-inline-form]` in index.css), each field committing on its own.
  */
 function InlineForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit: Emit }) {
-	const change = (field: Field, value: FieldValue) => emit("field", fieldEvent(node.id, field, value));
+	const change = (field: Field, value: FieldValue, currency?: string) => emit("field", fieldEvent(node.id, field, value, currency));
 	const marks = useContext(Marks);
 	const subs = subFieldPlaces(node.fields);
 	return (
@@ -4247,7 +4270,7 @@ function InlineForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emi
 					) : f.type === "textarea" && f.markdown ? (
 						<Marked mark={mark}><InlineMarkdown id={id} field={f} onChange={(v) => change(f, v)} /></Marked>
 					) : (
-						<FieldControl id={id} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} fill />
+						<FieldControl id={id} field={f} onChange={(v, currency) => change(f, v, currency)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} fill />
 					);
 				if (!f.label || (f.type === "text" && f.heading))
 					return (
@@ -4320,7 +4343,7 @@ function HeadingField({ id, field, onChange }: { id: string; field: Extract<Fiel
 }
 
 function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit: Emit }) {
-	const change = (field: Field, value: FieldValue) => emit("field", fieldEvent(node.id, field, value));
+	const change = (field: Field, value: FieldValue, currency?: string) => emit("field", fieldEvent(node.id, field, value, currency));
 	const subs = subFieldPlaces(node.fields);
 	// A sub-field's label carries its piece of the rail (the dialog's rows are 1rem apart).
 	const label = (f: Field, className?: string, sub?: RailPlace | null) => {
@@ -4358,13 +4381,13 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 									{label(f)}
 									{f.description && <p className="text-xs text-muted-foreground">{f.description}</p>}
 								</div>
-								<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
+								<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v, currency) => change(f, v, currency)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
 							</div>
 						) : (
 							<div key={f.id} className="min-w-0 space-y-1.5">
 								{label(f)}
 								<div className="flex min-h-8 items-center *:w-full *:max-w-full">
-									<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} fill />
+									<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v, currency) => change(f, v, currency)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} fill />
 								</div>
 								{f.description && <p className="text-xs leading-relaxed text-muted-foreground">{f.description}</p>}
 							</div>
@@ -4398,7 +4421,7 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 									{f.description && <p className="text-xs text-muted-foreground">{f.description}</p>}
 								</div>
 								<AutoFocus on={!!f.autofocus} className="flex shrink-0">
-									<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
+									<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v, currency) => change(f, v, currency)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
 								</AutoFocus>
 							</div>
 						) : f.type === "select" && f.appearance === "cards" ? (
@@ -4407,21 +4430,21 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 								{label(f, "leading-snug")}
 								{f.description && <p className="text-xs text-muted-foreground">{f.description}</p>}
 								<AutoFocus on={!!f.autofocus}>
-									<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
+									<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v, currency) => change(f, v, currency)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
 								</AutoFocus>
 							</div>
 						) : f.type === "environment" ? (
 							<div key={f.id} className="space-y-2 sm:col-span-2">
 								{label(f)}
 								{f.description && <p className="text-sm text-muted-foreground">{f.description}</p>}
-								<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
+								<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v, currency) => change(f, v, currency)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
 							</div>
 						) : (
 							<div key={f.id} className="contents">
 								{label(f, cn("sm:flex sm:min-h-8 sm:items-center sm:self-start sm:leading-snug sm:break-words", f.type === "textarea" && "sm:items-start sm:pt-2", subs[node.fields.indexOf(f)] && SUB_LABEL), subs[node.fields.indexOf(f)])}
 								<AutoFocus on={!!f.autofocus} className="min-w-0 space-y-1.5">
 									<div className={cn("flex min-h-8 items-center *:max-w-full", f.type === "textarea" && "*:w-full", (f.type === "tags" || f.type === "color") && "py-1", f.type === "options" && "self-start")}>
-										<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} fill />
+										<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v, currency) => change(f, v, currency)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} fill />
 									</div>
 									{f.description && <p className="text-xs text-muted-foreground">{f.description}</p>}
 								</AutoFocus>
@@ -4448,7 +4471,7 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 							{label(f)}
 							{f.description && <p className="text-sm text-muted-foreground">{f.description}</p>}
 						</div>
-						<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v) => change(f, v)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
+						<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v, currency) => change(f, v, currency)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
 					</div>
 				))}
 			</CardContent>
@@ -4479,14 +4502,16 @@ function AutoFocus({ on, className, children }: { on: boolean; className?: strin
 type FieldValue = string | boolean | number | null | EnvironmentEntry[] | TagValue[] | OptionItem[] | Recurrence | Money;
 /**
  * A `field` event. A Keychain-backed field's names its secret (or prefix), so ToolBelt stores what
- * was typed and drops the event rather than hand the value to the plugin if the field changed.
+ * was typed and drops the event rather than hand the value to the plugin if the field changed. A
+ * money field's empty amount carries its currency, so a currency picked beside it isn't lost.
  */
-const fieldEvent = (form: string, f: Field, value: FieldValue) =>
+const fieldEvent = (form: string, f: Field, value: FieldValue, currency?: string) =>
 	payloadFor({
 		kind: "field",
 		form,
 		field: f.id,
 		value,
+		currency: f.type === "money" && value === null ? currency : undefined,
 		secret: f.type === "text" && f.secret !== undefined ? f.secret : f.type === "environment" && f.secretPrefix !== undefined ? f.secretPrefix : undefined,
 	});
 /** `fill`: as wide as the space it's given (dialog forms), instead of the control's usual width. */
@@ -4497,13 +4522,13 @@ const createTag = (form: string, f: Field, emit: Emit) =>
 const openTag = (form: string, f: Field, emit: Emit) => (f.type === "tags" && f.open && !f.open.disabled ? (t: TagValue) => emit(f.open!.id, payloadFor({ kind: "action", action: f.open!.id, form, field: f.id, tag: t })) : undefined);
 
 /** A field's control (`FieldControlOf`), marked when View details has a mark on it (ids are `<form>-<field>`). */
-function FieldControl(props: { id: string; field: Field; onChange: (v: FieldValue) => void; onOpen?: (tag: TagValue) => void; onCreate?: (key: string, text: string) => void; fill?: boolean }) {
+function FieldControl(props: { id: string; field: Field; onChange: (v: FieldValue, currency?: string) => void; onOpen?: (tag: TagValue) => void; onCreate?: (key: string, text: string) => void; fill?: boolean }) {
 	const form = props.id.endsWith(`-${props.field.id}`) ? props.id.slice(0, -props.field.id.length - 1) : props.id;
 	const mark = useMark((at) => "field" in at && at.form === form && at.field === props.field.id);
 	return <Marked mark={mark}><FieldControlOf {...props} /></Marked>;
 }
 
-function FieldControlOf({ id, field, onChange, onOpen, onCreate, fill }: { id: string; field: Field; onChange: (v: FieldValue) => void; onOpen?: (tag: TagValue) => void; onCreate?: (key: string, text: string) => void; fill?: boolean }) {
+function FieldControlOf({ id, field, onChange, onOpen, onCreate, fill }: { id: string; field: Field; onChange: (v: FieldValue, currency?: string) => void; onOpen?: (tag: TagValue) => void; onCreate?: (key: string, text: string) => void; fill?: boolean }) {
 	const readOnly = useContext(ReadOnly);
 	switch (field.type) {
 		case "environment":

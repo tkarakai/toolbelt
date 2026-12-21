@@ -241,10 +241,19 @@ export const formatTime = (time: string, prefs: Pick<Preferences, "hourCycle"> =
 	return formatTimeOfDay(h!, m!, prefs);
 };
 
-/** "Fri, Nov 20" (this year) or "Fri, Nov 20, 2027" ("Fri 20 Nov"), plus the time when there is one. */
+/** How near today a date may be and still be written without its year (about three months). */
+export const YEARLESS_DAYS = 90;
+
+/**
+ * "Fri, Nov 20" or "Fri, Nov 20, 2027" ("Fri 20 Nov"), plus the time when there is one. A date
+ * written without its year reads as the nearest one with that day and month, so the year is
+ * left out only within `YEARLESS_DAYS` of today, before or after, where that reading is always
+ * right (across New Year too); further away it shows, this year or not.
+ */
 export function formatValue(p: Parts, today: string, prefs: Pick<Preferences, "region" | "hourCycle"> = preferences()): string {
 	const [year, month, day] = p.date.split("-").map(Number);
-	const text = formatWeekdayDate({ year: year!, month: month!, day: day! }, prefs, p.date.slice(0, 4) !== today.slice(0, 4));
+	const days = Math.abs(Math.round((toDate(p.date).getTime() - toDate(today).getTime()) / 86_400_000));
+	const text = formatWeekdayDate({ year: year!, month: month!, day: day! }, prefs, days > YEARLESS_DAYS);
 	return p.time ? `${text} · ${formatTime(p.time, prefs)}` : text;
 }
 

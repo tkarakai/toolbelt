@@ -283,6 +283,25 @@ describe("checkEvent: fields and view events", () => {
 		expect(refused(checkEvent(tree, "field", { form: "settings", field: "renamed", value: "sk-secret", secret: "api/key" }))).not.toContain("sk-secret");
 	});
 
+	test("money fields: an amount in a currency the field offers, or an empty one with its currency", () => {
+		const money: Node = {
+			type: "page",
+			children: [
+				{ type: "form", id: "pay", fields: [{ type: "money", id: "amount", label: "Amount", value: null, currency: "USD", currencies: ["EUR"] }, { type: "number", id: "km", label: "Km", value: null }] },
+			],
+		};
+		ok(checkEvent(money, "field", { form: "pay", field: "amount", value: { minor: 1250, currency: "EUR" } }));
+		ok(checkEvent(money, "field", { form: "pay", field: "amount", value: null }));
+		// Another currency picked beside an empty amount.
+		ok(checkEvent(money, "field", { form: "pay", field: "amount", value: null, currency: "EUR" }));
+		ok(checkEvent(money, "field", { form: "pay", field: "amount", value: null, currency: "USD" }));
+		expect(refused(checkEvent(money, "field", { form: "pay", field: "amount", value: { minor: 1, currency: "GBP" } }))).toContain("a money field");
+		expect(refused(checkEvent(money, "field", { form: "pay", field: "amount", value: null, currency: "GBP" }))).toContain('currency "GBP" isn\'t offered');
+		expect(refused(checkEvent(money, "field", { form: "pay", field: "amount", value: null, currency: 1 }))).toContain("isn't offered");
+		expect(refused(checkEvent(money, "field", { form: "pay", field: "amount", value: { minor: 1, currency: "EUR" }, currency: "EUR" }))).toContain("empty amount only");
+		expect(refused(checkEvent(money, "field", { form: "pay", field: "km", value: null, currency: "EUR" }))).toContain("takes no currency");
+	});
+
 	test("segmented and choice controls: an option of theirs", () => {
 		ok(checkEvent(tree, "field", { form: "layout", field: "layout", value: "board" }));
 		expect(refused(checkEvent(tree, "field", { form: "layout", field: "layout", value: "grid" }))).toBeTruthy();
@@ -382,6 +401,7 @@ describe("payloadFor: byte for byte what the renderer sent", () => {
 		["field", { kind: "field", form: "settings", field: "key", value: "v", secret: "api/key" }, `{"form":"settings","field":"key","value":"v","secret":"api/key"}`],
 		["field in a drawer", { kind: "field", form: "task", field: "flag", value: false, row: "4" }, `{"form":"task","field":"flag","value":false,"rowId":"4"}`],
 		["control", { kind: "field", form: "layout", field: "layout", value: "board" }, `{"form":"layout","field":"layout","value":"board"}`],
+		["money currency beside an empty amount", { kind: "field", form: "pay", field: "amount", value: null, currency: "EUR", row: "4" }, `{"form":"pay","field":"amount","value":null,"currency":"EUR","rowId":"4"}`],
 		["dialog-close", { kind: "dialog-close", dialog: "edit" }, `{"dialog":"edit"}`],
 		["select", { kind: "select", table: "tasks", row: null }, `{"table":"tasks","rowId":null}`],
 		["reorder", { kind: "reorder", table: "tasks", row: "1", section: "later", before: null }, `{"table":"tasks","rowId":"1","section":"later","before":null}`],

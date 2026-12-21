@@ -132,7 +132,9 @@ dot. `ui.section-pill` adds `Section.pill`, a section label drawn as a colored p
 cell's text or a list item's title.
 `ui.list-open` makes list items links (`open`) with `prefix` and `tags` pills; `ui.tag-open`
 makes a `tags` field's pill values links (`open`); the key still opens the picker.
-`ui.list-inset` indents a list's icon-less items by an icon's width (`inset`).
+`ui.list-inset` indents a list's icon-less items by an icon's width (`inset`). A list item's
+`subtitleMono` sets its subtitle in monospace (a path, an id); without it, newer hosts use the
+body font.
 `ui.list-subject` draws a list as what a dialog is about (`appearance: "subject"`): on a soft
 panel, its title large and whole. `ui.choice-cards` draws a `select` as cards
 (`appearance: "cards"`), each option with a `description` of what picking it does and an

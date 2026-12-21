@@ -62,6 +62,10 @@ test("typed values pass the host's checks; agents read them formatted and plain"
 test("a money field's value reaches the plugin in exact minor units", async () => {
 	host.event("ledger", "screen:main", "field", { form: "entry", field: "amount", value: { minor: 123456, currency: "EUR" } });
 	await until(() => toasts.includes('got amount {"minor":123456,"currency":"EUR"}'));
+	// Another currency picked beside an empty amount reaches it too, and the field keeps it.
+	host.event("ledger", "screen:main", "field", { form: "entry", field: "amount", value: null, currency: "HUF" });
+	await until(() => toasts.includes("got amount null in HUF"));
+	await until(() => JSON.stringify(host.snapshot("ledger", "screen:main")!.tree).includes('"currency":"HUF","currencies":["USD","EUR","JPY"]'));
 	host.event("ledger", "screen:main", "field", { form: "entry", field: "count", value: 12.5 });
 	await until(() => toasts.includes("got count 12.5"));
 	host.event("ledger", "screen:main", "prefs");
