@@ -1,6 +1,7 @@
 // The renderer's pure parts — layout decisions and text helpers — kept free of React and the
 // web view, so the tests can import them.
 import { TAG_SEARCH_LIMITS, type Action, type Column, type Filter, type Message, type Section, type Segment, type TagCatalog, type TagKey, type TagSearchAnswer, type TagValueDetail, type TimelineEntry, type ToolStatus } from "../../shared/protocol";
+import { defaultFilter } from "cmdk";
 import type { DetailItem, Node, Row } from "../../shared/formatted";
 import { flatSections, rowSection, sectionAncestors, sectionDepth, sectionGroup } from "../../shared/sections";
 import { payloadFor, withAlternatives } from "../../shared/actions";
@@ -133,6 +134,31 @@ export const shrinkOf = (c: Column) => (c.shrink === undefined ? growOf(c) : Mat
 export const minOf = (c: Column) => Math.max(0, c.minWidth ?? (growOf(c) ? GROW_MIN : COLUMN_MIN));
 export const maxOf = (c: Column) => Math.max(minOf(c), c.maxWidth ?? Infinity);
 const clamp = (c: Column, w: number) => Math.min(maxOf(c), Math.max(minOf(c), w));
+
+/** The narrowest the column a card's table fills with (`fillingColumns`) gets before others hide. */
+export const FILL_MIN = 120;
+
+const textLength = (v: unknown): number =>
+	typeof v === "string" ? v.length : typeof v === "number" ? String(v).length : Array.isArray(v) ? v.reduce((t: number, x) => t + textLength(x), 0) : v && typeof v === "object" && "text" in v ? textLength((v as { text: unknown }).text) : 0;
+
+/**
+ * A table in a card fills the card: when none of its columns grows, its wordiest text column
+ * (left-aligned, without a set width, the longest text on average) grows in its place, and
+ * gives up width down to `FILL_MIN` before other columns hide. Page tables keep their spare room
+ * after the last column.
+ */
+export function fillingColumns(columns: Column[], rows: Row[]): Column[] {
+	if (columns.some((c) => growOf(c))) return columns;
+	let best = -1;
+	let longest = 0;
+	columns.forEach((c, i) => {
+		if (c.align === "right" || typeof c.width === "number" || c.grow === false || c.grow === 0) return;
+		const total = rows.reduce((t, r) => t + textLength(r.cells?.[c.key]), 0) / Math.max(1, rows.length);
+		if (total > longest) (best = i), (longest = total);
+	});
+	if (best < 0) return columns;
+	return columns.map((c, i) => (i === best ? { ...c, grow: true, minWidth: c.minWidth ?? FILL_MIN } : c));
+}
 
 /**
  * Can the person drag this column elsewhere? The first declared column carries the tree
@@ -1110,3 +1136,14 @@ export function leadsSection(node: Node, next: Node | undefined): boolean {
 	const f = node.fields[0]!;
 	return f.type === "tags" && !!f.addOnly && !f.label && !!next.actions?.some((a) => a.focus === f.id);
 }
+
+// ── pickers ─────────────────────────────────────────────────────────────
+
+/** The "Use …" item's value: it ranks after every match (`pickerFilter`). */
+export const USE_ITEM = "\u0001use ";
+
+/**
+ * How a picker ranks items for the typed search: cmdk's own score, except that "Use …" comes
+ * after every existing match (still offered, never first), so ↵ picks the best match.
+ */
+export const pickerFilter = (value: string, search: string, keywords?: string[]) => (value.startsWith(USE_ITEM) ? 0.0001 : defaultFilter(value, search, keywords));

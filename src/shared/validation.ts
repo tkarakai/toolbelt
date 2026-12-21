@@ -335,6 +335,7 @@ const column = object({
   minWidth: optional(pixels),
   maxWidth: optional(pixels),
   optional: optional(bool),
+  fold: optional(bool),
   resizable: optional(bool),
   reorderable: optional(bool),
   sortable: optional(bool),
@@ -461,7 +462,7 @@ const field: Schema = (v, p) => {
         type: literal("select"),
         value: text,
         options: array(option),
-        appearance: optional(literal("cards")),
+        appearance: optional(enumeration("cards", "segmented")),
       })(v, p);
       break;
     case "switch":

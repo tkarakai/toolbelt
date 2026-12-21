@@ -312,9 +312,15 @@ export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday",
 const short3 = (s: string) => s.slice(0, 3);
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
-/** How much a date says: "short" all numbers (12/20/2026), "medium" with the month (Dec 20, 2026), "long" with the weekday too. */
-export type DateStyle = "short" | "medium" | "long";
-export const DATE_STYLES: readonly DateStyle[] = ["short", "medium", "long"];
+/**
+ * How much a date says: "short" all numbers (12/20/2026), "medium" with the month (Dec 20, 2026),
+ * "long" with the weekday too (Sun, Dec 20, 2026). Without the year (capability `ui.date-styles`):
+ * "day" (Dec 20), "weekday" (Sun, Dec 20); and "month", the month and year only (Dec 2026).
+ */
+export type DateStyle = "short" | "medium" | "long" | "day" | "weekday" | "month";
+export const DATE_STYLES: readonly DateStyle[] = ["short", "medium", "long", "day", "weekday", "month"];
+/** The styles hosts with `ui.typed-values` but without `ui.date-styles` (ToolBelt 0.49.0) refuse. */
+export const NEWER_DATE_STYLES: readonly DateStyle[] = ["day", "weekday", "month"];
 
 /** A calendar date and maybe a wall-clock time, as numbers (month 1–12). */
 export type DateParts = { year: number; month: number; day: number; hour?: number; minute?: number };
@@ -345,22 +351,41 @@ export function formatTimeOfDay(hour: number, minute: number, prefs: Pick<Prefer
 	return `${hour % 12 || 12}:${pad2(minute)}${s} ${hour < 12 ? "AM" : "PM"}`;
 }
 
-/** A day and month without the year, in the region's order: "Dec 20" (US), "20 Dec" elsewhere. */
-export function formatMonthDay(p: Pick<DateParts, "month" | "day">, prefs: Pick<Preferences, "region">, long = false): string {
+/**
+ * A day and month without the year, in the region's order: "Dec 20" (US), "20 Dec" elsewhere;
+ * with `long`, "December 20". Takes parts or a "YYYY-MM-DD" date (anything else is returned as it is).
+ */
+export function formatMonthDay(date: Pick<DateParts, "month" | "day"> | string, prefs: Pick<Preferences, "region">, long = false): string {
+	const p = typeof date === "string" ? localDateParts(date) : date;
+	if (!p) return String(date);
 	const month = monthName(p.month, !long);
 	return regionOf(prefs.region).order === "mdy" ? `${month} ${p.day}` : `${p.day} ${month}`;
 }
 
-/** A date with its weekday, the year only when `withYear`: "Fri, Nov 20" or "Fri, Nov 20, 2027" (US), "Fri 20 Nov", "Fri 20 Nov 2027". */
-export function formatWeekdayDate(p: Pick<DateParts, "year" | "month" | "day">, prefs: Pick<Preferences, "region">, withYear = false): string {
+/**
+ * A date with its weekday, the year only when `withYear`: "Fri, Nov 20" or "Fri, Nov 20, 2027"
+ * (US), "Fri 20 Nov", "Fri 20 Nov 2027". Takes parts or a "YYYY-MM-DD" date (anything else is
+ * returned as it is).
+ */
+export function formatWeekdayDate(date: Pick<DateParts, "year" | "month" | "day"> | string, prefs: Pick<Preferences, "region">, withYear = false): string {
+	const p = typeof date === "string" ? localDateParts(date) : date;
+	if (!p) return String(date);
 	const weekday = weekdayName(weekdayOf(p), true);
 	const month = monthName(p.month, true);
 	if (regionOf(prefs.region).order === "mdy") return `${weekday}, ${month} ${p.day}${withYear ? `, ${p.year}` : ""}`;
 	return `${weekday} ${p.day} ${month}${withYear ? ` ${p.year}` : ""}`;
 }
 
+/** A month and its year: "Jan 2027", or with `long` "January 2027", in every region. */
+export function formatMonth(p: Pick<DateParts, "year" | "month">, long = false): string {
+	return `${monthName(p.month, !long)} ${p.year}`;
+}
+
 function datePart(p: DateParts, prefs: Pick<Preferences, "region">, style: DateStyle): string {
 	const r = regionOf(prefs.region);
+	if (style === "day") return formatMonthDay(p, prefs);
+	if (style === "weekday") return formatWeekdayDate(p, prefs);
+	if (style === "month") return formatMonth(p);
 	if (style === "short")
 		return r.short.replace(/YYYY|MM|M|DD|D/g, (t) => (t === "YYYY" ? String(p.year) : t === "MM" ? pad2(p.month) : t === "M" ? String(p.month) : t === "DD" ? pad2(p.day) : String(p.day)));
 	const month = short3(MONTHS[p.month - 1]!);
@@ -371,15 +396,17 @@ function datePart(p: DateParts, prefs: Pick<Preferences, "region">, style: DateS
 
 /**
  * A calendar date ("YYYY-MM-DD") as the region writes it: medium (the default) "Dec 20, 2026" in
- * the US and "20 Dec 2026" elsewhere; short "12/20/2026", "20.12.2026", "2026. 12. 20.". A local
- * time after it ("YYYY-MM-DDTHH:MM") is added as the region's clock shows it. Not a date: the
- * text unchanged.
+ * the US and "20 Dec 2026" elsewhere; short "12/20/2026", "20.12.2026", "2026. 12. 20."; day
+ * "Dec 20" ("20 Dec"); weekday "Sun, Dec 20" ("Sun 20 Dec"); month "Dec 2026". A local time after
+ * it ("YYYY-MM-DDTHH:MM") is added as the region's clock shows it, except in the month style. Not
+ * a date: the text unchanged.
  */
 export function formatDate(date: string, prefs: Pick<Preferences, "region" | "hourCycle">, style: DateStyle = "medium"): string {
 	const p = localDateParts(date);
 	if (!p) return String(date);
-	const day = datePart(p, prefs, DATE_STYLES.includes(style) ? style : "medium");
-	return p.hour !== undefined ? `${day}, ${formatTimeOfDay(p.hour, p.minute!, prefs)}` : day;
+	const s = DATE_STYLES.includes(style) ? style : "medium";
+	const day = datePart(p, prefs, s);
+	return p.hour !== undefined && s !== "month" ? `${day}, ${formatTimeOfDay(p.hour, p.minute!, prefs)}` : day;
 }
 
 const zoneFormats = new Map<string, Intl.DateTimeFormat>();
@@ -403,6 +430,15 @@ export function localDateOf(at: number, prefs: Pick<Preferences, "timeZone">): s
 	return `${String(w.year).padStart(4, "0")}-${pad2(w.month)}-${pad2(w.day)}`;
 }
 
+/**
+ * Today's date ("YYYY-MM-DD") in the person's time zone (`prefs.timeZone`), not the process's:
+ * the day a plugin's "today", "overdue" and "due soon" count from. Without `prefs`,
+ * `localPreferences()`.
+ */
+export function localToday(prefs: Pick<Preferences, "timeZone"> = localPreferences(), now = Date.now()): string {
+	return localDateOf(now, prefs);
+}
+
 /** A moment's time of day in the person's time zone: "3:05 PM", "15:05". */
 export function formatTime(at: number, prefs: Pick<Preferences, "hourCycle" | "timeZone">, seconds = false): string {
 	const w = wallClock(at, prefs.timeZone);
@@ -411,12 +447,15 @@ export function formatTime(at: number, prefs: Pick<Preferences, "hourCycle" | "t
 
 /**
  * A moment (epoch ms) at the person's time zone, as the region writes it: "Dec 20, 2026, 3:05 PM"
- * (US) or "20 Dec 2026, 15:05"; short "12/20/2026, 3:05 PM"; long with the weekday.
+ * (US) or "20 Dec 2026, 15:05"; short "12/20/2026, 3:05 PM"; long with the weekday; day and
+ * weekday without the year ("Dec 20, 3:05 PM"); month only the month ("Dec 2026").
  */
 export function formatDateTime(at: number, prefs: Pick<Preferences, "region" | "hourCycle" | "timeZone">, style: DateStyle = "medium"): string {
 	if (!Number.isFinite(at)) return String(at);
 	const w = wallClock(at, prefs.timeZone);
-	return `${datePart(w, prefs, DATE_STYLES.includes(style) ? style : "medium")}, ${formatTimeOfDay(w.hour, w.minute, prefs)}`;
+	const s = DATE_STYLES.includes(style) ? style : "medium";
+	if (s === "month") return formatMonth(w);
+	return `${datePart(w, prefs, s)}, ${formatTimeOfDay(w.hour, w.minute, prefs)}`;
 }
 
 /** Calendar days from moment `at` to `now` in the person's time zone: 0 the same day, 1 the day before, -1 the day after. */
@@ -446,8 +485,23 @@ export function formatStamp(at: number, prefs: Pick<Preferences, "region" | "hou
 	return `${formatDay(at, prefs, now)}, ${time}`;
 }
 
-/** The preferences to use when none were given: US English formats at this process's time zone. */
+/** What `localPreferences` returns once set: in a plugin, the person's (the SDK sets them). */
+let standing: Preferences | null = null;
+/**
+ * Sets what `localPreferences` returns (null: back to this process's own). The SDK calls it with
+ * `ctx.preferences` whenever ToolBelt sends them, so format helpers called without preferences
+ * follow the person's, time zone included.
+ */
+export function setLocalPreferences(prefs: Preferences | null): void {
+	standing = prefs;
+}
+
+/**
+ * The preferences to use when none were given: in a plugin, the person's (`ctx.preferences`, which
+ * the SDK keeps here); elsewhere, US English formats at this process's time zone.
+ */
 export function localPreferences(): Preferences {
+	if (standing) return standing;
 	let zone: string | undefined;
 	try {
 		zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -621,7 +675,7 @@ export type Formatted<T> = T extends TypedValue ? Exclude<T, TypedValue> | strin
 export function replaceTyped<T>(value: T, to: (v: TypedValue) => string): Formatted<T> {
 	return replace(value, to) as Formatted<T>;
 }
-function replace(value: unknown, to: (v: TypedValue) => string): unknown {
+function replace(value: unknown, to: (v: TypedValue) => unknown): unknown {
 	if (!value || typeof value !== "object") return value;
 	if (Array.isArray(value)) {
 		let out: unknown[] | undefined;
@@ -644,6 +698,19 @@ function replace(value: unknown, to: (v: TypedValue) => string): unknown {
 
 /** A tree (or any JSON) as the person reads it: typed values formatted by `prefs`. */
 export const formatTree = <T>(value: T, prefs: Preferences): Formatted<T> => replaceTyped(value, (v) => formatTyped(v, prefs));
+
+/** Whether a typed value uses a date style hosts before `ui.date-styles` refuse ("day", "weekday", "month"). */
+export function usesNewerDateStyle(v: TypedValue): boolean {
+	if (v.typed === "text") return v.parts.some((p) => typeof p !== "string" && usesNewerDateStyle(p));
+	return (v.typed === "date" || v.typed === "datetime") && v.style !== undefined && NEWER_DATE_STYLES.includes(v.style);
+}
+
+/**
+ * `value` with the typed values that use a newer date style (`usesNewerDateStyle`) formatted into
+ * text by `prefs`, others left typed: what the SDK sends hosts with `ui.typed-values` but without
+ * `ui.date-styles`.
+ */
+export const formatNewerDateStyles = <T>(value: T, prefs: Preferences): T => replace(value, (v) => (usesNewerDateStyle(v) ? formatTyped(v, prefs) : v)) as T;
 
 /** Whether `value` holds a typed value anywhere. */
 export function hasTyped(value: unknown): boolean {

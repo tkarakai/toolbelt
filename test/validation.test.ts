@@ -98,10 +98,11 @@ test("column layout fields and table overflow are checked", () => {
     { width: "content" },
     { grow: true },
     { grow: 2 },
+    { fold: true },
   ])
     expect(() => validateTree(withColumn(column))).not.toThrow();
   expect(() => validateTree(withColumn({}, { overflow: "scroll", layoutVersion: 2 }))).not.toThrow();
-  for (const column of [{ width: "auto" }, { width: -1 }, { grow: "yes" }, { minWidth: Infinity }, { shrink: -1 }, { reorderable: 1 }])
+  for (const column of [{ width: "auto" }, { width: -1 }, { grow: "yes" }, { minWidth: Infinity }, { shrink: -1 }, { reorderable: 1 }, { fold: "yes" }])
     expect(() => validateTree(withColumn(column))).toThrow();
   expect(() => validateTree(withColumn({}, { overflow: "wrap" }))).toThrow();
 });
@@ -309,6 +310,7 @@ test("a select can be drawn as cards, each option saying what picking it does, i
   expect(() => validateTree(form({ appearance: "cards" }))).not.toThrow();
   // Descriptions are drawn in a dropdown too.
   expect(() => validateTree(form({}))).not.toThrow();
+  expect(() => validateTree(form({ appearance: "segmented" }))).not.toThrow();
   expect(() => validateTree(form({ appearance: "radio" }))).toThrow();
   expect(() => validateTree(form({ options: [{ value: "keep", label: "Keep", tone: "red" }] }))).toThrow();
   expect(() => validateTree(form({ options: [{ value: "keep", label: "Keep", description: 3 }] }))).toThrow();

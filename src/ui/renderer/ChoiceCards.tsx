@@ -1,8 +1,9 @@
 // A select drawn as cards (capability `ui.choice-cards`): every option on show, each saying what
-// picking it does.
+// picking it does; or as a segmented control (capability `ui.segmented-field`) for a few short ones.
 import { useContext, useRef } from "react";
 import type { Field } from "../../shared/protocol";
 import { cn } from "@/lib/utils";
+import { useSlidingThumb } from "@/lib/sliding-thumb";
 import { ReadOnly } from "./read-only";
 
 /** A picked choice card's outline, tint and dot, in its option's tone (`ui.choice-cards`). */
@@ -64,6 +65,71 @@ export function ChoiceCards({ id, field, onChange }: { id: string; field: Extrac
 							<span className="text-sm leading-snug font-semibold">{o.label}</span>
 							{o.description && <span className="text-xs leading-snug text-muted-foreground">{o.description}</span>}
 						</span>
+					</button>
+				);
+			})}
+		</div>
+	);
+}
+
+/**
+ * A select drawn as a segmented control (`appearance: "segmented"`, capability
+ * `ui.segmented-field`): two to four short exclusive choices (In/Out, Fixed/Variable) side by
+ * side, the picked one under the sliding selection shape. A radio group: one Tab stop, arrow keys
+ * move the pick, Home/End go to the ends. The segments share the width and wrap onto a second row
+ * when their labels don't fit (a phone), rather than cutting them off.
+ */
+export function SegmentedField({ id, field, onChange }: { id: string; field: Extract<Field, { type: "select" }>; onChange: (v: string) => void }) {
+	const readOnly = useContext(ReadOnly);
+	const box = useRef<HTMLDivElement>(null);
+	useSlidingThumb(box, '[role="radio"][aria-checked="true"]');
+	const picked = field.options.some((o) => o.value === field.value) ? field.value : undefined;
+	const focusable = picked ?? field.options[0]?.value;
+	const pick = (value: string, focus = false) => {
+		if (focus) box.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(value)}"]`)?.focus();
+		if (readOnly || value === field.value) return;
+		onChange(value);
+	};
+	const go = (from: string, key: string) => {
+		const at = field.options.findIndex((o) => o.value === from);
+		const n = field.options.length;
+		const to = key === "Home" ? 0 : key === "End" ? n - 1 : key === "ArrowRight" || key === "ArrowDown" ? (at + 1) % n : (at - 1 + n) % n;
+		const next = field.options[to];
+		if (next) pick(next.value, true);
+	};
+	return (
+		<div
+			ref={box}
+			id={id}
+			role="radiogroup"
+			aria-label={field.label}
+			aria-readonly={readOnly || undefined}
+			data-slot="segmented"
+			className="relative isolate flex max-w-full flex-wrap gap-[3px] rounded-lg bg-muted p-[3px] text-muted-foreground"
+		>
+			<span data-slot="tabs-thumb" role="presentation" className="-z-10" />
+			{field.options.map((o) => {
+				const on = o.value === picked;
+				return (
+					<button
+						key={o.value}
+						type="button"
+						role="radio"
+						aria-checked={on}
+						data-value={o.value}
+						title={o.description}
+						tabIndex={o.value === focusable ? 0 : -1}
+						onClick={() => pick(o.value)}
+						onKeyDown={(e) => {
+							if (["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) && !e.metaKey && !e.altKey && !e.ctrlKey) (e.preventDefault(), go(o.value, e.key));
+						}}
+						className={cn(
+							"inline-flex h-[26px] min-w-0 flex-[1_1_auto] items-center justify-center rounded-md px-3 text-sm font-medium whitespace-nowrap outline-none transition-colors duration-200 ease-out focus-visible:ring-[3px] focus-visible:ring-ring motion-reduce:transition-none",
+							on ? "text-selected-foreground" : "text-foreground/60 hover:bg-accent hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground",
+							readOnly && "cursor-default",
+						)}
+					>
+						{o.label}
 					</button>
 				);
 			})}

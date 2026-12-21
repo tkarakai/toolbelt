@@ -788,6 +788,12 @@ definePlugin({
 - `ctx.preferences` (`Preferences`) is set before `start`. On hosts without the capability and
   for plugins that don't declare it, it is `DEFAULT_PREFERENCES` (US English) at the plugin
   process's time zone, and `onPreferences` never runs.
+- **"Today" and times of day follow `preferences.timeZone`,** not the plugin process's zone (which
+  is the Mac's, and can differ from the zone the person picked in Settings). `ctx.today()` and
+  `localToday(prefs?)` give today's date ("YYYY-MM-DD") there, and the format functions given
+  preferences read a moment's date and time there. The SDK keeps the preferences it last received as the default for
+  the format functions and `reconcile` when they're called without any, so code outside a handler
+  agrees with the screens.
 - `onPreferences(preferences, ctx)` runs as soon as ToolBelt says so, also while an event is being
   handled; the SDK then renders every open screen again. Re-send what else the plugin wrote with
   them, such as lines.
@@ -810,7 +816,11 @@ screen shows text, and the renderer formats it by the person's preferences. Buil
 | ``typed.text`Paid ${amount} on ${date}` `` | `{ typed: "text", parts }`: text with typed values in it, one level deep | Paid €12.50 on Dec 20, 2026 | |
 
 `style` is `"short"` (the region's numeric pattern: 12/20/2026, 2026. 12. 20.), `"medium"` (the
-default) or `"long"` (with the weekday). Quantities in `UNITS` (mm, cm, m, km, in, ft, yd, mi, g,
+default) or `"long"` (with the weekday). With capability `ui.date-styles` (ToolBelt 0.50.0 or
+newer) three more leave the year out or keep only the month: `"day"` ("Dec 28", "28 Dec"),
+`"weekday"` ("Mon, Dec 28", "Mon 28 Dec") and `"month"` ("Dec 2026"; a date-time's time is left
+out too). For an older host the SDK formats values in these styles by `ctx.preferences` before it
+sends the tree, as it does for every typed value on a host without `ui.typed-values`. Quantities in `UNITS` (mm, cm, m, km, in, ft, yd, mi, g,
 kg, oz, lb, ml, l, fl oz, pt, gal, °C, °F, km/h, mph) are converted to the person's measurement
 system unless `fixed`; other units show as they are.
 
@@ -861,6 +871,16 @@ parseNumber(text: string, prefs, decimals?): number | null
 formatDate(date: string, prefs, style?: DateStyle): string    // "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM"
 formatDateTime(at: number, prefs, style?: DateStyle): string  // epoch ms at prefs.timeZone
 formatTime(at: number, prefs, seconds?): string
+formatMonthDay(date, prefs, long?): string                     // "Dec 28", "28 Dec"; date: parts or "YYYY-MM-DD"
+formatWeekdayDate(date, prefs, withYear?): string             // "Mon, Dec 28", "Mon 28 Dec"
+formatMonth({ year, month }, long?): string                    // "Jan 2027", "January 2027"
+formatTimeOfDay(hour, minute, prefs): string                   // "3:05 PM", "15:05"
+formatDay(at: number, prefs, now?): string                     // "Dec 28", with the year when not this year's
+formatStamp(at: number, prefs, now?): string                   // "3:05 PM" today, "Mon 3:05 PM", "Nov 20, 3:05 PM"
+stamp(at, now?, prefs?) / fullStamp(at, prefs?): string        // formatStamp; "Friday, November 20, 2026 at 2:03 PM"
+localToday(prefs?, now?): string                               // today, "YYYY-MM-DD", at prefs.timeZone
+localDateParts(date: string): DateParts | null                 // "YYYY-MM-DD[THH:MM]" as parts
+monthName(month, short?) / weekdayName(day, short?): string    // "December" / "Dec", "Sunday" / "Sun"
 formatQuantity({ value, unit, decimals?, fixed? }, prefs): string
 formatTyped(value: TypedValue, prefs): string                 // and formatTree(tree, prefs)
 plainTyped(value: TypedValue): string                         // "2000.00 EUR", "2026-12-20"
@@ -1181,7 +1201,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences` and `ui.typed-values` ([language & region](#language--region)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences`, `ui.typed-values` and `ui.date-styles` ([language & region](#language--region)), `ui.segmented-field` and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -2110,7 +2130,7 @@ transition: on each change signal (`onServiceChange`), each re-read (the screen 
 a timer, `onServiceState` reaching `available`), it reads the record's current facets and calls
 
 ```ts
-reconcile(facets, policy, memory, item, { title, source, today }): Reconciliation
+reconcile(facets, policy, memory, item, { title, source, today, prefs? }): Reconciliation
 // → { outcome?: { to, rule, reason }, due?: { to, reason }, notes, memory }
 ```
 
@@ -2132,7 +2152,7 @@ onServiceChange: async (service, change, ctx) => {
     }
     const facets = record ? record.facets : { existence: "deleted" };
     if (facetsProblem(facets)) continue;
-    const r = reconcile(facets as RecordFacets, link.policy, link.memory, link.item, { title: link.title, source: "World", today: localToday() });
+    const r = reconcile(facets as RecordFacets, link.policy, link.memory, link.item, { title: link.title, source: "World", today: ctx.today(), prefs: ctx.preferences });
     if (r.outcome) await setOutcome(link.item, r.outcome.to, r.outcome.reason);
     if (r.due) await setDue(link.item, r.due.to, r.due.reason);
     for (const note of r.notes) await addNote(link.item, note);
@@ -2154,19 +2174,23 @@ item's history, and don't toast.
 Every automatic change carries a reason line, written for people and agents alike, that names
 the change, the record, the source plugin and the provider's `reason` when it gave one:
 
-- `Settled: Rent, Jan 2027 succeeded (World)`
+- `Settled: Rent, Jan 2027 is done (World)`
 - `Reopened: Car service is open again (World: the event that completed it was deleted)`
-- `Failed: Rent, Jan 2027 failed (World: written off)`
-- `Canceled: Lease ended (World: not renewed)`, `Canceled: Rent, Jan 2027 was archived (World)`
-- `Settled: Service due is off for Car (World: serviced at 60,000 mi)`
-- `Due date: 2027-03-05, 7 days before “Birthday” of Mum (World)`, `Due date moved: …`
+- `Failed: Rent, Jan 2027 didn't happen (World: written off)`
+- `Canceled: Lease has ended (World: not renewed)`, `Canceled: Rent, Jan 2027 was archived (World)`
+- `Settled: Service due no longer applies to Car (World: serviced at 60,000 mi)`
+- `Due Mar 5, 2027: 7 days before “Birthday” of Mum (World)`, `Due date moved to …: …`
 
 Notes say what the policy didn't do and why, once per new state of the record:
 
-- `Not changed: Rent, Jan 2027 succeeded (World); it was set to failed by hand`
+- `Not changed: Rent, Jan 2027 is done (World); it was marked failed by hand`
 - `Not reopened: Car service is open again (World); this link doesn't reopen what it closed`
-- `Deadline moved: 2027-01-20, “Due” of Rent, Jan 2027 (World); kept the date set by hand, 2027-01-09`
-- `No deadline: Rent, Jan 2027 has no date “due” now (World); kept 2027-01-05`
+- `Deadline moved to Jan 20, 2027: “Due” of Rent, Jan 2027 (World); kept Jan 9, 2027, set by hand`
+- `No deadline: Rent, Jan 2027 has no “due” date any more (World); kept Jan 5, 2027`
+
+The wording is for reading only: the four outcomes stay `open`, `succeeded`, `failed` and
+`canceled` in `outcome.to`. Dates read by `prefs` in the context (`{ title, source, today, prefs:
+ctx.preferences }`: region and clock), else by the preferences the SDK last received from ToolBelt.
 
 `title` and `source` (the provider's name, from `ctx.services.state`) fill them in; without a
 title the record is "The linked record". `outcome.rule` says which rule asked, for a consumer that
@@ -2182,7 +2206,7 @@ With `ui.rich-fields`, forms accept five more field types. Each sends `field` wi
 | `textarea` | text | Several lines; `rows` sets the height. With `markdown: true`, an editor styles Markdown as it's typed (headings, emphasis, code, links) and keeps the source unchanged. Commits on blur and ⌘↵. |
 | `datetime` | `""`, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM` | Local wall-clock date with an optional time. See [Date and time picker](#date-and-time-picker). `time: false` allows dates only. |
 | `color` | a hue | Swatches of the named theme colors, which stay legible in every theme. Arrow keys move the choice. |
-| `combobox` | text | A searchable list of `{value, label, sub?}`. `freeform: true` also offers “Use …” for typed text. |
+| `combobox` | text | A searchable list of `{value, label, sub?}`. `freeform: true` also offers “Use …” for typed text, after the matches, so ↵ picks the best match. Typing on the closed field opens it searching for what was typed. |
 | `tags` | `[{key, value?}]` | Pills, at most one per key, drawn in the key's `color`, each reading `Key: value` (a flag its label); in a field of one key, whose label names it, the value alone. `keys` declares each key: `flag` keys have no value, `values` keys pick from a list (any text too with `freeform`), others take free text. Add, change and remove all send the whole array. With `required` (a declared field's `required` passes it on) it always holds a value: its last pill has no ×, and the person picks another value from it instead; older hosts show the × and the plugin refuses the empty list. |
 
 `textarea`, `tags` and `color` take the form's full width under their label. Hosts without the
@@ -2594,6 +2618,13 @@ definePlugin({
   A dropdown shows a `description` as a quieter second line and ignores `tone`. Agents read each
   option with its description. Older hosts draw a dropdown, so require the capability where the
   descriptions matter.
+- `ui.segmented-field` (ToolBelt 0.50.0 or newer): a `select` field's `appearance: "segmented"`
+  draws its options as a segmented control, for two to four short, exclusive options ("In" or
+  "Out"). It is a radio group: ←/→ (and ↑/↓) move the pick and wrap around, Home and End go to the
+  ends; an option's `description` is its tooltip. Segments share the row and wrap onto a second
+  row where they don't fit (a phone). For hosts without the capability the SDK drops the
+  appearance before sending the tree, so they draw the field as a dropdown with the same options
+  and value; the plugin needs no fallback of its own. Agents read and set it as any select.
 - In a row's drawer pane, a list item's own action names its item as the list's `open` does:
   the event carries `{ list, item }` and the pane's `rowId` (ToolBelt 0.17.0 and later; before,
   only the pane's `rowId`). Outside a pane it carries the item's id as `rowId`, as always.
@@ -2813,7 +2844,12 @@ toolbar instead.
 On phones and tablets the host also moves screen tabs to a bottom bar (give every screen an
 `icon` and a short `title`), opens row details and panes in a bottom sheet when a row is tapped,
 and shows dialogs as bottom sheets. See [remote-access.md](remote-access.md), "Narrow screens"
-and "Touch".
+and "Touch". Below 480 px of table width, a group header's `summary` leaves its column for the
+header's own line, beside the label when it fits and under it when it doesn't; a page of only
+tables lets each table take its rows' height, and the page scrolls as a whole; a dialog's title
+stays on one line, its full text in a tooltip (a tap shows it wrapped). A row's `stats` sit two to
+a row in a phone's sheet or a narrow drawer, three from 28 rem, as the `stats` node's tiles do: a
+last tile alone on its row takes the row's width.
 
 ### Timelines
 
@@ -3000,11 +3036,15 @@ their own color, such as a label whose values are colored one by one. It arrived
 
 ### Dialog keyboard
 
-A dialog focuses its first form field when it opens (else the dialog itself). ⌘Return runs the
-primary action from anywhere, Markdown editors included, after committing what is being typed;
-its button shows ⌘↵. Return alone never submits: like Space, it opens the focused picker (date,
-select, combobox), ticks a checkbox or flips a switch, presses the focused button, and starts a
-new line in multi-line fields. Tab moves through every control, including out of Markdown
+A dialog focuses its first form field when it opens (else the dialog itself); when that field,
+or one a plugin focuses, is a `tags` field (a chip picker), the keyboard lands on its Add button,
+not on its first chip. ⌘Return runs the primary action from anywhere, Markdown editors included,
+after committing what is being typed; its button shows ⌘↵. Return in a one-line field (text,
+money, number) commits what was typed and runs the primary action too, as a form on the web
+does; a money or number field that can't read its text keeps the dialog open. Elsewhere Return
+doesn't submit: like Space, it opens the focused picker (date, select, combobox), picks the
+highlighted item in an open one, ticks a checkbox or flips a switch, presses the focused button,
+and starts a new line in multi-line fields. Tab moves through every control, including out of Markdown
 editors. Inside dialogs, forms drop their card and line up labels in one column and controls,
 as wide as the dialog allows, in the other; descriptions sit under their control. A resizable
 dialog opens at a reading width and its content's height until the person resizes it.
@@ -3035,13 +3075,17 @@ generic fields, not through host knowledge of what a column means.
 | `priority`, `optional` | Drop order when the minimums don't fit: highest `priority` first, `optional` before all others. |
 | `resizable` | Dragging its right edge resizes it. Default: true except for growing columns. |
 | `reorderable` | Dragging its header moves it. Default: true except for the first declared column. |
+| `fold` | When the column is dropped for width, its value joins the row's second line, after the first column's `sub`, as "Title value" ("Due Dec 28"). Older hosts ignore it. |
 
 Layout order: start at the person's width, else `width`, else measured content; give spare
 space to growing columns by weight; take a shortfall from shrinking columns; then, with the
 table's `overflow: "hide"` (default), drop columns. Columns without a `priority` drop by their
 displayed position, so a column the person moves left outlasts the ones to its right. The first
 column and growing columns never drop. `overflow: "scroll"` keeps every column and scrolls
-sideways instead.
+sideways instead. A table in a card fills the card: when none of its columns grows, its wordiest
+text column (left-aligned, no set `width`, the longest text on average) grows in its place and
+gives up width down to 120 px before others drop. On a full page, spare room sits after the last
+column.
 
 Header dividers are always visible. A column's right edge is the boundary with the next column, and dragging it keeps the edge
 under the pointer. Widening takes any free room after the last column first, then width from

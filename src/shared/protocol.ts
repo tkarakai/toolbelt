@@ -754,6 +754,13 @@ export type Column = {
 	priority?: number;
 	/** Hidden first in narrow layouts (same as a high `priority`). */
 	optional?: boolean;
+	/**
+	 * While the table hides this column for width (a phone, a narrow drawer), its value shows on
+	 * the row's second line instead, under the first column's text, after the column's title
+	 * ("Due Jan 5"). For a value people still need when the column doesn't fit, such as a due date.
+	 * Older hosts ignore it and drop the value with its column.
+	 */
+	fold?: boolean;
 	/** People can drag its right edge to resize it. Default: true, except for growing columns. */
 	resizable?: boolean;
 	/**
@@ -1072,8 +1079,14 @@ export type Field = (
 	 * is outlined and tinted in it. In a dialog the field takes the dialog's width, its label (the
 	 * question) above the cards. A dropdown (the default) shows a `description` as a quieter second
 	 * line and ignores `tone`. Older hosts draw a dropdown.
+	 *
+	 * `appearance: "segmented"` (capability `ui.segmented-field`): two to four short options side by
+	 * side in one control (In/Out, Fixed/Variable), the picked one highlighted; a radio group that
+	 * arrow keys move through. The segments share the width and wrap onto a second row where their
+	 * labels don't fit. A `description` is the segment's tooltip. Hosts without the capability refuse
+	 * it: the SDK sends them the field without it, a dropdown.
 	 */
-	| { type: "select"; id: string; label: string; value: string; options: { value: string; label: string; description?: string; tone?: Tone }[]; description?: string; appearance?: "cards" }
+	| { type: "select"; id: string; label: string; value: string; options: { value: string; label: string; description?: string; tone?: Tone }[]; description?: string; appearance?: "cards" | "segmented" }
 	| { type: "switch"; id: string; label: string; value: boolean; description?: string }
 	/**
 	 * `heading`: the title of what's edited, drawn large (inline forms). `note` (capability

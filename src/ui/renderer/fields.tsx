@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { dotClass, pillClass, pillTint, shadeStyle, textClass } from "./colors";
-import { freshCommit, pickerSections, pillIcon, pillRemovable, pillText, searchedSection, TAG_ADD_EVENT, tagSearchQuery, type PickerRow, type Sent } from "./pure";
+import { freshCommit, pickerFilter, pickerSections, USE_ITEM, pillIcon, pillRemovable, pillText, searchedSection, TAG_ADD_EVENT, tagSearchQuery, type PickerRow, type Sent } from "./pure";
 import { SurfaceContext } from "@/lib/uistate";
 import { rpc } from "@/lib/store";
 import { ENTERING, enterStyle } from "./row-motion";
@@ -126,25 +126,26 @@ export function ColorField({ id, field, onChange }: { id: string; field: Of<"col
 type Create = { label: string; onCreate: (text: string) => void };
 
 /**
- * A list to pick from, with "Use …" for typed text when any text is allowed, and with `create`, a
- * button under the list (outside it, so ↵ still picks the highlighted match).
+ * A list to pick from, with "Use …" for typed text when any text is allowed (after the matches),
+ * and with `create`, a button under the list (outside it, so ↵ still picks the highlighted match).
+ * `initial` starts the search with text typed before the picker opened.
  */
-function Picker({ options, value, freeform, placeholder, onPick, create }: { options: { value: string; label: string; sub?: string; swatch?: CSSProperties; pill?: string }[]; value: string; freeform: boolean; placeholder: string; onPick: (v: string) => void; create?: Create }) {
-	const [query, setQuery] = useState("");
+function Picker({ options, value, freeform, placeholder, onPick, create, initial = "" }: { options: { value: string; label: string; sub?: string; swatch?: CSSProperties; pill?: string }[]; value: string; freeform: boolean; placeholder: string; onPick: (v: string) => void; create?: Create; initial?: string }) {
+	const [query, setQuery] = useState(initial);
 	const typed = query.trim();
 	const exact = options.some((o) => o.value === typed || o.label.toLowerCase() === typed.toLowerCase());
 	return (
-		<Command>
-			<CommandInput autoFocus placeholder={placeholder} value={query} onValueChange={setQuery} />
+		<Command filter={pickerFilter}>
+			<CommandInput
+				autoFocus
+				placeholder={placeholder}
+				value={query}
+				onValueChange={setQuery}
+				// Text typed before it opened: carry on typing after it.
+				onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+			/>
 			<CommandList>
 				<CommandEmpty>{freeform ? "Type to use any value" : "No matches"}</CommandEmpty>
-				{freeform && typed && !exact && (
-					<CommandGroup>
-						<CommandItem value={`\u0001use ${typed}`} onSelect={() => onPick(typed)}>
-							<Plus className="size-3.5" /> Use “{typed}”
-						</CommandItem>
-					</CommandGroup>
-				)}
 				{options.length > 0 && (
 					<CommandGroup>
 						{options.map((o) => (
@@ -158,6 +159,13 @@ function Picker({ options, value, freeform, placeholder, onPick, create }: { opt
 								{o.sub && <span className="truncate text-xs text-muted-foreground">{o.sub}</span>}
 							</CommandItem>
 						))}
+					</CommandGroup>
+				)}
+				{freeform && typed && !exact && (
+					<CommandGroup>
+						<CommandItem value={`${USE_ITEM}${typed}`} onSelect={() => onPick(typed)}>
+							<Plus className="size-3.5" /> Use “{typed}”
+						</CommandItem>
 					</CommandGroup>
 				)}
 			</CommandList>
@@ -174,23 +182,61 @@ function Picker({ options, value, freeform, placeholder, onPick, create }: { opt
 	);
 }
 
+/**
+ * A popover's first focus on its search, with the caret after the text typed before it opened
+ * (the popover's own first focus selects that text, and the next key would replace it).
+ */
+const caretAtEnd = (e: Event) => {
+	const input = (e.target as HTMLElement | null)?.querySelector<HTMLInputElement>("input");
+	if (!input) return;
+	e.preventDefault();
+	input.focus();
+	input.setSelectionRange(input.value.length, input.value.length);
+};
+
+/** A key that types a character (not Space, which opens the picker as a press does). */
+export const typesText = (e: React.KeyboardEvent) => e.key.length === 1 && e.key !== " " && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing;
+
 export function ComboboxField({ id, field, onChange, className }: { id: string; field: Of<"combobox">; onChange: (v: string) => void; className?: string }) {
 	const [open, setOpen] = useState(false);
+	// What was typed on the closed field: the picker opens searching for it.
+	const [initial, setInitial] = useState("");
+	// Keys typed before the picker has drawn (fast typing) still reach the trigger: they add up.
+	const opening = useRef("");
+	useEffect(() => {
+		if (open) opening.current = "";
+	}, [open]);
 	const current = field.options.find((o) => o.value === field.value);
 	const shown = current?.label ?? field.value;
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
+		<Popover open={open} onOpenChange={(o) => (setOpen(o), o || setInitial(""))}>
 			<PopoverTrigger asChild>
-				<Button id={id} type="button" variant="outline" role="combobox" aria-expanded={open} aria-label={field.label} className={cn("w-64 justify-between font-normal", className)}>
+				<Button
+					id={id}
+					type="button"
+					variant="outline"
+					role="combobox"
+					aria-expanded={open}
+					aria-label={field.label}
+					className={cn("w-64 justify-between font-normal", className)}
+					onKeyDown={(e) => {
+						if (open || !typesText(e)) return;
+						e.preventDefault();
+						opening.current += e.key;
+						setInitial(opening.current);
+						setOpen(true);
+					}}
+				>
 					<span className={cn("truncate", !shown && "text-muted-foreground")}>{shown || field.placeholder || "Choose…"}</span>
 					<ChevronsUpDown className="opacity-50" />
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent className="w-(--radix-popover-trigger-width) min-w-72 p-0" align="end">
+			<PopoverContent className="w-(--radix-popover-trigger-width) min-w-72 p-0" align="end" onOpenAutoFocus={caretAtEnd}>
 				<Picker
 					options={field.options}
 					value={field.value}
 					freeform={!!field.freeform}
+					initial={initial}
 					placeholder="Search…"
 					onPick={(v) => {
 						setOpen(false);
@@ -422,7 +468,7 @@ export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: strin
 	if (field.addOnly) {
 		const add = (key: string, value?: string) => onChange([keyOf(key)!.flag ? { key } : { key, value: value ?? "" }]);
 		return (
-			<div id={id} role="group" aria-label={field.label} className="flex flex-wrap items-center gap-1.5">
+			<div id={id} role="group" aria-label={field.label} data-tags-field className="flex flex-wrap items-center gap-1.5">
 				{field.keys.length > 0 ? <AddTag keys={field.keys} onAdd={add} create={onCreate && field.create && { label: field.create.label, onCreate }} label={field.add?.label} primary={field.add?.primary} keepOpen /> : <span className="text-sm text-muted-foreground">No keys to add</span>}
 			</div>
 		);
@@ -438,7 +484,7 @@ export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: strin
 	};
 	const unused = field.keys.filter((k) => k.multiple || !tags.some((x) => x.key === k.key));
 	return (
-		<div id={id} role="group" aria-label={field.label} className="flex flex-wrap items-center gap-1.5">
+		<div id={id} role="group" aria-label={field.label} data-tags-field className="flex flex-wrap items-center gap-1.5">
 			{tags.map((tag, i) => {
 				const k = keyOf(tag.key);
 				if (!k) return null;

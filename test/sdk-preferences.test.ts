@@ -1,7 +1,8 @@
 // Language and region in the SDK (capability `preferences`, `ui.typed-values`): `ctx.preferences`,
 // `onPreferences`, typed values on screens and the fake host's preferences.
 import { describe, expect, test } from "bun:test";
-import { CAPABILITIES, DEFAULT_PREFERENCES, definePlugin, formatDate, formatMoney, parseMoney, typed, type Node, type PluginDefinition, type Preferences } from "../src/sdk";
+import { CAPABILITIES, DEFAULT_PREFERENCES, definePlugin, formatDate, formatMoney, localToday, parseMoney, typed, type Node, type PluginDefinition, type Preferences } from "../src/sdk";
+import { localPreferences, setLocalPreferences } from "../src/shared/formats";
 import { fakeHost } from "../src/sdk/testing";
 
 const sp = (s: unknown) => JSON.stringify(s).replace(/\u00a0/g, " ");
@@ -122,5 +123,39 @@ describe("typed values on hosts without ui.typed-values", () => {
 		expect(tree.replace(/\u00a0/g, " ")).toContain("2 000,00 EUR");
 		expect(host.invalid).toEqual([]);
 		host.close();
+	});
+});
+
+describe("date styles on hosts without ui.date-styles", () => {
+	const plugin = (seen: string[]): PluginDefinition => ({
+		render: {
+			"screen:main": (ctx): Node => {
+				seen.push(ctx.today());
+				return { type: "page", children: [{ type: "stats", items: [{ label: "Next", value: typed.date("2027-01-12", "weekday") }, { label: "Month", value: typed.date("2027-01-12", "month") }, { label: "On", value: typed.date("2027-01-12") }] }] };
+			},
+		},
+	});
+	test("dates in the newer styles go as text; others stay typed", async () => {
+		const host = fakeHost(plugin([]), { preferences: { region: "GB" } });
+		await host.hello(CAPABILITIES.filter((c) => c !== "ui.date-styles"));
+		await host.open("screen:main");
+		const tree = JSON.stringify(host.tree("screen:main"));
+		expect(tree).toContain('"Tue 12 Jan"');
+		expect(tree).toContain('"Jan 2027"');
+		expect(tree).toContain('"typed":"date","date":"2027-01-12"}');
+		expect(host.invalid).toEqual([]);
+		host.close();
+	});
+	test("hosts with it get them typed; ctx.today() counts in the person's time zone", async () => {
+		const seen: string[] = [];
+		const host = fakeHost(plugin(seen), { preferences: { timeZone: "Pacific/Kiritimati" } });
+		await host.hello();
+		await host.open("screen:main");
+		expect(JSON.stringify(host.tree("screen:main"))).toContain('"style":"weekday"');
+		expect(seen.at(-1)).toBe(localToday({ timeZone: "Pacific/Kiritimati" }));
+		// Format functions called without preferences follow the person's once ToolBelt sent them.
+		expect(localPreferences().timeZone).toBe("Pacific/Kiritimati");
+		host.close();
+		setLocalPreferences(null);
 	});
 });

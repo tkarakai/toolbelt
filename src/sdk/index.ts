@@ -60,7 +60,7 @@ import { summaryMarkdown } from "../shared/summary";
 import { offerings } from "../shared/actions";
 import { checkExpect, isFieldExpect, type FieldExpect } from "../shared/expect";
 import { withCatalogValues, withoutUnusedCatalogs } from "../shared/catalogs";
-import { DEFAULT_PREFERENCES, formatTree, preferencesOf, samePreferences, validTimeZone, type Preferences } from "../shared/formats";
+import { DEFAULT_PREFERENCES, formatNewerDateStyles, formatTree, localToday, preferencesOf, samePreferences, setLocalPreferences, validTimeZone, type Preferences } from "../shared/formats";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolve, sep } from "node:path";
 import {
@@ -208,7 +208,7 @@ export {
 export { applyView, cleanView, MAX_FOCUS, resolveView, viewProblem, withoutFocus, type View } from "../shared/views";
 export { leastUsedHue } from "../shared/hues";
 export { FIELD_EXPECT, sameFieldValue, type FieldExpect } from "../shared/expect";
-export { duration, relative } from "../shared/time";
+export { duration, fullStamp, relative, stamp } from "../shared/time";
 export {
   agentTyped,
   convertQuantity,
@@ -220,15 +220,24 @@ export {
   DEFAULT_PREFERENCES,
   formatDate,
   formatDateTime,
+  formatDay,
+  formatMonth,
+  formatMonthDay,
   formatMoney,
   formatNumber,
   formatQuantity,
+  formatStamp,
   formatTime,
+  formatTimeOfDay,
   formatTree,
   formatTyped,
+  formatWeekdayDate,
   isTyped,
   LANGUAGES,
   localDateOf,
+  localDateParts,
+  localToday,
+  monthName,
   parseMoney,
   parseNumber,
   plainText,
@@ -240,7 +249,9 @@ export {
   TYPED_KINDS,
   TYPED_LIMITS,
   UNITS,
+  weekdayName,
   type Currency,
+  type DateParts,
   type DateStyle,
   type Formatted,
   type Language,
@@ -534,9 +545,14 @@ export type Context = {
    * without the capability and for plugins that don't declare it, US English formats at the
    * process's time zone. Pass them to `formatMoney`, `formatDate` and the other format functions
    * for text the plugin writes itself (notifications, lines, files); on screens, prefer typed
-   * values (`typed.money(…)`), which ToolBelt formats.
+   * values (`typed.money(…)`), which ToolBelt formats. Count "today", "overdue" and times of day
+   * by `preferences.timeZone`, the person's pick, not the process's own zone: `ctx.today()`, and
+   * the format functions given these preferences. Once ToolBelt sends them, format functions
+   * called without preferences use them too.
    */
   readonly preferences: Preferences;
+  /** Today's date ("YYYY-MM-DD") in the person's time zone (`preferences.timeZone`). */
+  today(): string;
   /** The plugin's secrets in the Keychain (capability `secrets`). */
   readonly secrets: Secrets;
   /** Other plugins' services it uses (capability `services`). */
@@ -860,6 +876,33 @@ const hasView = (state: ViewState) => Object.keys(state).length > 0;
 const cleanView = (declared: Parameters<typeof cleanAnyView>[0], view: unknown, instance: string): ViewState =>
   instance === PERSON ? cleanAnyView(declared, view) : withoutFocus(cleanAnyView(declared, view));
 
+/**
+ * The tree with every `select` field drawn as a segmented control (`appearance: "segmented"`)
+ * drawn as a dropdown instead: what hosts without `ui.segmented-field` accept. Copies only what changes.
+ */
+export function withoutSegmentedFields(tree: Node): Node {
+  const walk = (v: unknown): unknown => {
+    if (!v || typeof v !== "object") return v;
+    if (Array.isArray(v)) {
+      const next = v.map(walk);
+      return next.some((x, i) => x !== v[i]) ? next : v;
+    }
+    const o = v as Record<string, unknown>;
+    if (o.type === "select" && o.appearance === "segmented" && Array.isArray(o.options)) {
+      const { appearance: _, ...rest } = o;
+      return rest;
+    }
+    let out: Record<string, unknown> | null = null;
+    for (const [k, child] of Object.entries(o)) {
+      if (!child || typeof child !== "object") continue;
+      const next = walk(child);
+      if (next !== child) (out ??= { ...o })[k] = next;
+    }
+    return out ?? o;
+  };
+  return walk(tree) as Node;
+}
+
 export function definePlugin(
   def: PluginDefinition,
   io: {
@@ -1077,8 +1120,12 @@ export function definePlugin(
       // closed) isn't sent. Hosts without `ui.catalog-values` get keys' values listed.
       tree = withoutUnusedCatalogs(tree);
       if (!capabilities.has("ui.catalog-values")) tree = withCatalogValues(tree);
+      // Hosts without `ui.segmented-field` draw segmented selects as dropdowns.
+      if (!capabilities.has("ui.segmented-field")) tree = withoutSegmentedFields(tree);
       // Hosts without `ui.typed-values` get typed values as text, formatted by `ctx.preferences`.
       if (!capabilities.has("ui.typed-values")) tree = formatTree(tree, preferences) as Node;
+      // Hosts without `ui.date-styles` get dates in the newer styles ("day", "weekday", "month") as text.
+      else if (!capabilities.has("ui.date-styles")) tree = formatNewerDateStyles(tree, preferences);
     } catch (e) {
       tree = {
         type: "empty",
@@ -1151,6 +1198,7 @@ export function definePlugin(
     get preferences() {
       return preferences;
     },
+    today: () => localToday(preferences),
     secrets,
     services,
     recorded(change) {
@@ -1416,6 +1464,7 @@ export function definePlugin(
         if (msg.protocol !== PROTOCOL_VERSION)
           throw new Error("incompatible host protocol");
         if (msg.preferences !== undefined) preferences = preferencesOf(msg.preferences, preferences);
+        setLocalPreferences(preferences);
         send({
           type: "hello",
           protocol: PROTOCOL_VERSION,
@@ -1568,6 +1617,7 @@ export function definePlugin(
         const next = preferencesOf(msg.preferences, preferences);
         if (samePreferences(next, preferences)) break;
         preferences = next;
+        setLocalPreferences(preferences);
         try {
           def.onPreferences?.(preferences, ctx);
         } finally {

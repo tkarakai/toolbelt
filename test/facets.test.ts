@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { DEFAULT_PREFERENCES, setLocalPreferences } from "../src/shared/formats";
 import {
   FACET_LIMITS,
   facetsProblem,
@@ -25,6 +26,9 @@ type Link = { item: LinkedItem; memory: LinkMemory; notes: string[]; reasons: st
 const link = (item: LinkedItem = { outcome: "open" }): Link => ({ item, memory: {}, notes: [], reasons: [] });
 
 /** Reconcile and apply the result as a consumer would; returns the result too. */
+// Reason lines' dates follow `localPreferences()` when no `prefs` are given: start from US English.
+beforeEach(() => setLocalPreferences(null));
+
 function step(l: Link, facets: RecordFacets, policy: LinkPolicy, context: ReconcileContext = ctx) {
   const r = reconcile(facets, policy, l.memory, l.item, context);
   if (r.outcome) l.item = { ...l.item, outcome: r.outcome.to, manual: { ...l.item.manual, outcome: false } };
@@ -176,11 +180,11 @@ describe("reconcile: status, any to any", () => {
   test("reason lines say what happened, where, and why when the provider says", () => {
     const l = link();
     step(l, status("succeeded"), { ...ALL, mirror: true });
-    expect(l.reasons).toEqual(["Settled: Rent, Jan 2027 succeeded (World)"]);
+    expect(l.reasons).toEqual(["Settled: Rent, Jan 2027 is done (World)"]);
     step(l, status("open", "the event that completed it was deleted"), { ...ALL, mirror: true }, { title: "Car service", source: "World" });
     expect(l.reasons).toEqual(["Reopened: Car service is open again (World: the event that completed it was deleted)"]);
     step(l, status("failed", "written off"), ALL);
-    expect(l.reasons).toEqual(["Failed: Rent, Jan 2027 failed (World: written off)"]);
+    expect(l.reasons).toEqual(["Failed: Rent, Jan 2027 didn't happen (World: written off)"]);
     step(l, status("canceled"), ALL, {});
     expect(l.reasons).toEqual(["Canceled: The linked record was canceled"]);
   });
@@ -189,7 +193,7 @@ describe("reconcile: status, any to any", () => {
     const l = link();
     step(l, status("failed"), ALL);
     const r = step(l, status("succeeded", "late payment arrived"), ALL);
-    expect(r.outcome).toEqual({ to: "succeeded", rule: "status", reason: "Settled: Rent, Jan 2027 succeeded (World: late payment arrived)" });
+    expect(r.outcome).toEqual({ to: "succeeded", rule: "status", reason: "Settled: Rent, Jan 2027 is done (World: late payment arrived)" });
     expect(l.memory).toMatchObject({ applied: "succeeded", cause: "status", wanted: "succeeded" });
   });
 
@@ -201,7 +205,7 @@ describe("reconcile: status, any to any", () => {
     expect(l.item.outcome).toBe("succeeded");
     const r = step(l, status("canceled"), policy);
     expect(r.outcome).toBeUndefined();
-    expect(r.notes).toEqual(["Not changed: Rent, Jan 2027 was canceled (World); it stays succeeded"]);
+    expect(r.notes).toEqual(["Not changed: Rent, Jan 2027 was canceled (World); it stays done"]);
     expect(step(l, status("canceled"), policy).notes).toEqual([]);
   });
 
@@ -230,7 +234,7 @@ describe("reconcile: changes by hand", () => {
     byHand(l, { outcome: "failed" });
     const r = step(l, status("succeeded"), ALL);
     expect(r.outcome).toBeUndefined();
-    expect(r.notes).toEqual(["Not changed: Rent, Jan 2027 succeeded (World); it was set to failed by hand"]);
+    expect(r.notes).toEqual(["Not changed: Rent, Jan 2027 is done (World); it was marked failed by hand"]);
     expect(step(l, status("succeeded"), ALL).notes).toEqual([]);
   });
 
@@ -243,7 +247,7 @@ describe("reconcile: changes by hand", () => {
     expect(l.memory.applied).toBeUndefined();
     const r = step(l, status("open"), policy);
     expect(r.outcome).toBeUndefined();
-    expect(r.notes).toEqual(["Not reopened: Rent, Jan 2027 is open again (World); it was set to succeeded by hand"]);
+    expect(r.notes).toEqual(["Not reopened: Rent, Jan 2027 is open again (World); it was marked done by hand"]);
   });
 
   test("manual says the consumer knows someone else set the item, even to what the policy set", () => {
@@ -254,7 +258,7 @@ describe("reconcile: changes by hand", () => {
     l.item = { outcome: "succeeded", manual: { outcome: true } };
     const r = step(l, status("open"), policy);
     expect(r.outcome).toBeUndefined();
-    expect(r.notes).toEqual(["Not reopened: Rent, Jan 2027 is open again (World); it was set to succeeded by hand"]);
+    expect(r.notes).toEqual(["Not reopened: Rent, Jan 2027 is open again (World); it was marked done by hand"]);
   });
 
   test("a person's settled item isn't noted as open again at link time", () => {
@@ -334,7 +338,7 @@ describe("reconcile: existence and phase", () => {
     expect(l.reasons).toEqual(["Canceled: Rent, Jan 2027 was archived (World)"]);
     step(l, {}, policy);
     expect(l.item.outcome).toBe("open");
-    expect(l.reasons).toEqual(["Reopened: Rent, Jan 2027 is active again (World)"]);
+    expect(l.reasons).toEqual(["Reopened: Rent, Jan 2027 is back (World)"]);
     // A record the provider no longer answers for: the consumer passes { existence: "deleted" }.
     step(l, { existence: "deleted" }, policy);
     expect(l.reasons).toEqual(["Canceled: Rent, Jan 2027 was deleted (World)"]);
@@ -375,8 +379,8 @@ describe("reconcile: existence and phase", () => {
     const l = link();
     step(l, { phase: { state: "active" } }, policy, { title: "Lease", source: "World" });
     const r = step(l, { phase: { state: "ended", ends: "2027-06-30", reason: "not renewed" } }, policy, { title: "Lease", source: "World" });
-    expect(r.outcome).toEqual({ to: "canceled", rule: "phase", reason: "Canceled: Lease ended (World: not renewed)" });
-    expect(step(l, { phase: { state: "active" } }, policy, { title: "Lease", source: "World" }).outcome?.reason).toBe("Reopened: Lease is active again (World)");
+    expect(r.outcome).toEqual({ to: "canceled", rule: "phase", reason: "Canceled: Lease has ended (World: not renewed)" });
+    expect(step(l, { phase: { state: "active" } }, policy, { title: "Lease", source: "World" }).outcome?.reason).toBe("Reopened: Lease is under way again (World)");
     expect(step(l, {}, { cancelWhen: ["ended"] }).outcome).toBeUndefined();
   });
 });
@@ -390,8 +394,8 @@ describe("reconcile: conditions", () => {
     const l = link();
     expect(step(l, cond(true), policy, car)).toEqual({ notes: [], memory: { wanted: "open" } });
     const off = step(l, cond(false, "serviced at 60,000 mi"), policy, car);
-    expect(off.outcome).toEqual({ to: "succeeded", rule: "condition", reason: "Settled: Service due is off for Car (World: serviced at 60,000 mi)" });
-    expect(step(l, cond(true), policy, car).outcome?.reason).toBe("Reopened: Service due is on again for Car (World)");
+    expect(off.outcome).toEqual({ to: "succeeded", rule: "condition", reason: "Settled: Service due no longer applies to Car (World: serviced at 60,000 mi)" });
+    expect(step(l, cond(true), policy, car).outcome?.reason).toBe("Reopened: Service due applies to Car again (World)");
   });
 
   test("unknown or missing says nothing", () => {
@@ -407,7 +411,7 @@ describe("reconcile: conditions", () => {
     step(l, cond(false), { condition: "service-due" }, car);
     const r = step(l, cond(true), { condition: "service-due" }, car);
     expect(r.outcome).toBeUndefined();
-    expect(r.notes).toEqual(["Not reopened: Service due is on again for Car (World); this link doesn't reopen what it closed"]);
+    expect(r.notes).toEqual(["Not reopened: Service due applies to Car again (World); this link doesn't reopen what it closed"]);
   });
 
   test("the status outranks a condition", () => {
@@ -423,16 +427,16 @@ describe("reconcile: due dates", () => {
 
   test("the item starts with the record's deadline and follows it", () => {
     const l = link();
-    expect(step(l, due("2027-01-05"), policy).due).toEqual({ to: "2027-01-05", reason: "Due date: 2027-01-05, “Due” of Rent, Jan 2027 (World)" });
+    expect(step(l, due("2027-01-05"), policy).due).toEqual({ to: "2027-01-05", reason: "Due Jan 5, 2027: “Due” of Rent, Jan 2027 (World)" });
     expect(step(l, due("2027-01-05"), policy)).toEqual({ notes: [], memory: l.memory });
-    expect(step(l, due("2027-01-12"), policy).due).toEqual({ to: "2027-01-12", reason: "Due date moved: 2027-01-12, “Due” of Rent, Jan 2027 (World)" });
+    expect(step(l, due("2027-01-12"), policy).due).toEqual({ to: "2027-01-12", reason: "Due date moved to Jan 12, 2027: “Due” of Rent, Jan 2027 (World)" });
     expect(l.item.due).toBe("2027-01-12");
   });
 
   test("days before", () => {
     const l = link();
-    expect(step(l, due("2027-01-05"), { due: { date: "due", daysBefore: 7 } }).due?.reason).toBe("Due date: 2026-12-29, 7 days before “Due” of Rent, Jan 2027 (World)");
-    expect(step(l, due("2027-01-05"), { due: { date: "due", daysBefore: 1 } }).due?.reason).toBe("Due date: 2027-01-04, 1 day before “Due” of Rent, Jan 2027 (World)");
+    expect(step(l, due("2027-01-05"), { due: { date: "due", daysBefore: 7 } }).due?.reason).toBe("Due Dec 29, 2026: 7 days before “Due” of Rent, Jan 2027 (World)");
+    expect(step(l, due("2027-01-05"), { due: { date: "due", daysBefore: 1 } }).due?.reason).toBe("Due Jan 4, 2027: 1 day before “Due” of Rent, Jan 2027 (World)");
   });
 
   test("after the person changes the item's date, theirs wins and a note says the deadline moved, once", () => {
@@ -442,7 +446,7 @@ describe("reconcile: due dates", () => {
     expect(step(l, due("2027-01-05"), policy)).toEqual({ notes: [], memory: { dueRule: "due-0", deadline: "2027-01-05" } });
     const moved = step(l, due("2027-01-20"), policy);
     expect(moved.due).toBeUndefined();
-    expect(moved.notes).toEqual(["Deadline moved: 2027-01-20, “Due” of Rent, Jan 2027 (World); kept the date set by hand, 2027-01-09"]);
+    expect(moved.notes).toEqual(["Deadline moved to Jan 20, 2027: “Due” of Rent, Jan 2027 (World); kept Jan 9, 2027, set by hand"]);
     expect(step(l, due("2027-01-20"), policy).notes).toEqual([]);
     expect(l.item.due).toBe("2027-01-09");
   });
@@ -452,7 +456,7 @@ describe("reconcile: due dates", () => {
     step(l, due("2027-01-05"), policy);
     byHand(l, { due: undefined });
     step(l, due("2027-01-05"), policy);
-    expect(step(l, due("2027-01-07"), policy).notes).toEqual(["Deadline moved: 2027-01-07, “Due” of Rent, Jan 2027 (World); kept no due date, as set by hand"]);
+    expect(step(l, due("2027-01-07"), policy).notes).toEqual(["Deadline moved to Jan 7, 2027: “Due” of Rent, Jan 2027 (World); kept no due date, as set by hand"]);
   });
 
   test("manual.due: the consumer knows the person set it, even to the same date", () => {
@@ -465,7 +469,7 @@ describe("reconcile: due dates", () => {
   test("a deadline that disappears keeps the item's date, noted once, and is followed again when it comes back", () => {
     const l = link();
     step(l, due("2027-01-05"), policy);
-    expect(step(l, {}, policy).notes).toEqual(["No deadline: Rent, Jan 2027 has no date “due” now (World); kept 2027-01-05"]);
+    expect(step(l, {}, policy).notes).toEqual(["No deadline: Rent, Jan 2027 has no “due” date any more (World); kept Jan 5, 2027"]);
     expect(step(l, {}, policy).notes).toEqual([]);
     expect(step(l, due("2027-01-15"), policy).due?.to).toBe("2027-01-15");
   });
@@ -503,9 +507,18 @@ describe("reconcile: due dates", () => {
     const facets: RecordFacets = { dates: [{ id: "birthday", label: "Birthday", date: "1960-03-12", kind: "birthday", repeats: { freq: "yearly", interval: 1 } }] };
     const p: LinkPolicy = { due: { date: "birthday", daysBefore: 7 } };
     const l = link();
-    expect(step(l, facets, p, { ...mum, today: "2027-03-01" }).due?.reason).toBe("Due date: 2027-03-05, 7 days before “Birthday” of Mum (World)");
+    expect(step(l, facets, p, { ...mum, today: "2027-03-01" }).due?.reason).toBe("Due Mar 5, 2027: 7 days before “Birthday” of Mum (World)");
     expect(step(l, facets, p, { ...mum, today: "2027-03-12" }).due).toBeUndefined();
     expect(step(l, facets, p, { ...mum, today: "2027-03-13" }).due?.to).toBe("2028-03-05");
+  });
+
+  test("reason lines write dates by the preferences given, or the plugin's standing ones", () => {
+    const facets: RecordFacets = { dates: [{ id: "due", label: "Due", date: "2027-01-05", kind: "due" }] };
+    const gb = { region: "GB", hourCycle: "h23" } as const;
+    expect(step(link(), facets, { due: { date: "due" } }, { ...ctx, prefs: gb }).due?.reason).toBe("Due 5 Jan 2027: “Due” of Rent, Jan 2027 (World)");
+    setLocalPreferences({ ...DEFAULT_PREFERENCES, region: "HU" });
+    expect(step(link(), facets, { due: { date: "due" } }).due?.reason).toBe("Due 5 Jan 2027: “Due” of Rent, Jan 2027 (World)");
+    expect(() => step(link(), facets, { due: { date: "due" } }, { ...ctx, prefs: "GB" as never })).toThrow("reconcile: context.prefs");
   });
 
   test("a passport's expiry, a software update's due date", () => {
@@ -516,7 +529,7 @@ describe("reconcile: due dates", () => {
     const update: RecordFacets = { status: { state: "succeeded", reason: "installed 2.4.1" }, dates: [{ id: "due", label: "Due", date: "2027-01-10", kind: "due" }] };
     const u = link();
     const r = step(u, update, { outcomes: ["succeeded"], due: { date: "due" } }, { title: "Xcode 17", source: "Upkeep" });
-    expect(r.outcome?.reason).toBe("Settled: Xcode 17 succeeded (Upkeep: installed 2.4.1)");
+    expect(r.outcome?.reason).toBe("Settled: Xcode 17 is done (Upkeep: installed 2.4.1)");
     expect(r.due).toBeUndefined();
   });
 });
