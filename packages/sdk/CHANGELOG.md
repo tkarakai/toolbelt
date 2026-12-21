@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+- `HOST_VERSION` is 0.48.0, the ToolBelt release that ships `ui.group-add`.
+- A table can let people add a row to a group from its header (capability `ui.group-add`, docs/plugins.md, "Adding to a group"): `groupAdd` (an `Action`) is a button on every group header, declared sections at any depth and the rows' group levels alike, that sends the action with `{ table, groups }`, the header keys from the outermost down to the one pressed. The plugin opens its new-row dialog with those groups' values filled in. `Section.add: false` and `add: false` on a group label object leave it off that group and the groups inside it. Its `key` runs it on a selected header before the toolbar's. In declared mode it is offered on `page:<screen>`. Older hosts ignore both.
 
 ## 0.35.0 — 2026-12-20
 - `HOST_VERSION` is 0.47.0, the ToolBelt release that ships `services.changes`.

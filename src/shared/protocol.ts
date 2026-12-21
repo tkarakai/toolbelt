@@ -850,6 +850,8 @@ export type GroupLabel =
 			/** dimmed (app sections) */
 			muted?: boolean;
 			icon?: string;
+			/** Capability `ui.group-add`: `false` leaves the table's `groupAdd` off this group and the groups inside it. */
+			add?: false;
 	  };
 
 export type Row = {
@@ -952,6 +954,8 @@ export type Section = {
 	 * holds no rows of its own can carry it to say what's left out (with `empty`).
 	 */
 	more?: Action;
+	/** Capability `ui.group-add`: `false` leaves the table's `groupAdd` off this section and the groups inside it. */
+	add?: false;
 	/**
 	 * Sections nested in this one: sub-sections (capability `ui.sub-sections`), which can have
 	 * their own with capability `ui.nested-sections`, up to `MAX_SECTION_DEPTH` (10) levels
@@ -1408,6 +1412,15 @@ export type Node =
 			layoutVersion?: number;
 			/** Top-level groups in order, shown even when empty, with optional sub-sections (see `Section`). */
 			sections?: Section[];
+			/**
+			 * Capability `ui.group-add`: a button on every group header (a declared section at any
+			 * depth, or a group of rows' `group`) that adds a row to that group. Pressing it sends
+			 * this action with `{ table, groups }`: the group keys from the outermost header down to
+			 * the one pressed (a section's id, a group's `id ?? label`). The plugin opens its new-row
+			 * dialog with the values those groups stand for. `Section.add: false` or a group's
+			 * `add: false` leaves the button off that group and the groups inside it.
+			 */
+			groupAdd?: Action;
 			/**
 			 * People can drag rows within and between sections (capability `ui.row-reorder`).
 			 * A drop sends `reorder` with `{ table, rowId, section, before }`; Toolbelt keeps the

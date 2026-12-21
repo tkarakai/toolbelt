@@ -6,7 +6,7 @@
 // and `undeclared` finds action and form ids a tree uses without the plugin declaring them.
 import { isRecurrence } from "./recurrence";
 import { HUES, type Action, type Cell, type Dialog, type EventPayloads, type Facts, type Field, type Node, type Row, type TagValue, type TimelineEntry, type ViewDeclaration } from "./protocol";
-import { flatSections, rowSection } from "./sections";
+import { flatSections, rowSection, tableGroups } from "./sections";
 import { viewChange } from "./views";
 
 export type FieldValue = EventPayloads["field"]["value"];
@@ -263,6 +263,10 @@ function offered(tree: Node): Offered {
 		// `Section.more`: what a section leaves out, sent with the table and section.
 		for (const s of flatSections(node.sections))
 			if (s.more) offer(ctx, { name: s.more.id, kind: "section", action: s.more, place: `section ${quote(s.label)} of table ${quote(node.id)}`, base: { table: node.id, section: s.id }, rows: [], table: node.id, text: false });
+		// `groupAdd` (`ui.group-add`): a button on each group header that takes it, sent with the table and the group's path.
+		if (node.groupAdd)
+			for (const g of tableGroups(node.sections, node.rows))
+				if (g.add) offer(ctx, { name: node.groupAdd.id, kind: "section", action: node.groupAdd, place: `group ${quote(g.label)} of table ${quote(node.id)}`, base: { table: node.id, groups: g.path }, rows: [], table: node.id, text: false });
 		for (const a of withAlternatives(node.bulkActions ?? []))
 			offer(ctx, { name: a.id, kind: "bulk", action: a, place: `bulk actions of table ${quote(node.id)}`, base: {}, bulk: titles, rows: [], table: node.id });
 	};

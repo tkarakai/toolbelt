@@ -38,6 +38,43 @@ export function sectionGroup(group: Row["group"], ancestors: Map<string, Section
 	return above?.length ? [...above.map((s) => s.id), ...path] : path;
 }
 
+/** A group header a table draws: its path of group keys from the top, its label, and whether it takes `groupAdd`. */
+export type TableGroup = { path: string[]; label: string; add: boolean };
+
+/**
+ * Every group header of a table, as the renderer draws them: each declared section at any depth,
+ * then each level of the rows' groups, in order of first appearance. A section or group with
+ * `add: false` takes no `groupAdd`, and neither do the groups inside it (capability `ui.group-add`).
+ */
+export function tableGroups(sections: Section[] | undefined, rows: Row[]): TableGroup[] {
+	const out = new Map<string, TableGroup>();
+	const declare = (list: Section[], above: string[], add: boolean) => {
+		for (const s of list) {
+			const path = [...above, s.id];
+			const group = { path, label: s.label, add: add && s.add !== false };
+			out.set(path.join("\u0000"), group);
+			declare(s.sections ?? [], path, group.add);
+		}
+	};
+	declare(sections ?? [], [], true);
+	const parents = sectionAncestors(sections);
+	for (const row of rows) {
+		const path: string[] = [];
+		let add = true;
+		for (const level of sectionGroup(row.group, parents)) {
+			path.push(groupKey(level));
+			const key = path.join("\u0000");
+			let group = out.get(key);
+			if (!group) {
+				group = { path: [...path], label: typeof level === "string" ? level : level.label, add: add && !(typeof level === "object" && level.add === false) };
+				out.set(key, group);
+			}
+			add = group.add;
+		}
+	}
+	return [...out.values()];
+}
+
 /**
  * How many leading levels of a path (from `sectionGroup`) name declared sections: the top
  * level, then each level that is declared inside the one before it.

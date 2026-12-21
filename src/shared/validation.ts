@@ -240,6 +240,7 @@ const group = union(
     ),
     muted: optional(bool),
     icon: optional(text),
+    add: optional(literal(false)),
   }),
 );
 /** A holder's facts: text or true/false values, by fact id. */
@@ -298,6 +299,7 @@ const sectionFields = {
   dropIcon: optional(text),
   pill: optional(object({ color: optional(color), shade: optional(shade) })),
   more: optional(action),
+  add: optional(literal(false)),
 };
 /** Nested sections (`Section.sections`) go at most `MAX_SECTION_DEPTH` levels deep, counting the top. */
 const sectionAt = (depth: number): Schema => (v, p) => {
@@ -636,6 +638,7 @@ const node: Schema = (v, p) => {
       overflow: optional(enumeration("hide", "scroll")),
       layoutVersion: optional(number),
       sections: optional(sections),
+      groupAdd: optional(action),
       reorder: optional(bool),
       reorderOnto: optional(text),
       contextSelect: optional(bool),

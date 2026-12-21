@@ -920,7 +920,7 @@ const VISUAL_KEYS = new Set([
  * Keys whose name other protocol objects use for data, left out only where they are visual:
  * `color` except on a status dot (where it is the state), an action's keyboard `key` and menu
  * `group` (an object with an `id` and a `label`; a row's `group` is data), a section's drag `order`
- * a textarea's height in `rows` and a card's `open` (whether a collapsible card starts open; an
+ * a textarea's height in `rows`, a section's or group's `add: false` and a card's `open` (whether a collapsible card starts open; an
  * agent reads its children either way).
  */
 function visualHere(key: string, value: unknown, o: Record<string, unknown>, parentKey: string): boolean {
@@ -929,11 +929,13 @@ function visualHere(key: string, value: unknown, o: Record<string, unknown>, par
 	if (key === "key" || key === "group") return typeof value === "string" && typeof o.id === "string" && typeof o.label === "string";
 	if (key === "order") return !Array.isArray(value);
 	if (key === "rows") return typeof value === "number";
+	// A section's or group's `add: false` (`ui.group-add`): only whether its header has an add button.
+	if (key === "add") return value === false;
 	return false;
 }
 /** Keys holding actions (or a row's action ids) and single actions, where `agent: false` ones are left out. */
 const ACTION_LISTS = new Set(["actions", "bulkActions", "menu", "suggestions"]);
-const ACTION_KEYS = new Set(["action", "open", "edit"]);
+const ACTION_KEYS = new Set(["action", "open", "edit", "groupAdd"]);
 const isAction = (v: unknown): v is { id: string; label: string } =>
 	!!v && typeof v === "object" && !Array.isArray(v) && typeof (v as { id?: unknown }).id === "string" && typeof (v as { label?: unknown }).label === "string" && !("type" in v);
 

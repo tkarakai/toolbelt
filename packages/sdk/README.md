@@ -104,6 +104,10 @@ tree's limits. Without the capability every drawer is built.
 `ui.section-focus` lets the person focus on a few of a table's declared sections: declare the
 table in `views[surface].focus` (`{ tasks: [] }`), keep rendering every section, and read
 `view.focus` if the plugin cares; the host does the rest.
+`ui.group-add` adds a table's `groupAdd`: a button on every group header that sends the action
+with `{ table, groups }`, the header keys from the top, so the plugin opens its new-row dialog
+with that group's values filled in. `add: false` on a section or group label leaves it off there
+and in the groups inside. Declare the action `on: "page:<screen>"`.
 `ui.catalog-values` lets a `tags` key with a `catalog` leave out `values` and take its
 catalog's, so keys over the same long list don't each repeat it; the SDK lists them for hosts
 without it. A catalog no key in the rendered tree names isn't sent.
