@@ -766,7 +766,7 @@ same on macOS and Linux: yen is "¥", never the fullwidth "￥"; months and week
 
 ### The preferences in a plugin (`preferences`)
 
-With capability `preferences` (ToolBelt 0.47.0 or newer), declared in the manifest, required or
+With capability `preferences` (ToolBelt 0.49.0 or newer), declared in the manifest, required or
 optional, a plugin gets the effective preferences in `hello` and `{ type: "preferences",
 preferences }` whenever they change. It needn't say why it wants them.
 
@@ -796,7 +796,7 @@ definePlugin({
 
 ### Typed values on screens (`ui.typed-values`)
 
-With capability `ui.typed-values` (ToolBelt 0.47.0 or newer), a typed value can stand where a
+With capability `ui.typed-values` (ToolBelt 0.49.0 or newer), a typed value can stand where a
 screen shows text, and the renderer formats it by the person's preferences. Build them with
 `typed`:
 
