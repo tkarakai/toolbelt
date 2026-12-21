@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.38.0 — 2026-12-21
 - `HOST_VERSION` is 0.49.0, the ToolBelt release that ships `preferences` and `ui.typed-values`.
 - A plugin can get the person's language and region preferences (capability `preferences`, declared in the manifest, ToolBelt 0.49.0; docs/plugins.md, "Language & region"): `ctx.preferences` (`Preferences`: `region`, `language`, `hourCycle`, `firstDayOfWeek`, `measurement`, `timeZone`, `currency`) is set before `start`, and `definePlugin({ onPreferences(preferences, ctx) })` runs when they change, after which the SDK renders every open screen again. Without the capability, `ctx.preferences` is `DEFAULT_PREFERENCES` (US English) at the process's time zone. `hello` gains `preferences` and a new host message `{ type: "preferences", preferences }` carries changes; the SDK takes it at once, also while an event runs.
 - Typed values where screens show text (capability `ui.typed-values`, ToolBelt 0.49.0): `typed.money(minor, currency)`, `typed.date(date, style?)`, `typed.dateTime(at, style?)`, `typed.number(value, decimals?)`, `typed.quantity(value, unit, { decimals?, fixed? })` and `` typed.text`…${value}…` `` go in table cells (and a cell's `text` and `sub`), list items' `subtitle` and `meta`, row stats, group summaries, details and stats values, text nodes and a page's `summary`. ToolBelt formats them by the person's preferences and agents read them with an unambiguous form beside them. On hosts without the capability the SDK formats them by `ctx.preferences` before sending. New types `TypedValue`, `TextValue`, `Money`, `Quantity`, `DateStyle`.
