@@ -45,9 +45,19 @@ export function widgetKeys(w: WidgetInfo): "text" | string[] {
 	return [];
 }
 
+/**
+ * ⌘ (or Ctrl) keys a text field keeps for editing: select all, copy, cut, paste, undo and redo,
+ * line and document moves, and deleting to the line's start. A plugin's ⌘A shortcut must not take
+ * Select All from a field.
+ */
+const TEXT_EDITING = new Set(["a", "c", "x", "v", "z", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Backspace", "Delete"]);
+
 /** Whether `keys` (from `widgetKeys`) includes this key press. */
 export function claims(keys: "text" | string[], e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }): boolean {
-	if (keys === "text") return !e.metaKey && !e.ctrlKey && e.key !== "Escape" && e.key !== "Tab" && !/^F\d+$/.test(e.key);
+	if (keys === "text") {
+		if (e.metaKey || e.ctrlKey) return !e.altKey && TEXT_EDITING.has(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+		return e.key !== "Escape" && e.key !== "Tab" && !/^F\d+$/.test(e.key);
+	}
 	if (e.metaKey || e.ctrlKey) return false;
 	// ⌥-arrows are collection/row shortcuts, not widget navigation.
 	if (e.altKey && e.key.startsWith("Arrow")) return false;

@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- A card's "Last updated" time keeps the capital of a month, "Last updated Dec 12 4:18 AM", instead of "dec 12".
+- In a text field, ⌘A selects all the text again, and ⌘C, ⌘V, ⌘X and ⌘Z edit it, even on a screen whose tab or floating window uses one of those letters as its shortcut. Before, ⌘A in a field of SDK Explorer switched to its Actions tab.
+- A segmented control's highlight now moves to the option you pick, by keyboard or by tapping. Before, it stayed on the first option although the choice was made.
 
 ## 0.50.0 — 2026-12-21
 - **Return saves a dialog from a one-line field.** Typing a name or an amount and pressing Return now saves, as on the web. Notes and other multi-line fields keep Return for a new line, and in an open list Return still picks the highlighted item.

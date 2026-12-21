@@ -19,7 +19,7 @@ import { sendEvent, treeOf, useNavigate, useSurface } from "@/lib/store";
 import { startVoice, stopVoice, talkingTo, useVoiceOn } from "@/lib/voice";
 import { BackToTalking, MicButton, VOICE_TYPING_PLACEHOLDER, VoiceStrip, useComposerVoice, voiceComposerOf } from "@/renderer/voice";
 import { SurfaceContext, usePersisted, useUIState } from "@/lib/uistate";
-import { overlayOpen } from "@/lib/keyboard";
+import { overlayOpen, ownsKey } from "@/lib/keyboard";
 import { buttonSpot, DRAG_SLOP, useSheetDrag, type ButtonSpot } from "@/lib/touch";
 import { SafeRender as Render } from "@/renderer/SafeRender";
 import { When } from "@/renderer/Render";
@@ -181,7 +181,7 @@ export function FloatingProvider({ plugins, children }: { plugins: PluginInfo[];
 	// With ⇧, it opens the window and starts talking to its composer (`ui.voice`), or ends talking.
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (!e.metaKey || e.altKey || e.ctrlKey || e.defaultPrevented || location.hash.startsWith("#/toolbelt")) return;
+			if (!e.metaKey || e.altKey || e.ctrlKey || e.defaultPrevented || location.hash.startsWith("#/toolbelt") || ownsKey(e)) return;
 			const p = floating.find((x) => shortcutOf(x) === e.key.toLowerCase());
 			if (!p) return;
 			if (overlayOpen() && !document.activeElement?.closest("[data-floating-window]")) return;
