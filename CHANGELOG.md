@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.51.0 — 2026-12-21
 - **Tables use a phone's full width.** On a phone, a table's rows no longer start about 90 px in: groups indent by less, and the empty space kept for an expand arrow or an unread dot goes when no row has one. Money's Journal entries and Monetary obligations now show more of each name.
 - A value that moves under a row's title on a phone, such as "Due Dec 18", keeps its color, so an overdue date stays red. It also stays whole while the row's other details shorten beside it.
 - Text too long for its place now ends with … instead of being cut off mid-letter, such as an account name like "Studio current account" in a table column. Hover it to read it whole.
