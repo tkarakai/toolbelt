@@ -24,6 +24,7 @@ JSON-lines and do not inject browser JavaScript, HTML or React components.
 | Change journal: every change made through a plugin's screens | `src/bun/journal.ts`, `PluginProcess.changeOf` in `src/bun/host.ts` |
 | History: snapshots of plugin data in a store of pieces, restore, the History screen | `src/bun/history.ts` (when), `src/bun/history-store.ts` (the store), `src/bun/history-service.ts` (screen, restore, preview), `PackageManager.restoreData` in `src/bun/packages.ts`, `src/ui/History.tsx`, `src/shared/history.ts`, `PluginProcess.holdEvents` in `src/bun/host.ts` |
 | Public author SDK and fake-host tools | `src/sdk/`, packaged by `scripts/build-sdk.ts` |
+| Record facets and the link-policy reconciler (SDK only: no host message or capability) | `src/sdk/facets.ts` |
 | Main window, popover, manager and renderer | `src/ui/App.tsx`, `Popover.tsx`, `PluginManager.tsx`, `renderer/` |
 | Plugin development mode | `src/bun/development.ts`, `src/shared/development.ts`, `src/ui/Development.tsx` |
 | Agent interface (MCP server, `toolbelt` CLI, Settings → Agent Access) | `src/bun/agent/`, `src/shared/agents.ts`, `src/shared/agent-tools.ts`, `src/cli/`, `src/ui/Agents.tsx`, `src/ui/AgentActivity.tsx`; see [agent-interface.md](agent-interface.md) |
@@ -984,6 +985,13 @@ Nothing is queued for a consumer that isn't running, `gone` drops what waits fro
 endpoint, and an invalid signal is only dropped (`serviceRefused`). Signals aren't journaled or
 shown.
 
+Record facets ([plugins.md](plugins.md#record-facets)) travel inside service answers: ToolBelt
+neither reads nor checks them. The SDK's `src/sdk/facets.ts` holds their types, validation
+(`facetsProblem`, `linkPolicyProblem`, `linkMemoryProblem`) and `reconcile`, a pure,
+level-triggered function a consumer runs on each change signal or re-read to turn a record's
+current facets, its link policy and the memory of what that policy last applied into its own
+item's outcome, due date, reason lines and notes. Nothing in the host depends on them.
+
 `refresh` runs whenever the plugin list changes and after each permission change: it tells every
 running consumer its `ServiceState` per used service when it differs from what that process was
 last told, and sends running providers the forgets they owe and haven't been sent since they
@@ -1160,8 +1168,8 @@ of native RPC types. This keeps the SDK release verifier typecheckable without a
 ## SDK, plugin development and app delivery
 
 The SDK is a versioned archive from this repository and can be consumed without a host
-checkout. It includes types, lifecycle/path APIs, package/message validators, search helpers
-and a fake host. The SDK Explorer lives in its own repository and exercises public features;
+checkout. It includes types, lifecycle/path APIs, package/message validators, search helpers,
+record facets with their reconciler and a fake host. The SDK Explorer lives in its own repository and exercises public features;
 its bundled seed is materialized by the same installer once per profile. Removed or disabled
 seed selections survive app upgrades, and a seed does not replace an installed version.
 
