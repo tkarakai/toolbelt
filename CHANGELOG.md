@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.50.0 — 2026-12-21
 - **Return saves a dialog from a one-line field.** Typing a name or an amount and pressing Return now saves, as on the web. Notes and other multi-line fields keep Return for a new line, and in an open list Return still picks the highlighted item.
 - **Type to search a list field.** Typing on a closed searchable field, such as a payee, opens it already searching for what you typed, and the best existing match comes first, so Return picks it rather than adding what you typed as a new value. "Use …" for your own text is still there, under the matches.
 - When a plugin puts you in a labels field, the keyboard lands on its Add button instead of the first label.
