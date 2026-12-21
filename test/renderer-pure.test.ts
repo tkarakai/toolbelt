@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { HUES, type Action, type Column, type Message, type TimelineEntry } from "../src/shared/protocol";
 import type { Node, Row } from "../src/shared/formatted";
-import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, segmentRuns, SEGMENTS_EACH, historyStart, fitDock, followingRow, pickerSections, pillIcon, pillRemovable, pillText, fillingColumns, FILL_MIN, type DockWidths, type Placement, type Sent } from "../src/ui/renderer/pure";
+import { actionForEvent, CHECK_WIDTH, INDENT, NARROW_INDENT, usesRowSlot, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, segmentRuns, SEGMENTS_EACH, historyStart, fitDock, followingRow, pickerSections, pillIcon, pillRemovable, pillText, fillingColumns, FILL_MIN, type DockWidths, type Placement, type Sent } from "../src/ui/renderer/pure";
 
 const cols: Column[] = [
 	{ key: "name", title: "Process", grow: true, minWidth: 260 },
@@ -500,6 +500,20 @@ test("a child's chevron starts where its parent's icon or title does, whatever t
 	expect(ROW_STEP).toBe(ROW_SLOT);
 	expect(rowOffset(undefined, false)).toBe(0);
 	expect(rowOffset(undefined, true)).toBe(0);
+});
+
+test("a phone-width table steps in by less, and leaves out the row slot when no row needs it", () => {
+	expect(NARROW_INDENT).toBeLessThan(INDENT);
+	expect(rowOffset(0, false, NARROW_INDENT)).toBe(NARROW_INDENT);
+	expect(rowOffset(NARROW_INDENT, false, NARROW_INDENT)).toBe(2 * NARROW_INDENT);
+	// With bulk actions it still never goes back past the first cell's padding.
+	expect(rowOffset(0, true, NARROW_INDENT)).toBe(-12);
+	const row = (id: string, extra: object = {}) => ({ id, cells: {}, ...extra });
+	expect(usesRowSlot([row("a"), row("b")])).toBe(false);
+	expect(usesRowSlot([row("a"), row("b", { unread: true })])).toBe(true);
+	expect(usesRowSlot([row("a", { dot: "green" })])).toBe(true);
+	expect(usesRowSlot([row("a", { children: [row("c")] })])).toBe(true);
+	expect(usesRowSlot([row("a", { children: [] })])).toBe(false);
 });
 
 test("a toast button's ⌘ shortcut matches only its exact key press", () => {

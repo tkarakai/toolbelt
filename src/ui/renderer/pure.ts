@@ -106,6 +106,19 @@ export const ROW_SLOT = 24;
 export const ROW_STEP = ROW_SLOT;
 /** The checkbox column of a table with bulk actions. */
 export const CHECK_WIDTH = 40;
+/**
+ * The nesting step of a phone-width table (`NARROW_TABLE`): a group's rows and inner headers
+ * start this far in from its header's chevron, instead of `INDENT`, so rows keep the width.
+ */
+export const NARROW_INDENT = 12;
+
+/**
+ * Whether any row, at any depth, needs the leading slot before its text: an expand chevron, an
+ * unread dot or a `Row.dot`. A phone-width table whose rows need none leaves the slot out.
+ */
+export function usesRowSlot(rows: readonly Row[]): boolean {
+	return rows.some((r) => !!r.unread || !!r.dot || (!!r.children?.length) || (r.children ? usesRowSlot(r.children) : false));
+}
 
 /**
  * Where a top-level row's chevron or unread slot starts, relative to the first column's
@@ -113,9 +126,9 @@ export const CHECK_WIDTH = 40;
  * header spans the checkbox column and the row doesn't, so with `bulk` the row moves back by
  * it (into the cell's padding: at most 12px). Without groups, rows start at the edge.
  */
-export function rowOffset(groupChevron: number | undefined, bulk: boolean): number {
+export function rowOffset(groupChevron: number | undefined, bulk: boolean, indent: number = INDENT): number {
 	if (groupChevron === undefined) return 0;
-	return groupChevron + INDENT - (bulk ? CHECK_WIDTH : 0);
+	return Math.max(-12, groupChevron + indent - (bulk ? CHECK_WIDTH : 0));
 }
 
 // ── table columns: width, order, what fits ──────────────────────────────

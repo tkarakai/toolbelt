@@ -32,7 +32,7 @@
 //   const host = fakeHost(plugin, { preferences: { region: "HU" } });
 //   await host.preferences({ region: "DE", currency: "EUR" });
 //   expect(JSON.stringify(host.shown("screen:main"))).toContain("2.000,00 €");
-import { definePlugin, ServiceCallError, type PluginDefinition } from "./index";
+import { definePlugin, ServiceCallError, type Context, type PluginDefinition } from "./index";
 import { isRevertible, PERSON, PROTOCOL_VERSION, TAG_SEARCH_LIMITS, type TagCatalog, type TagSearchAnswer, type Declarations, type HostMessage, type InView, type Line, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState, type Vocabularies } from "../shared/protocol";
 import { CAPABILITIES } from "../shared/package";
 import { checkLines, checkRecords, offeredLines, serviceChangeProblem, validateMessage } from "../shared/validation";
@@ -152,6 +152,9 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 	const previews = new Map<string, { resolve: (p: Preview) => void; reject: (reason: string) => void }>();
 	const tagSearches = new Map<string, { resolve: (a: Extract<PluginMessage, { type: "tag-search" }>) => void; reject: (reason: string) => void }>();
 	let ready = false;
+	/** Whether the plugin was said hello to (and so started): `close()` stops only a started plugin. */
+	let greeted = false;
+	let closing: Promise<void> | undefined;
 	let wake: (() => void) | undefined;
 	let ended = false;
 	const queue: HostMessage[] = [];
@@ -219,7 +222,17 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 			tagSearches.delete(m.id);
 		}
 	};
-	const context = definePlugin(def, { input, write: receive, ...(options.sandbox !== undefined && { sandbox: options.sandbox }) });
+	/** Set while `close()` waits for the plugin's `stop`. */
+	let stopped: (() => void) | undefined;
+	// The plugin's `stop`, reporting when it has finished so `close()` can wait for it.
+	const stop = async (ctx: Context) => {
+		try {
+			await def.stop?.(ctx);
+		} finally {
+			stopped?.();
+		}
+	};
+	const context = definePlugin({ ...def, stop }, { input, write: receive, ...(options.sandbox !== undefined && { sandbox: options.sandbox }) });
 	const send = (message: HostMessage) => {
 		queue.push(message);
 		wake?.();
@@ -268,9 +281,25 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 		serviceCalls,
 		/** The change signals the plugin sent as a provider (`ctx.services.notify`), in order. */
 		serviceNotifies,
-		close() {
-			ended = true;
-			wake?.();
+		/**
+		 * Stops the plugin as ToolBelt does, then releases the reader: once the plugin has been
+		 * said hello to, it's sent `shutdown` after the events already sent, so its `stop` runs and
+		 * clears its timers and reads before the next test. Resolves when `stop` has finished
+		 * (or after 2 s if it doesn't); calling it again returns the same promise.
+		 */
+		close(): Promise<void> {
+			return (closing ??= (async () => {
+				if (greeted && !ended) {
+					const done = new Promise<void>((resolve) => {
+						const timer = setTimeout(resolve, 2000);
+						stopped = () => (clearTimeout(timer), resolve());
+					});
+					send({ type: "shutdown" });
+					await done;
+				}
+				ended = true;
+				wake?.();
+			})());
 		},
 		/** The plugin's current declarations (hello, then `declarations` messages). */
 		get declarations() {
@@ -286,6 +315,7 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 		},
 		/** Says hello with these capabilities (all of this SDK's by default) and waits until the plugin is ready. */
 		async hello(capabilities: string[] = [...CAPABILITIES]) {
+			greeted = true;
 			const told = options.preferences !== null && capabilities.includes("preferences");
 			send({ type: "hello", protocol: PROTOCOL_VERSION, capabilities, plugin: { id: "test" }, host: { name: "fake host", version: "0.0.0" }, ...(told ? { preferences: prefs } : {}) });
 			for (let i = 0; i < 500 && !ready; i++) await settle();
