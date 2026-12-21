@@ -12,9 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { defaultFilter } from "cmdk";
 import { dotClass, pillClass, pillTint, shadeStyle, textClass } from "./colors";
-import { freshCommit, pickerSections, pillIcon, pillRemovable, pillText, searchedSection, TAG_ADD_EVENT, tagSearchQuery, type PickerRow, type Sent } from "./pure";
+import { freshCommit, pickerFilter, pickerSections, USE_ITEM, pillIcon, pillRemovable, pillText, searchedSection, TAG_ADD_EVENT, tagSearchQuery, type PickerRow, type Sent } from "./pure";
 import { SurfaceContext } from "@/lib/uistate";
 import { rpc } from "@/lib/store";
 import { ENTERING, enterStyle } from "./row-motion";
@@ -126,15 +125,6 @@ export function ColorField({ id, field, onChange }: { id: string; field: Of<"col
 /** What a picker's footer button makes (a `tags` field's `create`): sent with the typed search. */
 type Create = { label: string; onCreate: (text: string) => void };
 
-/** The "Use …" item's value: it ranks after every match (`pickerFilter`). */
-const USE_ITEM = "\u0001use ";
-
-/**
- * How a picker ranks items for the typed search: cmdk's own score, except that "Use …" comes
- * after every existing match (still offered, never first), so ↵ picks the best match.
- */
-export const pickerFilter = (value: string, search: string, keywords?: string[]) => (value.startsWith(USE_ITEM) ? 0.0001 : defaultFilter(value, search, keywords));
-
 /**
  * A list to pick from, with "Use …" for typed text when any text is allowed (after the matches),
  * and with `create`, a button under the list (outside it, so ↵ still picks the highlighted match).
@@ -192,6 +182,18 @@ function Picker({ options, value, freeform, placeholder, onPick, create, initial
 	);
 }
 
+/**
+ * A popover's first focus on its search, with the caret after the text typed before it opened
+ * (the popover's own first focus selects that text, and the next key would replace it).
+ */
+const caretAtEnd = (e: Event) => {
+	const input = (e.target as HTMLElement | null)?.querySelector<HTMLInputElement>("input");
+	if (!input) return;
+	e.preventDefault();
+	input.focus();
+	input.setSelectionRange(input.value.length, input.value.length);
+};
+
 /** A key that types a character (not Space, which opens the picker as a press does). */
 export const typesText = (e: React.KeyboardEvent) => e.key.length === 1 && e.key !== " " && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing;
 
@@ -199,6 +201,11 @@ export function ComboboxField({ id, field, onChange, className }: { id: string; 
 	const [open, setOpen] = useState(false);
 	// What was typed on the closed field: the picker opens searching for it.
 	const [initial, setInitial] = useState("");
+	// Keys typed before the picker has drawn (fast typing) still reach the trigger: they add up.
+	const opening = useRef("");
+	useEffect(() => {
+		if (open) opening.current = "";
+	}, [open]);
 	const current = field.options.find((o) => o.value === field.value);
 	const shown = current?.label ?? field.value;
 	return (
@@ -215,7 +222,8 @@ export function ComboboxField({ id, field, onChange, className }: { id: string; 
 					onKeyDown={(e) => {
 						if (open || !typesText(e)) return;
 						e.preventDefault();
-						setInitial(e.key);
+						opening.current += e.key;
+						setInitial(opening.current);
 						setOpen(true);
 					}}
 				>
@@ -223,7 +231,7 @@ export function ComboboxField({ id, field, onChange, className }: { id: string; 
 					<ChevronsUpDown className="opacity-50" />
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent className="w-(--radix-popover-trigger-width) min-w-72 p-0" align="end">
+			<PopoverContent className="w-(--radix-popover-trigger-width) min-w-72 p-0" align="end" onOpenAutoFocus={caretAtEnd}>
 				<Picker
 					options={field.options}
 					value={field.value}

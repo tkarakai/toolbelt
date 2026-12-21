@@ -46,7 +46,7 @@ import { moveOnListeners, openUrl, useCommand } from "@/lib/store";
 import { SurfaceContext, uiState, usePersisted, useUIState } from "@/lib/uistate";
 import { ariaShortcut, stepIndex } from "@/lib/keys";
 import { cardOpen, type CardOpen, leadsSection, segmentRuns, SEGMENTS_EACH, TAG_ADD_EVENT, allowsSequence, arrangesFilters, atFilterDefault, COMPACT_TOOLBAR, STACK_TOOLBAR, edgeScrollSpeed, FILTER_DIVIDER, filterOptionGroups, filterSequence, keyboardMove, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup } from "./pure";
-import { followingRow, fitDock, type DockLayout, type DockPiece, type DockWidths, contextRows, hiddenCount, movedOutOfSight, pruneChecked, reorderPayload, actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_SLOT, ROW_STEP, menuActionForEvent, applyMove, formatKey, isNoopMove, resolveDrop, rowSection, type DropSlot, type RowMove, detailSections, dragBoundary, groupActions, withAlternatives, groupSummaryLayout, growOf, hasBoundary, isReorderable, layoutColumns, moveColumn, orderColumns, readSavedLayout, type SavedLayout } from "./pure";
+import { followingRow, fitDock, type DockLayout, type DockPiece, type DockWidths, contextRows, hiddenCount, movedOutOfSight, pruneChecked, reorderPayload, actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_SLOT, ROW_STEP, menuActionForEvent, applyMove, formatKey, isNoopMove, resolveDrop, rowSection, type DropSlot, type RowMove, detailSections, dragBoundary, groupActions, withAlternatives, fillingColumns, groupSummaryLayout, growOf, hasBoundary, isReorderable, layoutColumns, moveColumn, orderColumns, readSavedLayout, type SavedLayout } from "./pure";
 import { createPortal } from "react-dom";
 import { ConversationView } from "./Conversation";
 import { ScrollStrip, SCROLL_STRIP } from "./ScrollStrip";
@@ -649,10 +649,11 @@ function Page({ node, emit }: { node: Extract<Node, { type: "page" }>; emit: Emi
 	}, [!!hasToolbar]);
 	// Pages without a table read better as a centered column.
 	const narrow = !node.children.some((c) => c.type === "table");
-	// A table among other content: that content keeps its height and the page scrolls when it
-	// all doesn't fit (a phone), the table filling what's left but never squeezed below a
-	// usable height, scrolling its rows itself.
-	const mixed = !narrow && node.children.some((c) => c.type !== "table");
+	// A table among other content, or several tables: other content keeps its height and the page
+	// scrolls when it all doesn't fit (a phone), each table filling its share of what's left but
+	// never squeezed below a usable height, scrolling its rows itself.
+	const tablesOnly = !narrow && node.children.every((c) => c.type === "table") && node.children.length > 1;
+	const mixed = !narrow && (tablesOnly || node.children.some((c) => c.type !== "table"));
 	// A phone-width toolbar stacks: the filter box and the actions on one row, the view controls
 	// (filters, segmented controls, summary) scrolling sideways on a row of their own.
 const stacked = compact && toolbarWidth < STACK_TOOLBAR && document.documentElement.dataset.surface !== "popover";
@@ -754,7 +755,10 @@ const stacked = compact && toolbarWidth < STACK_TOOLBAR && document.documentElem
 						"flex min-h-0 min-w-0 flex-1 flex-col gap-6",
 						narrow && "mx-auto w-full max-w-4xl px-3 py-3 @min-[40rem]/page:px-6 @min-[40rem]/page:py-4",
 						// The table starts from a fixed height (not its rows') and grows into what's left.
-						mixed && "h-max min-h-full [&>*:not([data-table])]:shrink-0 [&>[data-table]]:min-h-48 [&>[data-table]]:basis-48 phone:[&>[data-table]]:min-h-[60svh] phone:[&>[data-table]]:basis-[60svh]",
+						mixed && "h-max min-h-full [&>*:not([data-table])]:shrink-0 [&>[data-table]]:min-h-48 [&>[data-table]]:basis-48",
+						// On a phone, a table among other content starts at 60% of the screen; a page of tables
+						// alone gives each its rows' height, one after another.
+						mixed && (tablesOnly ? "phone:[&>[data-table]]:min-h-0 phone:[&>[data-table]]:flex-none" : "phone:[&>[data-table]]:min-h-[60svh] phone:[&>[data-table]]:basis-[60svh]"),
 					)}
 				>
 					{node.children.map((c, i) => (
@@ -1218,6 +1222,38 @@ function useHeightTransition(ref: React.RefObject<HTMLElement | null>, deps: unk
 /** Nodes that fill the space they get (and scroll themselves). */
 const FILLS = new Set(["terminal", "conversation"]);
 
+/**
+ * A dialog's title on one line, ending in … when it doesn't fit (a phone, a long name). Cut off,
+ * it shows whole in a tooltip on hover, and a tap or click lets it wrap onto more lines (and back).
+ */
+function TruncatedTitle({ text }: { text: string }) {
+	const ref = useRef<HTMLSpanElement>(null);
+	const [cut, setCut] = useState(false);
+	const [open, setOpen] = useState(false);
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		const measure = () => setCut(el.scrollWidth > el.clientWidth + 1);
+		const ro = new ResizeObserver(measure);
+		ro.observe(el);
+		measure();
+		return () => ro.disconnect();
+		// `cut` too: the span is a new element once it moves into (or out of) the tooltip.
+	}, [text, open, cut]);
+	const title = (
+		<span ref={ref} data-cut={cut || undefined} onClick={() => (cut || open) && setOpen(!open)} className={cn("block", open ? "break-words whitespace-normal" : "truncate", (cut || open) && "cursor-pointer")}>
+			{text}
+		</span>
+	);
+	if (!cut || open) return title;
+	return (
+		<Tooltip delayDuration={300}>
+			<TooltipTrigger asChild>{title}</TooltipTrigger>
+			<TooltipContent className="max-w-sm">{text}</TooltipContent>
+		</Tooltip>
+	);
+}
+
 function DialogBody({ d, emit, close, className, style, header, children }: { d: DialogNode; emit: Emit; close: () => void; className?: string; style?: React.CSSProperties; header?: ReactNode; children?: ReactNode }) {
 	// A plugin's floating window shows no "esc" hints.
 	const floating = useContext(FloatingSurface);
@@ -1249,7 +1285,7 @@ function DialogBody({ d, emit, close, className, style, header, children }: { d:
 		>
 			<DialogHeader className="border-b px-6 pt-6 pb-4 pr-20">
 				{header}
-				<DialogTitle className="truncate">{d.title}</DialogTitle>
+				<DialogTitle><TruncatedTitle text={d.title} /></DialogTitle>
 				{d.description && <DialogDescription>{d.description}</DialogDescription>}
 			</DialogHeader>
 			<div data-dialog-body className={cn("flex min-h-0 flex-1 flex-col gap-4 px-6 py-4", fills ? "[&>*:not(.flex-1)]:shrink-0" : "overflow-auto [&>*]:shrink-0")}>
@@ -1345,15 +1381,52 @@ function ResizableDialog({ d, emit, close }: { d: DialogNode; emit: Emit; close:
 }
 
 // ── table: groups, nested rows, actions, inspector ───────────────────────
+/** Below this width (px) a table is phone-width: group summaries move onto the header's own line. */
+const NARROW_TABLE = 480;
+
+/** A cell's text alone, for a line that gathers several cells (`FoldedLine`). */
+function CellText({ cell }: { cell: Cell | undefined }) {
+	if (cell === undefined || cell === null) return null;
+	if (typeof cell !== "object") return <Hl text={String(cell)} />;
+	if (cell.at !== undefined) return <When at={cell.at} />;
+	return cell.text ? <Hl text={cell.text} /> : null;
+}
+
+/**
+ * The values of columns the table hides for width that ask to stay (`Column.fold`), each after
+ * its column's title ("Due Jan 5 · Status Pending"), for the first column's second line: after
+ * its own `sub` and tags, or on a line of their own. Null when none of them has a value.
+ */
+function foldedParts(row: Row, columns: Column[]): ReactNode {
+	const shown = columns.filter((c) => {
+		const cell = owned(row.cells, c.key);
+		return cell !== undefined && cell !== null && (typeof cell !== "object" || cell.at !== undefined || !!cell.text);
+	});
+	if (!shown.length) return null;
+	return shown.map((c) => (
+		<span key={c.key} data-folded={c.key} className="shrink-0 whitespace-nowrap">
+			{c.title} <span className="text-foreground/80 tabular-nums"><CellText cell={owned(row.cells, c.key)} /></span>
+		</span>
+	));
+}
+
+/** Parts on a second line, a dot between each (the cell's `sub`, folded columns). */
+const dotted = (parts: ReactNode[]) => (parts.flat(1) as ReactNode[]).filter(Boolean).flatMap((p, i) => (i ? [<span key={`dot${i}`} aria-hidden className="shrink-0">·</span>, p] : [p]));
+
 const owned=<T,>(record:Record<string,T>|undefined,key:string):T|undefined=>record&&Object.hasOwn(record,key)?record[key]:undefined;
 /**
  * A cell's contents. Sparklines and chips need room: they show once the cell is wide enough
  * (`.tb-cell-extra`, a container query on the cell). `measure` draws the cell at its natural
  * width, everything shown, for sizing `width: "content"` columns.
  */
-function CellView({ cell, col, measure }: { cell: Cell | undefined; col: Column; measure?: boolean }) {
-	if (cell === undefined || cell === null) return <span className="text-muted-foreground/50 tb-tone-muted">—</span>;
-	if (typeof cell !== "object") return <span className={cn(col.mono && "font-mono text-[0.8rem] tabular-nums")}><Hl text={String(cell)} /></span>;
+function CellView({ cell, col, measure, folded }: { cell: Cell | undefined; col: Column; measure?: boolean; /** Hidden columns' values for the second line (`Column.fold`). */ folded?: ReactNode }) {
+	const foldLine = folded ? <div className="flex min-w-0 items-center gap-1.5 overflow-hidden text-xs text-muted-foreground">{dotted([folded])}</div> : null;
+	if (cell === undefined || cell === null)
+		return foldLine ? <div className="min-w-0"><span className="text-muted-foreground/50 tb-tone-muted">—</span>{foldLine}</div> : <span className="text-muted-foreground/50 tb-tone-muted">—</span>;
+	if (typeof cell !== "object") {
+		const text = <span className={cn(col.mono && "font-mono text-[0.8rem] tabular-nums")}><Hl text={String(cell)} /></span>;
+		return foldLine ? <div className="min-w-0"><div className="truncate">{text}</div>{foldLine}</div> : text;
+	}
 	const mono = cell.mono ?? col.mono;
 	const spark = cell.spark && cell.spark.length > 1 && <span className={cn("shrink-0", measure ? "inline-flex" : "tb-cell-extra")}><Spark values={cell.spark} tone={cell.tone} /></span>;
 	return (
@@ -1385,10 +1458,10 @@ function CellView({ cell, col, measure }: { cell: Cell | undefined; col: Column;
 					) : (
 						<div className={cn("truncate", mono && "font-mono text-[0.8rem] tabular-nums", styleClass(cell.style, cell.tone ?? "default"))}><Strong text={cell.text} strong={cell.strong} /></div>
 					))}
-				{(!!cell.sub || !!cell.tags?.length) && (
+				{(!!cell.sub || !!cell.tags?.length || !!folded) && (
 					<div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
 						{cell.tags?.map((t) => <TagPill key={t.text} tag={t} />)}
-						{cell.sub && <span className="truncate"><Hl text={cell.sub} /></span>}
+						{dotted([cell.sub && <span key="sub" className="min-w-0 truncate"><Hl text={cell.sub} /></span>, folded])}
 					</div>
 				)}
 			</div>
@@ -1699,7 +1772,7 @@ type Item =
 	| { kind: "row"; id: string; v: Visible; muted: boolean };
 
 const TableRow = memo(
-	function TableRow({ domPrefix, v, muted, leaving, doc, columns, roomy, actions, selected, echo, expanded, menuOpen, choosing, checked, onSelect, onActivate, onToggle, onMenu, onChoose, onCheck, onDragStart, dragDeep, dragging, onSwipe, run, ready }: { domPrefix: string; v: Visible; muted?: boolean; leaving?: boolean; doc?: boolean; sig: string; columns: Column[]; roomy: string; actions: Action[]; selected: boolean; echo?: boolean; expanded: boolean; menuOpen: boolean; choosing: string | null; checked?: boolean; onSelect: (id: string) => void; /** A tap or double click on a narrow table: returns whether it was handled (stable). */ onActivate: (id: string, kind: "tap" | "double") => boolean; onToggle: (id: string) => void; onMenu: (id: string | null) => void; onChoose: (c: { row: string; action: string } | null) => void; onCheck?: (id: string) => void;onDragStart?: (e: React.PointerEvent, row: Row, onStill?: () => void) => void; dragDeep?: boolean; dragging?: boolean; /** Swipe actions (`ui.row-swipe`): from a press, while the table can take swipes. */ onSwipe?: (e: React.PointerEvent<HTMLTableRowElement>, row: string, actions: Action[]) => void; run: Run; ready: { current: boolean } }) {
+	function TableRow({ domPrefix, v, muted, leaving, doc, columns, folded, roomy, actions, selected, echo, expanded, menuOpen, choosing, checked, onSelect, onActivate, onToggle, onMenu, onChoose, onCheck, onDragStart, dragDeep, dragging, onSwipe, run, ready }: { domPrefix: string; v: Visible; muted?: boolean; leaving?: boolean; doc?: boolean; sig: string; columns: Column[]; /** Hidden columns shown on the second line (`Column.fold`). */ folded: Column[]; roomy: string; actions: Action[]; selected: boolean; echo?: boolean; expanded: boolean; menuOpen: boolean; choosing: string | null; checked?: boolean; onSelect: (id: string) => void; /** A tap or double click on a narrow table: returns whether it was handled (stable). */ onActivate: (id: string, kind: "tap" | "double") => boolean; onToggle: (id: string) => void; onMenu: (id: string | null) => void; onChoose: (c: { row: string; action: string } | null) => void; onCheck?: (id: string) => void;onDragStart?: (e: React.PointerEvent, row: Row, onStill?: () => void) => void; dragDeep?: boolean; dragging?: boolean; /** Swipe actions (`ui.row-swipe`): from a press, while the table can take swipes. */ onSwipe?: (e: React.PointerEvent<HTMLTableRowElement>, row: string, actions: Action[]) => void; run: Run; ready: { current: boolean } }) {
 		const { row, depth } = v;
 		const hasChildren = !!row.children?.length;
 		const held = useRef(false);
@@ -1808,7 +1881,7 @@ const TableRow = memo(
 									<span className="mr-1 flex size-5 shrink-0 items-center justify-center">{row.unread ? <UnreadDot /> : row.dot && <Dot dot={row.dot} />}</span>
 								)}
 								<div className={cn("min-w-0 flex-1", row.unread && "font-semibold")}>
-									<CellView cell={owned(row.cells,c.key)} col={c} />
+									<CellView cell={owned(row.cells,c.key)} col={c} folded={folded.length > 0 ? foldedParts(row, folded) : undefined} />
 									{rowMark && <MarkNote mark={rowMark} />}
 									{cellMark(c.key) && <MarkNote mark={cellMark(c.key)!} />}
 								</div>
@@ -1827,7 +1900,7 @@ const TableRow = memo(
 			</tr>
 		);
 	},
-	(a, b) => a.sig === b.sig && a.doc === b.doc && a.dragging === b.dragging && a.onDragStart === b.onDragStart && a.leaving === b.leaving && a.muted === b.muted && a.selected === b.selected && a.echo === b.echo && a.expanded === b.expanded && a.menuOpen === b.menuOpen && a.choosing === b.choosing && a.checked === b.checked && a.onCheck === b.onCheck && a.columns === b.columns && a.roomy === b.roomy && a.actions === b.actions && a.onSwipe === b.onSwipe && a.run === b.run,
+	(a, b) => a.sig === b.sig && a.doc === b.doc && a.dragging === b.dragging && a.onDragStart === b.onDragStart && a.leaving === b.leaving && a.muted === b.muted && a.selected === b.selected && a.echo === b.echo && a.expanded === b.expanded && a.menuOpen === b.menuOpen && a.choosing === b.choosing && a.checked === b.checked && a.onCheck === b.onCheck && a.columns === b.columns && a.folded === b.folded && a.roomy === b.roomy && a.actions === b.actions && a.onSwipe === b.onSwipe && a.run === b.run,
 );
 
 /**
@@ -1904,7 +1977,11 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 		if (a.focus && at?.row !== undefined && focusInPane.current(a, at.row)) return;
 		run(a, at);
 	}, [run]);
-	const allColumns = useMemo(() => node.columns, [JSON.stringify(node.columns)]);
+	// In a card, a table with no growing column fills the card with its wordiest one.
+	const inCard = useContext(InCard);
+	const filling = useMemo(() => (inCard ? fillingColumns(node.columns, node.rows) : node.columns), [inCard, node.columns, node.rows]);
+	const fillKey = filling === node.columns ? "" : (filling.find((c, i) => c !== node.columns[i])?.key ?? "");
+	const allColumns = useMemo(() => filling, [JSON.stringify(node.columns), fillKey]);
 	const allActions = useMemo(() => node.actions ?? [], [JSON.stringify(node.actions ?? [])]);
 	const actionsFor = useMemo(() => {
 		const cache = new Map<string, Action[]>();
@@ -1989,6 +2066,10 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 	// Content-sized columns at (or above) their measured width fit their sparklines and chips.
 	const roomy = contentColumns.filter((c) => !layout.hidden.has(c.key) && measured.current[c.key] !== undefined && layout.widths[c.key] >= measured.current[c.key] - 1).map((c) => c.key).join(",");
 	const columns = useMemo(() => ordered.filter((c) => !layout.hidden.has(c.key)), [ordered, hiddenKey]);
+	// Hidden columns whose values move to the rows' second line (`Column.fold`).
+	const folded = useMemo(() => ordered.filter((c) => c.fold && layout.hidden.has(c.key)), [ordered, hiddenKey]);
+	// A phone-width table: group summaries leave their column for the header's own line.
+	const narrowTable = available < NARROW_TABLE;
 	useLayoutEffect(() => {
 		let changed = false;
 		measureBox.current?.querySelectorAll<HTMLElement>("[data-measure]").forEach((el) => {
@@ -2675,7 +2756,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 	const [drawerOpen, setDrawerOpen] = usePersisted(`toolbelt.inspector.${surface.split("/")[0]}`, true);
 	const paneActions = useContext(PaneActionsContext);
 	const drawerUseful = useMemo(() => {
-		const any = (rows: Row[]): boolean => rows.some((r) => r.details?.length || hasPane(r) || r.group !== undefined || (r.children && any(r.children)));
+		const any = (rows: Row[]): boolean => rows.some((r) => r.details?.length || r.stats?.length || hasPane(r) || r.group !== undefined || (r.children && any(r.children)));
 		return any(node.rows);
 	}, [node.rows]);
 	const outer = useRef<HTMLDivElement>(null);
@@ -2746,7 +2827,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 		if (kind === "double") return true;
 		const it = items.find((x) => x.kind === "row" && x.v.row.id === id);
 		if (it?.kind !== "row") return false;
-		if (it.v.row.details?.length || hasPane(it.v.row)) setSheetOpen(true);
+		if (it.v.row.details?.length || it.v.row.stats?.length || hasPane(it.v.row)) setSheetOpen(true);
 		else if (it.v.row.children?.length) toggle(id);
 		return true;
 	}, []);
@@ -2774,7 +2855,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 			}
 		};
 		const row = find(node.rows);
-		if (!row || !(row.details?.length || hasPane(row))) return;
+		if (!row || !(row.details?.length || row.stats?.length || hasPane(row))) return;
 		const rem = parseFloat(getComputedStyle(document.documentElement).fontSize || "16");
 		const fits = outer.current ? outer.current.clientWidth >= 48 * rem : drawerFits;
 		if (fits) setDrawerOpen(true);
@@ -2948,7 +3029,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 						<tbody ref={body} role="rowgroup">
 							{shown.map((it) =>
 								it.kind === "header" ? (
-									<GroupHeader key={it.id} domPrefix={domPrefix} item={it} doc={doc} columns={columns} bulk={bulk.length > 0} selected={!it.leaving && it.id === selected} leaving={it.leaving} received={received.has(it.id) || (!!it.section && !!focusing?.left.includes(it.section.id))} focusing={it.section && !it.leaving ? focusing : null} onSelect={() => (select(it.id), tapLive.current.narrow && toggleGroup(it.key))} onToggle={() => !tapLive.current.narrow && toggleGroup(it.key)} />
+									<GroupHeader key={it.id} domPrefix={domPrefix} item={it} doc={doc} columns={columns} narrow={narrowTable} bulk={bulk.length > 0} selected={!it.leaving && it.id === selected} leaving={it.leaving} received={received.has(it.id) || (!!it.section && !!focusing?.left.includes(it.section.id))} focusing={it.section && !it.leaving ? focusing : null} onSelect={() => (select(it.id), tapLive.current.narrow && toggleGroup(it.key))} onToggle={() => !tapLive.current.narrow && toggleGroup(it.key)} />
 								) : (
 									<TableRow
 										key={it.v.row.id}
@@ -2959,6 +3040,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 										muted={it.muted}
 										sig={JSON.stringify(it.v.row) + it.v.depth + it.v.offset}
 											columns={columns}
+											folded={folded}
 											roomy={roomy}
 											actions={actionsFor(it.v.row)}
 										selected={!it.leaving && it.v.row.id === selected}
@@ -3037,7 +3119,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 				)}
 			{drawerUseful && !drawerFits && tapLive.current.narrow && (
 				<DetailSheet
-					open={sheetOpen && current?.kind === "row" && !!(current.v.row.details || hasPane(current.v.row))}
+					open={sheetOpen && current?.kind === "row" && !!(current.v.row.details || current.v.row.stats?.length || hasPane(current.v.row))}
 					onOpenChange={setSheetOpen}
 					pane={current?.kind === "row" && hasPane(current.v.row)}
 				>
@@ -3050,7 +3132,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 				<Inspector
 					open={drawerOpen}
 					selected={!!current}
-					item={current?.kind === "row" && (current.v.row.details || hasPane(current.v.row)) ? current : current?.kind === "header" ? current : null}
+					item={current?.kind === "row" && (current.v.row.details || current.v.row.stats?.length || hasPane(current.v.row)) ? current : current?.kind === "header" ? current : null}
 					actions={current?.kind === "row" ? actionsFor(current.v.row) : []}
 					enter={node.enter}
 					run={runRow}
@@ -3077,7 +3159,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 /** A group header: a section (level 0: where jobs run), a declared sub-section (drawn like a
  *  section, indented under it) or a group inside them (a folder). It can be selected (and moved
  *  through with the keyboard) and collapsed. */
-function GroupHeader({ domPrefix, item, doc, columns, bulk, selected, leaving, received, focusing, onSelect, onToggle }: { domPrefix: string; item: Extract<Item, { kind: "header" }>; doc?: boolean; columns: Column[]; bulk: boolean; selected: boolean; leaving?: boolean; received?: boolean; /** a declared section the person can focus on (`ui.section-focus`) */ focusing?: FocusUI | null; onSelect: () => void; onToggle: () => void }) {
+function GroupHeader({ domPrefix, item, doc, columns, narrow, bulk, selected, leaving, received, focusing, onSelect, onToggle }: { domPrefix: string; item: Extract<Item, { kind: "header" }>; doc?: boolean; columns: Column[]; /** A phone-width table: the summary shares the label's line or wraps under it, not in its column. */ narrow?: boolean; bulk: boolean; selected: boolean; leaving?: boolean; received?: boolean; /** a declared section the person can focus on (`ui.section-focus`) */ focusing?: FocusUI | null; onSelect: () => void; onToggle: () => void }) {
 	const { group: g, level, count, muted, collapsed } = item;
 	// Section focus: a button on the header, and a menu from a right click or a long press.
 	const sectionId = item.section?.id ?? "";
@@ -3091,7 +3173,7 @@ function GroupHeader({ domPrefix, item, doc, columns, bulk, selected, leaving, r
 	const menuable = !!focusing || !!adding;
 	const hoverButtons = (!!focusing && !focused && !touchPrimary) || !!adding;
 	const top = level === 0 || !!item.section;
-	const { index, labelSpan: colSpan } = groupSummaryLayout(columns, g.summary?.column, bulk);
+	const { index, labelSpan: colSpan } = groupSummaryLayout(columns, narrow ? undefined : g.summary?.column, bulk);
 	// In a document, headers sit on the page like headings: no tint, no line under them.
 	const background = cn(selected ? "bg-selected text-selected-foreground" : doc ? "group-hover/row:bg-accent" : top ? "bg-muted/60 group-hover/row:bg-accent" : "bg-background group-hover/row:bg-accent", !doc && "border-b");
 	const summary = g.summary && <Tooltip><TooltipTrigger asChild><span tabIndex={-1} aria-label={`${g.summary.label}: ${g.summary.value}`} className="inline-block shrink-0 rounded font-mono text-xs text-muted-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring">{g.summary.value}</span></TooltipTrigger><TooltipContent className="max-w-xs"><div className="font-medium">{g.summary.label}</div>{g.summary.description && <p className="mt-1 leading-relaxed">{g.summary.description}</p>}</TooltipContent></Tooltip>;
@@ -3129,7 +3211,10 @@ function GroupHeader({ domPrefix, item, doc, columns, bulk, selected, leaving, r
 			>
 				{/* w-0 + min-w-full: the header never makes the table wider than the window; long
 				    labels truncate instead. */}
-				<div className={cn("flex w-0 min-w-full items-center gap-2", top ? "text-[15px]" : "text-xs", muted && !selected && "opacity-70")}>
+				{/* Phone-width (`narrow`): the label's part and the summary share the line when they fit;
+				    otherwise the summary wraps under it, at the right, and the label keeps the width. */}
+				<div className={cn("flex w-0 min-w-full items-center gap-2", narrow && "flex-wrap gap-y-0.5", top ? "text-[15px]" : "text-xs", muted && !selected && "opacity-70")}>
+					<div className={narrow ? "flex min-w-0 flex-[1_1_auto] items-center gap-2" : "contents"}>
 					<button
 						tabIndex={-1}
 						aria-label={collapsed ? "Expand group" : "Collapse group"}
@@ -3236,7 +3321,8 @@ function GroupHeader({ domPrefix, item, doc, columns, bulk, selected, leaving, r
 							{adding && <GroupAddButton add={adding} groupKey={item.key} label={g.label} selected={selected} />}
 						</span>
 					)}
-                    {(g.summary?.column === undefined || index === 0) && <span className={cn(!hoverButtons && "ml-auto")}>{summary}</span>}
+					</div>
+                    {(narrow || g.summary?.column === undefined || index === 0) && <span className={cn((!hoverButtons || narrow) && "ml-auto")}>{summary}</span>}
 				</div>
 			</td>
 			{index >= 0 && columns.slice(Math.max(1, index)).map((c, offset) => <td key={c.key} role="gridcell" className={cn("px-3 whitespace-nowrap transition-colors duration-200", background, c.align === "right" && "text-right", muted && !selected && "text-muted-foreground")} >{index > 0 && offset === 0 && summary}</td>)}
@@ -3434,6 +3520,16 @@ function GroupSummary({ item, onToggle }: { item: Extract<Item, { kind: "header"
 	);
 }
 
+/**
+ * A drawer row's stats grid (`Row.stats`) by count: two a row below 28rem of drawer, three from
+ * there; a last tile alone on its row takes the row's width.
+ */
+function rowStatsGrid(n: number): string {
+	if (n === 1) return "grid gap-2";
+	if (n === 2) return "grid grid-cols-2 gap-2";
+	return cn("grid grid-cols-2 gap-2 @md/rowstats:grid-cols-3", lastSpansTwo(n), n % 3 === 1 ? "@md/rowstats:[&>*:last-child]:col-span-3" : lastSpansTwo(n) && "@md/rowstats:[&>*:last-child]:col-span-1");
+}
+
 function StatTile({ label, value, spark, tone }: { label: string; value: string; spark?: number[]; tone?: Tone }) {
 	return (
 		<div className="min-w-0 rounded-lg border bg-background px-3 py-2">
@@ -3473,10 +3569,13 @@ function RowDetails({ row, actions, enter, sheet, run }: { row: Row; actions: Ac
 			<div className="relative flex min-h-0 flex-1 flex-col">
 			<div data-drawer-body className={cn("min-h-0 flex-1 space-y-4 overflow-auto px-4 pt-4", !dock ? "pb-4" : sheet ? "pb-4" : DOCK_ROOM)}>
 				{row.stats && row.stats.length > 0 && (
-					<div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(3, row.stats.length)}, minmax(0, 1fr))` }}>
-						{row.stats.map((s) => (
-							<StatTile key={s.label} {...s} />
-						))}
+					// Measured on the drawer's own width: two a row in a narrow drawer or a phone's sheet, three from 28rem.
+					<div className="@container/rowstats">
+						<div className={rowStatsGrid(row.stats.length)}>
+							{row.stats.map((s) => (
+								<StatTile key={s.label} {...s} />
+							))}
+						</div>
 					</div>
 				)}
 				{detailSections(row.details ?? []).map((s, i) => (
@@ -4226,13 +4325,15 @@ function ItemInput({ action, onSend, onCancel }: { action: Action; onSend: (text
 /** Stats tiles per row by count: up to two where the stats are narrow (a phone, a drawer, the popover), up to four from 36rem. */
 const STATS_NARROW = ["grid-cols-1", "grid-cols-1", "grid-cols-2"] as const;
 const STATS_WIDE = ["@xl/stats:grid-cols-1", "@xl/stats:grid-cols-1", "@xl/stats:grid-cols-2", "@xl/stats:grid-cols-3", "@xl/stats:grid-cols-4"] as const;
+/** In a grid of two a row, an odd count's last tile takes the whole row (so it doesn't read as a gap). */
+const lastSpansTwo = (n: number) => n > 2 && n % 2 === 1 && "[&>*:last-child]:col-span-2";
 
 function Stats({ node }: { node: Extract<Node, { type: "stats" }> }) {
 	const n = node.items.length;
 	return (
 		// Measured on its own width, not the window's: the same stats sit in pages, drawers and dialogs.
 		<div className="@container/stats min-w-0">
-			<div className={cn("grid gap-3", STATS_NARROW[Math.min(n, 2)], STATS_WIDE[Math.min(n, 4)])}>
+			<div className={cn("grid gap-3", STATS_NARROW[Math.min(n, 2)], lastSpansTwo(n), STATS_WIDE[Math.min(n, 4)], lastSpansTwo(n) && "@xl/stats:[&>*:last-child]:col-span-1")}>
 				{node.items.map((s) => (
 					<Card key={s.label} className="min-w-0 gap-1 py-3 @xl/stats:py-4">
 						<CardHeader className="px-3 @xl/stats:px-4">
@@ -4250,6 +4351,8 @@ function Stats({ node }: { node: Extract<Node, { type: "stats" }> }) {
 // ── forms (settings) ─────────────────────────────────────────────────────
 /** True inside a plugin's dialog: forms there drop their card and line up in two columns. */
 const InDialog = createContext(false);
+/** Inside a card: its tables fill it (`fillingColumns`). */
+const InCard = createContext(false);
 
 /** Fields whose label names a group of controls rather than one input. */
 const GROUP_LABEL = new Set<Field["type"]>(["environment", "tags", "color", "options"]);
@@ -4771,8 +4874,11 @@ function DialogSection({ node, emit }: { node: Extract<Node, { type: "card" }>; 
 function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit: Emit }) {
 	const inDialog = useContext(InDialog);
 	const paneRow = useContext(PaneRow);
-	if (inDialog && paneRow === undefined && !node.actions?.length && !node.collapsible && !node.boxed) return <DialogSection node={node} emit={emit} />;
-	return <BoxedCard node={node} emit={emit} />;
+	return (
+		<InCard.Provider value>
+			{inDialog && paneRow === undefined && !node.actions?.length && !node.collapsible && !node.boxed ? <DialogSection node={node} emit={emit} /> : <BoxedCard node={node} emit={emit} />}
+		</InCard.Provider>
+	);
 }
 
 function BoxedCard({ node, emit }: { node: Extract<Node, { type: "card" }>; emit: Emit }) {

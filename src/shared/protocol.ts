@@ -754,6 +754,13 @@ export type Column = {
 	priority?: number;
 	/** Hidden first in narrow layouts (same as a high `priority`). */
 	optional?: boolean;
+	/**
+	 * While the table hides this column for width (a phone, a narrow drawer), its value shows on
+	 * the row's second line instead, under the first column's text, after the column's title
+	 * ("Due Jan 5"). For a value people still need when the column doesn't fit, such as a due date.
+	 * Older hosts ignore it and drop the value with its column.
+	 */
+	fold?: boolean;
 	/** People can drag its right edge to resize it. Default: true, except for growing columns. */
 	resizable?: boolean;
 	/**

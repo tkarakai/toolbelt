@@ -98,10 +98,11 @@ test("column layout fields and table overflow are checked", () => {
     { width: "content" },
     { grow: true },
     { grow: 2 },
+    { fold: true },
   ])
     expect(() => validateTree(withColumn(column))).not.toThrow();
   expect(() => validateTree(withColumn({}, { overflow: "scroll", layoutVersion: 2 }))).not.toThrow();
-  for (const column of [{ width: "auto" }, { width: -1 }, { grow: "yes" }, { minWidth: Infinity }, { shrink: -1 }, { reorderable: 1 }])
+  for (const column of [{ width: "auto" }, { width: -1 }, { grow: "yes" }, { minWidth: Infinity }, { shrink: -1 }, { reorderable: 1 }, { fold: "yes" }])
     expect(() => validateTree(withColumn(column))).toThrow();
   expect(() => validateTree(withColumn({}, { overflow: "wrap" }))).toThrow();
 });

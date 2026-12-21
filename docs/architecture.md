@@ -12,7 +12,7 @@ JSON-lines and do not inject browser JavaScript, HTML or React components.
 | App windows, menu, tray, shortcut, RPC and app updater | `src/bun/index.ts`, `native-popover.ts`, `hotkey.ts`, `updater.ts` |
 | Which view sent each plugin event, for its navigation | `src/bun/event-routes.ts` (the app and the browser preview) |
 | Which plugin screen the person has open, for plugins that declare `in-view` | `src/bun/in-view.ts` (the app and the browser preview), `PluginHost.setInView` |
-| Language & region: the Mac's values, the person's picks, formats, typed values, Settings → Language & region (capabilities `preferences`, `ui.typed-values`) | `src/bun/preferences.ts`, `src/shared/preferences.ts`, `formats.ts` (with `currencies.ts`, `regions.ts`), `src/ui/lib/preferences.ts`, `src/ui/LanguageRegion.tsx`, `src/ui/renderer/NumberFields.tsx` |
+| Language & region: the Mac's values, the person's picks, formats, typed values, Settings → Language & region (capabilities `preferences`, `ui.typed-values`, `ui.date-styles`) | `src/bun/preferences.ts`, `src/shared/preferences.ts`, `formats.ts` (with `currencies.ts`, `regions.ts`), `src/ui/lib/preferences.ts`, `src/ui/LanguageRegion.tsx`, `src/ui/renderer/NumberFields.tsx` |
 | Plugin processes, handshake, message bounds, restart and diagnostics | `src/bun/host.ts`, `owned-process.ts` |
 | Package storage, verification, transactions and recovery | `src/bun/packages.ts`, `durability.ts` |
 | GitHub release selection, downloads and source identity | `src/bun/plugin-github.ts` |
@@ -493,6 +493,13 @@ clock, first day of the week, measurement system, time zone, default currency an
   WebView's locale. Components showing times subscribe through `usePreferences` or `useNow`.
   Relative wording ("Today", "Yesterday") uses the preference's time zone; date fields' values
   are wall-clock strings and aren't shifted.
+- **Date styles.** `DateStyle` adds `day`, `weekday` and `month` to `short`, `medium` and
+  `long` (capability `ui.date-styles`); for hosts without it the SDK formats values in those
+  styles (`formatNewerDateStyles`) and leaves the rest typed.
+- **"Today" in plugins.** The SDK passes every preferences message to `setLocalPreferences`, so
+  `localPreferences()` (the default for format helpers, `localToday`, `stamp` and `reconcile`)
+  is the person's preferences, time zone included, not the plugin process's own; `ctx.today()`
+  is `localToday(ctx.preferences)`.
 - **Fields.** `money` and `number` fields (`renderer/NumberFields.tsx`) parse on blur or ↵ by
   the region; `actions.ts` `valueFits` checks agents' values (exact keys, allowed currency,
   range) before the plugin hears them.
@@ -1134,9 +1141,12 @@ rules (`test/keyboard.test.ts`). New screens and dialogs use them rather than ad
   dialog opened from a menu item, the table or list for a row control), since key-, plugin- and
   action-opened dialogs have no `DialogTrigger` for Radix to restore.
 - `useDefaultAction(run)`: a dialog's main action runs on ⌘↵ from anywhere in the dialog,
-  committing the field being typed in first; its button shows ⌘↵. Plain ↵ never submits: like
-  Space, it gets into the focused control (opens a picker, flips a toggle or checkbox, presses a
-  button, starts a new line). Approval and destructive host dialogs (install, remove, recovery)
+  committing the field being typed in first; its button shows ⌘↵. It also returns `submit`,
+  which a plugin dialog's body provides as `EnterSubmit`: one-line fields (text, money, number)
+  call it on plain ↵ once their value is committed (a money or number text that doesn't parse
+  doesn't submit). Elsewhere plain ↵ doesn't submit: like Space, it gets into the focused
+  control (opens a picker or picks in an open one, flips a toggle or checkbox, presses a button,
+  starts a new line). Approval and destructive host dialogs (install, remove, recovery)
   have no ⌘↵ default and start on their safe button; small confirmations start on their
   confirming button, which ↵ presses.
 - `TabbableControls`: WKWebView follows macOS's Keyboard navigation setting (off by default),

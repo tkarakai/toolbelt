@@ -335,6 +335,7 @@ const column = object({
   minWidth: optional(pixels),
   maxWidth: optional(pixels),
   optional: optional(bool),
+  fold: optional(bool),
   resizable: optional(bool),
   reorderable: optional(bool),
   sortable: optional(bool),

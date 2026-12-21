@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { HUES, type Action, type Column, type Message, type TimelineEntry } from "../src/shared/protocol";
 import type { Node, Row } from "../src/shared/formatted";
-import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, segmentRuns, SEGMENTS_EACH, historyStart, fitDock, followingRow, pickerSections, pillIcon, pillRemovable, pillText, type DockWidths, type Placement, type Sent } from "../src/ui/renderer/pure";
+import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, segmentRuns, SEGMENTS_EACH, historyStart, fitDock, followingRow, pickerSections, pillIcon, pillRemovable, pillText, fillingColumns, FILL_MIN, type DockWidths, type Placement, type Sent } from "../src/ui/renderer/pure";
 
 const cols: Column[] = [
 	{ key: "name", title: "Process", grow: true, minWidth: 260 },
@@ -13,6 +13,30 @@ const cols: Column[] = [
 const content = () => 100;
 const hidden = (c: Column[], available: number, opts: Parameters<typeof layoutColumns>[2] = {}) => [...layoutColumns(c, available, { content, ...opts }).hidden];
 const set = (c: Column[], key: string, extra: Partial<Column>) => c.map((x) => (x.key === key ? { ...x, ...extra } : x));
+
+describe("fillingColumns: a card's table fills the card", () => {
+	const rows = [
+		{ id: "1", cells: { date: "Dec 28", what: "Northwind Stationery and Office Supplies", amount: "-$150.50" } },
+		{ id: "2", cells: { date: "Jan 1", what: { text: "Rent" }, amount: "-$2,000.00" } },
+	] as Row[];
+	const ledger: Column[] = [{ key: "date", title: "Date" }, { key: "what", title: "What" }, { key: "amount", title: "Amount", align: "right" }];
+	test("the wordiest text column grows, down to FILL_MIN", () => {
+		const out = fillingColumns(ledger, rows);
+		expect(out.map((c) => !!c.grow)).toEqual([false, true, false]);
+		expect(out[1].minWidth).toBe(FILL_MIN);
+		// It no longer hides on a phone: the table keeps all three columns in 334 px.
+		expect([...layoutColumns(out, 334, { content: (c) => ({ date: 60, what: 280, amount: 90 })[c.key], fixed: 8 }).hidden]).toEqual([]);
+	});
+	test("a table that grows already, or has no text column to grow, is left alone", () => {
+		const grown = set(ledger, "date", { grow: true });
+		expect(fillingColumns(grown, rows)).toBe(grown);
+		const fixed: Column[] = [{ key: "date", title: "Date", width: 90 }, { key: "amount", title: "Amount", align: "right" }];
+		expect(fillingColumns(fixed, rows)).toBe(fixed);
+	});
+	test("a plugin's own minimum width stays", () => {
+		expect(fillingColumns(set(ledger, "what", { minWidth: 200 }), rows)[1].minWidth).toBe(200);
+	});
+});
 
 describe("layoutColumns: what fits", () => {
 	test("everything fits in a wide table", () => {
