@@ -2008,6 +2008,36 @@ Validation rejects an eleventh level and repeated ids at any depth. `Section.mut
 section, its sections and their rows (an archive). When a row moves into a collapsed section
 (or one inside a collapsed section), that collapsed header flashes once.
 
+### Adding to a group
+
+With `ui.group-add`, a table's `groupAdd` (an `Action`) puts a button on every group header: each
+declared section and sub-section at any depth, and each level of the rows' `group` paths
+(folders). It adds a row to that group. Pressing it sends the action with `{ table, groups }`:
+the keys of the headers from the outermost down to the one pressed, a section by its `id` and a
+row group by its `id ?? label` (`["todo", "todo/l3=Home"]`, `["kind:7"]`). The plugin opens its
+new-row dialog with the values those groups stand for already filled in, the same values a drop
+into that group would set. A group that stands for no value, like a date bucket inside a status,
+simply leaves that field as a new row would have it. The host checks the table and the path
+against the tree.
+
+- **Where it shows.** An icon button (the action's `icon`, else a plus) at the right end of the
+  header, after the other buttons shown only while the header is hovered or selected (Focus), and
+  always on touch screens. The count follows the label. Its tooltip gives the label, the group and the action's `key`. The header's menu (right
+  click, or a long press on touch) lists it first, and a selected header's summary in the details
+  drawer has it as a labeled button.
+- **Keyboard.** The action's `key` runs it on a selected header that takes it, before a toolbar
+  action with the same key: give it the key of the toolbar's New (`n`) and New on a header adds to
+  that group.
+- **Leaving it off.** `Section.add: false`, or `add: false` on a group label object, leaves the
+  button off that header and every group inside it (Settled, Archived, an Ended shelf).
+  `disabled` on the action shows it dimmed everywhere.
+- **Declaring it.** It is offered on the screen's page: declare it `on: "page:<screen>"` (its
+  `when` reads the page's facts) and draw it with `ui.action(id)`. Give it an id of its own
+  (`new-task-in`) rather than reusing the toolbar's New, and `agent: false`: agents fill the
+  dialog's fields directly when they add a row, so they don't need a group's shortcut. Agents
+  read neither `add: false` nor a `groupAdd` kept from them.
+- Hosts without the capability ignore `groupAdd` and `add`: the toolbar's New still works.
+
 ### Filters that group
 
 With `ui.filter-group`, a page's `Filter` can carry `group`: true while it groups the page's
@@ -2128,6 +2158,10 @@ definePlugin({
   action with `{ table, section }` (the host checks both against the tree); the plugin then sends
   more rows. A section without rows of its own can carry it, with `empty` saying what's left out
   ("312 older settled tasks"). Agents read it under the table with the action to run.
+- `ui.group-add`: a table's `groupAdd` (an `Action`) is a button on each group header that adds
+  a row to that group, sent with `{ table, groups }` (the header keys from the top); `add: false`
+  on a section or group label leaves it off there and inside. See
+  [Adding to a group](#adding-to-a-group).
 - `ui.pane-buttons`: the table's `paneButtons: true` is accepted for compatibility. Since
   ToolBelt 0.18.0 every details drawer, `details` or `pane`, shows its row's actions in the
   dock (see [The drawer's dock](#the-drawers-dock)), so it no longer changes the layout.

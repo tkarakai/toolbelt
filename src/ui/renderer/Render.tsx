@@ -1625,9 +1625,9 @@ function RowActions({ actions, row, run, menuOpen, setMenuOpen, choosing, setCho
  *  headers it sits under (for indentation). */
 type Visible = { row: Row; depth: number; parent?: string; /** where its chevron/unread slot starts (`rowOffset`) */ offset: number; group?: string };
 
-type GroupLevel = { summary?: { label: string; value: string; description?: string; column?: string }; key: string; label: string; strong?: string; sub?: string; tag?: string; muted?: boolean; icon?: string; pill?: Section["pill"] };
+type GroupLevel = { summary?: { label: string; value: string; description?: string; column?: string }; key: string; label: string; strong?: string; sub?: string; tag?: string; muted?: boolean; icon?: string; pill?: Section["pill"]; add?: false };
 const groupPath = (g: Row["group"]): GroupLevel[] =>
-	g === undefined ? [] : (typeof g === "string" ? [g] : g).map((l: GroupLabel) => (typeof l === "string" ? { key: l, label: l } : { key: l.id ?? l.label, label: l.label, strong: l.strong, sub: l.sub, tag: l.tag, muted: l.muted, icon: l.icon, summary: l.summary }));
+	g === undefined ? [] : (typeof g === "string" ? [g] : g).map((l: GroupLabel) => (typeof l === "string" ? { key: l, label: l } : { key: l.id ?? l.label, label: l.label, strong: l.strong, sub: l.sub, tag: l.tag, muted: l.muted, icon: l.icon, summary: l.summary, add: l.add }));
 
 /** The row-actions column (the ⋯ button), and the checkbox column of tables with bulk actions. */
 const ACTIONS_WIDTH = 40;
@@ -1663,7 +1663,7 @@ const headerId = (key: string) => HEADER + key;
 
 /** What a table body shows, in order: group headers and rows. */
 type Item =
-	| { kind: "header"; id: string; level: number; group: GroupLevel; count: number; key: string; muted: boolean; parent?: string; collapsed: boolean; firstChild?: string; section?: Section; /** where its chevron starts: one `INDENT` in from its parent header's */ offset: number }
+	| { kind: "header"; id: string; level: number; group: GroupLevel; count: number; key: string; muted: boolean; parent?: string; collapsed: boolean; firstChild?: string; section?: Section; /** where its chevron starts: one `INDENT` in from its parent header's */ offset: number; /** it takes the table's `groupAdd` (`ui.group-add`) */ add: boolean }
 	| { kind: "row"; id: string; v: Visible; muted: boolean };
 
 const TableRow = memo(
@@ -2113,12 +2113,12 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 	const rows = useMemo(() => (pending && pending.rows === node.rows ? pending.moves.reduce((r, m) => applyMove(r, m, sections), node.rows) : node.rows), [node.rows, pending, sections]);
 	const addPending = useCallback((base: Row[], m: RowMove) => setPending((p) => ({ rows: base, moves: [...(p && p.rows === base ? p.moves : []), m] })), []);
 	const items = useMemo(() => {
-		type GNode = { group: GroupLevel; key: string; level: number; rows: Row[]; kids: Map<string, GNode>; order: GNode[]; muted: boolean; parent?: GNode; section?: Section; /** where its chevron starts */ chevron?: number };
-		const root: GNode = { group: { key: "", label: "" }, key: "", level: -1, rows: [], kids: new Map(), order: [], muted: false };
+		type GNode = { group: GroupLevel; key: string; level: number; rows: Row[]; kids: Map<string, GNode>; order: GNode[]; muted: boolean; parent?: GNode; section?: Section; /** where its chevron starts */ chevron?: number; /** takes `groupAdd`: no `add: false` on it or above it */ add: boolean };
+		const root: GNode = { group: { key: "", label: "" }, key: "", level: -1, rows: [], kids: new Map(), order: [], muted: false, add: true };
 		// Declared sections come first, in order, even without rows; so do the sections nested
 		// in them, at every depth.
 		const declare = (sec: Section, parent: GNode) => {
-			const n: GNode = { group: { key: sec.id, label: sec.label, icon: sec.icon, pill: sec.pill }, key: `${parent.key}\u0000${sec.id}`, level: parent.level + 1, rows: [], kids: new Map(), order: [], muted: parent.muted || !!sec.muted, parent, section: sec };
+			const n: GNode = { group: { key: sec.id, label: sec.label, icon: sec.icon, pill: sec.pill }, key: `${parent.key}\u0000${sec.id}`, level: parent.level + 1, rows: [], kids: new Map(), order: [], muted: parent.muted || !!sec.muted, parent, section: sec, add: parent.add && sec.add !== false };
 			parent.kids.set(sec.id, n);
 			parent.order.push(n);
 			for (const sub of sec.sections ?? []) declare(sub, n);
@@ -2130,7 +2130,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 			for (const [i, g] of groupPath(sectionGroup(r.group, parents)).entries()) {
 				let next = at.kids.get(g.key);
 				if (!next) {
-					next = { group: g, key: `${at.key}\u0000${g.key}`, level: i, rows: [], kids: new Map(), order: [], muted: at.muted || !!g.muted, parent: at };
+					next = { group: g, key: `${at.key}\u0000${g.key}`, level: i, rows: [], kids: new Map(), order: [], muted: at.muted || !!g.muted, parent: at, add: at.add && g.add !== false };
 					at.kids.set(g.key, next);
 					at.order.push(next);
 				}
@@ -2163,7 +2163,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 				n.chevron = offset;
 				const firstChild = n.rows[0]?.id ?? (n.order[0] ? headerId(n.order[0].key) : undefined);
 				const above = headedParent(n);
-				out.push({ kind: "header", id: headerId(n.key), level: n.level, group: n.group, count: count(n), key: n.key, muted: n.muted, parent: above && above.level >= 0 ? headerId(above.key) : undefined, collapsed, firstChild, section: n.section, offset });
+				out.push({ kind: "header", id: headerId(n.key), level: n.level, group: n.group, count: count(n), key: n.key, muted: n.muted, parent: above && above.level >= 0 ? headerId(above.key) : undefined, collapsed, firstChild, section: n.section, offset, add: n.add });
 				if (collapsed) return;
 			} else if (n.level >= 0) n.chevron = n.parent?.chevron;
 			const groupId = n.level >= 0 ? headerId(n.key) : undefined;
@@ -2476,6 +2476,12 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 	const shown = motion.rows;
 	landDrop.current = motion.land;
 
+	// `groupAdd` (`ui.group-add`): adding a row to a group sends the group's path of keys.
+	const groupAdd = useMemo<GroupAddUI | null>(() => {
+		const action = node.groupAdd;
+		return action ? { action, send: (key: string) => emit(action.id, { table: node.id, groups: groupKeys(key) }) } : null;
+	}, [node.groupAdd, node.id, emit]);
+
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (e.defaultPrevented || e.ctrlKey || !ownsCollectionKeyboard(wrap.current, e)) return;
@@ -2586,6 +2592,12 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 						else focusing.enter([cur.section.id]);
 						break;
 					}
+					// The table's `groupAdd` key on a selected header that takes it (before the toolbar's).
+					if (cur?.kind === "header" && cur.add && groupAdd && !groupAdd.action.disabled && actionForEvent([groupAdd.action], e)) {
+						e.preventDefault();
+						groupAdd.send(cur.key);
+						break;
+					}
 					// An action's own key ("j", "p"…) on the selected row.
 					if (cur?.kind !== "row" || e.key.length !== 1) break;
 					const a = actionForEvent(actionsFor(cur.v.row), e);
@@ -2595,7 +2607,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [items, selected, expanded, toggle, toggleGroup, select, actionsFor, trigger, setSelected, bulk, check, node.enter, focusing]);
+	}, [items, selected, expanded, toggle, toggleGroup, select, actionsFor, trigger, setSelected, bulk, check, node.enter, focusing, groupAdd]);
 
     const revealedTarget = useRef<string | null>(null);
     useLayoutEffect(() => {
@@ -2792,6 +2804,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 
 	return (
 		<SectionMore.Provider value={sendMore}>
+		<GroupAdd.Provider value={groupAdd}>
 		<div ref={outer} className="@container flex min-h-0 min-w-0 w-full flex-1">
 			<div className="flex min-w-0 flex-1 flex-col">
 				{checked.size > 0 && (
@@ -3024,6 +3037,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 			)}
 			{dialog}
 		</div>
+		</GroupAdd.Provider>
 		</SectionMore.Provider>
 	);
 }
@@ -3039,6 +3053,11 @@ function GroupHeader({ domPrefix, item, doc, columns, bulk, selected, leaving, r
 	const gathered = !!focusing?.tray.includes(sectionId);
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 	const held = useRef(false);
+	// `groupAdd` (`ui.group-add`): a button that adds a row to this group, and its menu item.
+	const groupAdd = useContext(GroupAdd);
+	const adding = item.add && !leaving ? groupAdd : null;
+	const menuable = !!focusing || !!adding;
+	const hoverButtons = (!!focusing && !focused && !touchPrimary) || !!adding;
 	const top = level === 0 || !!item.section;
 	const { index, labelSpan: colSpan } = groupSummaryLayout(columns, g.summary?.column, bulk);
 	// In a document, headers sit on the page like headings: no tint, no line under them.
@@ -3054,13 +3073,13 @@ function GroupHeader({ domPrefix, item, doc, columns, bulk, selected, leaving, r
 			}}
 			onDoubleClick={onToggle}
 			onPointerDown={(e) => {
-				if (!focusing || e.pointerType !== "touch") return;
+				if (!menuable || e.pointerType !== "touch") return;
 				held.current = false;
 				const at = { x: e.clientX, y: e.clientY };
 				watchHold(e, { onHold: () => ((held.current = true), setMenu(at)) });
 			}}
 			onContextMenu={(e) => {
-				if (!focusing) return;
+				if (!menuable) return;
 				e.preventDefault();
 				if ((e.nativeEvent as PointerEvent).pointerType !== "touch") setMenu({ x: e.clientX, y: e.clientY });
 			}}
@@ -3117,61 +3136,75 @@ function GroupHeader({ domPrefix, item, doc, columns, bulk, selected, leaving, r
 							{g.tag}
 						</Badge>
 					)}
+					<span aria-label={`${count} ${count === 1 ? "item" : "items"}`} className={cn("shrink-0 rounded-md px-1.5 py-0.5 text-[11px] leading-none font-medium tabular-nums", selected ? "bg-selected-foreground/15 text-selected-foreground" : "bg-muted text-muted-foreground")}>{count}</span>
 					{count === 0 && item.section?.empty && <span className="truncate text-xs font-normal text-muted-foreground">{item.section.empty}</span>}
-					{focusing && !focused && !touchPrimary && (
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<button
-									tabIndex={-1}
-									aria-label={`Focus on ${g.label}`}
-									aria-keyshortcuts="F"
-									aria-pressed={gathered || undefined}
-									onClick={(e) => (e.stopPropagation(), e.metaKey || e.shiftKey || focusing.tray.length ? focusing.gather(sectionId) : focusing.enter([sectionId]))}
-									onDoubleClick={(e) => e.stopPropagation()}
-									className={cn(
-										"flex size-5 shrink-0 items-center justify-center rounded transition-opacity duration-200 focus-visible:opacity-100",
-										gathered ? "bg-group/15 text-group opacity-100" : selected ? "text-selected-foreground/80 opacity-100 hover:bg-selected-foreground/15" : "text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground",
-									)}
-								>
-									<FocusMark className="size-3.5" />
-								</button>
-							</TooltipTrigger>
-							<TooltipContent>
-								{gathered ? "Take out" : focusing.tray.length ? "Add to focus" : `Focus on ${g.label}`} <Kbd className="ml-1">{focusing.tray.length ? "⇧F" : "F"}</Kbd>
-								{!focusing.tray.length && <span className="ml-2 text-muted-foreground">⌘-click to combine</span>}
-							</TooltipContent>
-						</Tooltip>
-					)}
-					{focusing && (
+					{menuable && (
 						<DropdownMenu open={!!menu} onOpenChange={(o) => !o && setMenu(null)}>
 							<DropdownMenuTrigger asChild>
 								<span aria-hidden className="pointer-events-none fixed size-0" style={{ left: menu?.x ?? 0, top: menu?.y ?? 0 }} />
 							</DropdownMenuTrigger>
 							<DropdownMenuContent align="start" onClick={(e) => e.stopPropagation()}>
-								{!focused && (
+								{adding && (
+									<DropdownMenuItem disabled={!!adding.action.disabled} onSelect={() => adding.send(item.key)}>
+										<Icon name={adding.action.icon ?? "plus"} />
+										{adding.action.label}
+										{adding.action.key && !touchPrimary && <DropdownMenuShortcut>{formatKey(adding.action.key)}</DropdownMenuShortcut>}
+									</DropdownMenuItem>
+								)}
+								{adding && focusing && <DropdownMenuSeparator />}
+								{focusing && !focused && (
 									<DropdownMenuItem onSelect={() => focusing.enter([sectionId])}>
 										Focus on {g.label}
 										{!touchPrimary && <DropdownMenuShortcut>F</DropdownMenuShortcut>}
 									</DropdownMenuItem>
 								)}
-								{!focused && (
+								{focusing && !focused && (
 									<DropdownMenuItem onSelect={() => (touchPrimary && !gathered ? (focusing.gather(sectionId), focusing.pick()) : focusing.gather(sectionId))}>
 										{gathered ? "Take out of focus" : touchPrimary ? "Add to focus…" : "Add to focus"}
 										{!touchPrimary && <DropdownMenuShortcut>⇧F</DropdownMenuShortcut>}
 									</DropdownMenuItem>
 								)}
-								{focused && focusing.focus.includes(sectionId) && (
+								{focusing && focused && focusing.focus.includes(sectionId) && (
 									<DropdownMenuItem onSelect={() => (focusing.focus.length > 1 ? focusing.enter(focusing.focus.filter((id) => id !== sectionId)) : focusing.leave())}>Remove from focus</DropdownMenuItem>
 								)}
-								{focused && <DropdownMenuItem onSelect={focusing.pick}>Change the focus…</DropdownMenuItem>}
+								{focusing && focused && <DropdownMenuItem onSelect={focusing.pick}>Change the focus…</DropdownMenuItem>}
 								<DropdownMenuSeparator />
 								<DropdownMenuItem onSelect={onToggle}>{collapsed ? "Expand" : "Collapse"}</DropdownMenuItem>
 							</DropdownMenuContent>
 						</DropdownMenu>
 					)}
 					{item.section?.more && <MoreButton section={item.section} />}
-					<span aria-label={`${count} ${count === 1 ? "item" : "items"}`} className={cn("shrink-0 rounded-md px-1.5 py-0.5 text-[11px] leading-none font-medium tabular-nums", selected ? "bg-selected-foreground/15 text-selected-foreground" : "bg-muted text-muted-foreground")}>{count}</span>
-                    {(g.summary?.column === undefined || index === 0) && <span className="ml-auto">{summary}</span>}
+					{/* Buttons shown on hover (and on the selected header): at the header's right end. */}
+					{hoverButtons && (
+						<span className="ml-auto flex shrink-0 items-center gap-1">
+							{focusing && !focused && !touchPrimary && (
+								<Tooltip>
+									<TooltipTrigger asChild>
+										<button
+											tabIndex={-1}
+											aria-label={`Focus on ${g.label}`}
+											aria-keyshortcuts="F"
+											aria-pressed={gathered || undefined}
+											onClick={(e) => (e.stopPropagation(), e.metaKey || e.shiftKey || focusing.tray.length ? focusing.gather(sectionId) : focusing.enter([sectionId]))}
+											onDoubleClick={(e) => e.stopPropagation()}
+											className={cn(
+												"flex size-5 shrink-0 items-center justify-center rounded transition-opacity duration-200 focus-visible:opacity-100",
+												gathered ? "bg-group/15 text-group opacity-100" : selected ? "text-selected-foreground/80 opacity-100 hover:bg-selected-foreground/15" : "text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground",
+											)}
+										>
+											<FocusMark className="size-3.5" />
+										</button>
+									</TooltipTrigger>
+									<TooltipContent>
+										{gathered ? "Take out" : focusing.tray.length ? "Add to focus" : `Focus on ${g.label}`} <Kbd className="ml-1">{focusing.tray.length ? "⇧F" : "F"}</Kbd>
+										{!focusing.tray.length && <span className="ml-2 text-muted-foreground">⌘-click to combine</span>}
+									</TooltipContent>
+								</Tooltip>
+							)}
+							{adding && <GroupAddButton add={adding} groupKey={item.key} label={g.label} selected={selected} />}
+						</span>
+					)}
+                    {(g.summary?.column === undefined || index === 0) && <span className={cn(!hoverButtons && "ml-auto")}>{summary}</span>}
 				</div>
 			</td>
 			{index >= 0 && columns.slice(Math.max(1, index)).map((c, offset) => <td key={c.key} role="gridcell" className={cn("px-3 whitespace-nowrap transition-colors duration-200", background, c.align === "right" && "text-right", muted && !selected && "text-muted-foreground")} >{index > 0 && offset === 0 && summary}</td>)}
@@ -3355,6 +3388,7 @@ function GroupSummary({ item, onToggle }: { item: Extract<Item, { kind: "header"
                 {g.summary?.description && <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{g.summary.description}</p>}
 			</div>
 			<div className="flex flex-wrap gap-2 border-t p-3">
+				{item.add && <GroupAddButton groupKey={item.key} label={g.label} summary />}
 				{item.section?.more && <MoreButton section={item.section} summary />}
 				<Button size="sm" variant="outline" aria-keyshortcuts="Enter" onClick={onToggle}>
 					<ChevronRight className={cn("transition-transform duration-200", !item.collapsed && "rotate-90")} />
@@ -3434,6 +3468,58 @@ const paneMenuClosed = (e: Event) => {
 	if (document.activeElement?.closest("[data-pane]")) return;
 	(document.querySelector(TABLE) as HTMLElement | null)?.focus({ preventScroll: true });
 };
+
+/** A group header's key (`\0` before each level's key) as the group keys from the top. */
+const groupKeys = (key: string) => key.split("\u0000").slice(1);
+
+/** The table's `groupAdd` (`ui.group-add`) and how to send it for a header's key: set by each table. */
+type GroupAddUI = { action: Action; send: (key: string) => void };
+const GroupAdd = createContext<GroupAddUI | null>(null);
+
+/**
+ * Adds a row to a group (`ui.group-add`): on its header an icon button shown on hover and
+ * selection (always on touch screens), in its summary in the drawer a labeled one.
+ */
+function GroupAddButton({ add, groupKey, label, selected, summary }: { add?: GroupAddUI | null; groupKey: string; label: string; selected?: boolean; summary?: boolean }) {
+	const fromContext = useContext(GroupAdd);
+	const a = add ?? fromContext;
+	if (!a) return null;
+	const { action } = a;
+	const icon = action.icon ?? "plus";
+	if (summary)
+		return (
+			<Button size="sm" variant="outline" disabled={!!action.disabled} onClick={() => a.send(groupKey)}>
+				<Icon name={icon} />
+				{action.label}
+				{action.key && <KeyHint keys={formatKey(action.key)} />}
+			</Button>
+		);
+	return (
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<button
+					type="button"
+					tabIndex={-1}
+					aria-label={`${action.label}: ${label}`}
+					aria-keyshortcuts={action.key}
+					disabled={!!action.disabled}
+					onClick={(e) => (e.stopPropagation(), a.send(groupKey))}
+					onDoubleClick={(e) => e.stopPropagation()}
+					className={cn(
+						"flex size-5 shrink-0 items-center justify-center rounded transition-opacity duration-200 focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-40",
+						selected ? "text-selected-foreground/80 opacity-100 hover:bg-selected-foreground/15" : cn("text-muted-foreground hover:bg-accent hover:text-foreground", touchPrimary ? "opacity-100" : "opacity-0 group-hover/row:opacity-100"),
+					)}
+				>
+					<Icon name={icon} className="size-3.5" />
+				</button>
+			</TooltipTrigger>
+			<TooltipContent>
+				{action.label} <span className="text-muted-foreground">· {label}</span>
+				{action.key && <Kbd className="ml-1">{formatKey(action.key)}</Kbd>}
+			</TooltipContent>
+		</Tooltip>
+	);
+}
 
 /** Sends a section's `more` (`ui.section-more`) for the table it's in: set by each table. */
 const SectionMore = createContext<((section: Section) => void) | null>(null);
