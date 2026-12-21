@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.49.0 — 2026-12-21
 - **Settings → Language & Region.** Choose how ToolBelt writes numbers, amounts, dates and times: your region's format, 12- or 24-hour clock, the first day of the week, metric, US or UK measurements, your time zone and default currency. Each follows your Mac until you pick something else, and "Same as Mac" goes back. ToolBelt's own dates follow them, in History, timelines, chats and the date picker, whose weeks now start on the day you choose, instead of your browser's defaults. The language stays English for now. ToolBelt only reads your Mac's settings, never changes them.
 - **Plugins show amounts and dates your way.** Plugins can hand ToolBelt amounts, dates, numbers and distances instead of finished text, and ToolBelt writes them in your format: €2,000.00 with a US region, 2.000,00 € in Germany. Change a setting and every screen redraws at once. Amount and number fields read what you type the same way, including your decimal mark, thousands separators and (12.50) for a negative amount. Agents read both your format and an unambiguous one, such as "€2,000.00 (2000.00 EUR)". Plugins need an update to use this. Plugin authors: see "Language & region" in docs/plugins.md.
 
