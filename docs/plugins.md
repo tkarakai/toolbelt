@@ -2020,9 +2020,9 @@ into that group would set. A group that stands for no value, like a date bucket 
 simply leaves that field as a new row would have it. The host checks the table and the path
 against the tree.
 
-- **Where it shows.** An icon button (the action's `icon`, else a plus) after the header's
-  count, shown when the header is hovered or selected, and always on touch
-  screens. Its tooltip gives the label, the group and the action's `key`. The header's menu (right
+- **Where it shows.** An icon button (the action's `icon`, else a plus) at the right end of the
+  header, after the other buttons shown only while the header is hovered or selected (Focus), and
+  always on touch screens. The count follows the label. Its tooltip gives the label, the group and the action's `key`. The header's menu (right
   click, or a long press on touch) lists it first, and a selected header's summary in the details
   drawer has it as a labeled button.
 - **Keyboard.** The action's `key` runs it on a selected header that takes it, before a toolbar

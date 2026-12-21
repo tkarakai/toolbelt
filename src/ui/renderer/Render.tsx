@@ -3057,6 +3057,7 @@ function GroupHeader({ domPrefix, item, doc, columns, bulk, selected, leaving, r
 	const groupAdd = useContext(GroupAdd);
 	const adding = item.add && !leaving ? groupAdd : null;
 	const menuable = !!focusing || !!adding;
+	const hoverButtons = (!!focusing && !focused && !touchPrimary) || !!adding;
 	const top = level === 0 || !!item.section;
 	const { index, labelSpan: colSpan } = groupSummaryLayout(columns, g.summary?.column, bulk);
 	// In a document, headers sit on the page like headings: no tint, no line under them.
@@ -3135,31 +3136,8 @@ function GroupHeader({ domPrefix, item, doc, columns, bulk, selected, leaving, r
 							{g.tag}
 						</Badge>
 					)}
+					<span aria-label={`${count} ${count === 1 ? "item" : "items"}`} className={cn("shrink-0 rounded-md px-1.5 py-0.5 text-[11px] leading-none font-medium tabular-nums", selected ? "bg-selected-foreground/15 text-selected-foreground" : "bg-muted text-muted-foreground")}>{count}</span>
 					{count === 0 && item.section?.empty && <span className="truncate text-xs font-normal text-muted-foreground">{item.section.empty}</span>}
-					{focusing && !focused && !touchPrimary && (
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<button
-									tabIndex={-1}
-									aria-label={`Focus on ${g.label}`}
-									aria-keyshortcuts="F"
-									aria-pressed={gathered || undefined}
-									onClick={(e) => (e.stopPropagation(), e.metaKey || e.shiftKey || focusing.tray.length ? focusing.gather(sectionId) : focusing.enter([sectionId]))}
-									onDoubleClick={(e) => e.stopPropagation()}
-									className={cn(
-										"flex size-5 shrink-0 items-center justify-center rounded transition-opacity duration-200 focus-visible:opacity-100",
-										gathered ? "bg-group/15 text-group opacity-100" : selected ? "text-selected-foreground/80 opacity-100 hover:bg-selected-foreground/15" : "text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground",
-									)}
-								>
-									<FocusMark className="size-3.5" />
-								</button>
-							</TooltipTrigger>
-							<TooltipContent>
-								{gathered ? "Take out" : focusing.tray.length ? "Add to focus" : `Focus on ${g.label}`} <Kbd className="ml-1">{focusing.tray.length ? "⇧F" : "F"}</Kbd>
-								{!focusing.tray.length && <span className="ml-2 text-muted-foreground">⌘-click to combine</span>}
-							</TooltipContent>
-						</Tooltip>
-					)}
 					{menuable && (
 						<DropdownMenu open={!!menu} onOpenChange={(o) => !o && setMenu(null)}>
 							<DropdownMenuTrigger asChild>
@@ -3196,9 +3174,37 @@ function GroupHeader({ domPrefix, item, doc, columns, bulk, selected, leaving, r
 						</DropdownMenu>
 					)}
 					{item.section?.more && <MoreButton section={item.section} />}
-					<span aria-label={`${count} ${count === 1 ? "item" : "items"}`} className={cn("shrink-0 rounded-md px-1.5 py-0.5 text-[11px] leading-none font-medium tabular-nums", selected ? "bg-selected-foreground/15 text-selected-foreground" : "bg-muted text-muted-foreground")}>{count}</span>
-					{adding && <GroupAddButton add={adding} groupKey={item.key} label={g.label} selected={selected} />}
-                    {(g.summary?.column === undefined || index === 0) && <span className="ml-auto">{summary}</span>}
+					{/* Buttons shown on hover (and on the selected header): at the header's right end. */}
+					{hoverButtons && (
+						<span className="ml-auto flex shrink-0 items-center gap-1">
+							{focusing && !focused && !touchPrimary && (
+								<Tooltip>
+									<TooltipTrigger asChild>
+										<button
+											tabIndex={-1}
+											aria-label={`Focus on ${g.label}`}
+											aria-keyshortcuts="F"
+											aria-pressed={gathered || undefined}
+											onClick={(e) => (e.stopPropagation(), e.metaKey || e.shiftKey || focusing.tray.length ? focusing.gather(sectionId) : focusing.enter([sectionId]))}
+											onDoubleClick={(e) => e.stopPropagation()}
+											className={cn(
+												"flex size-5 shrink-0 items-center justify-center rounded transition-opacity duration-200 focus-visible:opacity-100",
+												gathered ? "bg-group/15 text-group opacity-100" : selected ? "text-selected-foreground/80 opacity-100 hover:bg-selected-foreground/15" : "text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground",
+											)}
+										>
+											<FocusMark className="size-3.5" />
+										</button>
+									</TooltipTrigger>
+									<TooltipContent>
+										{gathered ? "Take out" : focusing.tray.length ? "Add to focus" : `Focus on ${g.label}`} <Kbd className="ml-1">{focusing.tray.length ? "⇧F" : "F"}</Kbd>
+										{!focusing.tray.length && <span className="ml-2 text-muted-foreground">⌘-click to combine</span>}
+									</TooltipContent>
+								</Tooltip>
+							)}
+							{adding && <GroupAddButton add={adding} groupKey={item.key} label={g.label} selected={selected} />}
+						</span>
+					)}
+                    {(g.summary?.column === undefined || index === 0) && <span className={cn(!hoverButtons && "ml-auto")}>{summary}</span>}
 				</div>
 			</td>
 			{index >= 0 && columns.slice(Math.max(1, index)).map((c, offset) => <td key={c.key} role="gridcell" className={cn("px-3 whitespace-nowrap transition-colors duration-200", background, c.align === "right" && "text-right", muted && !selected && "text-muted-foreground")} >{index > 0 && offset === 0 && summary}</td>)}
