@@ -5,6 +5,8 @@
 - A list's second line, such as "Automatic, 12 months", is now in the normal font instead of a typewriter one; plugins keep the typewriter font for paths and ids.
 - Picking another currency beside an empty amount, such as euros before you type the amount, now reaches the plugin, so it can keep your choice. Before, nothing was sent until you typed an amount.
 - Date fields show the year whenever the date is more than about three months away, so January 1 of this year no longer reads as "Thu, Jan 1" in December. Dates near today still leave it out.
+- In Settings → Language & Region, a choice your Mac doesn't set itself, such as the currency, the clock or the first day of the week, now says "Same as region (EUR · Euro)" once you've picked a region, because it follows that region. Before, it said "Same as Mac" with the region's value, which looked like a misread of your Mac.
+- Agents reading a plugin's map now see an example amount for money fields, such as "1234.50 USD", instead of "1234.50 undefined".
 
 ## 0.49.0 — 2026-12-21
 - **Settings → Language & Region.** Choose how ToolBelt writes numbers, amounts, dates and times: your region's format, 12- or 24-hour clock, the first day of the week, metric, US or UK measurements, your time zone and default currency. Each follows your Mac until you pick something else, and "Same as Mac" goes back. ToolBelt's own dates follow them, in History, timelines, chats and the date picker, whose weeks now start on the day you choose, instead of your browser's defaults. The language stays English for now. ToolBelt only reads your Mac's settings, never changes them.

@@ -466,6 +466,9 @@ clock, first day of the week, measurement system, time zone, default currency an
   Settings → Language & region opens (`setPreferences({})`), saves the picks and the effective
   values in `settings.json` (`preferences`), and on a change calls `PluginHost.setPreferences`
   and broadcasts `settingsChanged`. Until the first read, the values saved last time stand.
+  Settings offers each choice's default as "Same as Mac (…)" (`followingMac`), or "Same as region
+  (…)" for a region-derived value the Mac doesn't set while the person has picked a region
+  (`followingRegion`).
 - **Plugins.** A plugin whose manifest declares `preferences` gets them in `hello` and a
   `preferences` message on each change (deduplicated per process; a restart gets the current ones
   in its hello). Others are told nothing.

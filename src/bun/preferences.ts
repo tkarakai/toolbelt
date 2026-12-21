@@ -4,7 +4,7 @@
 // effective values go to settings.json, to the web views and to plugins that declare
 // `preferences` (`PluginHost.setPreferences`). Used by the app (index.ts) and the browser preview.
 import { samePreferences, validTimeZone, type Preferences } from "../shared/formats";
-import { applyChange, choicesOf, effectivePreferences, followingMac, macPreferencesFrom, type MacPreferences, type PreferenceChange, type PreferenceChoices, type PreferenceSettings, type PreferencesState } from "../shared/preferences";
+import { applyChange, choicesOf, effectivePreferences, followingMac, followingRegion, macPreferencesFrom, type MacPreferences, type PreferenceChange, type PreferenceChoices, type PreferenceSettings, type PreferencesState } from "../shared/preferences";
 
 /** How often the Mac's preferences are read again. */
 export const MAC_READ_MS = 60_000;
@@ -77,7 +77,7 @@ export class PreferencesService {
 
 	/** What Settings shows. */
 	state(): PreferencesState {
-		return { effective: this.current, chosen: this.chosen, following: followingMac(this.mac, this.chosen) };
+		return { effective: this.current, chosen: this.chosen, following: followingMac(this.mac, this.chosen), fromRegion: followingRegion(this.mac, this.chosen) };
 	}
 
 	/** Reads the Mac now and once a minute after. Resolves after the first read. */

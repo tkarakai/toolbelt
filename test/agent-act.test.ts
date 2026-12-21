@@ -3,7 +3,7 @@
 // grants, routing, limits and the host's own checks on agents' events.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { changes, coerce, pickAction, pickForm, pickNamed, sameWord, CHANGE_LINES } from "../src/bun/agent/act";
-import { treeJson, treeText, type Declared } from "../src/bun/agent/serialize";
+import { fieldKind, treeJson, treeText, type Declared } from "../src/bun/agent/serialize";
 import { personRouting } from "../src/bun/agent";
 import { agentSettings, effectiveAccess } from "../src/shared/agents";
 import { offerings } from "../src/shared/actions";
@@ -190,6 +190,11 @@ describe("which form and values", () => {
 		expect(coerce(amount, "1.5 JPY")).toMatchObject({ refused: expect.stringContaining("JPY") });
 		// A currency the field doesn't take.
 		expect(coerce(amount, "12 HUF")).toMatchObject({ refused: expect.any(String) });
+		expect(fieldKind(amount)).toContain('such as "1234.50 USD" (currencies: USD, EUR, JPY)');
+		// A declared field (in a map) has no currency: the example still names one, never "undefined".
+		const declared = fieldKind({ type: "money", id: "", label: "", value: null } as unknown as Field);
+		expect(declared).toContain('such as "1234.50 USD"');
+		expect(declared).not.toContain("undefined");
 		const distance: Field = { type: "number", id: "d", label: "Distance", value: null, unit: "km", decimals: 1, min: 0, max: 100 };
 		expect(coerce(distance, "12.5 km")).toEqual({ value: 12.5 });
 		expect(coerce(distance, 7)).toEqual({ value: 7 });
