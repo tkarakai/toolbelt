@@ -42,15 +42,20 @@ function timeZones(current: string): string[] {
 	return [...new Set(["UTC", ...zones, current])].sort((a, b) => (a === "UTC" ? -1 : b === "UTC" ? 1 : a.localeCompare(b)));
 }
 
-/** A choice with "Same as Mac (…)" first: a Select for short lists. */
-function Choice({ label, chosen, following, options, name, onChange, className = "w-56" }: { label: string; chosen: string | undefined; following: string; options: Option[]; name: (value: string) => string; onChange: (value: string | null) => void; className?: string }) {
+/** Where a choice's default comes from: the Mac, or the region the person picked when the Mac doesn't set it. */
+type Source = "Mac" | "region";
+
+/** A choice with "Same as Mac (…)" (or "Same as region (…)") first: a Select for short lists. */
+function Choice({ label, chosen, following, source = "Mac", options, name, onChange, className = "w-56" }: { label: string; chosen: string | undefined; following: string; source?: Source; options: Option[]; name: (value: string) => string; onChange: (value: string | null) => void; className?: string }) {
 	return (
 		<Select value={chosen ?? MAC} onValueChange={(v) => onChange(v === MAC ? null : v)}>
 			<SelectTrigger size="sm" aria-label={label} className={className}>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
-				<SelectItem value={MAC}>Same as Mac ({name(following)})</SelectItem>
+				<SelectItem value={MAC}>
+					Same as {source} ({name(following)})
+				</SelectItem>
 				{options.map((o) => (
 					<SelectItem key={o.value} value={o.value}>
 						{o.label}
@@ -61,8 +66,8 @@ function Choice({ label, chosen, following, options, name, onChange, className =
 	);
 }
 
-/** A searchable choice with "Same as Mac (…)" first, for long lists (regions, time zones, currencies). */
-function SearchChoice({ label, chosen, following, options, name, onChange, className = "w-56" }: { label: string; chosen: string | undefined; following: string; options: Option[]; name: (value: string) => string; onChange: (value: string | null) => void; className?: string }) {
+/** A searchable choice with "Same as Mac (…)" (or "Same as region (…)") first, for long lists (regions, time zones, currencies). */
+function SearchChoice({ label, chosen, following, source = "Mac", options, name, onChange, className = "w-56" }: { label: string; chosen: string | undefined; following: string; source?: Source; options: Option[]; name: (value: string) => string; onChange: (value: string | null) => void; className?: string }) {
 	const [open, setOpen] = useState(false);
 	const pick = (v: string | null) => {
 		setOpen(false);
@@ -72,7 +77,7 @@ function SearchChoice({ label, chosen, following, options, name, onChange, class
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
 				<Button variant="outline" size="sm" role="combobox" aria-expanded={open} aria-label={label} className={cn("justify-between font-normal", className)}>
-					<span className="min-w-0 truncate">{chosen === undefined ? `Same as Mac (${name(following)})` : name(chosen)}</span>
+					<span className="min-w-0 truncate">{chosen === undefined ? `Same as ${source} (${name(following)})` : name(chosen)}</span>
 					<ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
 				</Button>
 			</PopoverTrigger>
@@ -82,9 +87,9 @@ function SearchChoice({ label, chosen, following, options, name, onChange, class
 					<CommandList>
 						<CommandEmpty>No matches</CommandEmpty>
 						<CommandGroup>
-							<CommandItem value={`same as mac ${name(following)}`} onSelect={() => pick(null)}>
+							<CommandItem value={`same as ${source.toLowerCase()} ${name(following)}`} onSelect={() => pick(null)}>
 								<Check className={cn("size-3.5", chosen === undefined ? "opacity-100" : "opacity-0")} />
-								Same as Mac ({name(following)})
+								Same as {source} ({name(following)})
 							</CommandItem>
 							{options.map((o) => (
 								<CommandItem key={o.value} value={`${o.label} ${o.sub ?? ""} \u0002${o.value}`} onSelect={() => pick(o.value)}>
@@ -142,6 +147,7 @@ export function LanguageRegionSettings() {
 			reload();
 		});
 	const { chosen, following, effective } = state;
+	const source = (key: PreferenceKey): Source => (state.fromRegion?.includes(key) ? "region" : "Mac");
 	const weekdays: Option[] = [1, 2, 3, 4, 5, 6, 0].map((d) => ({ value: String(d), label: WEEKDAYS[d]! }));
 	return (
 		<>
@@ -150,26 +156,27 @@ export function LanguageRegionSettings() {
 					<SearchChoice label="Region" chosen={chosen.region} following={following.region} options={regions} name={regionName} onChange={(v) => change("region", v)} />
 				</SettingsRow>
 				<SettingsRow title="Clock">
-					<Choice label="Clock" chosen={chosen.hourCycle} following={following.hourCycle} options={HOUR_CYCLES} name={hourName} onChange={(v) => change("hourCycle", v)} />
+					<Choice label="Clock" chosen={chosen.hourCycle} following={following.hourCycle} source={source("hourCycle")} options={HOUR_CYCLES} name={hourName} onChange={(v) => change("hourCycle", v)} />
 				</SettingsRow>
 				<SettingsRow title="First day of the week" description="Where weeks start in calendars.">
 					<Choice
 						label="First day of the week"
 						chosen={chosen.firstDayOfWeek === undefined ? undefined : String(chosen.firstDayOfWeek)}
 						following={String(following.firstDayOfWeek)}
+						source={source("firstDayOfWeek")}
 						options={weekdays}
 						name={(d) => WEEKDAYS[Number(d)] ?? d}
 						onChange={(v) => change("firstDayOfWeek", v === null ? null : Number(v))}
 					/>
 				</SettingsRow>
 				<SettingsRow title="Measurement system" description="UK: metric, with miles for distance and speed.">
-					<Choice label="Measurement system" chosen={chosen.measurement} following={following.measurement} options={MEASUREMENTS} name={measurementName} onChange={(v) => change("measurement", v)} />
+					<Choice label="Measurement system" chosen={chosen.measurement} following={following.measurement} source={source("measurement")} options={MEASUREMENTS} name={measurementName} onChange={(v) => change("measurement", v)} />
 				</SettingsRow>
 				<SettingsRow title="Time zone" description="Where dates and times are shown.">
 					<SearchChoice label="Time zone" chosen={chosen.timeZone} following={following.timeZone} options={zones} name={(z) => z.replaceAll("_", " ")} onChange={(v) => change("timeZone", v)} />
 				</SettingsRow>
 				<SettingsRow title="Currency" description="The one tools use when an amount doesn't say.">
-					<SearchChoice label="Currency" chosen={chosen.currency} following={following.currency} options={currencies} name={currencyName} onChange={(v) => change("currency", v)} />
+					<SearchChoice label="Currency" chosen={chosen.currency} following={following.currency} source={source("currency")} options={currencies} name={currencyName} onChange={(v) => change("currency", v)} />
 				</SettingsRow>
 				<Sample prefs={effective} />
 			</SettingsGroup>

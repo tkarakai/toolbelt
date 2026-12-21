@@ -153,9 +153,10 @@ export function fieldKind(f: Field): string {
 		case "duration":
 			return `minutes${f.none ? ` or null (${f.none})` : ""}`;
 		case "money": {
-			const decimals = currencyOf(f.currency)?.decimals ?? 2;
-			const example = `${(1234.5).toFixed(decimals)} ${f.currency}`;
-			return `an amount: plain digits with "." before ${decimals ? `at most ${decimals} decimals` : "no decimals"} and the currency code, such as "${example}"${f.currencies?.length ? ` (currencies: ${[f.currency, ...f.currencies.filter((c) => c !== f.currency)].join(", ")})` : ""}, or null to clear`;
+			// A declared field (a map) has no currency of its own: the example then shows the form, in USD.
+			const decimals = f.currency ? (currencyOf(f.currency)?.decimals ?? 2) : 2;
+			const example = `${(1234.5).toFixed(decimals)} ${f.currency || "USD"}`;
+			return `an amount: plain digits with "." before ${decimals ? `at most ${decimals} decimals` : "no decimals"} and the currency code, such as "${example}"${f.currency && f.currencies?.length ? ` (currencies: ${[f.currency, ...f.currencies.filter((c) => c !== f.currency)].join(", ")})` : ""}, or null to clear`;
 		}
 		case "number":
 			return `a number in plain digits with "." as the decimal mark${f.decimals !== undefined ? ` (at most ${f.decimals} decimals)` : ""}${f.unit ? `, in ${f.unit}` : ""}${f.min !== undefined ? `, at least ${f.min}` : ""}${f.max !== undefined ? `, at most ${f.max}` : ""}, or null to clear`;

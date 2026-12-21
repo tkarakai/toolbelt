@@ -2,7 +2,7 @@
 // them and the effective preferences (src/shared/preferences.ts, src/bun/preferences.ts).
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_PREFERENCES, type Preferences } from "../src/shared/formats";
-import { applyChange, effectivePreferences, followingMac, macPreferencesFrom, preferenceSettings } from "../src/shared/preferences";
+import { applyChange, effectivePreferences, followingMac, followingRegion, macPreferencesFrom, preferenceSettings } from "../src/shared/preferences";
 import { PreferencesService, readMacPreferences } from "../src/bun/preferences";
 
 const plist = (body: string) => `<?xml version="1.0" encoding="UTF-8"?>
@@ -78,6 +78,11 @@ describe("effective preferences", () => {
 		expect(following.region).toBe("HU");
 		expect(following.currency).toBe("USD"); // follows the region the person picked
 		expect(following.hourCycle).toBe("h12");
+	});
+	test("Same as region: what the Mac doesn't set follows the region the person picked", () => {
+		expect(followingRegion(mac, {})).toEqual([]);
+		expect(followingRegion({ region: "US" }, { region: "DE" })).toEqual(["hourCycle", "firstDayOfWeek", "measurement", "currency"]);
+		expect(followingRegion({ region: "US", currency: "USD", hourCycle: "h12" }, { region: "DE" })).toEqual(["firstDayOfWeek", "measurement"]);
 	});
 	test("changes: values picked, null follows the Mac again, invalid values ignored", () => {
 		let chosen = applyChange({}, { region: "DE", currency: "EUR" });

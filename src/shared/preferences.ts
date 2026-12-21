@@ -20,8 +20,12 @@ export type MacPreferences = Partial<Preferences>;
 /** settings.json's `preferences`. */
 export type PreferenceSettings = { chosen: PreferenceChoices; effective: Preferences };
 
-/** What Settings shows: the effective values, the picks, and what each would be following the Mac. */
-export type PreferencesState = { effective: Preferences; chosen: PreferenceChoices; following: Preferences };
+/**
+ * What Settings shows: the effective values, the picks, what each would be following the Mac, and
+ * which of those come from the region the person picked because the Mac doesn't set them (shown as
+ * "Same as region" rather than "Same as Mac").
+ */
+export type PreferencesState = { effective: Preferences; chosen: PreferenceChoices; following: Preferences; fromRegion: PreferenceKey[] };
 
 /** A change from Settings: a value picks it; null goes back to following the Mac. */
 export type PreferenceChange = { [K in PreferenceKey]?: Preferences[K] | null };
@@ -79,6 +83,12 @@ export function followingMac(mac: MacPreferences, chosen: PreferenceChoices): Pr
 		out[key] = effectivePreferences(mac, others)[key];
 	}
 	return out as Preferences;
+}
+
+/** The region-derived preferences the Mac doesn't set, while the person has picked a region: following them follows that region, not the Mac. */
+export function followingRegion(mac: MacPreferences, chosen: PreferenceChoices): PreferenceKey[] {
+	if (chosen.region === undefined) return [];
+	return (["hourCycle", "firstDayOfWeek", "measurement", "currency"] as const).filter((key) => mac[key] === undefined);
 }
 
 /** `chosen` with `change` applied: values picked, nulls back to following the Mac, invalid values ignored. */
