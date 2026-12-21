@@ -1511,9 +1511,11 @@ export type Node =
 			 * hosts ignore both). `railDot` (capability `ui.list-rail-dot`) draws the item's dot on a
 			 * drawer section's rail as that `Segment` instead of the plain gray one; `current` and
 			 * `planned` items keep their own dots. Outside a drawer section there's no rail, so
-			 * nothing shows. Older hosts ignore it.
+			 * nothing shows. Older hosts ignore it. `subtitle` is in the body font; `subtitleMono`
+			 * sets it in monospace, for a path, an id or a command (ToolBelt 0.49.0 and older draw
+			 * every subtitle without tags in monospace).
 			 */
-			items: { id: string; title: string; titleStyle?: TextStyle; /** Text or a typed value (`ui.typed-values`). */ subtitle?: TextValue; icon?: string; dot?: Dot; /** Text or a typed value (`ui.typed-values`). */ meta?: TextValue; metaAt?: number; actions?: Action[]; unread?: boolean; prefix?: Tag; suffix?: Tag; tags?: Tag[]; current?: boolean; number?: string; planned?: boolean; railDot?: Segment }[];
+			items: { id: string; title: string; titleStyle?: TextStyle; /** Text or a typed value (`ui.typed-values`). */ subtitle?: TextValue; subtitleMono?: boolean; icon?: string; dot?: Dot; /** Text or a typed value (`ui.typed-values`). */ meta?: TextValue; metaAt?: number; actions?: Action[]; unread?: boolean; prefix?: Tag; suffix?: Tag; tags?: Tag[]; current?: boolean; number?: string; planned?: boolean; railDot?: Segment }[];
 			empty?: { title: string; description?: string; icon?: string };
 			/**
 			 * Capability `ui.list-open`: clicking an item (or ↵ on it) sends this action with
@@ -2023,9 +2025,12 @@ export type EventPayloads = {
 	 * for `tags`; `OptionItem[]` (without `count`) for `options`; `EnvironmentEntry[]` for
 	 * `environment`; `{ minor, currency }` or null for `money`; a number or null for `number`. `rowId`: the row whose `pane`
 	 * holds the form. `secret`: a secret `text` field's name; its `value` is then whether the secret
-	 * is stored now (true: saved, false: removed).
+	 * is stored now (true: saved, false: removed). `currency`: a `money` field's currency when its
+	 * `value` is null (the amount is empty), such as one the person picked beside it; render the
+	 * field with it as `currency` to keep it. ToolBelt 0.49.0 sends nothing for a currency picked
+	 * beside an empty amount.
 	 */
-	field: { form: string; field: string; value: string | boolean | number | null | EnvironmentEntry[] | TagValue[] | OptionItem[] | Recurrence | Money; rowId?: string; secret?: string };
+	field: { form: string; field: string; value: string | boolean | number | null | EnvironmentEntry[] | TagValue[] | OptionItem[] | Recurrence | Money; rowId?: string; secret?: string; currency?: string };
 	/** A filter's checked options changed. */
 	filter: { filter: string; values: string[] };
 	/**

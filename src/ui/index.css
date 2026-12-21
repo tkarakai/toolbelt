@@ -564,6 +564,16 @@ html:not([data-input-modality="keyboard"]) :focus-visible:not(input:not([type="c
     linear-gradient(180deg, color-mix(in oklab, var(--group) 5%, var(--sidebar)) 0%, var(--sidebar) 45%, color-mix(in oklab, var(--background) 40%, var(--sidebar)) 100%);
 }
 .settings-scroll { overflow-x: hidden; overflow-y: scroll; scrollbar-gutter: stable; }
+/* A phone's round button for a minimized floating plugin (Floating.tsx, `SheetButton`) floats over
+   the bottom of the screen: while it shows, pages (`data-page-scroll`; a table among other content,
+   `data-mixed`; or the rows of a page of tables, its last one scrolling itself) and Settings end
+   with room for it, so their last lines scroll clear of it. */
+html[data-floating-button] :is(.settings-scroll, [data-page-scroll], [data-page-column][data-mixed], [data-page-column]:not([data-mixed]) > [data-table]:last-child [data-table-focus])::after {
+	content: "";
+	display: block;
+	flex-shrink: 0;
+	height: var(--floating-button-room, 0px);
+}
 
 /* Scroll activity is tracked on the actual scrolling element, including nested plugin collections. */
 * { scrollbar-width: thin; scrollbar-color: transparent transparent; }

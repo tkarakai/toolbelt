@@ -893,6 +893,17 @@ const BUTTON = "3.25rem";
  */
 function SheetButton({ info, unread, onOpen }: { info: PluginInfo; unread: boolean; onOpen: () => void }) {
 	const [spot, setSpot] = usePersisted<ButtonSpot | null>("toolbelt.floatingButton", null);
+	// While it shows, pages and Settings end with room for it (`data-floating-button` in index.css):
+	// its height and distance from the bottom, less the tab bar's height when one is there.
+	useLayoutEffect(() => {
+		const root = document.documentElement;
+		root.dataset.floatingButton = "";
+		root.style.setProperty("--floating-button-room", `calc(${TRACK_BOTTOM} + ${BUTTON} + 0.75rem - var(--mobile-tab-bar, 0px))`);
+		return () => {
+			delete root.dataset.floatingButton;
+			root.style.removeProperty("--floating-button-room");
+		};
+	}, []);
 	const [offset, setOffset] = useState<{ x: number; y: number } | null>(null);
 	const track = useRef<HTMLDivElement>(null);
 	const press = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);

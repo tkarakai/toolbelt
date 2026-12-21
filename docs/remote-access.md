@@ -375,6 +375,11 @@ Plugins don't learn that a client is remote or touch-based, and the protocol doe
    - Rows in settings, cards, plugin cards and boxed forms wrap or stack before their text gets
      squeezed: a card's actions wrap below its title, a form field's control goes under its
      label at full width (switches stay beside it), a status value goes under its label.
+   - A `stats` node puts up to two tiles on a row below 36rem of its own width (a phone, a
+     drawer, the popover), up to four from there, with slightly smaller figures.
+   - A page with a table among other content scrolls as a whole when it doesn't fit: the other
+     content keeps its height and the table keeps at least 60% of the screen's height (12rem in
+     a short wide window), scrolling its rows itself, instead of the table shrinking to nothing.
 
 Plugin screens need no changes for any of this (see "Who is responsible" below).
 
@@ -448,7 +453,9 @@ unchanged.
   6 px (`DRAG_SLOP`), it follows the finger instead of opening; let go, it settles at the nearer
   side, at its height as a share of the track between the header and the tab bar (`buttonSpot`),
   so it keeps its place when the screen turns. The spot is remembered per profile on that device
-  (`toolbelt.floatingButton`).
+  (`toolbelt.floatingButton`). While it shows, pages and Settings end with room for it
+  (`--floating-button-room`: its height and distance from the bottom, less the tab bar's; see
+  `data-floating-button` in index.css), so their last lines scroll clear of it.
 - **Targets and text**: row ⋯ and expand buttons get a larger hit area (`data-touch-target`),
   and text fields use 16 px so iOS doesn't zoom on focus. There's no tap highlight, no
   double-tap zoom delay on controls, no rubber-banding of the app, and rows don't select text

@@ -2,10 +2,11 @@
 // values"): what the person types is read by their region (grouping, decimal mark, a sign or
 // parentheses for negatives: `parseMoney`, `parseNumber` in src/shared/formats.ts) and shown by
 // it once they leave the field. The plugin hears exact values: whole minor units of a currency,
-// or a number, or null when the field is emptied, on leaving it or ↵. Text that can't be read
+// or a number, or null when the field is emptied, on leaving it or ↵. A money field's null comes
+// with its currency, also when the person picks another beside an empty amount. Text that can't be read
 // stays as typed, marked, with a hint of what fits; Esc puts the value back. Read-only, the value
 // as text.
-import { useContext, useEffect, useId, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import type { Field } from "../../shared/protocol";
 import { currencyOf, currencySymbol, formatMoney, formatMoneyNumber, formatNumber, parseMoney, parseNumber, regionOf, type Money } from "../../shared/formats";
 import { usePreferences } from "@/lib/preferences";
@@ -20,15 +21,18 @@ type NumberField = Extract<Field, { type: "number" }>;
 /** The text a field shows for its value: the region's digits, "" for none. */
 const moneyText = (v: Money | null, prefs: ReturnType<typeof usePreferences>) => (v ? formatMoneyNumber(v, prefs) : "");
 
-export function MoneyField({ id, field, onChange, fill }: { id: string; field: MoneyField; onChange: (v: Money | null) => void; fill?: boolean }) {
+export function MoneyField({ id, field, onChange, fill }: { id: string; field: MoneyField; onChange: (v: Money | null, currency: string) => void; fill?: boolean }) {
 	const prefs = usePreferences();
 	const readOnly = useContext(ReadOnly);
 	const hint = useId();
 	const [currency, setCurrency] = useState(field.value?.currency ?? field.currency);
 	const [text, setText] = useState(() => moneyText(field.value, prefs));
 	const [bad, setBad] = useState(false);
+	// The currency last sent with an empty amount, so leaving the empty field again sends nothing.
+	const emptySent = useRef<string | null>(null);
 	// A new value from the plugin, or new preferences, shows as the region writes it.
 	useEffect(() => {
+		emptySent.current = null;
 		setCurrency(field.value?.currency ?? field.currency);
 		setText(moneyText(field.value, prefs));
 		setBad(false);
@@ -37,11 +41,17 @@ export function MoneyField({ id, field, onChange, fill }: { id: string; field: M
 
 	if (readOnly) return <span id={id} className="text-sm tabular-nums">{field.value ? formatMoney(field.value, prefs) : (field.placeholder ?? "None")}</span>;
 
-	/** Reads what's typed in `code`, and sends it when it's an amount that changed. */
+	/**
+	 * Reads what's typed in `code`, and sends it when it's an amount that changed. An empty amount
+	 * sends null with `code`, when the field had an amount or showed another currency.
+	 */
 	const commit = (code = currency) => {
 		if (!text.trim()) {
 			setBad(false);
-			if (field.value !== null) onChange(null);
+			if (field.value !== null || code !== (emptySent.current ?? field.currency)) {
+				emptySent.current = code;
+				onChange(null, code);
+			}
 			return;
 		}
 		const minor = parseMoney(text, code, prefs);
@@ -49,7 +59,7 @@ export function MoneyField({ id, field, onChange, fill }: { id: string; field: M
 		setBad(false);
 		const next = { minor, currency: code };
 		setText(moneyText(next, prefs));
-		if (!field.value || field.value.minor !== minor || field.value.currency !== code) onChange(next);
+		if (!field.value || field.value.minor !== minor || field.value.currency !== code) onChange(next, code);
 	};
 	const symbol = currencySymbol(currency, prefs);
 	const after = regionOf(prefs.region).money === "suffix";

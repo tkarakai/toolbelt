@@ -2,7 +2,7 @@
 // (amounts, dates, moments, numbers and quantities) that ToolBelt formats by the person's
 // preferences, and a form with a money field, a number field and a date (its calendar's week
 // starts on the person's first day). A field's value is toasted as
-// the plugin got it; `prefs` toasts `ctx.preferences`. Also the preview's typed-value demo
+// the plugin got it (with the currency picked beside an empty amount); the amount keeps its currency; `prefs` toasts `ctx.preferences`. Also the preview's typed-value demo
 // (`PREVIEW_PLUGIN_DIRS=test/fixtures/typed-values`).
 import { definePlugin, typed, type Money, type Node } from "../../../../src/sdk";
 
@@ -12,6 +12,7 @@ const payments = [
 	{ id: "lunch", what: "Lunch in Tokyo", amount: typed.money(1800, "JPY"), due: "2026-11-30", paid: Date.UTC(2026, 10, 30, 3, 0), distance: 0.8 },
 ];
 let amount: Money | null = { minor: 4999, currency: "USD" };
+let currency = "USD";
 let count: number | null = 3;
 let due = "2026-12-24";
 
@@ -47,7 +48,7 @@ definePlugin({
 					id: "entry",
 					title: "New payment",
 					fields: [
-						{ type: "money", id: "amount", label: "Amount", value: amount, currency: "USD", currencies: ["EUR", "HUF", "JPY"] },
+						{ type: "money", id: "amount", label: "Amount", value: amount, currency, currencies: ["USD", "EUR", "HUF", "JPY"].filter((c) => c !== currency) },
 						{ type: "number", id: "count", label: "Kilometres", value: count, decimals: 1, unit: "km", min: 0, max: 1000 },
 						{ type: "datetime", id: "due", label: "Due", value: due },
 					],
@@ -57,11 +58,14 @@ definePlugin({
 	},
 	onEvent(_surface, name, payload, ctx) {
 		if (name === "prefs") return ctx.toast(`prefs ${ctx.preferences.region} ${ctx.preferences.currency}`);
-		const p = payload as { field?: string; value?: unknown };
-		if (p.field === "amount") amount = p.value as Money | null;
+		const p = payload as { field?: string; value?: unknown; currency?: string };
+		if (p.field === "amount") {
+			amount = p.value as Money | null;
+			currency = amount?.currency ?? p.currency ?? currency;
+		}
 		if (p.field === "count") count = p.value as number | null;
 		if (p.field === "due") due = p.value as string;
-		ctx.toast(`got ${p.field} ${JSON.stringify(p.value)}`);
+		ctx.toast(`got ${p.field} ${JSON.stringify(p.value)}${p.currency ? ` in ${p.currency}` : ""}`);
 		ctx.invalidate();
 	},
 });
