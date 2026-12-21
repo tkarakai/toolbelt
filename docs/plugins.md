@@ -1203,7 +1203,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences`, `ui.typed-values` and `ui.date-styles` ([language & region](#language--region)), `ui.segmented-field` and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences`, `ui.typed-values` and `ui.date-styles` ([language & region](#language--region)), `ui.segmented-field`, `ui.section-button-label` ([collapsible cards](#collapsible-cards)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1580,6 +1580,11 @@ toasts, clipboard text and navigation tagged with it), `tree(surface, instance?)
 `declarations`, `rejected` (renders the host would reject, with why), `refusals` (refused view
 changes), `invalid` (messages that fail validation), `voiceStart`, `voiceAudio`, `voicePlayed`,
 `voiceStop` and `voice` ([voice](#voice)), and the raw `messages`, `send` and `close`.
+`close()` stops the plugin as ToolBelt does: once it was said hello to, it's sent `shutdown`
+after the events already sent, so its `stop` runs (clearing its timers and reads) before the
+reader is released. It resolves when `stop` has finished, or after 2 s if it doesn't, and calling
+it again returns the same promise. Close every host a test opens (`afterEach`), or a plugin left
+running in the test process keeps writing beside the tests after it.
 Use real bounded host integration as well as the in-memory tests for packaging and readiness.
 
 Archive with portable ustar headers and no macOS metadata:
@@ -2793,8 +2798,14 @@ with how long ago. Older hosts ignore it.
 In a row's drawer pane, a section's summary (its bar and description) sits on the right of the
 header line, against its actions, and the whole line left of the actions opens and closes it. An
 action with `primary` is drawn as a small filled button, so a section's main action (Add) can't
-pass for its chevron; others stay quiet icon buttons. The section's rail runs under the first
-letter of its title.
+pass for its chevron; others stay quiet icon buttons with their label as a tooltip. With
+`ui.section-button-label`, an action's `showLabel: true` writes its label beside its icon: give
+a section's main action `primary` and `showLabel` ("Settle it" on a suggested settlement), and
+without `primary` it's an outlined button. Keep the label short: it stays on one line, and when
+the title side would get narrower than 12 rem the buttons move under the title, at the right
+(a phone's sheet). Older hosts ignore `showLabel` and draw the icon alone, so give the action an
+`icon` and declare the capability optional. The section's rail runs under the first letter of
+its title.
 
 With `ui.card-pinned`, `pinned` holds nodes that show under the header whether the card is open
 or closed, ahead of its `children`: a composer, so the person can write an update without opening
@@ -2851,7 +2862,11 @@ header's own line, beside the label when it fits and under it when it doesn't; a
 tables lets each table take its rows' height, and the page scrolls as a whole; a dialog's title
 stays on one line, its full text in a tooltip (a tap shows it wrapped). A row's `stats` sit two to
 a row in a phone's sheet or a narrow drawer, three from 28 rem, as the `stats` node's tiles do: a
-last tile alone on its row takes the row's width.
+last tile alone on its row takes the row's width. Below 480 px of table width, groups also nest by
+12 px instead of 28, and when no row has an expand chevron, an unread dot or a `Row.dot`, rows
+leave out the slot those use, so a row's text starts near the edge. A value too long for its
+column ends in … wherever ToolBelt cuts it (a plain text cell in a column that doesn't `grow`
+shows the whole of it on hover); a growing column wraps it instead.
 
 ### Timelines
 
@@ -3077,7 +3092,7 @@ generic fields, not through host knowledge of what a column means.
 | `priority`, `optional` | Drop order when the minimums don't fit: highest `priority` first, `optional` before all others. |
 | `resizable` | Dragging its right edge resizes it. Default: true except for growing columns. |
 | `reorderable` | Dragging its header moves it. Default: true except for the first declared column. |
-| `fold` | When the column is dropped for width, its value joins the row's second line, after the first column's `sub`, as "Title value" ("Due Dec 28"). Older hosts ignore it. |
+| `fold` | When the column is dropped for width, its value joins the row's second line, after the first column's `sub`, as "Title value" ("Due Dec 28"), in the cell's `tone` or `style` (an overdue date stays red). The `sub` gives way first; values that still don't fit end in …. Older hosts ignore it. |
 
 Layout order: start at the person's width, else `width`, else measured content; give spare
 space to growing columns by weight; take a shortfall from shrinking columns; then, with the

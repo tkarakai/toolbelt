@@ -4,6 +4,11 @@
 - A card's "Last updated" time keeps the capital of a month, "Last updated Dec 12 4:18 AM", instead of "dec 12".
 - In a text field, ⌘A selects all the text again, and ⌘C, ⌘V, ⌘X and ⌘Z edit it, even on a screen whose tab or floating window uses one of those letters as its shortcut. Before, ⌘A in a field of SDK Explorer switched to its Actions tab.
 - A segmented control's highlight now moves to the option you pick, by keyboard or by tapping. Before, it stayed on the first option although the choice was made.
+- **Tables use a phone's full width.** On a phone, a table's rows no longer start about 90 px in: groups indent by less, and the empty space kept for an expand arrow or an unread dot goes when no row has one. Money's Journal entries and Monetary obligations now show more of each name.
+- A value that moves under a row's title on a phone, such as "Due Dec 18", keeps its color, so an overdue date stays red. It also stays whole while the row's other details shorten beside it.
+- Text too long for its place now ends with … instead of being cut off mid-letter, such as an account name like "Studio current account" in a table column. Hover it to read it whole.
+- In Settings → Language & Region, the Clock, First day of the week, Measurement system and Language choices now use the same text size as Region, Time zone and Currency.
+- **Named buttons in a row's details.** A plugin can now write a section's main action as a button with its name, such as "Settle it" on a suggested settlement in Money, instead of an icon alone. On a phone the button moves under the section's title when they don't fit side by side. Plugins need an update to use it.
 
 ## 0.50.0 — 2026-12-21
 - **Return saves a dialog from a one-line field.** Typing a name or an amount and pressing Return now saves, as on the web. Notes and other multi-line fields keep Return for a new line, and in an open list Return still picks the highlighted item.

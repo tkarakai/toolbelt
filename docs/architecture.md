@@ -333,7 +333,10 @@ they stand for, unless the table's `contextSelect` keeps it: then `DataTable` re
 in their events (`emitAction`, `select`) and `reorder`'s ids (pure.ts `reorderPayload`) to that
 row, and `TableRow`'s `echo` tints the
 selection's other copies. `Row.dot` and the unread dot share the leading slot; dots that don't
-fit sit absolutely to its left, in the indent. Both drawers (`RowPane`, `RowDetails`) show the
+fit sit absolutely to its left, in the indent. Below `NARROW_TABLE` (480 px of table width) groups
+nest by pure.ts `NARROW_INDENT` instead of `INDENT`, and a table none of whose rows needs the slot
+(pure.ts `usesRowSlot`) leaves it out (`TableRow`'s `slotless`), with the first column header's
+matching inset. Both drawers (`RowPane`, `RowDetails`) show the
 row's actions in `ActionDock`, fitted to the drawer's width by pure.ts `fitDock` from widths it
 measures once per set of actions; `paneButtons` no longer changes anything. Rich tag pickers
 (`RichPicker` in `fields.tsx`) read the page's `tagCatalogs` through the `TagCatalogs` context and

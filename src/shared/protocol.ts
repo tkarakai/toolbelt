@@ -839,6 +839,14 @@ export type Action = {
 	 * what the row menu's items do, and the action stays in the menu. Older hosts ignore it.
 	 */
 	swipe?: "leading" | "trailing";
+	/**
+	 * On a drawer section's header (a `card`'s actions in a row's pane), write the label beside
+	 * the icon instead of only in a tooltip (capability `ui.section-button-label`): the section's
+	 * main action, with `primary` ("Settle it"). Keep the label short; it stays on one line and the
+	 * header moves its buttons under the title when they don't fit beside it. Older hosts draw the
+	 * icon alone, so give the action an `icon` too.
+	 */
+	showLabel?: boolean;
 };
 
 /**

@@ -529,3 +529,45 @@ test("a consumer hears what changed, outside any event", async () => {
 	expect(heard).toHaveLength(2);
 	host.close();
 });
+
+test("the fake host's close() stops the plugin as ToolBelt does: after the events already sent, once, and before releasing it", async () => {
+	const order: string[] = [];
+	let ticks = 0;
+	let timer: ReturnType<typeof setInterval> | undefined;
+	const host = fakeHost({
+		render: { "screen:main": () => ({ type: "text", text: "Hi" }) },
+		start: () => void (timer = setInterval(() => ticks++, 5)),
+		onEvent: async (_surface, name) => {
+			await Bun.sleep(20);
+			order.push(name);
+		},
+		stop: async () => {
+			await Bun.sleep(10);
+			clearInterval(timer);
+			order.push("stop");
+		},
+	});
+	await host.hello();
+	await host.open("screen:main");
+	void host.event("screen:main", "late").catch(() => {});
+	const closed = host.close();
+	expect(host.close()).toBe(closed); // the same promise
+	await closed;
+	expect(order).toEqual(["late", "stop"]);
+	const after = ticks;
+	await Bun.sleep(30);
+	expect(ticks).toBe(after); // the plugin's timer is gone
+	await host.close();
+	expect(order.filter((o) => o === "stop")).toHaveLength(1);
+});
+
+test("the fake host's close() doesn't stop a plugin it never said hello to, and doesn't wait for a stop that hangs", async () => {
+	let stops = 0;
+	await fakeHost({ render: {}, stop: () => void stops++ }).close();
+	expect(stops).toBe(0);
+	const host = fakeHost({ render: {}, stop: () => new Promise<void>(() => {}) });
+	await host.hello();
+	const started = Date.now();
+	await host.close();
+	expect(Date.now() - started).toBeLessThan(3000);
+});

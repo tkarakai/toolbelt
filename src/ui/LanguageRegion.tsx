@@ -49,7 +49,8 @@ type Source = "Mac" | "region";
 function Choice({ label, chosen, following, source = "Mac", options, name, onChange, className = "w-56" }: { label: string; chosen: string | undefined; following: string; source?: Source; options: Option[]; name: (value: string) => string; onChange: (value: string | null) => void; className?: string }) {
 	return (
 		<Select value={chosen ?? MAC} onValueChange={(v) => onChange(v === MAC ? null : v)}>
-			<SelectTrigger size="sm" aria-label={label} className={className}>
+			{/* The same size as the searchable choices' buttons (`size="sm"`): 0.8rem text, a 14 px chevron. */}
+			<SelectTrigger size="sm" aria-label={label} className={cn("pr-2.5 text-[0.8rem] [&_svg]:size-3.5", className)}>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
