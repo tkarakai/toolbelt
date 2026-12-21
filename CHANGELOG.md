@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.50.1 — 2026-12-21
 - A card's "Last updated" time keeps the capital of a month, "Last updated Dec 12 4:18 AM", instead of "dec 12".
 - In a text field, ⌘A selects all the text again, and ⌘C, ⌘V, ⌘X and ⌘Z edit it, even on a screen whose tab or floating window uses one of those letters as its shortcut. Before, ⌘A in a field of SDK Explorer switched to its Actions tab.
 - A segmented control's highlight now moves to the option you pick, by keyboard or by tapping. Before, it stayed on the first option although the choice was made.
