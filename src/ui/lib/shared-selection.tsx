@@ -1,7 +1,7 @@
 import { rpc, selectionListeners } from "./store";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { findSelectionTarget, type NavigationSelection, type SelectionTarget } from "../../shared/navigation";
-import type { Node } from "../../shared/protocol";
+import type { Node } from "../../shared/formatted";
 import { createSelectionStore } from "./selection-store";
 import { SurfaceContext, uiState, useUIState } from "./uistate";
 

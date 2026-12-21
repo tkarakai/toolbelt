@@ -1,11 +1,19 @@
 // Plugin trees as agents read them (docs/agent-interface.md): compact text, or the tree as JSON, both
 // with sensitive values masked and long tables paged. Pure: no host state.
 import { describeRecurrence } from "../../shared/recurrence";
+import { currencyOf, isTyped, plainTyped, type TextValue } from "../../shared/formats";
 import type { Action, ActionDeclaration, Cell, Declarations, Dot, Field, FilledHistory, FormDeclaration, GroupLabel, HistoryNodeActor, Node, RecurrenceChoice, Row, Section, Tag } from "../../shared/protocol";
 import { entryText, listItemText } from "../../shared/actions";
 import { labelled } from "./names";
 
 export const MASK = "••••••";
+
+/**
+ * Text that may be a typed value (`ui.typed-values`). Agents' trees come with typed values already
+ * written out (`readable` in src/bun/host.ts: "€2,000.00 (2000.00 EUR)"); one that isn't reads in
+ * the form that can't be misread.
+ */
+export const txt = (v: TextValue | undefined | null): string => (v === undefined || v === null ? "" : typeof v === "string" ? v : isTyped(v) ? plainTyped(v) : String(v));
 
 export type ReadOptions = {
 	/** Rows per table, child rows included (the last parent may lose some children). Default 50. */
@@ -77,7 +85,7 @@ function listLines(pane: Node[], opts: { declared?: Declared; acting?: boolean; 
 			.flatMap((n) =>
 				n.type === "list"
 					? n.items.map((i) => {
-							const meta = i.metaAt !== undefined ? when(i.metaAt, opts.now) : i.meta;
+							const meta = i.metaAt !== undefined ? when(i.metaAt, opts.now) : txt(i.meta);
 							return `- ${oneLine(listItemText(i, n.group))}${i.suffix ? ` [${i.suffix.text}]` : ""}${meta ? ` · ${oneLine(meta)}` : ""}${i.tags?.length ? ` ${tagsText(i.tags)}` : ""}  {item: ${i.id}}`;
 						})
 					: n.entries.map((e) => `- ${when(e.at, opts.now)}${e.author ? ` · ${oneLine(e.author)}` : ""}: ${oneLine(clip(entryText(e), 600))}  {item: ${e.id}}`),
@@ -144,6 +152,13 @@ export function fieldKind(f: Field): string {
 			return `${f.time === false ? "date YYYY-MM-DD" : "date YYYY-MM-DD or YYYY-MM-DDTHH:MM"}, or null to clear`;
 		case "duration":
 			return `minutes${f.none ? ` or null (${f.none})` : ""}`;
+		case "money": {
+			const decimals = currencyOf(f.currency)?.decimals ?? 2;
+			const example = `${(1234.5).toFixed(decimals)} ${f.currency}`;
+			return `an amount: plain digits with "." before ${decimals ? `at most ${decimals} decimals` : "no decimals"} and the currency code, such as "${example}"${f.currencies?.length ? ` (currencies: ${[f.currency, ...f.currencies.filter((c) => c !== f.currency)].join(", ")})` : ""}, or null to clear`;
+		}
+		case "number":
+			return `a number in plain digits with "." as the decimal mark${f.decimals !== undefined ? ` (at most ${f.decimals} decimals)` : ""}${f.unit ? `, in ${f.unit}` : ""}${f.min !== undefined ? `, at least ${f.min}` : ""}${f.max !== undefined ? `, at most ${f.max}` : ""}, or null to clear`;
 		case "recurrence":
 			return `a repeat rule in words, such as "every 2 weeks on mon", "monthly on the 2nd tue" or "dec 10 yearly"${f.choices?.length ? `, or one of: ${recurrenceChoices(f.choices)}` : ""}${f.none ? `, or null (${f.none})` : ""}`;
 		case "tags":
@@ -265,15 +280,16 @@ const tagsText = (tags?: Tag[]) => (tags?.length ? `[${tags.map((t) => oneLine(t
 export function cellText(cell: Cell | undefined, now: number, withDot = true): string {
 	if (cell === null || cell === undefined) return "";
 	if (typeof cell !== "object") return oneLine(String(cell));
+	if (isTyped(cell)) return oneLine(plainTyped(cell));
 	const parts: string[] = [];
 	const status = withDot ? dotText(cell.dot) : "";
 	if (status) parts.push(`(${status})`);
 	if (cell.prefix) parts.push(`[${cell.prefix.text}]`);
-	parts.push(cell.at !== undefined ? when(cell.at, now) : oneLine(cell.text));
+	parts.push(cell.at !== undefined ? when(cell.at, now) : oneLine(txt(cell.text)));
 	if (cell.suffix) parts.push(`[${cell.suffix.text}]`);
 	if (cell.marks?.length) parts.push(`{${cell.marks.map((m) => m.tooltip).join("; ")}}`);
 	if (cell.chips?.length) parts.push(`<${cell.chips.join(", ")}>`);
-	const second = [tagsText(cell.tags), oneLine(cell.sub ?? "")].filter(Boolean).join(" ");
+	const second = [tagsText(cell.tags), oneLine(txt(cell.sub))].filter(Boolean).join(" ");
 	if (second) parts.push(`— ${second}`);
 	return parts.filter(Boolean).join(" ");
 }
@@ -313,6 +329,10 @@ export function fieldText(f: Field, now: number): string {
 			return f.value.map((o) => o.text).join(", ") || "none";
 		case "duration":
 			return f.value === null ? (f.none ?? "none") : `${f.value} min`;
+		case "money":
+			return f.value === null ? (f.placeholder ?? "none") : plainTyped({ typed: "money", ...f.value });
+		case "number":
+			return f.value === null ? (f.placeholder ?? "none") : `${f.value}${f.unit ? ` ${f.unit}` : ""}`;
 		case "recurrence":
 			return f.value === null ? (f.none ?? f.placeholder ?? "none") : typeof f.value === "string" ? (f.choices?.find((c) => c.value === f.value)?.label ?? f.value) : describeRecurrence(f.value);
 		case "environment":
@@ -335,6 +355,8 @@ function emptyField(f: Field): boolean {
 			return !f.value.length;
 		case "duration":
 		case "recurrence":
+		case "money":
+		case "number":
 			return f.value === null;
 		case "switch":
 			return false;
@@ -519,7 +541,7 @@ function rowLines(row: Row, cols: Columns, depth: number, opts: WalkOptions, out
 	const cells = columns
 		.map((k, i) => {
 			const cell = row.cells[k];
-			const label = cell && typeof cell === "object" ? dotText(cell.dot) : "";
+			const label = cell && typeof cell === "object" && !isTyped(cell) ? dotText(cell.dot) : "";
 			return label && !plain.some((p) => p.includes(label)) ? `(${label}) ${plain[i]}` : plain[i];
 		})
 		.filter(Boolean);
@@ -546,18 +568,18 @@ function rowLines(row: Row, cols: Columns, depth: number, opts: WalkOptions, out
 			if (cols.some((c, i) => (c.title ?? c.key).toLowerCase() === label.toLowerCase() && plain[i] === v)) return true;
 			return v.length >= 40 && (plain.includes(v) || ctx.parentCells.includes(v));
 		};
-		for (const s of row.stats ?? []) if (!shown(s.label, String(s.value))) out.lines.push(`${indent}    ${s.label}: ${oneLine(String(s.value))}`);
-		for (const d of row.details ?? []) if (!shown(d.label, d.value)) out.lines.push(`${indent}    ${d.section && d.section !== d.label ? `${d.section} › ` : ""}${d.label}: ${oneLine(clip(d.value, 500))}`);
+		for (const s of row.stats ?? []) if (!shown(s.label, txt(s.value))) out.lines.push(`${indent}    ${s.label}: ${oneLine(txt(s.value))}`);
+		for (const d of row.details ?? []) if (!shown(d.label, txt(d.value))) out.lines.push(`${indent}    ${d.section && d.section !== d.label ? `${d.section} › ` : ""}${d.label}: ${oneLine(clip(txt(d.value), 500))}`);
 		// The details drawer (`pane`): forms, timelines and cards about this row.
 		if (row.pane?.length) {
 			const pane: Out = { lines: [], notes: [] };
 			const first = row.cells[columns[0]];
 			const drawer = new Set<string>(ctx.sections.map(norm));
-			const title = first === null || first === undefined ? "" : typeof first === "object" ? first.text : String(first);
+			const title = first === null || first === undefined ? "" : typeof first === "object" ? (isTyped(first) ? plainTyped(first) : txt(first.text)) : String(first);
 			if (norm(title)) drawer.add(norm(title));
 			for (const k of columns) {
 				const cell = row.cells[k];
-				if (cell && typeof cell === "object" && cell.sub && norm(cell.sub)) drawer.add(norm(cell.sub));
+				if (cell && typeof cell === "object" && !isTyped(cell) && cell.sub && norm(txt(cell.sub))) drawer.add(norm(txt(cell.sub)));
 			}
 			for (const node of row.pane) walk(node, { ...opts, maxRows: Math.min(opts.maxRows, 20), drawer }, pane);
 			for (const line of pane.lines) for (const part of line.split("\n")) if (part.trim()) out.lines.push(`${indent}    ${part.replace(/^#+ /, "")}`);
@@ -584,7 +606,7 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 	const { now } = opts;
 	switch (node.type) {
 		case "page": {
-			if (node.summary) out.lines.push(`Summary: ${node.summary}`);
+			if (node.summary) out.lines.push(`Summary: ${txt(node.summary)}`);
 			for (const f of node.filters ?? []) {
 				const picked = f.options.filter((o) => f.selected.includes(o.value)).map((o) => o.label);
 				// A filter at its declared default ("Ongoing") isn't something the person set.
@@ -708,14 +730,14 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			if (!underHeading(out)) out.lines.push("", node.items.length || !node.empty ? `## List: ${node.items.length} item${node.items.length === 1 ? "" : "s"}` : "## List");
 			if (!node.items.length && node.empty) out.lines.push(`(empty: ${node.empty.title})`);
 			for (const item of node.items.slice(0, opts.maxRows)) {
-				const meta = item.metaAt !== undefined ? when(item.metaAt, now) : item.meta;
-				out.lines.push(`- ${item.prefix ? `[${item.prefix.text}] ` : ""}${oneLine(item.title)}${item.suffix ? ` [${item.suffix.text}]` : ""}${item.subtitle ? ` — ${oneLine(item.subtitle)}` : ""}${meta ? ` · ${oneLine(meta)}` : ""}${item.tags?.length ? ` ${tagsText(item.tags)}` : ""}  {id: ${item.id}}${item.unread ? " [unread]" : ""}`);
+				const meta = item.metaAt !== undefined ? when(item.metaAt, now) : txt(item.meta);
+				out.lines.push(`- ${item.prefix ? `[${item.prefix.text}] ` : ""}${oneLine(item.title)}${item.suffix ? ` [${item.suffix.text}]` : ""}${item.subtitle ? ` — ${oneLine(txt(item.subtitle))}` : ""}${meta ? ` · ${oneLine(meta)}` : ""}${item.tags?.length ? ` ${tagsText(item.tags)}` : ""}  {id: ${item.id}}${item.unread ? " [unread]" : ""}`);
 			}
 			if (node.items.length > opts.maxRows) out.lines.push(opts.maxRows ? `(showing ${opts.maxRows} of ${node.items.length})` : `(${node.items.length} items not listed: max_rows is 0)`);
 			return;
 		}
 		case "stats":
-			out.lines.push(node.items.map((i) => `${i.label}: ${i.at !== undefined ? when(i.at, now) : oneLine(String(i.value))}${i.hint ? ` (${oneLine(i.hint)})` : ""}`).join(" · "));
+			out.lines.push(node.items.map((i) => `${i.label}: ${i.at !== undefined ? when(i.at, now) : oneLine(txt(i.value))}${i.hint ? ` (${oneLine(i.hint)})` : ""}`).join(" · "));
 			return;
 		case "form": {
 			// Ids are the plugin's internals: a form or field without a label is shown without one.
@@ -760,8 +782,8 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			out.lines.push(`(empty: ${node.title}${node.description ? ` — ${node.description}` : ""})`);
 			return;
 		case "text":
-			if (opts.drawer && (!node.text.trim() || opts.drawer.has(norm(node.text)))) return;
-			out.lines.push(node.text);
+			if (opts.drawer && (!txt(node.text).trim() || opts.drawer.has(norm(txt(node.text))))) return;
+			out.lines.push(txt(node.text));
 			return;
 		case "card": {
 			const acts = actionLabels(node.actions, opts);
@@ -780,8 +802,8 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 		}
 		case "details":
 			for (const i of node.items) {
-				if (opts.drawer && (!i.value.trim() || opts.drawer.has(norm(i.value)))) continue;
-				out.lines.push(`- ${i.label ? `${i.label}: ` : ""}${oneLine(clip(i.value, 1000))}`);
+				if (opts.drawer && (!txt(i.value).trim() || opts.drawer.has(norm(txt(i.value))))) continue;
+				out.lines.push(`- ${i.label ? `${i.label}: ` : ""}${oneLine(clip(txt(i.value), 1000))}`);
 			}
 			return;
 		case "log":

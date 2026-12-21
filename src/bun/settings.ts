@@ -7,6 +7,8 @@ import { REMOTE_DEFAULT_PORT, validPort, type RemoteSettings } from "../shared/r
 import { AGENT_DEFAULTS, agentSettings, type AgentSettings } from "../shared/agents";
 import { POPOVER_DEFAULTS, popoverSettings, type PopoverSettings } from "../shared/lines";
 import { HUES, type Hue } from "../shared/protocol";
+import { preferenceSettings, type PreferenceSettings } from "../shared/preferences";
+import { DEFAULT_PREFERENCES } from "../shared/formats";
 
 export type Settings = {
 	/** Global shortcut for the menu bar popover, Electron-style ("Control+Option+Shift+T"). */
@@ -24,6 +26,11 @@ export type Settings = {
 	popover: PopoverSettings;
 	/** The color the person chose for each plugin's icon, by plugin id; none: the plain icon. */
 	pluginColors: Record<string, Hue>;
+	/**
+	 * Settings → Language & region (src/bun/preferences.ts): what the person picked (the rest
+	 * follows the Mac) and the effective values, as applied last.
+	 */
+	preferences: PreferenceSettings;
 };
 
 export type HistorySettings = {
@@ -40,6 +47,7 @@ export const DEFAULTS: Settings = {
 	history: { capBytes: 1024 ** 3 },
 	popover: POPOVER_DEFAULTS,
 	pluginColors: {},
+	preferences: { chosen: {}, effective: DEFAULT_PREFERENCES },
 };
 
 /** Saved plugin colors: entries whose color isn't a hue are dropped. */
@@ -52,6 +60,13 @@ export function pluginColors(saved: unknown): Record<string, Hue> {
 export function historySettings(saved: unknown, defaults: HistorySettings): HistorySettings {
 	const s = saved && typeof saved === "object" ? (saved as Record<string, unknown>) : {};
 	return { capBytes: Number.isSafeInteger(s.capBytes) && (s.capBytes as number) >= 1024 ** 2 ? (s.capBytes as number) : defaults.capBytes };
+}
+
+/** Saved language and region settings: the picks checked, the effective values kept as saved where valid. */
+export function savedPreferences(saved: unknown): PreferenceSettings {
+	const s = saved && typeof saved === "object" ? (saved as Record<string, unknown>) : {};
+	const { chosen } = preferenceSettings(saved);
+	return { chosen, effective: preferenceSettings({ chosen: s.effective }).effective };
 }
 
 /** ToolBelt's settings folder (TOOLBELT_CONFIG_DIR, or the variant's Application Support). */
@@ -73,7 +88,7 @@ export function remoteSettings(saved: unknown, defaults: RemoteSettings): Remote
 export function loadSettings(defaults: Settings = DEFAULTS): Settings {
 	try {
 		const saved = JSON.parse(readFileSync(file(), "utf8"));
-		return { ...defaults, ...saved, remote: remoteSettings(saved.remote, defaults.remote), agents: agentSettings(saved.agents), history: historySettings(saved.history, defaults.history), popover: popoverSettings(saved.popover, defaults.popover), pluginColors: pluginColors(saved.pluginColors) };
+		return { ...defaults, ...saved, remote: remoteSettings(saved.remote, defaults.remote), agents: agentSettings(saved.agents), history: historySettings(saved.history, defaults.history), popover: popoverSettings(saved.popover, defaults.popover), pluginColors: pluginColors(saved.pluginColors), preferences: savedPreferences(saved.preferences) };
 	} catch {
 		return { ...defaults };
 	}

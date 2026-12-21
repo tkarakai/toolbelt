@@ -736,6 +736,143 @@ grows too large never breaks the person's. Transport, rate and handshake violati
 before `ready` and renders of undeclared surfaces still stop the plugin. A render for an instance
 that has closed is ignored.
 
+## Language & region
+
+ToolBelt owns the person's language and region preferences: Settings → Language & region, each
+following the Mac until the person picks another. ToolBelt formats amounts, dates, numbers and
+quantities in one place: the renderer for what screens show, and the SDK's format functions for
+text a plugin writes itself (notifications, lines, files, messages). Both use one implementation
+(`src/shared/formats.ts`), so the same value reads the same everywhere.
+
+| Preference | Values | Default with the region |
+| --- | --- | --- |
+| `region` | a region code (`REGION_CODES`: "US", "HU", "DE", …, "001" for the world) | — |
+| `hourCycle` | `"h12"` or `"h23"` | the region's clock |
+| `firstDayOfWeek` | 0 (Sunday) … 6 (Saturday) | the region's |
+| `measurement` | `"metric"`, `"us"` or `"uk"` (metric, with miles for distance and speed) | the region's |
+| `timeZone` | an IANA time zone | the Mac's |
+| `currency` | an ISO 4217 code | the region's |
+| `language` | `"en"` only for now | — |
+
+**The formatting rule:** the region decides how numbers and dates look (grouping, decimal mark,
+date order, the clock); the currency supplies only its symbol and decimals. With a US region,
+`{ minor: 200000, currency: "EUR" }` reads "€2,000.00"; with a Hungarian one, USD reads
+"2 000,00 USD" (Hungary, Poland and Romania write foreign currencies with their codes). A
+currency reads with its local symbol in its home region ("$", "Ft") and with the one known abroad
+elsewhere ("US$", "CA$"). The formats are ToolBelt's own tables, not the system's, so they are the
+same on macOS and Linux: yen is "¥", never the fullwidth "￥"; months and weekdays are English,
+"Dec 20, 2026" in the US and "20 Dec 2026" elsewhere; spaces in numbers are no-break spaces
+(U+00A0).
+
+### The preferences in a plugin (`preferences`)
+
+With capability `preferences` (ToolBelt 0.47.0 or newer), declared in the manifest, required or
+optional, a plugin gets the effective preferences in `hello` and `{ type: "preferences",
+preferences }` whenever they change. It needn't say why it wants them.
+
+```json
+"capabilities": { "required": ["ui.core"], "optional": ["preferences", "ui.typed-values"] }
+```
+
+```ts
+import { definePlugin, formatMoney, formatDateTime } from "@toolbelt/sdk";
+
+definePlugin({
+  onPreferences: (preferences, ctx) => ctx.lines(linesFor(preferences)), // screens render again by themselves
+  onEvent: (surface, name, payload, ctx) => {
+    ctx.toast(`Paid ${formatMoney({ minor: 1250, currency: "USD" }, ctx.preferences)}`);
+  },
+});
+```
+
+- `ctx.preferences` (`Preferences`) is set before `start`. On hosts without the capability and
+  for plugins that don't declare it, it is `DEFAULT_PREFERENCES` (US English) at the plugin
+  process's time zone, and `onPreferences` never runs.
+- `onPreferences(preferences, ctx)` runs as soon as ToolBelt says so, also while an event is being
+  handled; the SDK then renders every open screen again. Re-send what else the plugin wrote with
+  them, such as lines.
+- On screens, prefer typed values: ToolBelt formats them and redraws every screen at once when a
+  preference changes, without asking the plugin.
+
+### Typed values on screens (`ui.typed-values`)
+
+With capability `ui.typed-values` (ToolBelt 0.47.0 or newer), a typed value can stand where a
+screen shows text, and the renderer formats it by the person's preferences. Build them with
+`typed`:
+
+| Constructor | Value | US English | Hungarian region |
+| --- | --- | --- | --- |
+| `typed.money(minor, currency)` | `{ typed: "money", minor, currency }`: whole minor units (cents) of an ISO 4217 currency | €2,000.00 | 2 000,00 EUR |
+| `typed.date(date, style?)` | `{ typed: "date", date, style? }`: `YYYY-MM-DD`, or with `THH:MM` a local time | Dec 20, 2026 | 20 Dec 2026 |
+| `typed.dateTime(at, style?)` | `{ typed: "datetime", at, style? }`: epoch ms, shown at the person's time zone | Dec 20, 2026, 3:05 PM | 20 Dec 2026, 23:05 |
+| `typed.number(value, decimals?)` | `{ typed: "number", value, decimals? }`: up to 3 decimals without `decimals` | 1,234.5 | 1 234,5 |
+| `typed.quantity(value, unit, { decimals?, fixed? })` | `{ typed: "quantity", value, unit, decimals?, fixed? }` | 3.11 mi (for 5 km) | 5 km |
+| ``typed.text`Paid ${amount} on ${date}` `` | `{ typed: "text", parts }`: text with typed values in it, one level deep | Paid €12.50 on Dec 20, 2026 | |
+
+`style` is `"short"` (the region's numeric pattern: 12/20/2026, 2026. 12. 20.), `"medium"` (the
+default) or `"long"` (with the weekday). Quantities in `UNITS` (mm, cm, m, km, in, ft, yd, mi, g,
+kg, oz, lb, ml, l, fl oz, pt, gal, °C, °F, km/h, mph) are converted to the person's measurement
+system unless `fixed`; other units show as they are.
+
+Typed values go in: a table cell, a cell's `text` and `sub`; a list item's `subtitle` and `meta`;
+a row's `stats` values and a group's `summary` value; a `details` item's `value`; a `stats` item's
+`value`; a `text` node's `text`; a page's `summary`. Titles, labels, column headers, ids and
+lines stay plain text. Hosts without the capability reject trees that hold typed values: the SDK
+formats them by `ctx.preferences` before it sends a tree to such a host, so they degrade to
+text in the plugin's own preferences.
+
+Agents read typed values as the person does, with the form that can't be misread beside it:
+"€2,000.00 (2000.00 EUR)", "Dec 20, 2026 (2026-12-20)", "Dec 20, 2026, 10:05 PM
+(2026-12-20T22:05:00Z)" ([agent-interface.md](agent-interface.md)).
+
+### Money and number fields
+
+With `ui.typed-values`, forms take two more field types. They read what the person types by
+their preferences (the region's grouping and decimal mark, a sign or parentheses for negatives,
+the currency's decimals), show it formatted once the person leaves the field, and send `field`
+with an exact value on leaving it or ↵. Text that can't be read stays, marked, with a hint; Esc
+puts the value back; emptying the field sends `null`.
+
+| Type | Value | Notes |
+| --- | --- | --- |
+| `money` | `{ minor, currency }` or `null` | `currency` (required) is the field's; `currencies` lists others the person can pick beside the amount (at most 200). The symbol sits where the region puts it. "(1,234.50)" is -123450 cents. More decimals than the currency has (other than zeros) aren't read. |
+| `number` | a number or `null` | `decimals` caps the digits after the mark; `unit` is shown beside it; `min` and `max` bound it. |
+
+Agents set them in plain digits with "." as the decimal mark: "1234.50 EUR" (or
+`{ amount: "1234.50", currency: "EUR" }`, `{ minor: 123450, currency: "EUR" }`), and "12.5". The
+host refuses a value outside the field's currencies or range before the plugin hears it.
+
+### Format functions
+
+The SDK exports the formatting the renderer uses, pure and taking the preferences (any object
+with the fields they read):
+
+```ts
+formatMoney(amount: Money, prefs): string                    // "€2,000.00"
+parseMoney(text: string, currency: string, prefs): number | null // minor units, or null
+formatNumber(value: number, prefs, decimals?): string
+parseNumber(text: string, prefs, decimals?): number | null
+formatDate(date: string, prefs, style?: DateStyle): string    // "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM"
+formatDateTime(at: number, prefs, style?: DateStyle): string  // epoch ms at prefs.timeZone
+formatTime(at: number, prefs, seconds?): string
+formatQuantity({ value, unit, decimals?, fixed? }, prefs): string
+formatTyped(value: TypedValue, prefs): string                 // and formatTree(tree, prefs)
+plainTyped(value: TypedValue): string                         // "2000.00 EUR", "2026-12-20"
+```
+
+`CURRENCIES`, `CURRENCY_CODES` and `currencyOf(code)` are the ISO 4217 table (code, name,
+decimals, symbol), the single source for currencies; `REGIONS`, `REGION_CODES` and `regionOf`
+the region formats; `UNITS` and `convertQuantity` the units. `relative(at, now, prefs?)` takes
+preferences too.
+
+### Testing
+
+`fakeHost(plugin, { preferences })` says hello with `DEFAULT_PREFERENCES` (UTC) or those, and
+`host.preferences(change)` changes them as Settings does (`ctx.preferences`, `onPreferences`, a
+new render). `host.shown(surface)` is the tree as the person reads it, typed values formatted;
+`host.currentPreferences` the preferences now. `preferences: null` is a plugin whose manifest
+doesn't declare the capability. To test an older host, say hello without `ui.typed-values`.
+
 ## Floating plugins
 
 A floating plugin (capability `ui.floating`, ToolBelt 0.7.0 or newer) has a window over the main
@@ -1038,7 +1175,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences` and `ui.typed-values` ([language & region](#language--region)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -2043,7 +2180,8 @@ With `ui.rich-fields`, forms accept five more field types. Each sends `field` wi
 | `tags` | `[{key, value?}]` | Pills, at most one per key, drawn in the key's `color`, each reading `Key: value` (a flag its label); in a field of one key, whose label names it, the value alone. `keys` declares each key: `flag` keys have no value, `values` keys pick from a list (any text too with `freeform`), others take free text. Add, change and remove all send the whole array. With `required` (a declared field's `required` passes it on) it always holds a value: its last pill has no ×, and the person picks another value from it instead; older hosts show the × and the plugin refuses the empty list. |
 
 `textarea`, `tags` and `color` take the form's full width under their label. Hosts without the
-capability reject these field types, so require it.
+capability reject these field types, so require it. Amounts and numbers have their own fields
+([money and number fields](#money-and-number-fields)).
 
 ### Option lists
 
@@ -2094,7 +2232,8 @@ bordered box as a `composer`, so opening it to edit changes nothing but the care
 
 ### Date and time picker
 
-The `datetime` field reads its value in words on a button ("Fri, Nov 20 · 2:30 PM", with
+The `datetime` field reads its value in words on a button, as the person's region writes it
+("Fri, Nov 20 · 2:30 PM", "Fri 20 Nov · 14:30"), with
 "in 5 days" beside it) and shows `placeholder` ("No due date"; default "No date") when it has
 none. ⌫ on the button clears it; ↓, Space, Return or typing opens the picker:
 
@@ -2104,7 +2243,7 @@ none. ⌫ on the button clears it; ↓, Space, Return or typing opens the picker
   Return takes what it reads, shown under the box; ↓ moves to the calendar;
 - quick picks: `presets` (`{label, value}`, values like the field's) or Today, Tomorrow, Next
   Monday and In a week. A preset with a time sets both; a date-only preset keeps the time;
-- a month in the locale's week order: arrows move by day and week, Page Up/Down by month (with
+- a month starting on the person's first day of the week (Settings → Language & region): arrows move by day and week, Page Up/Down by month (with
   ⇧, by year), Home/End to the week's ends, T to today, Return or a click picks;
 - with a time, a box that reads `930`, `2pm`, `14:00` or `noon` (↑/↓ step 15 minutes),
   9:00 · 12:00 · 17:00 and No time. Picking a day moves there; Return finishes.

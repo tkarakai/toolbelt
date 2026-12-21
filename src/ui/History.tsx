@@ -18,7 +18,9 @@ import { cn } from "./lib/utils";
 import { agentAudit, historyListeners, rpc } from "./lib/store";
 import { AROUND_MS, openActivity } from "./lib/activity-link";
 import { OPERATION_LABELS, type AuditRecord } from "../shared/agents";
-import { relative, useNow } from "./lib/time";
+import { moment, relative, timeOfDay, useNow } from "./lib/time";
+import { preferences } from "./lib/preferences";
+import { daysBefore, formatDay, formatTime, wallClock, weekdayName } from "../shared/formats";
 import { humanize, recordText, revertOutcome, rowsText, what } from "./lib/history-names";
 import { pillClass } from "./renderer/colors";
 import { ENTERING, enterStyle } from "./renderer/row-motion";
@@ -71,13 +73,12 @@ const REASONS: Record<RestorePoint["reason"], string> = { change: "after changes
 
 const ask = <T,>(req: HistoryRequest) => rpc.request.history(req) as Promise<T>;
 
-/** "Tue 14:05", or with the date when it isn't this week: "12 Nov 14:05". */
-export function when(at: number) {
-	const d = new Date(at);
-	const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-	const days = (Date.now() - at) / 86_400_000;
-	if (days < 6 && days > -1) return `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
-	return `${d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) })} ${time}`;
+/** "Tue 2:05 PM", or with the date when it isn't this week: "Nov 12 2:05 PM" ("12 Nov 14:05"). */
+export function when(at: number, prefs = preferences()) {
+	const time = formatTime(at, prefs);
+	const days = daysBefore(at, Date.now(), prefs);
+	if (days < 6 && days > -1) return `${weekdayName(wallClock(at, prefs.timeZone).weekday, true)} ${time}`;
+	return `${formatDay(at, prefs)} ${time}`;
 }
 
 /** Who made a change, in words. */
@@ -453,7 +454,7 @@ function EntryRow({ entry: e, plugin, now, fresh, open, flash, onToggle, onRever
 		<>
 			<TableRow data-entry-seq={e.seq} className={cn("align-top transition-colors duration-200", fresh && ENTERING, flash && "bg-accent", open && "border-b-0")} style={fresh ? enterStyle : undefined}>
 				<TableCell className="hidden pl-5 text-xs whitespace-nowrap text-muted-foreground tabular-nums @lg:table-cell">
-					<time dateTime={new Date(e.at).toISOString()} title={new Date(e.at).toLocaleString()}>
+					<time dateTime={new Date(e.at).toISOString()} title={moment(e.at)}>
 						{relative(e.at, now)}
 					</time>
 				</TableCell>
@@ -490,7 +491,7 @@ function EntryRow({ entry: e, plugin, now, fresh, open, flash, onToggle, onRever
 				</TableCell>
 				<TableCell className="pr-5 text-right">
 					<span className={cn("inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", pillClass(outcome.tone))}>{outcome.label}</span>
-					<time className="mt-1 ml-auto block max-w-24 text-xs text-muted-foreground tabular-nums @lg:hidden" dateTime={new Date(e.at).toISOString()} title={new Date(e.at).toLocaleString()}>
+					<time className="mt-1 ml-auto block max-w-24 text-xs text-muted-foreground tabular-nums @lg:hidden" dateTime={new Date(e.at).toISOString()} title={moment(e.at)}>
 						{relative(e.at, now)}
 					</time>
 				</TableCell>
@@ -874,7 +875,7 @@ function SnapshotChoices({ points, chosen, onChoose }: { points: RestorePoint[];
 							onClick={() => onChoose(p.id)}
 							className={cn("rounded-md border px-2 py-1 text-xs tabular-nums outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring", on ? "border-transparent bg-selected text-selected-foreground" : "hover:bg-accent hover:text-accent-foreground")}
 						>
-							{new Date(p.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })} · {REASONS[p.reason]}
+							{timeOfDay(p.at, true)} · {REASONS[p.reason]}
 						</button>
 					);
 				})}

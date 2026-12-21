@@ -1,5 +1,7 @@
 // What the `recurrence` field's editor builds with: pure, so it's tested without a renderer.
 import { RECURRENCE_LIMITS, WEEKDAYS, type Recurrence, type RecurrenceFreq, type Weekday } from "../../shared/recurrence";
+import { formatTimeOfDay, formatWeekdayDate, type Preferences } from "../../shared/formats";
+import { preferences } from "@/lib/preferences";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const parts = (date: string) => ({ y: Number(date.slice(0, 4)), m: Number(date.slice(5, 7)), d: Number(date.slice(8, 10)) });
@@ -88,11 +90,10 @@ export function dayBefore(date: string) {
 }
 
 /** An occurrence for the preview: "Tue, Dec 8", with the year when it isn't `today`'s, and the time. */
-export function occurrenceLabel(at: string, today: string, locale?: string) {
+export function occurrenceLabel(at: string, today: string, prefs: Pick<Preferences, "region" | "hourCycle"> = preferences()) {
 	const { y, m, d } = parts(at);
-	const date = new Date(y, m - 1, d);
-	const text = date.toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric", ...(String(y) !== today.slice(0, 4) && { year: "numeric" }) });
+	const text = formatWeekdayDate({ year: y, month: m, day: d }, prefs, String(y) !== today.slice(0, 4));
 	if (at.length <= 10) return text;
 	const [h, mi] = at.slice(11).split(":").map(Number);
-	return `${text} · ${new Date(2000, 0, 1, h, mi).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}`;
+	return `${text} · ${formatTimeOfDay(h!, mi!, prefs)}`;
 }

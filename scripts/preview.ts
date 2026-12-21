@@ -24,6 +24,7 @@ import { deviceName } from "../src/bun/pairing";
 import { REMOTE_CLOSE } from "../src/shared/remote";
 import type { Runner } from "../src/bun/tailscale";
 import { DEFAULTS, pluginColors, type Settings } from "../src/bun/settings";
+import { PreferencesService } from "../src/bun/preferences";
 import { displayAccelerator } from "../src/bun/hotkey";
 import { FileIcons } from "../src/bun/file-icon";
 import type { Phase, UpdateState } from "../src/bun/updater";
@@ -107,7 +108,18 @@ const secrets = new SecretStore(
 const sourceDirs = (process.env.PREVIEW_PLUGIN_DIRS ?? "").split(":").filter(Boolean);
 // Which plugins may use which plugins' services, as the person allowed (src/bun/service-grants.ts).
 const serviceGrants = new ServiceGrants(join(root, "services.json"));
+// Settings → Language & region, kept in memory like the rest of the preview's settings. The Mac's
+// values are only read; TOOLBELT_MAC_PREFERENCES (JSON) stands in for them.
+const preferences = new PreferencesService({
+  saved: settings.preferences,
+  save: (p) => void (settings = { ...settings, preferences: p }),
+  changed: (p) => {
+    host.setPreferences(p);
+    broadcast("settingsChanged", {});
+  },
+});
 const host = new PluginHost({
+  preferences: preferences.preferences,
   agentCommand: () => agentCommand,
   sandbox,
   secrets,
@@ -289,6 +301,7 @@ host.subscribe({
   settled: (event) => settling.get(event.id)?.(event),
   voice: (_plugin, message) => voice.fromPlugin(message),
 });
+void preferences.start();
 host.start();
 manager.start({ scheduledChecks: !developmentProfile });
 localArchives?.resume();
@@ -553,7 +566,14 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
     shortcutLabel: displayAccelerator(settings.shortcut),
     shortcutError: null,
     badgePlugins: settings.remote.badgePlugins,
+    preferences: preferences.state(),
   }),
+  setPreferences: async (change) => {
+    if (Object.keys(change ?? {}).length) preferences.choose(change);
+    else await preferences.refresh();
+    broadcast("settingsChanged", {});
+    return preferences.state();
+  },
   setPopover: (p) => {
     settings = { ...settings, popover: popoverSettings({ ...settings.popover, ...p }) };
     broadcast("settingsChanged", {});

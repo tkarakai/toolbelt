@@ -407,6 +407,14 @@ copy is read in full.
 
 ## Reading surfaces
 
+Typed values (`ui.typed-values`, [plugins.md](plugins.md#typed-values-on-screens-uityped-values))
+read as the person sees them, by their language and region preferences, with the form that can't
+be misread in parentheses when it differs: `€2,000.00 (2000.00 EUR)`, `Dec 20, 2026
+(2026-12-20)`, `Dec 20, 2026, 3:05 PM (2026-12-20T22:05:00Z)`, `3.11 mi (5 km)`. The host makes
+agents' copies of trees this way (`readable` in `host.ts`); JSON reads get the same text. A
+`money` field reads its value as `1234.50 EUR`, a `number` field as `12.5 km`; their `kind` in
+the map and in `fill_form`'s descriptions says the form to write.
+
 Agents read plugin surfaces through instances ([plugins.md](plugins.md#views)). The person's
 screens share one, `PERSON`; the core opens agent instances of its own through
 `PluginHost.open(plugin, surface, instance, view)`:
@@ -942,7 +950,11 @@ other agents' and the person's screens never show them.
 - **Forms:** a form in a row's drawer needs `row`. Page controls are view state, not forms.
   Every value is checked and put in its field's shape before anything is sent: switches take
   true/false or on/off and yes/no, durations minutes or `none`, tags a list or `Key: value,
-  Flag` text, colors a hue; a value that doesn't fit is refused with the field's type and choices.
+  Flag` text, colors a hue, amounts plain digits with "." and the currency code (`"1234.50 EUR"`,
+  `{"amount": "1234.50", "currency": "EUR"}` or `{"minor": 123450, "currency": "EUR"}`, in the
+  field's currencies, at most the currency's decimals), numbers plain digits with "." (`"12.5"`,
+  a trailing unit allowed, within `min`/`max` and `decimals`); a value that doesn't fit is refused
+  with the field's type and choices. Plain forms never depend on the person's region.
   Each value is one `field` event, in order; a refused or failed one stops the rest, and the result
   says which were set.
 - **Person-only fields:** a field the plugin declares `forms.<id>.fields.<field>.agent: false` is

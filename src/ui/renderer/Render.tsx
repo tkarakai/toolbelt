@@ -12,6 +12,7 @@ import { ChoiceCards } from "./ChoiceCards";
 import { OptionsField } from "./OptionsField";
 import { DateTimeField } from "./DateTimeField";
 import { DurationField } from "./DurationField";
+import { MoneyField, NumberField } from "./NumberFields";
 import { RecurrenceField } from "./RecurrenceField";
 import type { Recurrence } from "../../shared/recurrence";
 import { Timeline } from "./Timeline";
@@ -28,9 +29,12 @@ import type { ApprovalDetails } from "../../shared/agents";
 // back to the list, toolbar actions' own keys. Dialogs: the first field has focus; ↵ / ⌘↵ save.
 import { createContext, Fragment, lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Copy, Maximize2, Minimize2, MoreHorizontal, PanelRight, PanelRightClose, PanelRightOpen, RotateCcw, Search, X } from "lucide-react";
-import type { EnvironmentEntry, FilledHistory, Action, Cell, Column, DetailItem, Dialog as DialogNode, Dot as DotNode, Field, Filter, GroupLabel, Mark, Node, Row, Section, Segment, Tag, TagValue, OptionItem, Target, Tone } from "../../shared/protocol";
+import type { EnvironmentEntry, Action, Column, Dot as DotNode, Field, Filter, Mark, Section, Segment, Tag, TagValue, OptionItem, Target, Tone } from "../../shared/protocol";
+import type { FilledHistory, Cell, DetailItem, Dialog as DialogNode, GroupLabel, Node, Row } from "../../shared/formatted";
 import { dotClass, dotSpec, pillClass, segmentClass, shadeStyle, styleClass, textClass } from "./colors";
 import { duration, refreshEvery, relative } from "../../shared/time";
+import { formatTree, type Money } from "../../shared/formats";
+import { usePreferences } from "@/lib/preferences";
 import { selectionKey } from "../../shared/navigation";
 import { flatSections, sectionAncestors, sectionGroup } from "../../shared/sections";
 import { inPane, payloadFor, type ActionAddress } from "../../shared/actions";
@@ -72,7 +76,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RAIL_IN_SECTION, RAIL_PAD, RailContext, RailMarks, subFieldPlaces, type RailPlace } from "./Rail";
-import { relative as historyRelative, useNow } from "@/lib/time";
+import { moment, relative as historyRelative, timeOfDay, useNow } from "@/lib/time";
 import { toast } from "sonner";
 import { focusSections } from "../../shared/sections";
 import { FocusBar, FocusMark, FocusPicker, FocusTray, focusTable, LEAVE_WINDOW_MS, orderFocus, SectionFocus, sectionCounts, sectionsOfRow, sentence, useHideChrome, type FocusUI } from "./section-focus";
@@ -187,14 +191,15 @@ function MarkIcon({ mark }: { mark: Mark }) {
 
 /** A moment shown relative to now ("in 2h 14m"), redrawn as often as its wording changes. */
 export function When({ at, className }: { at: number; className?: string }) {
+	const prefs = usePreferences();
 	const [, tick] = useState(0);
 	useEffect(() => {
 		const t = setTimeout(() => tick((n) => n + 1), refreshEvery(at));
 		return () => clearTimeout(t);
 	});
 	return (
-		<time dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString()} className={className}>
-			{relative(at)}
+		<time dateTime={new Date(at).toISOString()} title={moment(at, prefs)} className={className}>
+			{relative(at, Date.now(), prefs)}
 		</time>
 	);
 }
@@ -3292,7 +3297,9 @@ const ignore: Emit = () => {};
  * `surface` keys presentation state (collapsed cards) apart from the screens'.
  */
 export function ReadOnlyDetails({ details, surface }: { details: ApprovalDetails; surface: string }) {
-	const content = useMemo(() => withoutActions(details), [details]);
+	// What the agent read had its typed values written out; any left are formatted as screens are.
+	const prefs = usePreferences();
+	const content = useMemo(() => formatTree(withoutActions(details), prefs), [details, prefs]);
 	const body = (nodes: Node[]) => nodes.map((n, i) => <Render key={(n as { id?: string }).id ?? `${n.type}${i}`} node={n} emit={ignore} />);
 	return (
 		<ReadOnly.Provider value>
@@ -4469,7 +4476,7 @@ function AutoFocus({ on, className, children }: { on: boolean; className?: strin
 	);
 }
 
-type FieldValue = string | boolean | number | null | EnvironmentEntry[] | TagValue[] | OptionItem[] | Recurrence;
+type FieldValue = string | boolean | number | null | EnvironmentEntry[] | TagValue[] | OptionItem[] | Recurrence | Money;
 /**
  * A `field` event. A Keychain-backed field's names its secret (or prefix), so ToolBelt stores what
  * was typed and drops the event rather than hand the value to the plugin if the field changed.
@@ -4553,6 +4560,10 @@ function FieldControlOf({ id, field, onChange, onOpen, onCreate, fill }: { id: s
 			return <DurationField id={id} field={field} onChange={onChange} fill={fill} />;
 		case "recurrence":
 			return <RecurrenceField id={id} field={field} onChange={onChange} fill={fill} />;
+		case "money":
+			return <MoneyField id={id} field={field} onChange={onChange} fill={fill} />;
+		case "number":
+			return <NumberField id={id} field={field} onChange={onChange} fill={fill} />;
 	}
 }
 
@@ -4660,11 +4671,12 @@ function Description({ text, at }: { text?: string; at?: number }) {
 }
 function DescriptionAt({ text, at }: { text?: string; at: number }) {
 	const now = useNow(30_000);
-	const when = historyRelative(at, now);
+	const prefs = usePreferences();
+	const when = historyRelative(at, now, prefs);
 	return (
 		<>
 			{text ? `${text} ` : ""}
-			<time dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString()}>
+			<time dateTime={new Date(at).toISOString()} title={moment(at, prefs)}>
 				{text ? when.charAt(0).toLowerCase() + when.slice(1) : when}
 			</time>
 		</>
@@ -4918,7 +4930,7 @@ function Log({ node }: { node: Extract<Node, { type: "log" }> }) {
 		>
 			{node.lines.map((l, i) => (
 				<div key={i} className={cn("break-all whitespace-pre-wrap", textClass(l.tone ?? "default"))}>
-					{l.at !== undefined && <span className="mr-2 text-muted-foreground/70">{new Date(l.at).toLocaleTimeString(undefined, { hour12: false })}</span>}
+					{l.at !== undefined && <span className="mr-2 text-muted-foreground/70">{timeOfDay(l.at, true)}</span>}
 					{l.text}
 				</div>
 			))}

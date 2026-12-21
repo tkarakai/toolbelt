@@ -19,6 +19,7 @@ import { DateTimeField } from "./DateTimeField";
 import { ReadOnly } from "./read-only";
 import { isoDate } from "./datetime";
 import { dayBefore, dayMode, occurrenceLabel, readMonthDays, readWhole, ruleFor, unitWord, weekdayIndex, withDayMode, writeMonthDays, type DayMode } from "./recurrence";
+import { monthName, weekdayName } from "../../shared/formats";
 
 type RecurrenceInput = Extract<Field, { type: "recurrence" }>;
 /** What the field holds: a rule, a choice's value, or none. */
@@ -272,7 +273,7 @@ function Builder({ field, draft: value, anchor, canClear, onDraft }: { field: Re
 							<div role="group" aria-label="Days of the week" className="flex gap-1">
 								{WEEKDAYS.map((d, i) => {
 									const on = draft.freq === "daily" ? !draft.byDay || days.includes(d) : days.includes(d);
-									const name = new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(undefined, { weekday: "long", timeZone: "UTC" });
+									const name = weekdayName((i + 1) % 7);
 									return (
 										<button
 											key={d}
@@ -302,7 +303,7 @@ function Builder({ field, draft: value, anchor, canClear, onDraft }: { field: Re
 								<SelectContent>
 									{Array.from({ length: 12 }, (_, i) => (
 										<SelectItem key={i} value={String(i + 1)}>
-											{new Date(2024, i, 1).toLocaleDateString(undefined, { month: "long" })}
+											{monthName(i + 1)}
 										</SelectItem>
 									))}
 								</SelectContent>
@@ -346,7 +347,7 @@ function Builder({ field, draft: value, anchor, canClear, onDraft }: { field: Re
 										<SelectContent>
 											{WEEKDAYS.map((d, i) => (
 												<SelectItem key={d} value={d}>
-													{new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(undefined, { weekday: "long", timeZone: "UTC" })}
+													{weekdayName((i + 1) % 7)}
 												</SelectItem>
 											))}
 										</SelectContent>

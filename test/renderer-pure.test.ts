@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { HUES, type Action, type Column, type Message, type Node, type Row, type TimelineEntry } from "../src/shared/protocol";
+import { HUES, type Action, type Column, type Message, type TimelineEntry } from "../src/shared/protocol";
+import type { Node, Row } from "../src/shared/formatted";
 import { actionForEvent, CHECK_WIDTH, INDENT, rowOffset, ROW_STEP, ROW_SLOT, actionForKey, menuActionForEvent, applyMove, formatKey, isToastKey, isNoopMove, keyNames, resolveDrop, rowSection, type DropSlot, withAlternatives, groupSummaryLayout, continuation, detailSections, dragBoundary, groupActions, hasBoundary, layoutColumns, looksLikeScreen, moveColumn, nextZoom, orderColumns, readSavedLayout, visibleWidth, leastUsedHue, moveItem, newOptionTexts, allowsSequence, arrangesFilters, atFilterDefault, FILTER_DIVIDER, filterSequence, placeFilter, sequenceArrangement, stepFilter, toggleFilterGroup, filterOptionGroups, splitMinutes, joinMinutes, stepMinutes, durationWords, cardOpen, showsStamp, contextRows, editSession, entryEditPayload, freshCommit, hiddenCount, pruneChecked, reorderPayload, segmentRuns, SEGMENTS_EACH, historyStart, fitDock, followingRow, pickerSections, pillIcon, pillRemovable, pillText, type DockWidths, type Placement, type Sent } from "../src/ui/renderer/pure";
 
 const cols: Column[] = [

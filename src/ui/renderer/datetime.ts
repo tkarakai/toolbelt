@@ -2,6 +2,8 @@
 // ("fri 5pm", "+3d", "nov 20", "2026-11-20 14:30"), reading times ("930", "2pm", "noon"), the
 // month grid, presets and how a value is shown. Values are local wall-clock strings:
 // `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, never time-zone shifted.
+import { formatTimeOfDay, formatWeekdayDate, type Preferences } from "../../shared/formats";
+import { preferences } from "@/lib/preferences";
 
 export type Parts = { date: string; time?: string };
 
@@ -182,15 +184,8 @@ export function parseInput(input: string, today: string, past = false): Parts | 
 
 // ── the month grid ──────────────────────────────────────────────────────
 
-/** The locale's first day of the week (0 Sunday … 6 Saturday). */
-export function weekStart(locale?: string): number {
-	try {
-		const loc = new Intl.Locale(locale ?? navigator.language) as Intl.Locale & { weekInfo?: { firstDay: number }; getWeekInfo?: () => { firstDay: number } };
-		const first = loc.getWeekInfo?.().firstDay ?? loc.weekInfo?.firstDay;
-		if (first) return first % 7;
-	} catch {}
-	return 0;
-}
+/** The person's first day of the week (0 Sunday … 6 Saturday; Settings → Language & region). */
+export const weekStart = (prefs: Pick<Preferences, "firstDayOfWeek"> = preferences()): number => prefs.firstDayOfWeek;
 
 /** Six weeks of dates covering the month of `date` (`YYYY-MM-DD`), starting on `start`. */
 export function monthGrid(date: string, start: number): string[] {
@@ -240,18 +235,17 @@ export function defaultPresets(today: string): Preset[] {
 	];
 }
 
-/** "2:30 PM" or "14:30", as the locale writes times. */
-export const formatTime = (time: string, locale?: string) => {
+/** "2:30 PM" or "14:30", as the person's clock shows times. */
+export const formatTime = (time: string, prefs: Pick<Preferences, "hourCycle"> = preferences()) => {
 	const [h, m] = time.split(":").map(Number);
-	return new Date(2000, 0, 1, h, m).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+	return formatTimeOfDay(h!, m!, prefs);
 };
 
-/** "Fri, Nov 20" (this year) or "Fri, Nov 20, 2027", plus the time when there is one. */
-export function formatValue(p: Parts, today: string, locale?: string): string {
-	const d = toDate(p.date);
-	const sameYear = d.getFullYear() === toDate(today).getFullYear();
-	const day = d.toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric", ...(!sameYear && { year: "numeric" }) });
-	return p.time ? `${day} · ${formatTime(p.time, locale)}` : day;
+/** "Fri, Nov 20" (this year) or "Fri, Nov 20, 2027" ("Fri 20 Nov"), plus the time when there is one. */
+export function formatValue(p: Parts, today: string, prefs: Pick<Preferences, "region" | "hourCycle"> = preferences()): string {
+	const [year, month, day] = p.date.split("-").map(Number);
+	const text = formatWeekdayDate({ year: year!, month: month!, day: day! }, prefs, p.date.slice(0, 4) !== today.slice(0, 4));
+	return p.time ? `${text} · ${formatTime(p.time, prefs)}` : text;
 }
 
 /** "Today", "Tomorrow", "Yesterday", "in 5 days", "3 days ago", "in 2 weeks"; null past ~2 months. */

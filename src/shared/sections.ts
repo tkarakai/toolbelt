@@ -32,9 +32,9 @@ export const flatSections = (sections: Section[] | undefined): Section[] => (sec
  * section's ancestors in front (`"snoozed"` → `["progressing", "snoozed"]`). Other groups are
  * unchanged.
  */
-export function sectionGroup(group: Row["group"], ancestors: Map<string, Section[]>): GroupLabel[] {
-	const path = group === undefined ? [] : typeof group === "string" ? [group] : group;
-	const above = path.length ? ancestors.get(groupKey(path[0]!)) : undefined;
+export function sectionGroup<G = GroupLabel>(group: string | G[] | undefined, ancestors: Map<string, Section[]>): (G | string)[] {
+	const path: (G | string)[] = group === undefined ? [] : typeof group === "string" ? [group] : group;
+	const above = path.length ? ancestors.get(groupKey(path[0]! as GroupLabel)) : undefined;
 	return above?.length ? [...above.map((s) => s.id), ...path] : path;
 }
 
@@ -94,7 +94,7 @@ export function sectionDepth(path: GroupLabel[], ancestors: Map<string, Section[
  * The section a row is in, as drops name it ("" without a group): its sub-section's id inside
  * one of the table's declared `sections`, else its top-level group key.
  */
-export function rowSection(row: Row, sections?: Section[]): string {
+export function rowSection(row: { group?: Row["group"]; [key: string]: unknown }, sections?: Section[]): string {
 	const parents = sectionAncestors(sections);
 	const path = sectionGroup(row.group, parents);
 	const depth = sectionDepth(path, parents);
@@ -102,7 +102,7 @@ export function rowSection(row: Row, sections?: Section[]): string {
 }
 
 /** A table's rows and sections reduced to a section focus (`ui.section-focus`). */
-export type Focused = {
+export type Focused<R = Row> = {
 	/** The focused sections the table has, outermost only, in declared order. */
 	shown: Section[];
 	/**
@@ -112,7 +112,7 @@ export type Focused = {
 	sections: Section[];
 	/** Sections in `sections` whose headers aren't drawn: what they hold shows in their place. */
 	bare: string[];
-	rows: Row[];
+	rows: R[];
 };
 
 /**
@@ -122,7 +122,7 @@ export type Focused = {
  * one show no header, and neither does a single focused section whose rows all sit in its
  * sub-sections: its header would only repeat the focus. Focused sections start open.
  */
-export function focusSections(sections: Section[] | undefined, rows: Row[], focus: string[]): Focused {
+export function focusSections<R extends Pick<Row, "group"> = Row>(sections: Section[] | undefined, rows: R[], focus: string[]): Focused<R> {
 	const parents = sectionAncestors(sections);
 	const wanted = new Set(focus);
 	const shown = flatSections(sections).filter((s) => wanted.has(s.id) && !parents.get(s.id)!.some((a) => wanted.has(a.id)));

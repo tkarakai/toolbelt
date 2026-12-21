@@ -13,6 +13,8 @@ import { KeyHint } from "@/components/key-hint";
 import { useCommit } from "./fields";
 import { ReadOnly } from "./read-only";
 import { defaultPresets, formatTime, formatValue, isoDate, join, monthGrid, moveFocus, parseInput, parseTime, relativeDay, sameMonth, split, toDate, weekStart, type Parts } from "./datetime";
+import { formatDate, formatMonthDay, monthName, weekdayName } from "../../shared/formats";
+import { usePreferences } from "@/lib/preferences";
 
 type DateTime = Extract<Field, { type: "datetime" }>;
 
@@ -29,6 +31,7 @@ export function DateTimeField({ id, field, onChange, past = false }: { id: strin
 	const [seed, setSeed] = useState("");
 	const today = isoDate(new Date());
 	const parts = split(field.value);
+	usePreferences();
 	// ↵ in the time box closes the panel, and the blur that follows commits the same value: sent once.
 	const commit = useCommit(field.value, onChange);
 	const send = (p: Parts | null) => commit(join(p, withTime));
@@ -106,7 +109,8 @@ function DatePanel({ field, parts, today, withTime, seed, past, onPick, onClose 
 	const typed = text.trim() ? parseInput(text, today, past) : null;
 	const reading = typed && !withTime ? { date: typed.date } : typed;
 	const [focus, setFocus] = useState(parts?.date ?? today);
-	const start = useMemo(() => weekStart(), []);
+	const prefs = usePreferences();
+	const start = weekStart(prefs);
 	const grid = useMemo(() => monthGrid(focus, start), [focus.slice(0, 7), start]);
 	const gridRef = useRef<HTMLDivElement>(null);
 	const timeRef = useRef<HTMLInputElement>(null);
@@ -166,9 +170,9 @@ function DatePanel({ field, parts, today, withTime, seed, past, onPick, onClose 
 	};
 
 	const presets = field.presets ?? defaultPresets(today);
-	const weekdays = grid.slice(0, 7).map((d) => toDate(d).toLocaleDateString(undefined, { weekday: "narrow" }));
-	const weekdayNames = grid.slice(0, 7).map((d) => toDate(d).toLocaleDateString(undefined, { weekday: "long" }));
-	const monthLabel = toDate(focus).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+	const weekdayNames = grid.slice(0, 7).map((d) => weekdayName(toDate(d).getDay()));
+	const weekdays = weekdayNames.map((n) => n.charAt(0));
+	const monthLabel = `${monthName(Number(focus.slice(5, 7)))} ${focus.slice(0, 4)}`;
 	const shiftMonth = (by: number) => setFocus(moveFocus(focus, by < 0 ? "PageUp" : "PageDown", false, start)!);
 
 	return (
@@ -237,7 +241,7 @@ function DatePanel({ field, parts, today, withTime, seed, past, onPick, onClose 
 							>
 								<span className="truncate">{p.label}</span>
 								<span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
-									{toDate(pp.date).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+									{formatMonthDay({ month: Number(pp.date.slice(5, 7)), day: Number(pp.date.slice(8, 10)) }, prefs)}
 									{hasTime && ` ${formatTime(pp.time!)}`}
 								</span>
 							</button>
@@ -291,7 +295,7 @@ function DatePanel({ field, parts, today, withTime, seed, past, onPick, onClose 
 											data-date={date}
 											aria-selected={selected}
 											aria-current={date === today ? "date" : undefined}
-											aria-label={toDate(date).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
+											aria-label={formatDate(date, prefs, "long")}
 											tabIndex={date === focus ? 0 : -1}
 											onClick={() => afterDay(date)}
 											onDoubleClick={() => pickDay(date, true)}

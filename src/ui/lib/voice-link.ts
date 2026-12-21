@@ -3,7 +3,7 @@
 // last, else the first that takes voice) or `…/?voice=<plugin id>`. A phone runs it from a Shortcut
 // on the Action button, a Lock Screen control or Siri. These are the pure rules; `VoiceLink.tsx`
 // applies them.
-import type { Node } from "../../shared/protocol";
+import type { Node } from "../../shared/formatted";
 import type { InstallContext, InstallStep } from "./install";
 
 export const VOICE_PARAM = "voice";

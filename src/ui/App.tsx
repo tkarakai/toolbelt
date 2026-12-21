@@ -10,6 +10,7 @@ import { resetLines } from "@/lib/lines";
 import { lineTransport } from "@/lib/line-transport";
 import { POPOVER_DEFAULTS } from "../shared/lines";
 import { PopoverSettingsTab } from "./PopoverSettings";
+import { LanguageRegionSettings } from "./LanguageRegion";
 import { usePluginDrag } from "./lib/use-plugin-drag";
 import { PluginManager } from "./PluginManager";
 import { DevelopmentSettings } from "./Development";
@@ -882,6 +883,7 @@ function ForYouPage({ plugins, show }: { plugins: PluginInfo[]; show: (plugin: s
 // ── ToolBelt's own page ──────────────────────────────────────────────────
 const SETTINGS_TABS: { id: string; label: string; shortcut: string; icon: string }[] = [
     {id: "appearance", label: "Appearance", shortcut: "a", icon: "palette"},
+    {id: "language", label: "Language & Region", shortcut: "e", icon: "globe"},
     {id: "popover", label: "For You", shortcut: "l", icon: "list-checks"},
     {id: "keyboard", label: "Keyboard", shortcut: "k", icon: "keyboard"},
     {id: "plugins", label: "Plugins", shortcut: "p", icon: "puzzle"},
@@ -1021,6 +1023,7 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
                     {shown === "plugins" && <PluginsTab section={section} />}
 
                     {shown === "appearance" && <AppearanceSetting />}
+                    {shown === "language" && <LanguageRegionSettings />}
                     {shown === "popover" && <PopoverSettingsTab />}
                     {shown === "about" && <AboutSettings />}
                     {shown === "remote" && <RemoteAccessSettings />}

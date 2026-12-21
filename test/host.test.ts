@@ -10,6 +10,7 @@ import type { Node, ToastAction, ViewState } from "../src/shared/protocol";
 import { LIMITS } from "../src/shared/package";
 import type { PluginInfo } from "../src/shared/plugin-state";
 import { SDK_VERSION } from "../src/shared/package";
+import { DEFAULT_PREFERENCES } from "../src/shared/formats";
 
 const fixtures = join(import.meta.dir, "fixtures");
 /** The echo fixture's counter text. */
@@ -160,6 +161,44 @@ describe("PluginHost", () => {
     await host.restart("floater");
     await until(() => sent.filter((s) => s.message.type === "in-view").length === 4);
     expect(sent.filter((s) => s.message.type === "in-view").at(-1)!.message.view).toEqual({ plugin: "echo", name: "Echo", screen: "main", title: "Main" });
+  });
+
+  test("preferences: a plugin that declares them has them at hello and hears each change, others nothing", async () => {
+    const toasts: string[] = [];
+    const sent: { plugin: string; message: { type?: string; preferences?: { region?: string } } }[] = [];
+    let rendered = false;
+    host = new PluginHost({
+      dirs: [join(fixtures, "floater"), join(fixtures, "echo")],
+      bun: process.execPath,
+      host: { name: "test", version: "0" },
+      data,
+      preferences: { ...DEFAULT_PREFERENCES, region: "HU", currency: "HUF", timeZone: "Europe/Budapest" },
+      diagnostic: (plugin, kind, detail) => void (kind === "host-message" && sent.push({ plugin, message: detail as { type?: string } })),
+    });
+    host.subscribe({ plugins: () => {}, tree: (plugin) => (rendered ||= plugin === "floater"), toast: (p, t) => void (p === "floater" && toasts.push(t)), navigate: () => {} });
+    host.start();
+    host.open("floater", "floating");
+    host.open("echo", "screen:main");
+    await until(() => rendered);
+    host.event("floater", "floating", "prefs");
+    await until(() => toasts.includes("prefs HU Europe/Budapest"));
+    const hellos = sent.filter((s) => s.message.type === "hello");
+    expect(hellos.find((s) => s.plugin === "floater")?.message.preferences?.region).toBe("HU");
+    expect(hellos.find((s) => s.plugin === "echo")?.message.preferences).toBeUndefined();
+    // A change is sent once; the same preferences again say nothing.
+    host.setPreferences({ ...DEFAULT_PREFERENCES, region: "DE", currency: "EUR", timeZone: "Europe/Berlin" });
+    host.setPreferences({ ...DEFAULT_PREFERENCES, region: "DE", currency: "EUR", timeZone: "Europe/Berlin" });
+    await until(() => toasts.includes("preferences DE EUR"));
+    expect(host.preferences().region).toBe("DE");
+    const told = sent.filter((s) => s.message.type === "preferences");
+    expect(told.map((s) => s.plugin)).toEqual(["floater"]);
+    // A restarted process has the current ones at hello.
+    rendered = false;
+    await host.restart("floater");
+    host.open("floater", "floating");
+    await until(() => rendered);
+    host.event("floater", "floating", "prefs");
+    await until(() => toasts.includes("prefs DE Europe/Berlin"));
   });
 
   test("in-view follows the screen used last, and the popover never counts", () => {

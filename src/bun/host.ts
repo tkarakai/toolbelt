@@ -63,6 +63,7 @@ import { declarationProblem, isDeclared, renderProblem } from "../shared/declare
 import { humanize } from "../shared/humanize";
 import { FIELD_EXPECT, sameFieldValue, type FieldExpect } from "../shared/expect";
 import { withCatalogValues } from "../shared/catalogs";
+import { agentTyped, DEFAULT_PREFERENCES, replaceTyped, type Preferences } from "../shared/formats";
 import { fieldText, oneLine } from "./agent/serialize";
 import {
   annotateSecrets,
@@ -117,11 +118,17 @@ export function discover(
  */
 export const instanceKey = (surface: string, instance: string = PERSON) =>
   instance === PERSON ? surface : `${surface}\n${instance}`;
-/** Trees as agents read them, with keys' catalog values listed; made once per tree. */
-const readableTrees = new WeakMap<Node, Node>();
-function readable(tree: Node): Node {
-  let out = readableTrees.get(tree);
-  if (!out) readableTrees.set(tree, (out = withCatalogValues(tree)));
+/**
+ * Trees as agents read them, with keys' catalog values listed and typed values (`ui.typed-values`)
+ * written out by the person's preferences, with the form that can't be misread ("€2,000.00
+ * (2000.00 EUR)"); made once per tree and preferences.
+ */
+const readableTrees = new WeakMap<Node, { prefs: Preferences; tree: Node }>();
+function readable(tree: Node, prefs: Preferences): Node {
+  const done = readableTrees.get(tree);
+  if (done?.prefs === prefs) return done.tree;
+  const out = replaceTyped(withCatalogValues(tree), (v) => agentTyped(v, prefs)) as Node;
+  readableTrees.set(tree, { prefs, tree: out });
   return out;
 }
 
@@ -556,6 +563,8 @@ export class PluginProcess implements ServiceEndpoint {
       records?: RowRecords;
       /** The screen the person has open in the main window, for plugins that declare `in-view`. */
       inView?: () => InView | null;
+      /** The person's language and region preferences, for plugins that declare `preferences`. */
+      preferences?: () => Preferences;
       /** Passes its service calls on (`services`); a probe has none, so its calls are refused. */
       services?: ServiceBroker;
       /** Whether another plugin that is installed and on declares `screen` (`navigate.plugins`). */
@@ -660,12 +669,16 @@ export class PluginProcess implements ServiceEndpoint {
       stderr: "pipe",
     });
     this.proc = proc;
+    // Plugins that declare `preferences` have them before `start`, and hear each change.
+    const preferences = declares(this.manifest, "preferences") ? (this.opts.preferences?.() ?? DEFAULT_PREFERENCES) : undefined;
+    this.preferencesSent = preferences && JSON.stringify(preferences);
     this.send({
       type: "hello",
       protocol: PROTOCOL_VERSION,
       capabilities: [...CAPABILITIES],
       plugin: { id: this.manifest.id },
       host: this.opts.host,
+      ...(preferences ? { preferences } : {}),
     });
     this.handshakeTimer = setTimeout(
       () => this.fail("Plugin handshake timed out"),
@@ -814,6 +827,21 @@ export class PluginProcess implements ServiceEndpoint {
     if (this.inViewSent === json) return;
     this.inViewSent = json;
     this.send({ type: "in-view", view });
+  }
+
+  /** The preferences the process was last told (JSON): in its hello, then in `preferences`. */
+  private preferencesSent?: string;
+  /**
+   * Tells the process the person's language and region preferences, when its manifest declares
+   * `preferences` and they changed since it was last told (its hello carried them).
+   */
+  sendPreferences() {
+    if (!this.proc || this.stopping || !declares(this.manifest, "preferences")) return;
+    const preferences = this.opts.preferences?.() ?? DEFAULT_PREFERENCES;
+    const json = JSON.stringify(preferences);
+    if (this.preferencesSent === json) return;
+    this.preferencesSent = json;
+    this.send({ type: "preferences", preferences });
   }
 
   /** Tells the running process an instance's pane union, when it changed since it was last told. */
@@ -2056,8 +2084,11 @@ export class PluginHost {
       voiceSilentMs?: number;
       /** `VOICE_MUTED_MS`, shorter in tests. */
       voiceMutedMs?: number;
+      /** The person's language and region preferences at start (`setPreferences` changes them). */
+      preferences?: Preferences;
     },
   ) {
+    this.prefs = opts.preferences ?? DEFAULT_PREFERENCES;
     this.services = new ServiceBroker(opts.serviceGrants ?? new ServiceGrants(), () => this.plugins.values());
     opts.history?.attach({
       hold: (plugin, work) => this.holdEvents(plugin, work),
@@ -2171,6 +2202,21 @@ export class PluginHost {
     for (const p of this.plugins.values()) p.sendInView();
   }
 
+  private prefs: Preferences;
+  /**
+   * The person's language and region preferences (src/bun/preferences.ts): plugins that declare
+   * `preferences` are told when they change, and agents read typed values by them.
+   */
+  setPreferences(preferences: Preferences) {
+    this.prefs = preferences;
+    for (const p of this.plugins.values()) p.sendPreferences();
+  }
+
+  /** The preferences plugins and agents get. */
+  preferences(): Preferences {
+    return this.prefs;
+  }
+
   /** The screen in view, as plugins that declare `in-view` were told. */
   inViewNow(): InView | null {
     return this.inView;
@@ -2239,7 +2285,7 @@ export class PluginHost {
     const key = instanceKey(surface, instance);
     const tree = p.renderErrors.has(key) ? null : (p.trees.get(key) ?? null);
     return {
-      tree: tree && readable(tree),
+      tree: tree && readable(tree, this.prefs),
       at: p.treeAt.get(key) ?? 0,
       viewers: p.viewers.get(key) ?? 0,
       ...(p.renderErrors.has(key) ? { error: p.renderErrors.get(key)! } : {}),
@@ -2437,6 +2483,7 @@ export class PluginHost {
             : undefined,
         records: (row) => this.opts.history?.rowRecords(manifest.id, row, HISTORY_PAGE) ?? { records: [], more: false },
         inView: () => this.inView,
+        preferences: () => this.prefs,
         services: this.services,
         screenOf: (plugin, screen) => !!this.plugins.get(plugin)?.info().manifest.screens.some((s) => s.id === screen),
         voiceSilentMs: this.opts.voiceSilentMs,

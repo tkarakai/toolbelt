@@ -1,6 +1,7 @@
 // The renderer's pure parts — layout decisions and text helpers — kept free of React and the
 // web view, so the tests can import them.
-import { TAG_SEARCH_LIMITS, type Action, type Column, type DetailItem, type Filter, type Message, type Node, type Row, type Section, type Segment, type TagCatalog, type TagKey, type TagSearchAnswer, type TagValueDetail, type TimelineEntry, type ToolStatus } from "../../shared/protocol";
+import { TAG_SEARCH_LIMITS, type Action, type Column, type Filter, type Message, type Section, type Segment, type TagCatalog, type TagKey, type TagSearchAnswer, type TagValueDetail, type TimelineEntry, type ToolStatus } from "../../shared/protocol";
+import type { DetailItem, Node, Row } from "../../shared/formatted";
 import { flatSections, rowSection, sectionAncestors, sectionDepth, sectionGroup } from "../../shared/sections";
 import { payloadFor, withAlternatives } from "../../shared/actions";
 export { rowSection };

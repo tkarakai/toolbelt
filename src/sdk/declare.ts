@@ -277,6 +277,13 @@ export function declarePlugin(declaration: PluginDeclaration): DeclaredPlugin {
       case "environment":
         built = { ...base, type: "environment", value: [] };
         break;
+      case "money":
+        // The currency is the plugin's to give (`extra`); empty until then.
+        built = { ...base, type: "money", value: null, currency: "USD" };
+        break;
+      case "number":
+        built = { ...base, type: "number", value: null };
+        break;
       default:
         built = { ...base, type: d.type, value: "" };
     }

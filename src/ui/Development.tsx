@@ -15,6 +15,7 @@ import { developmentRequest, useDevelopment } from "./lib/store";
 import { pillClass } from "./renderer/colors";
 import { cn } from "./lib/utils";
 import type { DevelopmentDiagnostic, DevelopmentRequest } from "../shared/development";
+import { timeOfDay } from "@/lib/time";
 
 const PROFILE_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
@@ -247,7 +248,7 @@ function Diagnostics() {
         <div className="max-h-80 overflow-auto border-t px-3 py-2">
             {entries.length === 0 && <p className="py-2 text-sm text-muted-foreground">Nothing recorded yet.</p>}
             {entries.slice().reverse().map((entry, i) => <div key={`${entry.time}-${i}`} className="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-x-3 py-1 font-mono text-xs">
-                <span className="text-muted-foreground">{new Date(entry.time).toLocaleTimeString()}</span>
+                <span className="text-muted-foreground">{timeOfDay(new Date(entry.time).getTime(), true)}</span>
                 <span className={cn(entry.kind.includes("error") && "text-destructive")}>{entry.kind}</span>
                 <span className="whitespace-pre-wrap break-all text-muted-foreground">{typeof entry.detail === "string" ? entry.detail : JSON.stringify(entry.detail)}</span>
             </div>)}

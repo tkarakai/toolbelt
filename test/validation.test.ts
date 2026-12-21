@@ -571,3 +571,76 @@ test("a page can carry tag catalogs, and a tags key can name one with suggestion
   expect(() => validateTree(page({}, { suggested: ["#1 A"] }))).toThrow();
   expect(() => validateTree(page({}, { unavailable: { "#1 A": 3 } }))).toThrow();
 });
+
+test("typed values (ui.typed-values): where screens show text, each checked", () => {
+  const money = { typed: "money", minor: 200000, currency: "EUR" };
+  const good = [
+    money,
+    { typed: "date", date: "2026-12-20" },
+    { typed: "date", date: "2026-12-20T15:05", style: "long" },
+    { typed: "datetime", at: 1_800_000_000_000, style: "short" },
+    { typed: "number", value: -1234.5, decimals: 2 },
+    { typed: "quantity", value: 5, unit: "km", decimals: 1, fixed: true },
+    { typed: "text", parts: ["Paid ", money, " on ", { typed: "date", date: "2026-12-20" }] },
+  ];
+  for (const v of good) {
+    expect(() => validateTree(table(v))).not.toThrow();
+    expect(() => validateTree(table({ text: v, sub: v }))).not.toThrow();
+    expect(() => validateTree({ type: "text", text: v })).not.toThrow();
+    expect(() => validateTree({ type: "details", items: [{ label: "Amount", value: v }] })).not.toThrow();
+    expect(() => validateTree({ type: "stats", items: [{ label: "Total", value: v }] })).not.toThrow();
+    expect(() => validateTree({ type: "list", id: "l", items: [{ id: "a", title: "A", subtitle: v, meta: v }] })).not.toThrow();
+  }
+  const bad = [
+    { typed: "money", minor: 1.5, currency: "EUR" },
+    { typed: "money", minor: 2 ** 60, currency: "EUR" },
+    { typed: "money", minor: 1, currency: "eur" },
+    { typed: "money", minor: 1, currency: "EURO" },
+    { typed: "money", minor: 1 },
+    { typed: "date", date: "2026-02-30" },
+    { typed: "date", date: "20/12/2026" },
+    { typed: "date", date: "2026-12-20", style: "full" },
+    { typed: "datetime", at: Number.NaN },
+    { typed: "datetime", at: "2026-12-20" },
+    { typed: "number", value: Number.POSITIVE_INFINITY },
+    { typed: "number", value: 1, decimals: 11 },
+    { typed: "number", value: 1, decimals: 1.5 },
+    { typed: "quantity", value: 1, unit: "" },
+    { typed: "quantity", value: 1, unit: "x".repeat(33) },
+    { typed: "text", parts: [] },
+    { typed: "text", parts: Array.from({ length: 33 }, () => "a") },
+    // One level deep: a text's parts are strings and plain typed values.
+    { typed: "text", parts: [{ typed: "text", parts: ["a"] }] },
+    { typed: "text", parts: [{}] },
+    { typed: "unknown", value: 1 },
+  ];
+  for (const v of bad) expect(() => validateTree(table(v)), JSON.stringify(v)).toThrow();
+  // Not where text is a name, an id or a label.
+  expect(() => validateTree({ type: "table", id: "t", columns: [{ key: "x", title: money }], rows: [] })).toThrow();
+  expect(() => validateTree({ type: "list", id: "l", items: [{ id: "a", title: money }] })).toThrow();
+});
+
+test("money and number fields: exact values in their range and currency", () => {
+  const good = [
+    { type: "money", id: "m", label: "Amount", value: null, currency: "USD" },
+    { type: "money", id: "m", label: "Amount", value: { minor: -1250, currency: "USD" }, currency: "USD", placeholder: "0.00", description: "Paid" },
+    { type: "money", id: "m", label: "Amount", value: { minor: 1250, currency: "EUR" }, currency: "USD", currencies: ["EUR", "HUF"] },
+    { type: "number", id: "n", label: "Count", value: null },
+    { type: "number", id: "n", label: "Distance", value: 12.5, decimals: 1, unit: "km", min: 0, max: 100 },
+  ];
+  for (const f of good) expect(() => validateTree(form(f))).not.toThrow();
+  const bad = [
+    { type: "money", id: "m", label: "Amount", value: null },
+    { type: "money", id: "m", label: "Amount", value: null, currency: "XYZW" },
+    { type: "money", id: "m", label: "Amount", value: { minor: 1.5, currency: "USD" }, currency: "USD" },
+    { type: "money", id: "m", label: "Amount", value: { minor: 1, currency: "EUR" }, currency: "USD" },
+    { type: "money", id: "m", label: "Amount", value: 12.5, currency: "USD" },
+    { type: "money", id: "m", label: "Amount", value: null, currency: "USD", currencies: ["EUR", "EUR"] },
+    { type: "number", id: "n", label: "N", value: "12" },
+    { type: "number", id: "n", label: "N", value: Number.NaN },
+    { type: "number", id: "n", label: "N", value: 5, min: 10 },
+    { type: "number", id: "n", label: "N", value: null, min: 10, max: 1 },
+    { type: "number", id: "n", label: "N", value: null, decimals: -1 },
+  ];
+  for (const f of bad) expect(() => validateTree(form(f)), JSON.stringify(f)).toThrow();
+});

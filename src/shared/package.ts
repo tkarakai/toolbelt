@@ -92,6 +92,8 @@ export const CAPABILITIES = [
   "navigate.plugins",
   "services.changes",
   "ui.group-add",
+  "preferences",
+  "ui.typed-values",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,

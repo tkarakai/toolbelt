@@ -1,6 +1,9 @@
 // How Toolbelt shows a moment (`at`, epoch ms): relative to now ("in 2h 14m", "5m ago") or as a
 // compact stamp ("Mon 14:03").
-// Shared by the renderer and plugins that want the same wording in plain text.
+// Shared by the renderer and plugins that want the same wording in plain text. Dates follow the
+// preferences given (Settings → Language & region, src/shared/formats.ts); without them, US
+// English formats at this process's time zone.
+import { formatDate, formatStamp, formatTime, localDateOf, localPreferences, monthName, regionOf, wallClock, weekdayName, type Preferences } from "./formats";
 
 /** "2h 14m", "45s", "3d 4h": the two largest units. */
 export function duration(ms: number): string {
@@ -14,40 +17,31 @@ export function duration(ms: number): string {
 	return h % 24 ? `${d}d ${h % 24}h` : `${d}d`;
 }
 
-/** "in 2h 14m", "5m ago", "just now"; past a week, the date. */
-export function relative(at: number, now = Date.now()): string {
+/** "in 2h 14m", "5m ago", "just now"; past a week, the date ("Dec 20, 2026"). */
+export function relative(at: number, now = Date.now(), prefs: Preferences = localPreferences()): string {
 	const diff = at - now;
 	if (Math.abs(diff) < 5_000) return diff > 0 ? "in a moment" : "just now";
-	if (Math.abs(diff) > 7 * 86_400_000) return new Date(at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+	if (Math.abs(diff) > 7 * 86_400_000) return formatDate(localDateOf(at, prefs), prefs);
 	return diff > 0 ? `in ${duration(diff)}` : `${duration(-diff)} ago`;
 }
 
 /** How often a relative time needs redrawing to stay right. */
 export const refreshEvery = (at: number, now = Date.now()) => (Math.abs(at - now) < 3_600_000 ? 1_000 : 30_000);
 
-const startOfDay = (t: number) => {
-	const d = new Date(t);
-	return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-};
-
 /**
- * A message's time, as compact as still makes sense when a chat is reopened days later: "14:03"
- * today, "Mon 14:03" within the past week, "Nov 20, 14:03" earlier this year, else with the year.
+ * A message's time, as compact as still makes sense when a chat is reopened days later: "2:03 PM"
+ * today, "Mon 2:03 PM" within the past week, "Nov 20, 2:03 PM" earlier this year, else with the
+ * year (`formatStamp`).
  */
-export function stamp(at: number, now = Date.now(), locale?: string): string {
-	const d = new Date(at);
-	// "2:03 PM" where the clock has 12 hours, "09:05" where it has 24.
-	const h12 = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hour12;
-	const time = d.toLocaleTimeString(locale, { hour: h12 ? "numeric" : "2-digit", minute: "2-digit" });
-	const days = Math.round((startOfDay(now) - startOfDay(at)) / 86_400_000);
-	if (days === 0) return time;
-	if (days > 0 && days < 7) return `${d.toLocaleDateString(locale, { weekday: "short" })} ${time}`;
-	const sameYear = d.getFullYear() === new Date(now).getFullYear();
-	return `${d.toLocaleDateString(locale, { month: "short", day: "numeric", ...(!sameYear && { year: "numeric" }) })}, ${time}`;
-}
+export const stamp = (at: number, now = Date.now(), prefs: Preferences = localPreferences()): string => formatStamp(at, prefs, now);
 
-/** The full date and time: "Friday, November 20, 2026 at 2:03 PM". */
-export const fullStamp = (at: number, locale?: string) => new Date(at).toLocaleString(locale, { dateStyle: "full", timeStyle: "short" });
+/** The full date and time: "Friday, November 20, 2026 at 2:03 PM", "Friday 20 November 2026 at 14:03". */
+export function fullStamp(at: number, prefs: Preferences = localPreferences()): string {
+	if (!Number.isFinite(at)) return String(at);
+	const w = wallClock(at, prefs.timeZone);
+	const day = regionOf(prefs.region).order === "mdy" ? `${weekdayName(w.weekday)}, ${monthName(w.month)} ${w.day}, ${w.year}` : `${weekdayName(w.weekday)} ${w.day} ${monthName(w.month)} ${w.year}`;
+	return `${day} at ${formatTime(at, prefs)}`;
+}
 
 /** When a stamp's wording next changes (the next midnight), in ms from now. */
 export const stampRefresh = (now = Date.now()) => {

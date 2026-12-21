@@ -19,6 +19,9 @@ import { pillClass, textClass } from "./renderer/colors";
 import { cn } from "./lib/utils";
 import { shortcutVoiceLink, voiceComposerOf, voiceLink, voiceLinkSteps } from "./lib/voice-link";
 import { pairingLink, validPort, type PairedDevice, type RemoteAccessRequest, type RemoteAccessState, type RemoteConnection } from "../shared/remote";
+import { dayOf } from "@/lib/time";
+import { formatNumber } from "../shared/formats";
+import { preferences } from "@/lib/preferences";
 
 const ADMIN_DNS = "https://login.tailscale.com/admin/dns";
 const ADMIN_MACHINES = "https://login.tailscale.com/admin/machines";
@@ -410,7 +413,7 @@ function ConnectionStats({ device, live }: { device: PairedDevice; live: RemoteC
 			{stat("Windows", live.connections)}
 			{stat("Sent", <>{bytes(live.bytesOut)} <span className="text-muted-foreground">(≈{bytes(live.wireOut)} compressed)</span></>)}
 			{stat("Received", bytes(live.bytesIn))}
-			{stat("Screens sent", <>{live.treesSent.toLocaleString()}{live.treesSkipped > 0 && <span className="text-muted-foreground">, {live.treesSkipped.toLocaleString()} stale skipped</span>}</>)}
+			{stat("Screens sent", <>{formatNumber(live.treesSent, preferences())}{live.treesSkipped > 0 && <span className="text-muted-foreground">, {formatNumber(live.treesSkipped, preferences())} stale skipped</span>}</>)}
 			{stat("Paired", day(device.pairedAt))}
 		</dl>
 	);
@@ -760,7 +763,7 @@ function RuleRow({ state, create, remove }: { state: RemoteAccessState; create: 
 
 const bytes = (n: number) =>
 	n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`;
-const day = (at: number) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: new Date(at).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+const day = (at: number) => dayOf(at);
 const since = (at: number) => {
 	const minutes = Math.round((Date.now() - at) / 60_000);
 	return minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ${minutes % 60} min ago`;

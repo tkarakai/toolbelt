@@ -7,12 +7,14 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { FloatingSurface } from "./floating-context";
 import { Activity, AppWindow, Brain, ChevronDown, ChevronRight, CircleAlert, Eye, Hand, LayoutGrid, MousePointerClick, Search, TextCursorInput, Wrench, type LucideIcon } from "lucide-react";
-import type { Message, Node } from "../../shared/protocol";
+import type { Message } from "../../shared/protocol";
+import type { Node } from "../../shared/formatted";
 import { payloadFor } from "../../shared/actions";
 import { cn } from "@/lib/utils";
 import { useZoomLevel, useZoomTarget, ZoomIndicator } from "@/lib/zoom";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { fullStamp, stamp, stampRefresh } from "../../shared/time";
+import { usePreferences } from "@/lib/preferences";
 import { guessWorking, showsStamp, toolLabel, turnsOf, workDuration, type Step, type Turn } from "./pure";
 import { Markdown } from "./Render";
 
@@ -100,12 +102,13 @@ export function MessageTime({ at, className }: { at: number; className?: string 
 		const t = setTimeout(() => tick((n) => n + 1), stampRefresh());
 		return () => clearTimeout(t);
 	});
-	const full = fullStamp(at);
+	const prefs = usePreferences();
+	const full = fullStamp(at, prefs);
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
 				<time dateTime={new Date(at).toISOString()} tabIndex={0} aria-label={full} className={cn("rounded-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}>
-					{stamp(at)}
+					{stamp(at, Date.now(), prefs)}
 				</time>
 			</TooltipTrigger>
 			<TooltipContent>{full}</TooltipContent>

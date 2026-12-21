@@ -58,6 +58,7 @@ import {
 import { AuditLog } from "./audit";
 import type { HistoryEntry, HistoryRecord } from "../../shared/history";
 import { labelled, NameRefusal, resolveNames, type NamedView, type ViewNames } from "./names";
+import { isTyped, plainText } from "../../shared/formats";
 import { cellText, changeText, choices, effectNote, fieldText, findRow, listedRowHits, maskSecrets, oneLine, recordWho, redact, rowText, searchText, stem, treeJson, treeText, when, type Declared, type Hidden, type SearchHit } from "./serialize";
 import { offerings, type Offering } from "../../shared/actions";
 import { AGENT_TOOLS, BULK_ROWS, CHANGE_TOOLS, HISTORY_BY, type AgentTool } from "../../shared/agent-tools";
@@ -606,7 +607,7 @@ export function locateRow(tree: unknown, id: string, now = Date.now()): { collec
 			if (row) {
 				const first = t.columns[0]?.key;
 				// The cell's own text, without its prefix or tags: how the person would name the row.
-				const plain = (c: Cell | undefined) => (c && typeof c === "object" ? (c.at !== undefined ? cellText(c, now, false) : c.text) : c === null || c === undefined ? "" : String(c)).replace(/\s+/g, " ").trim();
+				const plain = (c: Cell | undefined) => (c && typeof c === "object" ? (isTyped(c) ? plainText(c) : c.at !== undefined ? cellText(c, now, false) : plainText(c.text)) : c === null || c === undefined ? "" : String(c)).replace(/\s+/g, " ").trim();
 				const label = (first ? plain(row.cells[first]) : "") || Object.values(row.cells).map(plain).find(Boolean) || id;
 				return { collection: `table:${t.id}`, table: t.id, label, details: !!(row.details?.length || row.pane || row.lazyPane) };
 			}

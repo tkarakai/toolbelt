@@ -60,6 +60,7 @@ import { summaryMarkdown } from "../shared/summary";
 import { offerings } from "../shared/actions";
 import { checkExpect, isFieldExpect, type FieldExpect } from "../shared/expect";
 import { withCatalogValues, withoutUnusedCatalogs } from "../shared/catalogs";
+import { DEFAULT_PREFERENCES, formatTree, preferencesOf, samePreferences, validTimeZone, type Preferences } from "../shared/formats";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolve, sep } from "node:path";
 import {
@@ -208,6 +209,49 @@ export { applyView, cleanView, MAX_FOCUS, resolveView, viewProblem, withoutFocus
 export { leastUsedHue } from "../shared/hues";
 export { FIELD_EXPECT, sameFieldValue, type FieldExpect } from "../shared/expect";
 export { duration, relative } from "../shared/time";
+export {
+  agentTyped,
+  convertQuantity,
+  CURRENCIES,
+  CURRENCY_CODES,
+  currencyOf,
+  currencySymbol,
+  DATE_STYLES,
+  DEFAULT_PREFERENCES,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  formatNumber,
+  formatQuantity,
+  formatTime,
+  formatTree,
+  formatTyped,
+  isTyped,
+  LANGUAGES,
+  localDateOf,
+  parseMoney,
+  parseNumber,
+  plainText,
+  plainTyped,
+  REGION_CODES,
+  REGIONS,
+  regionOf,
+  typed,
+  TYPED_KINDS,
+  TYPED_LIMITS,
+  UNITS,
+  type Currency,
+  type DateStyle,
+  type Formatted,
+  type Language,
+  type Measurement,
+  type Money,
+  type Preferences,
+  type Quantity,
+  type RegionFormat,
+  type TextValue,
+  type TypedValue,
+} from "../shared/formats";
 export {
   describeRecurrence,
   isLocalDate,
@@ -483,6 +527,16 @@ export type Context = {
    * it is the one used last. `onInView` says when it changes.
    */
   readonly inView: InView | null;
+  /**
+   * The person's language and region preferences (capability `preferences`, declared in the
+   * manifest): region format, first day of the week, measurement system, time zone, default
+   * currency and language. Set before `start`; `onPreferences` says when they change. On hosts
+   * without the capability and for plugins that don't declare it, US English formats at the
+   * process's time zone. Pass them to `formatMoney`, `formatDate` and the other format functions
+   * for text the plugin writes itself (notifications, lines, files); on screens, prefer typed
+   * values (`typed.money(…)`), which ToolBelt formats.
+   */
+  readonly preferences: Preferences;
   /** The plugin's secrets in the Keychain (capability `secrets`). */
   readonly secrets: Secrets;
   /** Other plugins' services it uses (capability `services`). */
@@ -696,6 +750,13 @@ export type PluginDefinition = {
    * as soon as the host says so, also while an event is being handled.
    */
   onInView?: (inView: InView | null, ctx: Context) => void;
+  /**
+   * The person's preferences changed (capability `preferences`): `ctx.preferences` already holds
+   * them. The SDK renders every open screen again afterwards; re-send what else the plugin wrote
+   * with them, such as lines. Called as soon as the host says so, also while an event is being
+   * handled.
+   */
+  onPreferences?: (preferences: Preferences, ctx: Context) => void;
   /** An instance of a surface opened (every instance; `ctx.open` already lists the surface). */
   onOpen?: (surface: string, ctx: Context, info: InstanceInfo) => void;
   /** An instance of a surface closed (`ctx.open` no longer lists the surface once its last one has). */
@@ -817,6 +878,8 @@ export function definePlugin(
   const panes = new Map<string, Record<string, string[]>>();
   const capabilities = new Set<string>();
   let inView: InView | null = null;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  let preferences: Preferences = { ...DEFAULT_PREFERENCES, timeZone: validTimeZone(zone) ? zone : DEFAULT_PREFERENCES.timeZone };
   const last = new Map<string, string>();
   let pending: Set<string> | "all" | null = null;
   let declarations: Declarations = { views: {}, actions: {}, forms: {} };
@@ -1014,6 +1077,8 @@ export function definePlugin(
       // closed) isn't sent. Hosts without `ui.catalog-values` get keys' values listed.
       tree = withoutUnusedCatalogs(tree);
       if (!capabilities.has("ui.catalog-values")) tree = withCatalogValues(tree);
+      // Hosts without `ui.typed-values` get typed values as text, formatted by `ctx.preferences`.
+      if (!capabilities.has("ui.typed-values")) tree = formatTree(tree, preferences) as Node;
     } catch (e) {
       tree = {
         type: "empty",
@@ -1082,6 +1147,9 @@ export function definePlugin(
     open,
     get inView() {
       return inView;
+    },
+    get preferences() {
+      return preferences;
     },
     secrets,
     services,
@@ -1347,6 +1415,7 @@ export function definePlugin(
           capabilities.add(capability);
         if (msg.protocol !== PROTOCOL_VERSION)
           throw new Error("incompatible host protocol");
+        if (msg.preferences !== undefined) preferences = preferencesOf(msg.preferences, preferences);
         send({
           type: "hello",
           protocol: PROTOCOL_VERSION,
@@ -1495,6 +1564,17 @@ export function definePlugin(
         def.onInView?.(inView, ctx);
         break;
       }
+      case "preferences": {
+        const next = preferencesOf(msg.preferences, preferences);
+        if (samePreferences(next, preferences)) break;
+        preferences = next;
+        try {
+          def.onPreferences?.(preferences, ctx);
+        } finally {
+          ctx.invalidate();
+        }
+        break;
+      }
       case "voice-start": {
         const { type: _t, ...start } = msg;
         await def.voice?.start?.(start, ctx);
@@ -1526,7 +1606,7 @@ export function definePlugin(
   (async () => {
     // Messages are handled one at a time, in order, except secret answers: an event handler (or
     // start) waiting for a secret must get its answer while it's still running. What is in view
-    // (`in-view`) is taken at once too: a long event mustn't leave `ctx.inView` behind. Service
+    // (`in-view`) and the person's preferences are taken at once too: a long event mustn't leave `ctx.inView` behind. Service
     // messages too: an event may wait on a call's answer, and a provider answers calls alongside
     // its events and each other.
     let queue = Promise.resolve();
@@ -1550,7 +1630,7 @@ export function definePlugin(
         const message = msg;
         if (message?.type === "secret" || message?.type === "service-result") void handle(message);
         else if (typeof message?.type === "string" && message.type.startsWith("service-")) void handle(message).catch((e) => console.error("toolbelt sdk:", e));
-        else if (message?.type === "in-view") void handle(message).catch((e) => console.error("toolbelt sdk:", e));
+        else if (message?.type === "in-view" || message?.type === "preferences") void handle(message).catch((e) => console.error("toolbelt sdk:", e));
         // A picker's search runs alongside events too: it may wait on a service, and a slow event mustn't make it late.
         else if (message?.type === "tag-search") void handle(message).catch((e) => console.error("toolbelt sdk:", e));
         else if (typeof message?.type === "string" && message.type.startsWith("voice-"))
