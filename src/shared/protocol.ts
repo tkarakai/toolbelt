@@ -1604,6 +1604,7 @@ export type Node =
 			inset?: boolean;
 	  }
 	/** `at` shows a moment (epoch ms) relative to now instead of `value`. */
+	/** Figures in tiles. An empty `label` draws no label line, for a figure its card's title already names. */
 	| { type: "stats"; items: { label: string; /** Text or a typed value (`ui.typed-values`). */ value: TextValue; at?: number; hint?: string; tone?: Tone }[] }
 	/**
 	 * `appearance: "inline"` (capability `ui.row-pane`): a dense property sheet for a details

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A figure tile with an empty label no longer keeps an empty line above its number, so the space above the number matches the space below it. World's Balance card uses this: the card's title already says "Balance".
 
 ## 0.52.0 — 2026-12-22
 - **Lists whose items have settings can be grids.** A plugin's editable list (`options`) can show each item's own settings in its row, under column heads that explain themselves on hover or a tap (`ui.options-columns`): World uses it for the roles of a kind of arrangement. On a phone each item's settings stack under it.
