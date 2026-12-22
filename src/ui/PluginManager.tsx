@@ -1,5 +1,5 @@
 import { GitHubButton } from "./components/github-button";
-import { Markdown } from "./renderer/Render";
+import { ReleaseNotes } from "./components/release-notes";
 import { GitHubError, type GitHubFailure } from "../shared/github";
 import { UpdateRecovery, useRecoveryClock } from "./components/update-recovery";
 import { Download as DialogDownload, Trash2 as DialogTrash, History as DialogHistory } from "lucide-react";
@@ -278,7 +278,8 @@ export function PluginManager({
     });
   };
   const checkFailures = [state.schedule?.failure, adding ? undefined : lookupFailure, ...state.plugins.map(p => p.updateFailure)].filter((failure): failure is GitHubFailure => !!failure);
-  const updating = !!candidate && state.plugins.some(plugin => !plugin.removed && plugin.id === candidate.id);
+  const replacing = candidate && state.plugins.find(plugin => !plugin.removed && plugin.id === candidate.id);
+  const updating = !!replacing;
   const retryAt = state.schedule?.retryAt ?? 0;
   const live = state.plugins.filter(p => !p.removed);
   const counts = Object.fromEntries(FILTERS.map(f => [f.id, live.filter(p => matchesFilter(p, f.id)).length])) as Record<PluginFilter, number>;
@@ -610,7 +611,7 @@ export function PluginManager({
                 <ReviewServices services={candidate.services}/>
                 <section aria-label="Release notes" className="min-w-0 space-y-3 border-t pt-4 [overflow-wrap:anywhere]">
                   <h4 className="text-sm font-semibold">Release notes</h4>
-                  {candidate.notes?.trim() ? <Markdown text={candidate.notes}/> : <p className="text-sm text-muted-foreground">The publisher didn’t include notes for this release.</p>}
+                  <ReleaseNotes notes={candidate.notes} history={candidate.releaseHistory} since={replacing ? replacing.version : undefined} empty="The publisher didn’t include notes for this release."/>
                 </section>
                 </div>
                 <DialogFooter className="shrink-0 pr-8">

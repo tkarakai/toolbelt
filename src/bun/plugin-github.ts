@@ -6,6 +6,7 @@ import {
   type Candidate,
   type ReleaseDescriptor,
 } from "./packages";
+import { HISTORY_PAGE, releasesBetween } from "./release-history";
 const repoPattern = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/;
 export function parseRepository(input: string) {
   const value = input
@@ -45,6 +46,8 @@ export async function resolveGithub(
   options: {
     release?: string;
     prerelease?: boolean;
+    /** The installed version, when reviewing an update: the candidate carries every release since. */
+    since?: string;
     trigger?: GitHubCheckTrigger;
     signal?: AbortSignal;
     onPhase?: (phase: "downloading" | "verifying") => void;
@@ -131,14 +134,45 @@ export async function resolveGithub(
     candidate.manifest.version !== descriptor.version
   )
     throw new Error("Descriptor/manifest identity mismatch");
+  const history = options.since && Bun.semver.order(descriptor.version, options.since) > 0
+    ? await releaseHistory(metadata, repo, options.since, descriptor.version, options)
+    : undefined;
   return {
     ...candidate,
     release: release.tag_name,
     notes: typeof release.body === "string" ? release.body : undefined,
+    ...(history ? { releaseHistory: history } : {}),
     requestedRelease: options.release?.trim() || undefined,
     asset: String(asset.id),
     commit: descriptor.commit,
     channel: release.prerelease ? "prerelease" : "stable",
     ...(Number.isFinite(Date.parse(release.published_at)) ? { publishedAt: Date.parse(release.published_at) } : {}),
   };
+}
+
+/**
+ * The repository's releases after `from` up to `to`, newest first, for an update's review. Best
+ * effort: one more metadata request, and the review shows the candidate's own notes without it.
+ */
+async function releaseHistory(
+  metadata: ReturnType<typeof githubMetadata>,
+  repo: string,
+  from: string,
+  to: string,
+  options: { signal?: AbortSignal; trigger?: GitHubCheckTrigger },
+) {
+  try {
+    const response = await metadata.get(
+      `https://api.github.com/repos/${repo.toLowerCase()}/releases?per_page=${HISTORY_PAGE}`,
+      { signal: options.signal, trigger: options.trigger ?? "plugin-resolve" },
+    );
+    if (!new URL(response.url).pathname.toLowerCase().startsWith("/repos/" + repo.toLowerCase() + "/releases")) return undefined;
+    const list = Array.isArray(response.data)
+      ? response.data.filter((r: any) => typeof r?.html_url === "string" && r.html_url.toLowerCase().startsWith("https://github.com/" + repo.toLowerCase() + "/releases/"))
+      : response.data;
+    return releasesBetween(list, from, to, { releases: `https://github.com/${repo}/releases` }) ?? undefined;
+  } catch {
+    options.signal?.throwIfAborted();
+    return undefined;
+  }
 }

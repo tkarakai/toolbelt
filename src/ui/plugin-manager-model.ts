@@ -49,6 +49,8 @@ export type Candidate = {
   channel?: "stable" | "prerelease";
   compatibility?: { compatible: boolean; summary: string };
   notes?: string;
+  /** Every release since the installed version, newest first, when it reviews an update. */
+  releaseHistory?: import("../shared/release-history").ReleaseHistory;
   release?: string;
   /** The services it provides and uses: the person allows each use in Settings → Plugins. */
   services?: ManifestServices;

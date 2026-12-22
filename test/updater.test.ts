@@ -258,7 +258,8 @@ describe("updater", () => {
     await u.check();
     expect(u.state().lastChecked).not.toBeNull();
     expect(u.state().available?.version).toBe("0.2.0");
-    expect(u.state().githubHistory).toHaveLength(1);
+    // The latest release, then the release list for its notes since the installed version.
+    expect(u.state().githubHistory).toHaveLength(2);
     advance(24 * 3600_000);
     expect(u.checkIfDue()).toBe(false);
     await u.install();
@@ -473,7 +474,10 @@ test("release checks retain dated results and ETags through failure and restart,
   metadata.assets[0]!.digest = "sha256:" + "a".repeat(64);
   const replies = [Response.json(metadata, {headers:{etag:'"release"'}}), Response.json({message:"secondary rate limit"},{status:429,headers:{"retry-after":"120"}}), new Response(null,{status:304})];
   const headers: Headers[] = [];
-  const fetcher = (async (_url: string, init: RequestInit) => { headers.push(new Headers(init.headers)); return replies.shift()!; }) as typeof fetch;
+  const fetcher = (async (url: string, init: RequestInit) => {
+    if (url.includes("?per_page=")) return Response.json([]);
+    headers.push(new Headers(init.headers)); return replies.shift()!;
+  }) as typeof fetch;
   const options = {version:"0.1.0",channel:"stable",stateFile:join(dir,"update.json"),appPath:null,onChange:()=>{},relaunch:()=>{},fetch:fetcher,now:()=>now};
   const first = new Updater(options);
   await first.check();
@@ -494,4 +498,83 @@ test("release checks retain dated results and ETags through failure and restart,
   expect(headers[2]!.get("if-none-match")).toBe('"release"');
   expect(restored.state().lastChecked).toBe(now);
   expect(restored.state().failure).toBeUndefined();
+});
+
+describe("release notes since the installed version", () => {
+  const dmg = (v: string) => [{ name: `Toolbelt-${v}-arm64.dmg`, size: 5, browser_download_url: `https://example.test/${v}.dmg` }];
+  const listed = (tag: string, over: Record<string, unknown> = {}) => ({
+    tag_name: tag,
+    html_url: `https://github.com/tkarakai/toolbelt/releases/tag/${tag}`,
+    published_at: "2026-11-01T10:00:00Z",
+    body: `- Notes of ${tag}\n\n## Downloads\n\nDrag it to Applications.`,
+    assets: [],
+    ...over,
+  });
+  const list = [
+    listed("v0.4.0"), listed("sdk-v0.9.0"), listed("v0.4.0-beta.1", { prerelease: true }),
+    listed("v0.3.1"), listed("v0.3.0"), listed("v0.3.0-draft", { draft: true }), listed("v0.2.0"), listed("v0.1.0"),
+  ];
+  function updater(version: string, answers: { latest: unknown; list: unknown }, dir = tmp()) {
+    const urls: string[] = [];
+    const u = new Updater({
+      version, channel: "stable", stateFile: join(dir, "update.json"), appPath: null, onChange: () => {}, relaunch: () => {},
+      now: () => 1_800_000_000_000,
+      fetch: (async (url: string) => {
+        urls.push(url);
+        return Response.json(url.includes("?per_page=") ? answers.list : answers.latest);
+      }) as unknown as typeof fetch,
+    });
+    return { u, urls, dir };
+  }
+
+  test("every app release after the installed one, newest first, without other products, drafts or prereleases", async () => {
+    const { u, urls, dir } = updater("0.2.0", { latest: release({ tag_name: "v0.4.0", assets: dmg("0.4.0") }), list });
+    await u.check();
+    expect(urls).toEqual([
+      "https://api.github.com/repos/tkarakai/toolbelt/releases/latest",
+      "https://api.github.com/repos/tkarakai/toolbelt/releases?per_page=100",
+    ]);
+    const history = u.state().history!;
+    expect(history.entries.map((e) => e.version)).toEqual(["0.4.0", "0.3.1", "0.3.0"]);
+    expect(history.entries[1]).toEqual({
+      version: "0.3.1", notes: "- Notes of v0.3.1",
+      page: "https://github.com/tkarakai/toolbelt/releases/tag/v0.3.1", published: Date.parse("2026-11-01T10:00:00Z"),
+    });
+    expect(history.incomplete).toBeUndefined();
+    expect(history.releases).toBe("https://github.com/tkarakai/toolbelt/releases");
+    // A later check of the same release doesn't read the list again; a restart keeps it.
+    await u.check();
+    expect(urls).toHaveLength(3);
+    expect(updater("0.3.0", { latest: null, list: null }, dir).u.state().history!.entries.map((e) => e.version)).toEqual(["0.4.0", "0.3.1"]);
+  });
+
+  test("a failed or unusable list leaves the latest release's own notes", async () => {
+    const { u } = updater("0.2.0", { latest: release({ tag_name: "v0.4.0", assets: dmg("0.4.0") }), list: { message: "nope" } });
+    await u.check();
+    expect(u.state().available?.version).toBe("0.4.0");
+    expect(u.state().history).toBeNull();
+  });
+
+  test("a full page that ends before the installed version is marked incomplete", async () => {
+    const many = Array.from({ length: 100 }, (_, i) => listed(`v1.0.${100 - i}`));
+    const { u } = updater("0.2.0", { latest: release({ tag_name: "v1.0.100", assets: dmg("1.0.100") }), list: many });
+    await u.check();
+    expect(u.state().history).toMatchObject({ incomplete: true });
+    expect(u.state().history!.entries).toHaveLength(100);
+  });
+
+  test("no list is read when nothing is newer, or for a feed that isn't GitHub's latest release", async () => {
+    const current = updater("0.4.0", { latest: release({ tag_name: "v0.4.0", assets: dmg("0.4.0") }), list });
+    await current.u.check();
+    expect(current.urls).toHaveLength(1);
+    const dir = tmp(), urls: string[] = [];
+    const custom = new Updater({
+      version: "0.2.0", channel: "stable", feed: "http://127.0.0.1:9/release.json", stateFile: join(dir, "update.json"), appPath: null,
+      onChange: () => {}, relaunch: () => {}, now: () => 1_800_000_000_000,
+      fetch: (async (url: string) => { urls.push(url); return Response.json(release({ tag_name: "v0.4.0", assets: dmg("0.4.0") })); }) as unknown as typeof fetch,
+    });
+    await custom.check();
+    expect(urls).toEqual(["http://127.0.0.1:9/release.json"]);
+    expect(custom.state().history).toBeNull();
+  });
 });

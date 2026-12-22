@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **An update's review shows every release you'd skip.** When ToolBelt or a plugin is several versions behind, the review before Update lists the notes of each release since the installed version, newest first, each under its version and date with a link to its release page. When GitHub's list doesn't reach back that far, the review says older releases aren't listed and links to them all.
 
 ## 0.53.0 — 2026-12-22
 - **Details drawers stay beside their table.** A table in a card puts its details drawer toggle in that card's header, beside the card's buttons, rather than in the middle above the page. A drawer no longer squeezes its table to nothing: however wide it was made, the table keeps at least 26 rem. A table whose rows only have groups, and no details, no longer gets an empty drawer, and in a card on a scrolling page the drawer's content stays in view while you scroll a long table.
