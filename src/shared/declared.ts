@@ -121,6 +121,8 @@ function placeFacts(d: Declared, place: string, tables: Map<string, string>): Re
 function whenProblem(when: When | undefined, facts: Record<string, FactDeclaration>): string | null {
 	for (const [fact, values] of Object.entries(whenFacts(when))) {
 		if (!has(facts, fact)) return `names fact ${quote(fact)}, which its holder doesn't declare`;
+		// A fact that names a vocabulary's entry takes the person's own words: no rule can list them.
+		if (facts[fact].vocabulary !== undefined) return `names fact ${quote(fact)}, which names an entry of vocabulary ${quote(facts[fact].vocabulary!)}: a rule can't list the person's own words`;
 		const allowed = facts[fact].values;
 		for (const v of values) {
 			if (allowed ? typeof v !== "string" || !allowed.some((c) => c.value === v) : typeof v !== "boolean")
@@ -172,13 +174,36 @@ export function declarationProblem(d: Declarations, screens: string[]): string |
 			if (problem) return `field ${quote(fid)} of form ${quote(id)}'s rule ${problem}`;
 		}
 	}
+	// A fact takes fixed values, the id of a declared vocabulary's entry, or true and false.
+	const factProblem = (where: string, facts: Record<string, FactDeclaration> | undefined): string | null => {
+		for (const [id, f] of Object.entries(facts ?? {})) {
+			if (f.vocabulary === undefined) continue;
+			if (f.values !== undefined) return `fact ${quote(id)} of ${where} has values and a vocabulary: it takes one of its values, or names an entry of the vocabulary`;
+			if (!vocab(f.vocabulary)) return `fact ${quote(id)} of ${where} names vocabulary ${quote(f.vocabulary)}, which isn't declared`;
+		}
+		return null;
+	};
+	for (const [surface, s] of Object.entries(d.surfaces)) {
+		const problem = factProblem(`surface ${quote(surface)}`, s.facts) ?? Object.entries(s.tables ?? {}).map(([table, t]) => factProblem(`table ${quote(table)}`, t.facts)).find((p) => p !== null);
+		if (problem) return problem;
+	}
+	for (const [id, dialog] of Object.entries(d.dialogs ?? {})) {
+		const problem = factProblem(`dialog ${quote(id)}`, dialog.facts);
+		if (problem) return problem;
+	}
 	// Which holders list each form, for the facts its rules may name.
 	const formHolders = new Map<string, { where: string; facts: Record<string, FactDeclaration> }[]>();
 	const holds = (form: string, where: string, facts: Record<string, FactDeclaration> | undefined) => formHolders.set(form, [...(formHolders.get(form) ?? []), { where, facts: facts ?? {} }]);
 	for (const [surface, s] of Object.entries(d.surfaces)) {
 		if (s.filtersFrom !== undefined && !vocab(s.filtersFrom)) return `surface ${quote(surface)} takes filters from vocabulary ${quote(s.filtersFrom)}, which isn't declared`;
 		for (const [kind, list] of [["filter", s.filters], ["control", s.controls]] as const)
-			for (const [id, f] of Object.entries(list ?? {})) if (!Array.isArray(f.options) && !vocab(f.options.vocabulary)) return `${kind} ${quote(id)} of ${quote(surface)} takes its options from vocabulary ${quote(f.options.vocabulary)}, which isn't declared`;
+			for (const [id, f] of Object.entries(list ?? {})) {
+				if (Array.isArray(f.options)) continue;
+				if (!vocab(f.options.vocabulary)) return `${kind} ${quote(id)} of ${quote(surface)} takes its options from vocabulary ${quote(f.options.vocabulary)}, which isn't declared`;
+				// A filter has no holder whose fact could name an entry, and nothing beside its vocabulary.
+				const more = f.options as { entryFrom?: string; also?: Choice[] };
+				if (more.entryFrom !== undefined || more.also !== undefined) return `${kind} ${quote(id)} of ${quote(surface)} takes a vocabulary's entries as its options: ${more.entryFrom !== undefined ? "entryFrom" : "also"} is for a form field's options`;
+			}
 		for (const form of s.forms ?? []) {
 			if (!has(d.forms, form)) return `surface ${quote(surface)} lists form ${quote(form)}, which isn't declared in forms`;
 			holds(form, surface, s.facts);
@@ -260,6 +285,20 @@ export function declarationProblem(d: Declarations, screens: string[]): string |
 				if ("vocabulary" in ref && !vocab(ref.vocabulary)) return `${what} names vocabulary ${quote(ref.vocabulary)}, which isn't declared`;
 				if ("rows" in ref && !tables.has(ref.rows)) return `${what} takes rows of table ${quote(ref.rows)}, which no surface declares`;
 			}
+			// Choices that follow a fact: every holder of the form carries it, naming an entry of the same vocabulary.
+			const source = f.options;
+			if (source && !Array.isArray(source) && "vocabulary" in source) {
+				const values = (source.also ?? []).map((c) => c.value);
+				if (new Set(values).size !== values.length) return `${what} lists a choice twice in also`;
+				if (source.entryFrom !== undefined) {
+					if (!holders.length) return `${what} takes its choices from the entry fact ${quote(source.entryFrom)} names, but no dialog, table or screen lists its form`;
+					for (const h of holders) {
+						if (!has(h.facts, source.entryFrom)) return `${what} takes its choices from the entry fact ${quote(source.entryFrom)} names, which ${h.where} doesn't declare`;
+						const named = h.facts[source.entryFrom].vocabulary;
+						if (named !== source.vocabulary) return `${what} takes its choices from an entry of vocabulary ${quote(source.vocabulary)}, but fact ${quote(source.entryFrom)} of ${h.where} ${named === undefined ? "names no vocabulary's entry (declare it with vocabulary)" : `names an entry of ${quote(named)}`}`;
+					}
+				}
+			}
 			for (const h of holders) {
 				const problem = whenProblem(f.when, h.facts);
 				if (problem) return `${what}'s rule ${problem} (${h.where})`;
@@ -270,15 +309,20 @@ export function declarationProblem(d: Declarations, screens: string[]): string |
 }
 
 /** Why a holder's rendered facts aren't what it declares; null when they are. */
-function factsProblem(facts: Facts | undefined, declared: Record<string, FactDeclaration> | undefined): string | null {
+function factsProblem(facts: Facts | undefined, declared: Record<string, FactDeclaration> | undefined, vocabularies: Vocabularies): string | null {
 	const given = facts ?? {};
 	for (const [id, f] of Object.entries(declared ?? {})) {
-		// A true-or-false fact left out is false.
+		// A true-or-false fact left out is false; one that names a vocabulary's entry left out names none.
 		if (!Object.hasOwn(given, id)) {
 			if (f.values) return `carries no fact ${quote(id)}`;
 			continue;
 		}
 		const v = given[id];
+		// One that names a vocabulary's entry: an entry there is now.
+		if (f.vocabulary !== undefined) {
+			if (typeof v !== "string" || !(vocabularies[f.vocabulary] ?? []).some((e) => e.id === v)) return `has fact ${quote(id)} = ${JSON.stringify(v)}, which is no entry of vocabulary ${quote(f.vocabulary)} now`;
+			continue;
+		}
 		if (f.values ? typeof v !== "string" || !f.values.some((c) => c.value === v) : typeof v !== "boolean") return `has fact ${quote(id)} = ${JSON.stringify(v)}, which it doesn't take (${f.values ? f.values.map((c) => c.value).join(", ") : "true or false"})`;
 	}
 	for (const id of Object.keys(given)) if (!has(declared, id)) return `carries fact ${quote(id)}, which isn't declared`;
@@ -308,7 +352,7 @@ function choicesProblem(shown: { value: string; label: string }[], declared: Cho
 const fillable = (f: Field) => !((f.type === "text" && (f.secret !== undefined || f.sensitive)) || (f.type === "environment" && f.secretPrefix !== undefined));
 
 /** Why a rendered field isn't what its declaration says; null when it is. `saved`: its form saves as it changes (`write`). */
-function fieldProblem(f: Field, decl: FormFieldDeclaration, vocabularies: Vocabularies, saved: boolean): string | null {
+function fieldProblem(f: Field, decl: FormFieldDeclaration, vocabularies: Vocabularies, saved: boolean, facts: Facts | undefined): string | null {
 	if (f.type !== decl.type) return `is a ${f.type} field, declared ${decl.type}`;
 	// A field that adds to a list holds nothing on a saved row: it is its Add button, and only that field is one.
 	// One way: a plugin released before lists draws an Add button without naming a list, and still runs.
@@ -319,9 +363,25 @@ function fieldProblem(f: Field, decl: FormFieldDeclaration, vocabularies: Vocabu
 		const source = decl.options!;
 		if (f.type === "combobox" && !!f.freeform !== !!decl.freeform) return `${f.freeform ? "takes" : "doesn't take"} any text, declared otherwise (freeform)`;
 		if (!Array.isArray(source) && "rows" in source) return null;
-		const wanted = Array.isArray(source) ? source : (vocabularies[source.vocabulary] ?? []).map((e) => ({ value: e.id, label: e.label }));
-		const problem = choicesProblem(f.options, wanted);
-		return problem ? `${problem} (${Array.isArray(source) ? "its declared options" : `vocabulary ${quote(source.vocabulary)} now`})` : null;
+		if (Array.isArray(source)) {
+			const problem = choicesProblem(f.options, source);
+			return problem ? `${problem} (its declared options)` : null;
+		}
+		const entries = vocabularies[source.vocabulary] ?? [];
+		let from = `vocabulary ${quote(source.vocabulary)} now`;
+		let own: Choice[] = entries.map((e) => ({ value: e.id, label: e.label }));
+		if (source.entryFrom !== undefined) {
+			// The values of the entry its holder's fact names; a holder that leaves the fact out names none, and the field has no choices of the vocabulary's.
+			const named = facts && Object.hasOwn(facts, source.entryFrom) ? facts[source.entryFrom] : undefined;
+			const entry = entries.find((e) => e.id === named);
+			if (named !== undefined && !entry) return `takes its choices from the entry fact ${quote(source.entryFrom)} names, and its holder's is ${JSON.stringify(named)}: no entry of vocabulary ${quote(source.vocabulary)} now`;
+			own = entry ? entryChoices(entry) : [];
+			from = entry ? `the values of ${quote(entry.id)} in ${from}` : `its holder carries no fact ${quote(source.entryFrom)}, so none of ${from}`;
+		}
+		// Fixed choices beside them; one with a value of both is the fixed one.
+		const also = source.also ?? [];
+		const problem = choicesProblem(f.options, [...also, ...own.filter((c) => !also.some((a) => a.value === c.value))]);
+		return problem ? `${problem} (${from}${also.length ? ", with its declared also" : ""})` : null;
 	}
 	if (f.type === "datetime" && (f.time !== false) !== (decl.time !== false)) return `${f.time === false ? "takes no time" : "takes a time"}, declared otherwise (time)`;
 	if ((f.type === "duration" || f.type === "recurrence") && (f.none !== undefined) !== (decl.none !== undefined)) return `${f.none !== undefined ? "can be none" : "can't be none"}, declared otherwise (none)`;
@@ -381,7 +441,7 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 		if (!dialogDecl) return `dialog ${quote(dialog.id)} isn't declared in dialogs`;
 		if (dialogDecl.agent !== false) {
 			if (!fitsTemplate(dialogDecl.title!, dialog.title)) return `dialog ${quote(dialog.id)} is titled ${quote(dialog.title)}, declared ${quote(dialogDecl.title!)}`;
-			const problem = factsProblem(dialog.facts, dialogDecl.facts);
+			const problem = factsProblem(dialog.facts, dialogDecl.facts, vocabularies);
 			if (problem) return `dialog ${quote(dialog.id)} ${problem}`;
 			const shown = [...new Set(parts.forms.filter((f) => f.holder.kind === "dialog" && forAgents(d.forms[f.id])).map((f) => f.id))];
 			const wanted = formsOf(d, dialogDecl.forms, dialog.facts);
@@ -448,7 +508,7 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 	// Pages: facts, toolbar, filters and controls.
 	const page = parts.pages[0];
 	if (page && tree.type === "page") {
-		const problem = factsProblem(page.facts, s.facts);
+		const problem = factsProblem(page.facts, s.facts, vocabularies);
 		if (problem) return `the page ${problem}`;
 		const shown = [...new Set((page.actions ?? []).map((a) => a.id).filter(usable))];
 		const wanted = declaredOn(`toolbar:${screen}`).filter(([, a]) => passes(a.when, page.facts)).map(([id]) => id);
@@ -495,7 +555,7 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 		const visit = (rows: typeof t.node.rows): string | null => {
 			for (const r of rows) {
 				const what = `row ${quote(r.id)} of table ${quote(id)}`;
-				const problem = factsProblem(r.facts, decl.facts);
+				const problem = factsProblem(r.facts, decl.facts, vocabularies);
 				if (problem) return `${what} ${problem}`;
 				const offers = (r.actions ?? listed).filter((a) => listed.includes(a));
 				for (const [aid, a] of rowActions) {
@@ -537,7 +597,7 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 			if (decl?.agent === false || !fillable(field)) continue;
 			if (!decl) return `${f.place} shows field ${quote(id)}, which isn't declared`;
 			if (!passes(decl.when, h.facts)) return `${f.place} shows field ${quote(id)} though its holder's facts (${factsText(h.facts)}) don't pass its rule: ${whenText(decl.when!)}`;
-			const problem = fieldProblem(field, decl, vocabularies, form!.effect === "write");
+			const problem = fieldProblem(field, decl, vocabularies, form!.effect === "write", h.facts);
 			if (problem) return `field ${quote(id)} of ${f.place} ${problem}`;
 			shown.push(id);
 		}

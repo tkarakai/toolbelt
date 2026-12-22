@@ -351,7 +351,10 @@ What is declared:
   "accept"'s rule is an empty list: give it at least one rule, or leave when out`); a list of one
   is that rule. There are no expressions, comparisons, negation or nesting: a rule that still
   doesn't fit gets a
-  true-or-false fact of its own with a `describe` ("stalling: It is stalled now"). Rows send their
+  true-or-false fact of its own with a `describe` ("stalling: It is stalled now"). A fact declared
+  with `vocabulary` instead of `values` names one entry of that vocabulary by its id (the kind of
+  the thing a dialog is about): a field's choices can follow it ([below](#choices-that-follow-a-fact)),
+  and no rule can name it, since its values are the person's own words. Rows send their
   facts in `Row.facts`, dialogs in `Dialog.facts`, a page in its `facts`. A true-or-false fact
   left out is false, so a long table sends only the ones that are true (facts count toward a
   render's size limits).
@@ -370,8 +373,8 @@ What is declared:
   confirm: …`), and the map says when finishing the dialog asks. A dialog that differs by what it is for gets an id of its own (`task-new`, `task-edit`).
   `agent: false` keeps a dialog for the person: it is then neither mapped nor checked.
 - **Forms and fields**: each field's `label` (a template; the map names a field whose label holds
-  a live value by its id), `type` and what it takes: `options` (a list, or
-  `{ vocabulary }`), `freeform`, a tags field's `keys: { vocabulary }` and `values: { rows:
+  a live value by its id), `type` and what it takes: `options` (a list,
+  `{ vocabulary }`, or `{ vocabulary, entryFrom }` for [the values of one entry](#choices-that-follow-a-fact)), `freeform`, a tags field's `keys: { vocabulary }` and `values: { rows:
   <table> }` when its values are other rows, `time: false`, `none`, a recurrence field's `choices`
   (`ui.recurrence-choices`), `when`, and `required` (`agent.required-fields`): a question with no
   default, which must have a value before the dialog's button runs. A table lists the
@@ -416,7 +419,8 @@ same code `fakeHost` runs):
   don't: declared when state is "inbox"`; a list of rules is quoted as `either (state is "inbox")
   or (state is "snoozed" or "settled", accepted is false)`), the toolbar for the page's facts, bulk actions, a
   dialog's title, facts, forms and submit actions (exactly those whose rule passes its facts), each form's fields (type, label, options, `none` and a recurrence field's `choices`, a tags
-  field's keys against the vocabulary now; a field drawn with an empty label keeps its declared
+  field's keys against the vocabulary now, a select's options against the vocabulary's entries or
+  the values of the entry its holder's fact names; a field drawn with an empty label keeps its declared
   one), filters and controls, the forms on a page, and a row's drawer when it is sent: with a
   rule, a drawer offers its action exactly when the row's facts pass it (`the drawer of row "c1"
   of table "chores" doesn't offer "clear-notes", which its facts (noted: true) call for`). One way
@@ -439,6 +443,43 @@ every dialog in a test, with rows in each state, and expect `host.rejected` to s
 Plugins that don't declare `surfaces` keep working: their map is generated from their screens as
 before. That path is temporary and goes when the bundled and first-party plugins are migrated;
 after that an undeclared plugin is read-only to agents.
+
+#### Choices that follow a fact
+
+Some choices depend on what the dialog is about: the roles of this contract's kind, the sizes of
+this product. Declared as fixed options, such a field has to be declared once for every shape it
+can take, each with a rule, and the map says it that many times. With capability
+`agent.entry-options` (ToolBelt 0.53.0 or newer) it is declared once: its choices are the values
+of one entry of a vocabulary, the entry its holder's fact names.
+
+```ts
+dialogs: { term: { title: "Add term", forms: ["term"], submit: "save", facts: { kind: { vocabulary: "kinds", label: "the contract's kind" } } } },
+forms: { term: { effect: "view", fields: {
+  pays: { label: "Pays", type: "select", options: { vocabulary: "kinds", entryFrom: "kind" }, required: true },
+  notice: { label: "Notice by", type: "select", options: { vocabulary: "kinds", entryFrom: "kind", also: [{ value: "0", label: "Either party" }] } },
+} } },
+vocabularies: { kinds: { describe: "The kinds of contract, each with its roles", entries: () => kinds().map((k) => ({ id: k.id, label: k.name, values: k.roles.map((r, i) => ({ value: String(i + 1), label: r.name })) })) } },
+```
+
+- **The fact** is declared with `vocabulary` on every holder that lists the form (the dialog, a
+  table for its rows' forms, a screen for the forms on its page). Its value is an entry's id:
+  `ui.dialog("term", { facts: { kind: contract.kind }, … })`. What it names must be an entry the
+  vocabulary has now (`dialog "term" has fact "kind" = "loan", which is no entry of vocabulary
+  "kinds" now`). A holder may leave it out while nothing is picked yet: the field then has none of
+  the vocabulary's choices, only its `also`.
+- **The field** names the vocabulary and the fact (`entryFrom`). `ui.form("term", { facts })`
+  draws it with that entry's values, and the host checks a render against the same entry, so two
+  dialogs open at once (the person's and an agent's) may show different entries. `also` are fixed
+  choices offered beside the entry's, first; it works with a plain `{ vocabulary }` too. A select
+  or a combobox takes it; a filter, a control and a tags field's `keys` don't.
+- **The person's changes** arrive as any vocabulary's do: `entries()` is read before every render
+  and sent when it changed, so a renamed role is in the vocabulary before the dialog that shows it.
+- **The map** says the field once, `Pays (one of the values of the contract's kind in the "kinds"
+  in Vocabulary)`, and lists each entry with its values in the vocabulary: `Lease (Landlord [1],
+  Tenant [2], Leased [3])`. Give the fact a `label` that reads after "the values of". An agent
+  passes a choice by its label or its value, as for any select.
+- Older hosts read `{ vocabulary, entryFrom }` as the whole vocabulary and refuse the renders:
+  require the capability (the manifest's `capabilities.required`) and the host version.
 
 #### Lists on a row
 
@@ -1203,7 +1244,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences`, `ui.typed-values` and `ui.date-styles` ([language & region](#language--region)), `ui.segmented-field`, `ui.section-button-label` and `ui.card-icon` ([collapsible cards](#collapsible-cards)), `ui.options-columns`, `ui.card-color`, `ui.form-row`, `ui.tag-placeholder` and `ui.tag-select` ([option lists](#option-lists)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.entry-options`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences`, `ui.typed-values` and `ui.date-styles` ([language & region](#language--region)), `ui.segmented-field`, `ui.section-button-label` and `ui.card-icon` ([collapsible cards](#collapsible-cards)), `ui.options-columns`, `ui.card-color`, `ui.form-row`, `ui.tag-placeholder` and `ui.tag-select` ([option lists](#option-lists)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -2794,6 +2835,11 @@ definePlugin({
   them". The plugin keeps its own button disabled until the field is filled, and still checks on
   submit. Start such a select with nothing picked (`ui.select-unpicked`). Older hosts refuse the
   property: require the capability.
+- `agent.entry-options` (ToolBelt 0.53.0 or newer): a declared select's or combobox's choices may
+  be the values of one vocabulary entry, the one its holder's fact names (`options: { vocabulary,
+  entryFrom }`, a fact declared `{ vocabulary }`), with fixed choices beside them (`also`):
+  [choices that follow a fact](#choices-that-follow-a-fact). Older hosts refuse the renders: require
+  the capability.
 - `agent.summary-choices` (ToolBelt 0.40.0 or newer): an approval preview's summary may carry
   `choices` (at most 4): what was picked in the dialog that decides how far the change reaches,
   each `{ question, answer, description?, tone?, items?, more? }`. ToolBelt draws each under the

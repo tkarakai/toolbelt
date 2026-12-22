@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+- `HOST_VERSION` is 0.53.0, the ToolBelt release that will ship `agent.entry-options`.
+- **Choices that follow a fact** (capability `agent.entry-options`, ToolBelt 0.53.0; docs/plugins.md, "Choices that follow a fact"). A declared `select` or `combobox` field's `options` may be `{ vocabulary, entryFrom }`: the values of one entry of the vocabulary, the entry its holder's fact `entryFrom` names. The fact is declared with `vocabulary` in place of `values` (`FactDeclaration.vocabulary`, `FactDefinition.vocabulary`) on every dialog, table or screen that lists the form, and its value is the entry's id. `ui.form(id, { facts })` draws the field with that entry's values, and `renderProblem` checks a render against the same entry, so two copies of a screen may show different entries at once and one declared field replaces one per shape. `also` (on `{ vocabulary }` with or without `entryFrom`) are fixed choices offered beside the vocabulary's, first. `declarePlugin` refuses a fact with both `values` and `vocabulary`, a rule that names such a fact, an `entryFrom` whose fact a holder doesn't declare with the same vocabulary, and `entryFrom` or `also` on a filter or a control. The map reads `one of the values of <the fact's label> in the "<vocabulary>" in Vocabulary`. Older hosts read it as the whole vocabulary and refuse the renders: require the capability.
 
 ## 0.41.0 — 2026-12-22
 - `HOST_VERSION` is 0.52.0, the ToolBelt release that will ship `ui.card-icon`.

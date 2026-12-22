@@ -1030,7 +1030,7 @@ const rule: Schema = record((v, p) => {
 // One rule or a list of them. An empty list, and an empty rule in one, are refused by
 // `declarationProblem`, which says why.
 const when: Schema = union(rule, array(rule));
-const factDeclarations = optional(ids(object({ values: optional(array(choiceOf)), label: optional(word), describe: optional(shortText) })));
+const factDeclarations = optional(ids(object({ values: optional(array(choiceOf)), vocabulary: optional(word), label: optional(word), describe: optional(shortText) })));
 const purpose: Schema = (v, p) => {
   text(v, p);
   if (!(v as string).trim() || (v as string).length > DECLARED_LIMITS.purpose) fail(p);
@@ -1038,6 +1038,13 @@ const purpose: Schema = (v, p) => {
 const vocabularyRef: Schema = (v, p) => {
   object({ vocabulary: word })(v, p);
   if (!(v as { vocabulary: string }).vocabulary) fail(`${p}.vocabulary`);
+};
+/** A field's choices from a vocabulary: its entries, or with `entryFrom` the values of the entry a fact names; `also` are fixed ones beside them. */
+const vocabularyChoices: Schema = (v, p) => {
+  object({ vocabulary: word, entryFrom: optional(word), also: optional(array(choiceOf)) })(v, p);
+  const ref = v as { vocabulary: string; entryFrom?: string };
+  if (!ref.vocabulary) fail(`${p}.vocabulary`);
+  if (ref.entryFrom === "") fail(`${p}.entryFrom`);
 };
 const rowsRef: Schema = (v, p) => {
   object({ rows: word })(v, p);
@@ -1070,7 +1077,7 @@ const formField: Schema = object({
   describe: optional(shortText),
   label: optional(word),
   type: optional(enumeration(...FIELD_TYPES)),
-  options: optional(union(array(choiceOf), vocabularyRef, rowsRef)),
+  options: optional(union(array(choiceOf), vocabularyChoices, rowsRef)),
   freeform: optional(bool),
   keys: optional(vocabularyRef),
   values: optional(rowsRef),

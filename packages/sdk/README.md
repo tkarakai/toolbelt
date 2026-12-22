@@ -162,7 +162,10 @@ so a plugin's dates match the field's preview. `ui.recurrence-choices` adds its 
 settle it"), listed in its Repeats menu above the frequencies; the field then holds and sends the choice's `value`.
 `ui.select-unpicked` lets a `select` have nothing picked yet (a `value` no option has, `""`).
 `agent.required-fields` adds a declared field's `required`: a question with no default, refused
-empty before the person is asked. `agent.summary-choices` adds an approval summary's `choices`:
+empty before the person is asked. `agent.entry-options` adds choices that follow a fact: a
+declared select's `options: { vocabulary, entryFrom }` are the values of the vocabulary entry its
+holder's fact names (a fact declared `{ vocabulary }`), with fixed ones beside them (`also`), so a
+field whose choices depend on what a dialog is about is declared once. `agent.summary-choices` adds an approval summary's `choices`:
 what was picked in the dialog, with the items it reaches, nested.
 `ui.row-swipe` adds a table row action's `swipe` (`"leading"` or `"trailing"`): on touch screens
 a sideways swipe on the row reveals it, and pulling the row all the way runs the side's first

@@ -45,8 +45,11 @@ export type RuleDefinition = Record<string, FactValue | readonly FactValue[]>;
 /** A `when` as an author writes it: one rule, or a list of rules of which any one must pass. */
 export type WhenDefinition = RuleDefinition | readonly RuleDefinition[];
 
-/** A fact as an author writes it: its values by id, or with labels. */
-export type FactDefinition = { values?: readonly (string | Choice)[]; label?: string; describe?: string };
+/**
+ * A fact as an author writes it: its values by id, or with labels; or the `vocabulary` whose
+ * entry it names (capability `agent.entry-options`), for a field whose choices follow it.
+ */
+export type FactDefinition = { values?: readonly (string | Choice)[]; vocabulary?: string; label?: string; describe?: string };
 
 /**
  * An action as an author declares it: what `ActionDeclaration` says of it (its effect, label,
@@ -149,7 +152,7 @@ const wireFacts = (facts: Record<string, FactDefinition> | undefined): { facts?:
   facts
     ? {
         facts: Object.fromEntries(
-          Object.entries(facts).map(([id, f]) => [id, { ...(f.values ? { values: f.values.map((v) => (typeof v === "string" ? { value: v, label: v } : v)) } : {}), ...(f.label !== undefined ? { label: f.label } : {}), ...(f.describe !== undefined ? { describe: f.describe } : {}) }]),
+          Object.entries(facts).map(([id, f]) => [id, { ...(f.values ? { values: f.values.map((v) => (typeof v === "string" ? { value: v, label: v } : v)) } : {}), ...(f.vocabulary !== undefined ? { vocabulary: f.vocabulary } : {}), ...(f.label !== undefined ? { label: f.label } : {}), ...(f.describe !== undefined ? { describe: f.describe } : {}) }]),
         ),
       }
     : {};
@@ -239,8 +242,12 @@ export function declarePlugin(declaration: PluginDeclaration): DeclaredPlugin {
     const choices = (): { value: string; label: string }[] => {
       const source = d.options;
       if (Array.isArray(source)) return source;
-      if (source && "vocabulary" in source) return entries(source.vocabulary).map((e) => ({ value: e.id, label: e.label }));
-      return [];
+      if (!source || !("vocabulary" in source)) return [];
+      // The vocabulary's entries, or the values of the one entry the holder's fact names (`entryFrom`), after its fixed ones (`also`).
+      const named = source.entryFrom !== undefined ? entries(source.vocabulary).find((e) => e.id === o.facts?.[source.entryFrom!]) : undefined;
+      const own = source.entryFrom !== undefined ? (named ? entryChoices(named) : []) : entries(source.vocabulary).map((e) => ({ value: e.id, label: e.label }));
+      const also = source.also ?? [];
+      return [...also, ...own.filter((c) => !also.some((a) => a.value === c.value))];
     };
     let built: Record<string, unknown>;
     switch (d.type) {
