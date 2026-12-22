@@ -5,6 +5,7 @@ import type { Field } from "../../shared/protocol";
 import { cn } from "@/lib/utils";
 import { useSlidingThumb } from "@/lib/sliding-thumb";
 import { ReadOnly } from "./read-only";
+import { Compact } from "./cells";
 
 /** A picked choice card's outline, tint and dot, in its option's tone (`ui.choice-cards`). */
 const CHOICE_TONE: Record<string, { card: string; dot: string }> = {
@@ -81,6 +82,8 @@ export function ChoiceCards({ id, field, onChange }: { id: string; field: Extrac
  */
 export function SegmentedField({ id, field, onChange }: { id: string; field: Extract<Field, { type: "select" }>; onChange: (v: string) => void }) {
 	const readOnly = useContext(ReadOnly);
+	// In an `options` grid's cell it's a size smaller, and stays on one line.
+	const compact = useContext(Compact);
 	const box = useRef<HTMLDivElement>(null);
 	useSlidingThumb(box, '[role="radio"][aria-checked="true"]');
 	const picked = field.options.some((o) => o.value === field.value) ? field.value : undefined;
@@ -105,7 +108,8 @@ export function SegmentedField({ id, field, onChange }: { id: string; field: Ext
 			aria-label={field.label}
 			aria-readonly={readOnly || undefined}
 			data-slot="segmented"
-			className="relative isolate flex max-w-full flex-wrap gap-[3px] rounded-lg bg-muted p-[3px] text-muted-foreground"
+			data-compact={compact || undefined}
+			className={cn("relative isolate flex max-w-full gap-[3px] rounded-lg bg-muted text-muted-foreground", compact ? "p-0.5" : "flex-wrap p-[3px]")}
 		>
 			<span data-slot="tabs-thumb" role="presentation" className="-z-10" />
 			{field.options.map((o) => {
@@ -124,7 +128,8 @@ export function SegmentedField({ id, field, onChange }: { id: string; field: Ext
 							if (["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) && !e.metaKey && !e.altKey && !e.ctrlKey) (e.preventDefault(), go(o.value, e.key));
 						}}
 						className={cn(
-							"inline-flex h-[26px] min-w-0 flex-[1_1_auto] items-center justify-center rounded-md px-3 text-sm font-medium whitespace-nowrap outline-none transition-colors duration-200 ease-out focus-visible:ring-[3px] focus-visible:ring-ring motion-reduce:transition-none",
+							"inline-flex min-w-0 flex-[1_1_auto] items-center justify-center rounded-md font-medium whitespace-nowrap outline-none transition-colors duration-200 ease-out focus-visible:ring-[3px] focus-visible:ring-ring motion-reduce:transition-none",
+							compact ? "h-[22px] px-2 text-xs" : "h-[26px] px-3 text-sm",
 							on ? "text-selected-foreground" : "text-foreground/60 hover:bg-accent hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground",
 							readOnly && "cursor-default",
 						)}

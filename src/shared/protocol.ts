@@ -1152,13 +1152,27 @@ export type Field = (
 	 * In a drawer's property sheet, give the field an empty `label` to set the button on its own
 	 * line, left-aligned, rather than beside a label. Older hosts draw a plain Add.
 	 */
-	| { type: "tags"; id: string; label: string; value: TagValue[]; keys: TagKey[]; description?: string; open?: Action; create?: Action; addOnly?: boolean; add?: { label?: string; primary?: boolean }; /** It always holds a value: its last pill has no ×. Older hosts ignore it. */ required?: boolean }
+	| { type: "tags"; id: string; label: string; value: TagValue[]; keys: TagKey[]; description?: string; open?: Action; create?: Action; addOnly?: boolean; add?: { label?: string; primary?: boolean }; /** It always holds a value: its last pill has no ×. Older hosts ignore it. */ required?: boolean; /** Capability `ui.tag-placeholder`: what the field reads while it holds no pill ("Any kind"), muted, before its Add button: what an empty field means, where that isn't "nothing". Older hosts ignore it. */ placeholder?: string; /** Capability `ui.tag-select`: `"select"` draws a field with one key that holds one value (not a flag, not `multiple`, not `addOnly`) as a dropdown instead of a pill: a select's trigger with the value's icon (from the key's catalog) and its words, which opens the key's value picker. For picking one of many things that have an icon (a kind's icon, an account). Read only, and on any other field, it stays pills. Older hosts ignore it. */ appearance?: "select" }
 	/**
 	 * An editable list of choices (capability `ui.options-field`): add, rename, remove and, with
 	 * `reorder`, move items; with `colors`, each item has a color of its own. See `OptionItem`.
 	 * `placeholder` is the add row's hint ("Add value").
+	 *
+	 * With `columns` (capability `ui.options-columns`), the list is a grid: each item a row, and
+	 * after its text a cell per column that holds another field of the same form, named by the
+	 * item's `cells` (a role's Place, the kinds it takes, a switch). Those fields stay ordinary
+	 * fields: they keep their ids, values and `field` events, and agents read and set them as
+	 * before; the form only draws them in the item's row instead of as rows of their own, in a
+	 * compact size. A cell with no field is empty, or with the item's `blank` reason a dash that
+	 * says it as its tooltip. Every column has a head: its `label`, and with `tooltip`, what the column means,
+	 * shown on hover, focus or a tap. `textColumn` heads the items' own text and `countColumn`
+	 * their `count`. With `reorder`, each row's grip stays in sight. In a
+	 * dialog the grid takes the dialog's width, its label above it. Where the columns don't fit
+	 * (under 42 rem: a phone, a narrow dialog), each item is its row with its cells under it, one
+	 * per line, each beside its column's label. Older hosts ignore `columns`, `cells` and `blank`:
+	 * they draw the plain list, and the form draws those fields as rows as before.
 	 */
-	| { type: "options"; id: string; label: string; value: OptionItem[]; colors?: boolean; reorder?: boolean; placeholder?: string; description?: string }
+	| { type: "options"; id: string; label: string; value: OptionItem[]; colors?: boolean; reorder?: boolean; placeholder?: string; description?: string; columns?: OptionColumn[]; textColumn?: OptionHead; countColumn?: OptionHead }
 	/**
 	 * A length of time in whole minutes (capability `ui.duration-field`), edited as days, hours
 	 * and minutes. ↑/↓ step the focused part (carrying into the next), digits type it, and a
@@ -1312,7 +1326,27 @@ export type TagValueDetail = {
  * them keys when you render the field again. `count` (how many things use it) is shown beside
  * the item and isn't sent back.
  */
-export type OptionItem = { key?: string; text: string; color?: Hue; count?: number };
+export type OptionItem = {
+	key?: string;
+	text: string;
+	color?: Hue;
+	count?: number;
+	/**
+	 * With the field's `columns` (capability `ui.options-columns`): column id → the id of the
+	 * field of the same form drawn in this item's cell. Not sent back.
+	 */
+	cells?: Record<string, string>;
+	/**
+	 * With the field's `columns`: column id → why this item has nothing in that column ("Only a
+	 * role that holds shares can own"), the tooltip of the cell's dash and, where the cells are
+	 * stacked, the words beside the column's label. Not sent back.
+	 */
+	blank?: Record<string, string>;
+};
+/** A column head of an `options` grid (capability `ui.options-columns`): its label and, on hover, focus or a tap, what the column means. */
+export type OptionHead = { label: string; tooltip?: string };
+/** A column of an `options` grid: `id` is what items' `cells` and `blank` name; `align: "center"` centers its head and cells (a switch). */
+export type OptionColumn = OptionHead & { id: string; align?: "center" };
 export type TagValue = { key: string; value?: string };
 
 /** A line of output in a `log`. */
@@ -1577,7 +1611,15 @@ export type Node =
 	 * and each field commits on its own. A field with an empty label spans the width; a Markdown
 	 * `textarea` shows the formatted text and turns into an editor on click or ↵.
 	 */
-	| { type: "form"; id: string; title?: string; description?: string; fields: Field[]; appearance?: "inline" }
+	/**
+	 * `appearance: "row"` (capability `ui.form-row`): in a dialog, the fields sit side by side on
+	 * one line, each after its label, instead of one per row: a few short fields that belong
+	 * together (a name, a verb, an icon). Text-like fields share the room left; the others keep
+	 * their own width, and the line wraps where it must. A field's `description` is its label's
+	 * tooltip. On a phone, and outside a dialog, the form is drawn as usual. Hosts without the
+	 * capability refuse it: the SDK sends them the form without it.
+	 */
+	| { type: "form"; id: string; title?: string; description?: string; fields: Field[]; appearance?: "inline" | "row" }
 	| { type: "empty"; title: string; description?: string; icon?: string }
 	| { type: "text"; /** Text or a typed value (`ui.typed-values`). */ text: TextValue; tone?: Tone; mono?: boolean }
 	/** A titled box. Its actions arrive with `{ rowId: id }`. */
@@ -1593,6 +1635,18 @@ export type Node =
 			 * hosts ignore it.
 			 */
 			icon?: string;
+			/**
+			 * Capability `ui.card-color`: the card's title starts with a color dot that is a `color`
+			 * field of a form in the same dialog, named by its form and
+			 * field ids: pressing the dot opens the swatches, and a pick is that field's `field`
+			 * event. The form no longer draws that field itself; it stays a field of the form, so
+			 * agents read and set it as before. For a card that shows the thing a form edits (its
+			 * icon and name), so its color is changed where it shows. A card without a title, a
+			 * `collapsible` one, one outside a dialog or one naming no such field draws no dot, and
+			 * the form draws the field. Older hosts ignore it, and the form draws the
+			 * swatches.
+			 */
+			color?: { form: string; field: string };
 			description?: string;
 			tone?: Tone;
 			actions?: Action[];

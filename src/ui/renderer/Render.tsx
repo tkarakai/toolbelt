@@ -9,7 +9,7 @@ import { EnvironmentEditor } from "./EnvironmentEditor";
 import { SecretField } from "./SecretField";
 import { ColorField, ComboboxField, isWide, TagCatalogs, TagsField, TextAreaField, useCommit } from "./fields";
 import { ChoiceCards, SegmentedField } from "./ChoiceCards";
-import { OptionsField } from "./OptionsField";
+import { ColorDot, OptionsField } from "./OptionsField";
 import { DateTimeField } from "./DateTimeField";
 import { DurationField } from "./DurationField";
 import { MoneyField, NumberField } from "./NumberFields";
@@ -61,6 +61,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useSheetDrag, watchHold } from "@/lib/touch";
 import { usePhone } from "@/hooks/use-mobile";
+import { cardColorField, cellFields, Compact, drawsTitleDot, FormCells, hostedIn, hostedKey, HostedColors } from "./cells";
 import { touchPrimary } from "@/lib/device";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -1265,6 +1266,8 @@ function DialogBody({ d, emit, close, className, style, header, children }: { d:
 	const defaultAction = useDefaultAction(main && (() => emit(main.id, payloadFor({ kind: "action", action: main.id, dialog: d.id }))));
 	const content = useRef<HTMLDivElement>(null);
 	useHeightTransition(content, d.children);
+	// The `color` fields its cards' title dots are (`ui.card-color`).
+	const hosted = useMemo(() => hostedIn(d.children), [d.children]);
 	// On a phone, Cancel and a single action sit side by side at thumb height, as an approval's do.
 	const single = (d.actions ?? []).filter((a) => a.checked === undefined).length === 1;
 	return (
@@ -1293,7 +1296,9 @@ function DialogBody({ d, emit, close, className, style, header, children }: { d:
                     <SelectionHandoffContext.Provider value={null}>
                         <SelectionRequestContext.Provider value={null}>
                             <InDialog.Provider value={true}>
-                                <EnterSubmit.Provider value={defaultAction.submit}>{d.children.map((c, i) => <Render key={i} node={c} emit={emit} />)}</EnterSubmit.Provider>
+                                <HostedColors.Provider value={hosted}>
+                                    <EnterSubmit.Provider value={defaultAction.submit}>{d.children.map((c, i) => <Render key={i} node={c} emit={emit} />)}</EnterSubmit.Provider>
+                                </HostedColors.Provider>
                             </InDialog.Provider>
                         </SelectionRequestContext.Provider>
                     </SelectionHandoffContext.Provider>
@@ -4369,7 +4374,7 @@ function Stats({ node }: { node: Extract<Node, { type: "stats" }> }) {
 
 // ── forms (settings) ─────────────────────────────────────────────────────
 /** True inside a plugin's dialog: forms there drop their card and line up in two columns. */
-const InDialog = createContext(false);
+export const InDialog = createContext(false);
 /** Inside a card: its tables fill it (`fillingColumns`). */
 const InCard = createContext(false);
 
@@ -4377,8 +4382,35 @@ const InCard = createContext(false);
 const GROUP_LABEL = new Set<Field["type"]>(["environment", "tags", "color", "options"]);
 
 function Form({ node, emit }: { node: Extract<Node, { type: "form" }>; emit: Emit }) {
-	return <Frozen>{node.appearance === "inline" ? <InlineForm node={node} emit={emit} /> : <BoxedForm node={node} emit={emit} />}</Frozen>;
+	// Fields drawn somewhere else stay fields of the form, but not rows of it: an `options` grid's
+	// cells (`ui.options-columns`), and a `color` that is a card's title dot (`ui.card-color`).
+	const hosted = useContext(HostedColors);
+	const inCells = useMemo(() => cellFields(node.fields), [node.fields]);
+	const shown = useMemo(() => {
+		const fields = node.fields.filter((f) => !inCells.has(f.id) && !hosted?.colors.has(hostedKey(node.id, f.id)));
+		return fields.length === node.fields.length ? node : { ...node, fields };
+	}, [node, inCells, hosted]);
+	const cell = useCallback(
+		(fieldId: string) => {
+			const f = inCells.has(fieldId) ? node.fields.find((x) => x.id === fieldId) : undefined;
+			if (!f) return null;
+			return (
+				<Compact.Provider value>
+					<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v, currency) => emit("field", fieldEvent(node.id, f, v, currency))} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
+				</Compact.Provider>
+			);
+		},
+		[node, inCells, emit],
+	);
+	return (
+		<Frozen>
+			<FormCells.Provider value={inCells.size ? cell : null}>{node.appearance === "inline" ? <InlineForm node={shown} emit={emit} /> : <BoxedForm node={shown} emit={emit} />}</FormCells.Provider>
+		</Frozen>
+	);
 }
+
+/** Fields that take the room left on a row form's line (`appearance: "row"`); the others keep their own width. */
+const ROW_GROWS = new Set<Field["type"]>(["text", "textarea", "combobox"]);
 
 /** A sub-field's label (`indent`): on a rail like History's, each a dot, the line joining a run of them. */
 const SUB_LABEL = "relative pl-7";
@@ -4497,6 +4529,30 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 	};
 	const floating = useContext(FloatingSurface);
 	const inDialog = useContext(InDialog);
+	const phone = usePhone();
+	if (inDialog && node.appearance === "row" && !phone)
+		// A few short fields that belong together, side by side on one line (`ui.form-row`): each
+		// after its label, text fields sharing the room left. A description is its label's tooltip.
+		return (
+			<div className={cn("space-y-4", node.title && DIALOG_SECTION)}>
+				{(node.title || node.description) && (
+					<div className="space-y-1">
+						{node.title && <h3 className={DIALOG_SECTION_TITLE}>{node.title}</h3>}
+						{node.description && <p className="text-sm text-muted-foreground">{node.description}</p>}
+					</div>
+				)}
+				<div data-form-fields data-form-row className={cn("flex flex-wrap items-start gap-x-5 gap-y-3", node.title && DIALOG_SECTION_BODY)}>
+					{node.fields.map((f) => (
+						<div key={f.id} title={f.description} className={cn("flex min-w-0 items-center gap-2.5", ROW_GROWS.has(f.type) ? "flex-[1_1_12rem]" : "max-w-full")}>
+							{label(f, "shrink-0 whitespace-nowrap")}
+							<AutoFocus on={!!f.autofocus} className="flex min-h-8 min-w-0 flex-1 items-center *:max-w-full">
+								<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v, currency) => change(f, v, currency)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} fill />
+							</AutoFocus>
+						</div>
+					))}
+				</div>
+			</div>
+		);
 	if (floating && !inDialog)
 		// A floating window is narrow and already a frame: no card, each label above its control
 		// at full width, the description under it. Switches stay beside their label.
@@ -4566,6 +4622,17 @@ function BoxedForm({ node, emit }: { node: Extract<Node, { type: "form" }>; emit
 								{f.description && <p className="text-xs text-muted-foreground">{f.description}</p>}
 								<AutoFocus on={!!f.autofocus}>
 									<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v, currency) => change(f, v, currency)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} />
+								</AutoFocus>
+							</div>
+						) : f.type === "options" && f.columns?.length ? (
+							// A grid of options takes the dialog's width, its label above it (`ui.options-columns`).
+							<div key={f.id} className="min-w-0 space-y-2 sm:col-span-2">
+								<div className="space-y-1">
+									{label(f, "leading-snug")}
+									{f.description && <p className="text-xs text-muted-foreground">{f.description}</p>}
+								</div>
+								<AutoFocus on={!!f.autofocus}>
+									<FieldControl id={`${node.id}-${f.id}`} field={f} onChange={(v, currency) => change(f, v, currency)} onOpen={openTag(node.id, f, emit)} onCreate={createTag(node.id, f, emit)} fill />
 								</AutoFocus>
 							</div>
 						) : f.type === "environment" ? (
@@ -4665,6 +4732,8 @@ function FieldControl(props: { id: string; field: Field; onChange: (v: FieldValu
 
 function FieldControlOf({ id, field, onChange, onOpen, onCreate, fill }: { id: string; field: Field; onChange: (v: FieldValue, currency?: string) => void; onOpen?: (tag: TagValue) => void; onCreate?: (key: string, text: string) => void; fill?: boolean }) {
 	const readOnly = useContext(ReadOnly);
+	// In an `options` grid's cell no label stands beside the control: it names itself.
+	const compact = useContext(Compact);
 	switch (field.type) {
 		case "environment":
             return <EnvironmentEditor value={field.value} onChange={onChange} keychain={field.secretPrefix !== undefined} />;
@@ -4695,7 +4764,7 @@ function FieldControlOf({ id, field, onChange, onOpen, onCreate, fill }: { id: s
 				</Select>
 			);
 		case "switch":
-			return <Switch id={id} checked={field.value} onCheckedChange={onChange} />;
+			return <Switch id={id} checked={field.value} onCheckedChange={onChange} aria-label={compact ? field.label : undefined} />;
 		case "text":
 			return <TextField id={id} field={field} onChange={onChange} className={fill ? "w-full" : "w-64"} />;
 		case "textarea":
@@ -4922,13 +4991,32 @@ export function CardTitleIcon({ node, className }: { node: Pick<Extract<Node, { 
 	return <Icon name={node.icon} aria-hidden data-card-icon className={cn("size-4 shrink-0", node.tone && node.tone !== "default" ? textClass(node.tone) : "text-muted-foreground", className)} />;
 }
 
+/**
+ * A card's title dot (capability `ui.card-color`): the `color` field of a form in the same dialog
+ * that the card names, picked from the swatches the dot opens. The form doesn't draw that field.
+ */
+function CardTitleDot({ node, emit }: { node: Extract<Node, { type: "card" }>; emit: Emit }) {
+	const hosted = useContext(HostedColors);
+	const readOnly = useContext(ReadOnly);
+	const mark = useMark((at) => "field" in at && at.form === node.color?.form && at.field === node.color?.field);
+	const field = hosted && node.color && drawsTitleDot(node) && hosted.colors.has(hostedKey(node.color.form, node.color.field)) ? cardColorField(node, hosted.forms) : null;
+	if (!field || !node.color) return null;
+	const form = node.color.form;
+	return (
+		<span data-card-color data-mark={mark?.kind} className="-my-1 -ml-1 flex shrink-0">
+			<ColorDot id={`${form}-${field.id}`} label={field.label} color={field.value} dot="size-3.5" onPick={readOnly ? undefined : (c) => emit("field", fieldEvent(form, field, c))} />
+		</span>
+	);
+}
+
 function DialogSection({ node, emit }: { node: Extract<Node, { type: "card" }>; emit: Emit }) {
 	return (
 		<section className={cn("space-y-3", DIALOG_SECTION)} data-pane-id={node.id}>
 			{(node.title || node.description) && (
 				<div className="space-y-1">
 					{node.title && (
-						<h3 className={cn(DIALOG_SECTION_TITLE, node.icon && "flex items-center gap-2")}>
+						<h3 className={cn(DIALOG_SECTION_TITLE, (node.icon || node.color) && "flex items-center gap-2")}>
+							<CardTitleDot node={node} emit={emit} />
 							<CardTitleIcon node={node} />
 							{node.title}
 						</h3>
@@ -5059,7 +5147,8 @@ function BoxedCard({ node, emit }: { node: Extract<Node, { type: "card" }>; emit
 	const heading = (
 		<>
 			{node.title && (
-				<CardTitle className={cn("text-sm", node.icon && "flex items-center gap-1.5")}>
+				<CardTitle className={cn("text-sm", (node.icon || node.color) && "flex items-center gap-1.5")}>
+					<CardTitleDot node={node} emit={emit} />
 					<CardTitleIcon node={node} />
 					{node.title}
 				</CardTitle>

@@ -903,6 +903,33 @@ export function withoutSegmentedFields(tree: Node): Node {
   return walk(tree) as Node;
 }
 
+/**
+ * The tree with every form drawn as a row of fields (`appearance: "row"`) drawn as usual instead:
+ * what hosts without `ui.form-row` accept. Copies only what changes.
+ */
+export function withoutRowForms(tree: Node): Node {
+  const walk = (v: unknown): unknown => {
+    if (!v || typeof v !== "object") return v;
+    if (Array.isArray(v)) {
+      const next = v.map(walk);
+      return next.some((x, i) => x !== v[i]) ? next : v;
+    }
+    const o = v as Record<string, unknown>;
+    if (o.type === "form" && o.appearance === "row" && Array.isArray(o.fields)) {
+      const { appearance: _, ...rest } = o;
+      return rest;
+    }
+    let out: Record<string, unknown> | null = null;
+    for (const [k, child] of Object.entries(o)) {
+      if (!child || typeof child !== "object") continue;
+      const next = walk(child);
+      if (next !== child) (out ??= { ...o })[k] = next;
+    }
+    return out ?? o;
+  };
+  return walk(tree) as Node;
+}
+
 export function definePlugin(
   def: PluginDefinition,
   io: {
@@ -1122,6 +1149,8 @@ export function definePlugin(
       if (!capabilities.has("ui.catalog-values")) tree = withCatalogValues(tree);
       // Hosts without `ui.segmented-field` draw segmented selects as dropdowns.
       if (!capabilities.has("ui.segmented-field")) tree = withoutSegmentedFields(tree);
+      // Hosts without `ui.form-row` draw a row form as usual: a field to a row.
+      if (!capabilities.has("ui.form-row")) tree = withoutRowForms(tree);
       // Hosts without `ui.typed-values` get typed values as text, formatted by `ctx.preferences`.
       if (!capabilities.has("ui.typed-values")) tree = formatTree(tree, preferences) as Node;
       // Hosts without `ui.date-styles` get dates in the newer styles ("day", "weekday", "month") as text.
