@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.41.0 — 2026-12-22
 - `HOST_VERSION` is 0.52.0, the ToolBelt release that will ship `ui.card-icon`.
 - An `options` field's `columns` make it a grid (capability `ui.options-columns`, ToolBelt 0.52.0; docs/plugins.md, "A grid of options"): a head per column (`OptionColumn`: `id`, `label`, a `tooltip` that explains it on hover, focus or a tap, `align: "center"`), `textColumn` and `countColumn` (`OptionHead`) for the items' text and `count`, and in each item's row a cell per column holding another field of the same form, named by `OptionItem.cells` (`blank` gives the reason a cell has none, shown as a dash's tooltip). Those fields keep their ids, values, `when` rules and `field` events, and agents read them as before; the form draws them in the row instead of as rows of its own. Under 42 rem (a phone) each item's cells stack under it beside their column's label. Older hosts ignore all of it and draw the plain list with the fields as rows.
 - A `card`'s `color: { form, field }` makes its title start with a dot that is a `color` field of a form in the same dialog (capability `ui.card-color`, ToolBelt 0.52.0; docs/plugins.md, "Option lists"): the dot opens the swatches, a pick is that field's `field` event, and the form no longer draws the field. Older hosts ignore it and the form draws its swatches.
