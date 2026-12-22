@@ -5190,7 +5190,7 @@ function BoxedCard({ node, emit }: { node: Extract<Node, { type: "card" }>; emit
 	);
 	return (
 		<CardActionsSlot.Provider value={hasHeader ? slot : null}>
-		// Clipped, not hidden: a table's sticky details drawer scrolls with the page, not the card.
+		{/* Clipped, not hidden: a table's sticky details drawer scrolls with the page, not the card. */}
 		<Card className={cn("overflow-clip py-4", collapsible ? "gap-0" : "gap-3", cardTone[node.tone ?? "default"])}>
 			{hasHeader && (
 				<CardHeader className="flex flex-wrap items-start gap-3 px-4">

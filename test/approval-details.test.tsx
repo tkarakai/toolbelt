@@ -279,6 +279,8 @@ describe("the renderer's read-only mode", () => {
 		expect(out).toContain("reach ToolBelt");
 		expect(out).not.toMatch(/>0</);
 		expect(out).not.toContain('data-slot="card-header"');
+		// A `//` comment written between JSX tags renders as text.
+		expect(out).not.toContain("//");
 	});
 
 	test("withoutActions takes out every action, drag, open, edit and composer", () => {
