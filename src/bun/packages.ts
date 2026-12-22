@@ -686,7 +686,9 @@ export class PackageManager {
         hash: candidate.hash,
         packageRoot: candidate.packageRoot,
         manifest: candidate.manifest,
-        enabled: true,
+        // An update or restore keeps a disabled plugin disabled; installing (or reinstalling a
+        // removed one) turns it on.
+        enabled: old && !old.removed ? old.enabled : true,
         dataInitialized: true,
         dataSchema:
           hasData &&
@@ -736,7 +738,9 @@ export class PackageManager {
           );
         this.report(id, "starting");
         await this.hooks.probe(candidate, staged);
-        await this.promote(t, () => this.hooks.activate(next));
+        await this.promote(t, async () => {
+          if (next.enabled) await this.hooks.activate(next);
+        });
         if (old && hasData) {
           const { history, ...previousInstalled } = old;
           next.history = [
@@ -752,7 +756,7 @@ export class PackageManager {
         committed = true;
         this.fault?.("journal-committed");
         rmSync(txDir, { recursive: true, force: true });
-        this.report(id, "ready");
+        this.report(id, next.enabled ? "ready" : "disabled");
         this.releaseCandidate(candidate);
         try {
           this.collectPackages(id);

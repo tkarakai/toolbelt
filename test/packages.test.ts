@@ -577,6 +577,32 @@ test("native handoff intent is declarative and requires negotiated capability", 
   ).toEqual(["focus-owned"]);
 });
 
+test("an update keeps a disabled plugin disabled; reinstalling a removed one enables it", async () => {
+  const activated: string[] = [];
+  const { root, manager } = setup({
+      activate: async (p) => {
+        activated.push(p.version);
+      },
+    }),
+    v1 = await archive(),
+    v2 = await archive(manifest("1.1.0")),
+    v3 = await archive(manifest("1.2.0"));
+  try {
+    await manager.install(await manager.stage(v1.bytes, v1.hash, "test/fixture"), true);
+    await manager.enabled("fixture", false);
+    activated.length = 0;
+    await manager.install(await manager.stage(v2.bytes, v2.hash, "test/fixture"), true);
+    expect(manager.registry().plugins.fixture).toMatchObject({ version: "1.1.0", enabled: false });
+    expect(activated).toEqual([]);
+    await manager.remove("fixture");
+    await manager.install(await manager.stage(v3.bytes, v3.hash, "test/fixture"), true);
+    expect(manager.registry().plugins.fixture).toMatchObject({ version: "1.2.0", enabled: true });
+    expect(activated).toEqual(["1.2.0"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    for (const a of [v1, v2, v3]) rmSync(a.source, { recursive: true, force: true });
+  }
+});
 test("enabling changed extracted code is rejected before activation", async () => {
   let activations = 0;
   const { root, manager } = setup({
