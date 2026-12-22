@@ -2774,16 +2774,22 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
         });
     }, [handoff, node.id, setOverrides, setCollapsedGroups, setSelected]);
 
-	// The details drawer: open or closed per plugin, whatever is selected. It only fits a wide
-	// table (`@3xl`, 48rem); narrower, neither the drawer nor its toggle shows.
+	// The details drawer: open or closed per plugin, whatever is selected. Only rows with
+	// details make one (groups alone don't). It only fits a wide table (`@3xl`, 48rem); narrower,
+	// neither the drawer nor its toggle shows. Its toggle goes in the header of the card the table
+	// is in, else at the end of the pane's header.
 	const [drawerOpen, setDrawerOpen] = usePersisted(`toolbelt.inspector.${surface.split("/")[0]}`, true);
-	const paneActions = useContext(PaneActionsContext);
+	const cardActions = useContext(CardActionsSlot);
+	const headerActions = useContext(PaneActionsContext);
+	const paneActions = cardActions ?? headerActions;
 	const drawerUseful = useMemo(() => {
-		const any = (rows: Row[]): boolean => rows.some((r) => r.details?.length || r.stats?.length || hasPane(r) || r.group !== undefined || (r.children && any(r.children)));
+		const any = (rows: Row[]): boolean => rows.some((r) => r.details?.length || r.stats?.length || hasPane(r) || (r.children && any(r.children)));
 		return any(node.rows);
 	}, [node.rows]);
 	const outer = useRef<HTMLDivElement>(null);
 	const [drawerFits, setDrawerFits] = useState(true);
+	// The drawer never takes the table's room: the table keeps at least TABLE_MIN beside it.
+	const [outerWidth, setOuterWidth] = useState(0);
 	const toggleDrawer = useCallback(() => setDrawerOpen(!drawerOpen), [drawerOpen, setDrawerOpen]);
 	// ⌥⌘B (View → Toggle Details), where the toggle is showing.
 	useCommand(useCallback((name: string) => { if (name === "toggleDetails" && drawerUseful && paneActions && drawerFits) toggleDrawer(); }, [drawerUseful, paneActions, drawerFits, toggleDrawer]));
@@ -2857,7 +2863,11 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 	useLayoutEffect(() => {
 		const el = outer.current;
 		if (!el) return;
-		const check = () => setDrawerFits(el.clientWidth >= 48 * parseFloat(getComputedStyle(document.documentElement).fontSize || "16"));
+		const check = () => {
+			const rem = parseFloat(getComputedStyle(document.documentElement).fontSize || "16");
+			setDrawerFits(el.clientWidth >= 48 * rem);
+			setOuterWidth(el.clientWidth - TABLE_MIN * rem);
+		};
 		const ro = new ResizeObserver(check);
 		ro.observe(el);
 		check();
@@ -3155,6 +3165,8 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 			{drawerUseful && (
 				<Inspector
 					open={drawerOpen}
+					room={outerWidth}
+					sticky={!!cardActions}
 					selected={!!current}
 					item={current?.kind === "row" && (current.v.row.details || current.v.row.stats?.length || hasPane(current.v.row)) ? current : current?.kind === "header" ? current : null}
 					actions={current?.kind === "row" ? actionsFor(current.v.row) : []}
@@ -3167,7 +3179,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 			)}
 			{drawerUseful && paneActions && drawerFits && createPortal(
 				<ShortcutTooltip label={drawerOpen ? "Hide details" : "Show details"} keys="⌥⌘B" align="end">
-					<Button variant="ghost" size="icon-sm" aria-pressed={drawerOpen} aria-label={drawerOpen ? "Hide details" : "Show details"} aria-keyshortcuts="Alt+Meta+B" onClick={toggleDrawer} className="text-muted-foreground">
+					<Button data-drawer-toggle variant="ghost" size="icon-sm" aria-pressed={drawerOpen} aria-label={drawerOpen ? "Hide details" : "Show details"} aria-keyshortcuts="Alt+Meta+B" onClick={toggleDrawer} className="text-muted-foreground">
 						{drawerOpen ? <PanelRightClose /> : <PanelRightOpen />}
 					</Button>
 				</ShortcutTooltip>,
@@ -3364,8 +3376,19 @@ type InspectorItem = Extract<Item, { kind: "row" }> | Extract<Item, { kind: "hea
  * sectioned details and grouped actions; a group header shows what it holds and collapse /
  * expand; with nothing to show it says so.
  */
-function Inspector({ open, item, selected, actions, enter, run, emit, onLeave, onToggleGroup }: { open: boolean; item: InspectorItem | null; selected: boolean; actions: Action[]; enter?: string; run: Run; emit: Emit; onLeave: () => void; onToggleGroup: (key: string) => void }) {
-	const [width, setWidth] = usePersisted("toolbelt.inspectorWidth", 340);
+/** How much of a table's width (rem) the details drawer leaves it, however wide the drawer was made. */
+const TABLE_MIN = 26;
+const DRAWER_MIN = 280;
+const DRAWER_MAX = 720;
+
+/** The details drawer. `room`: the most it may take beside its table (0 before it is measured).
+ *  `sticky`: the table is in a card on a scrolling page, so the drawer's content stays in view
+ *  while the page scrolls past a long table. */
+function Inspector({ open, room, sticky, item, selected, actions, enter, run, emit, onLeave, onToggleGroup }: { open: boolean; room: number; sticky?: boolean; item: InspectorItem | null; selected: boolean; actions: Action[]; enter?: string; run: Run; emit: Emit; onLeave: () => void; onToggleGroup: (key: string) => void }) {
+	const [saved, setWidth] = usePersisted("toolbelt.inspectorWidth", 340);
+	// The width the person chose, kept while the table is too narrow for it; drawn narrower.
+	const max = room > 0 ? Math.max(DRAWER_MIN, Math.min(DRAWER_MAX, room)) : DRAWER_MAX;
+	const width = Math.min(saved, max);
 	const [dragging, setDragging] = useState(false);
 	const onPointerDown = (e: React.PointerEvent) => {
 		e.preventDefault();
@@ -3375,7 +3398,7 @@ function Inspector({ open, item, selected, actions, enter, run, emit, onLeave, o
 		const startW = width;
 		document.body.style.cursor = "col-resize";
 		setDragging(true);
-		const move = (ev: PointerEvent) => setWidth(Math.round(Math.max(280, Math.min(720, startW + startX - ev.clientX))));
+		const move = (ev: PointerEvent) => setWidth(Math.round(Math.max(DRAWER_MIN, Math.min(max, startW + startX - ev.clientX))));
 		const up = () => {
 			document.body.style.cursor = "";
 			setDragging(false);
@@ -3400,11 +3423,11 @@ function Inspector({ open, item, selected, actions, enter, run, emit, onLeave, o
 				e.preventDefault();
 				onLeave();
 			}}
-			className={cn("relative hidden shrink-0 overflow-hidden bg-muted/20 @3xl:flex", open && "border-l", !dragging && "transition-[width] duration-200 ease-out")}
+			className={cn("relative hidden shrink-0 overflow-clip bg-muted/20 @3xl:flex", open && "border-l", !dragging && "transition-[width] duration-200 ease-out")}
 			style={{ width: open ? width : 0 }}
 		>
-			{open && <ResizeHandle label="Resize details" value={width} min={280} max={720} grows="ArrowLeft" onResize={setWidth} onReset={() => setWidth(340)} onPointerDown={onPointerDown} onDoubleClick={() => setWidth(340)} className="absolute inset-y-0 left-0 z-20 w-1.5 cursor-col-resize after:absolute after:inset-y-0 after:left-0 after:w-px after:transition-colors after:duration-200 hover:after:bg-ring/60" />}
-			<div className={cn("flex h-full shrink-0 flex-col transition-opacity duration-200", open ? "opacity-100" : "opacity-0")} style={{ width }}>
+			{open && <ResizeHandle label="Resize details" value={width} min={DRAWER_MIN} max={max} grows="ArrowLeft" onResize={setWidth} onReset={() => setWidth(340)} onPointerDown={onPointerDown} onDoubleClick={() => setWidth(340)} className="absolute inset-y-0 left-0 z-20 w-1.5 cursor-col-resize after:absolute after:inset-y-0 after:left-0 after:w-px after:transition-colors after:duration-200 hover:after:bg-ring/60" />}
+			<div className={cn("flex shrink-0 flex-col transition-opacity duration-200", sticky ? "sticky top-0 max-h-[calc(100svh-4rem)] self-start" : "h-full", open ? "opacity-100" : "opacity-0")} style={{ width }}>
 				<InspectorBody item={item} selected={selected} actions={actions} enter={enter} run={run} emit={emit} onToggleGroup={onToggleGroup} />
 			</div>
 		</aside>
@@ -4378,6 +4401,8 @@ function Stats({ node }: { node: Extract<Node, { type: "stats" }> }) {
 export const InDialog = createContext(false);
 /** Inside a card: its tables fill it (`fillingColumns`). */
 const InCard = createContext(false);
+/** The end of a boxed card's header: a table inside puts its details drawer's toggle there. */
+const CardActionsSlot = createContext<HTMLElement | null>(null);
 
 /** Fields whose label names a group of controls rather than one input. */
 const GROUP_LABEL = new Set<Field["type"]>(["environment", "tags", "color", "options"]);
@@ -5046,6 +5071,7 @@ function CardNode({ node, emit }: { node: Extract<Node, { type: "card" }>; emit:
 
 function BoxedCard({ node, emit }: { node: Extract<Node, { type: "card" }>; emit: Emit }) {
 	const { run, dialog } = useConfirm(emit);
+	const [slot, setSlot] = useState<HTMLElement | null>(null);
 	const paneRow = useContext(PaneRow);
 	const collapsible = !!(node.collapsible && node.id && node.title);
 	const [open, toggle] = useCardOpen(`card:${paneRow ?? ""}:${node.id ?? ""}`, node.open, collapsible);
@@ -5163,7 +5189,9 @@ function BoxedCard({ node, emit }: { node: Extract<Node, { type: "card" }>; emit
 		</>
 	);
 	return (
-		<Card className={cn("py-4", collapsible ? "gap-0" : "gap-3", cardTone[node.tone ?? "default"])}>
+		<CardActionsSlot.Provider value={hasHeader ? slot : null}>
+		// Clipped, not hidden: a table's sticky details drawer scrolls with the page, not the card.
+		<Card className={cn("overflow-clip py-4", collapsible ? "gap-0" : "gap-3", cardTone[node.tone ?? "default"])}>
 			{hasHeader && (
 				<CardHeader className="flex flex-wrap items-start gap-3 px-4">
 					{/* The title keeps a readable width; actions that don't fit beside it wrap below. */}
@@ -5193,11 +5221,11 @@ function BoxedCard({ node, emit }: { node: Extract<Node, { type: "card" }>; emit
 					) : (
 						<div className="min-w-[min(13rem,100%)] flex-1 basis-0 space-y-1">{heading}</div>
 					)}
-					{node.actions && node.actions.length > 0 && (
-						<div className="flex max-w-full flex-wrap items-center gap-2">
-							<ActionButtons actions={node.actions} onRun={(a) => run(a, { card: node.id })} />
-						</div>
-					)}
+					{/* The card's actions, then the details drawer toggle of a table inside (CardActionsSlot). */}
+					<div className={cn("max-w-full flex-wrap items-center gap-2", node.actions?.length ? "flex" : "hidden has-[[data-drawer-toggle]]:flex")}>
+						{!!node.actions?.length && <ActionButtons actions={node.actions} onRun={(a) => run(a, { card: node.id })} />}
+						<span ref={setSlot} className="contents" />
+					</div>
 				</CardHeader>
 			)}
 			{/* `pinned`: shown open or closed, above the children. */}
@@ -5217,6 +5245,7 @@ function BoxedCard({ node, emit }: { node: Extract<Node, { type: "card" }>; emit
 			)}
 			{dialog}
 		</Card>
+		</CardActionsSlot.Provider>
 	);
 }
 
