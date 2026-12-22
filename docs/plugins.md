@@ -1676,12 +1676,18 @@ the group inspector retains it. Omit `column` to keep a trailing, full-width sum
 
 Section headers (the first group level) and declared sub-section headers show their label as
 text. Deeper group levels, such as folders, show their label as a blue pill, `sub` as a violet
-branch pill and the item count as a neutral pill. Tables whose rows have `details` or groups get a details drawer on the right.
-Whether it is open is the person's choice per plugin, set with the panel toggle at the right
-end of the pane header (or ⌥⌘B) and remembered across selections and restarts. The drawer has no close
+branch pill and the item count as a neutral pill. Tables whose rows have `details`, `stats` or a
+`pane` get a details drawer on the right; groups alone don't make one.
+Whether it is open is the person's choice per plugin, set with the panel toggle (or ⌥⌘B) and
+remembered across selections and restarts. The toggle sits at the end of the header of the card
+the table is in, after the card's actions, or at the right end of the pane header for a table that
+isn't in a titled card. The drawer has no close
 button, and Escape clears the selection without closing it. While open, it shows the selected
 row's or group's details, or says that nothing is selected or that the row has no details. The
-drawer and its toggle only appear when the table is at least 48 rem wide.
+drawer and its toggle only appear when the table is at least 48 rem wide, and the drawer never
+leaves the table less than 26 rem: a drawer made wider is drawn narrower beside a narrower table.
+In a card on a scrolling page, the drawer's content stays in view while the page scrolls past a
+long table.
 Column-bound summaries require ToolBelt 0.2.2 or newer.
 
 Settings shows the installed release separately from the preference used for future update checks. Allowing prereleases includes stable releases too; each available update reports the channel of the release actually discovered. Existing update preferences survive installation. Release review remains required before plugin or migration execution.
