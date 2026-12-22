@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.52.0 — 2026-12-22
 - **Lists whose items have settings can be grids.** A plugin's editable list (`options`) can show each item's own settings in its row, under column heads that explain themselves on hover or a tap (`ui.options-columns`): World uses it for the roles of a kind of arrangement. On a phone each item's settings stack under it.
 - Plugins can make a box's dot the color of what a dialog edits: pressing it picks the color (`ui.card-color`). A dialog's short fields can share one line (`ui.form-row`), a tag field can say what empty means, like "Any kind" (`ui.tag-placeholder`), and a picker of one thing with an icon can be a dropdown that shows the icon, rather than a pill (`ui.tag-select`).
 - Plugins can put an icon before a card's title, in boxes, dialog sections and drawer sections (`ui.card-icon`), so a dialog can show what kind of thing it edits at a glance.
