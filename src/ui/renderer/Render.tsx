@@ -4913,12 +4913,26 @@ const DIALOG_SECTION_BODY = "pl-4 phone:pl-3";
 const DIALOG_SECTION_TITLE = "text-base leading-snug font-semibold tracking-[-0.01em] text-foreground";
 
 /** A titled card in a dialog: a section like a titled form's, not a box in a box. */
+/**
+ * A card's `icon` before its title (capability `ui.card-icon`): what kind of thing the card holds,
+ * in the card's tone when it has one, else muted. Decoration: the title says it in words.
+ */
+export function CardTitleIcon({ node, className }: { node: Pick<Extract<Node, { type: "card" }>, "icon" | "tone">; className?: string }) {
+	if (!node.icon) return null;
+	return <Icon name={node.icon} aria-hidden data-card-icon className={cn("size-4 shrink-0", node.tone && node.tone !== "default" ? textClass(node.tone) : "text-muted-foreground", className)} />;
+}
+
 function DialogSection({ node, emit }: { node: Extract<Node, { type: "card" }>; emit: Emit }) {
 	return (
 		<section className={cn("space-y-3", DIALOG_SECTION)} data-pane-id={node.id}>
 			{(node.title || node.description) && (
 				<div className="space-y-1">
-					{node.title && <h3 className={DIALOG_SECTION_TITLE}>{node.title}</h3>}
+					{node.title && (
+						<h3 className={cn(DIALOG_SECTION_TITLE, node.icon && "flex items-center gap-2")}>
+							<CardTitleIcon node={node} />
+							{node.title}
+						</h3>
+					)}
 					{node.description && <p className="text-sm text-muted-foreground">{node.description}</p>}
 				</div>
 			)}
@@ -5008,12 +5022,14 @@ function BoxedCard({ node, emit }: { node: Extract<Node, { type: "card" }>; emit
 							<h3 className="flex min-w-0 flex-[1_1_12rem]">
 								<button type="button" aria-expanded={open} aria-controls={contentId} onClick={toggle} className="group/toggle -mx-1 flex min-h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 text-left outline-none transition-colors duration-200 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
 									<ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none group-hover/toggle:text-foreground", open && "rotate-90")} />
+									<CardTitleIcon node={node} className="size-3.5" />
 									<span className={cn(titleClass, "transition-colors duration-200 group-hover/toggle:text-foreground")}>{node.title}</span>
 									{summary}
 								</button>
 							</h3>
 						) : (
 							<div className="flex min-w-0 flex-[1_1_12rem] items-center gap-1.5">
+								{node.title && <CardTitleIcon node={node} className="size-3.5" />}
 								{node.title && <h3 className={titleClass}>{node.title}</h3>}
 								{summary}
 							</div>
@@ -5042,7 +5058,12 @@ function BoxedCard({ node, emit }: { node: Extract<Node, { type: "card" }>; emit
 	const hasHeader = !!(node.title || node.description || node.actions?.length);
 	const heading = (
 		<>
-			{node.title && <CardTitle className="text-sm">{node.title}</CardTitle>}
+			{node.title && (
+				<CardTitle className={cn("text-sm", node.icon && "flex items-center gap-1.5")}>
+					<CardTitleIcon node={node} />
+					{node.title}
+				</CardTitle>
+			)}
 			{(node.description || node.descriptionAt !== undefined || node.segments?.length) && (
 				<CardDescription className={cn("flex items-center gap-2 text-xs", descriptionClass)}>
 					<Segments segments={node.segments} />
@@ -5067,7 +5088,10 @@ function BoxedCard({ node, emit }: { node: Extract<Node, { type: "card" }>; emit
 							<ChevronRight aria-hidden className={cn("mt-px size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none group-hover/toggle:text-foreground", open && "rotate-90")} />
 							{/* Spans: a button holds phrasing content only. */}
 							<span className="block min-w-0 space-y-1">
-								<span className="block font-heading text-sm leading-snug font-medium">{node.title}</span>
+								<span className={cn("font-heading text-sm leading-snug font-medium", node.icon ? "flex items-center gap-1.5" : "block")}>
+									<CardTitleIcon node={node} />
+									{node.title}
+								</span>
 								{(node.description || node.descriptionAt !== undefined || node.segments?.length) && (
 									<span className={cn("flex items-center gap-2 text-xs", descriptionClass)}>
 										<Segments segments={node.segments} />

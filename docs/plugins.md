@@ -1203,7 +1203,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences`, `ui.typed-values` and `ui.date-styles` ([language & region](#language--region)), `ui.segmented-field`, `ui.section-button-label` ([collapsible cards](#collapsible-cards)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences`, `ui.typed-values` and `ui.date-styles` ([language & region](#language--region)), `ui.segmented-field`, `ui.section-button-label` and `ui.card-icon` ([collapsible cards](#collapsible-cards)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -2256,7 +2256,12 @@ dialog's sections: each title is a heading a step above the field labels, the se
 is set in under it, and a rule sets each section off from the one above it. Use them for the parts of a dialog (a relation's two sides, a
 preview of what it will read like). A card elsewhere stays a box, and so does one in a dialog with
 `boxed: true` (capability `ui.card-boxed`, ToolBelt 0.38.0 or newer): a frame around what reads as
-one thing, its title inside, tinted in its `tone`. Older hosts draw a dialog's card
+one thing, its title inside, tinted in its `tone`. A card's `icon` (capability `ui.card-icon`,
+ToolBelt 0.52.0 or newer) is a Lucide icon before its title, wherever the card draws one: a box, a
+dialog's section and a drawer's section. It takes the card's `tone` when it has one and is muted
+otherwise. Use it for what kind of thing the card holds (the type of term a dialog edits, a kind
+of account), with the title still saying it in words: it's decoration, hidden from screen readers,
+and a card without a title draws none. Older hosts ignore it. Older hosts draw a dialog's card
 as a box and its forms' titles in the labels' size. When a dialog's content changes height (a plugin
 adds or leaves out a section as a switch changes), its height eases over 200 ms, unless the
 person reduces motion.
@@ -2806,6 +2811,11 @@ the title side would get narrower than 12 rem the buttons move under the title, 
 (a phone's sheet). Older hosts ignore `showLabel` and draw the icon alone, so give the action an
 `icon` and declare the capability optional. The section's rail runs under the first letter of
 its title.
+
+With `ui.card-icon` (ToolBelt 0.52.0 or newer), a card's `icon` is a Lucide icon before its
+title, in a drawer's section (after the chevron of a collapsible one) as in a box and a dialog's
+section: what kind of thing the section holds. It's muted unless the card has a `tone`. Older
+hosts ignore it.
 
 With `ui.card-pinned`, `pinned` holds nodes that show under the header whether the card is open
 or closed, ahead of its `children`: a composer, so the person can write an update without opening

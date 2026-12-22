@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Plugins can put an icon before a card's title, in boxes, dialog sections and drawer sections (`ui.card-icon`), so a dialog can show what kind of thing it edits at a glance.
 
 ## 0.51.0 — 2026-12-21
 - **Tables use a phone's full width.** On a phone, a table's rows no longer start about 90 px in: groups indent by less, and the empty space kept for an expand arrow or an unread dot goes when no row has one. Money's Journal entries and Monetary obligations now show more of each name.
