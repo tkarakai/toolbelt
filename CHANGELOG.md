@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.53.0 — 2026-12-22
 - **Details drawers stay beside their table.** A table in a card puts its details drawer toggle in that card's header, beside the card's buttons, rather than in the middle above the page. A drawer no longer squeezes its table to nothing: however wide it was made, the table keeps at least 26 rem. A table whose rows only have groups, and no details, no longer gets an empty drawer, and in a card on a scrolling page the drawer's content stays in view while you scroll a long table.
 - **Plugins can say a dropdown's choices once when they depend on what a dialog is about** (`agent.entry-options`), such as the roles of the kind of arrangement a term belongs to in World. Before, such a field was declared once for every shape it could take, and what an assistant reads about the plugin repeated it each time. Plugins need an update to use it.
 - A figure tile with an empty label no longer keeps an empty line above its number, so the space above the number matches the space below it. World's Balance card uses this: the card's title already says "Balance".
