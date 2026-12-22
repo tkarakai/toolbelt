@@ -4358,10 +4358,11 @@ function Stats({ node }: { node: Extract<Node, { type: "stats" }> }) {
 		// Measured on its own width, not the window's: the same stats sit in pages, drawers and dialogs.
 		<div className="@container/stats min-w-0">
 			<div className={cn("grid gap-3", STATS_NARROW[Math.min(n, 2)], lastSpansTwo(n), STATS_WIDE[Math.min(n, 4)], lastSpansTwo(n) && "@xl/stats:[&>*:last-child]:col-span-1")}>
-				{node.items.map((s) => (
-					<Card key={s.label} className="min-w-0 gap-1 py-3 @xl/stats:py-4">
+				{node.items.map((s, i) => (
+					<Card key={s.label || `#${i}`} className="min-w-0 gap-1 py-3 @xl/stats:py-4">
 						<CardHeader className="px-3 @xl/stats:px-4">
-							<CardDescription className="text-xs">{s.label}</CardDescription>
+							{/* An empty label draws no line: the figure starts as close to the top as its hint ends to the bottom. */}
+							{s.label && <CardDescription className="text-xs">{s.label}</CardDescription>}
 							<CardTitle className={cn("text-xl font-semibold break-words tabular-nums @xl/stats:text-2xl", textClass(s.tone ?? "default"))}>{s.at !== undefined ? <When at={s.at} /> : s.value}</CardTitle>
 						</CardHeader>
 						{s.hint && <CardContent className="px-3 text-xs text-muted-foreground @xl/stats:px-4">{s.hint}</CardContent>}
