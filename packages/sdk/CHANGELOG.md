@@ -2,7 +2,7 @@
 
 ## Unreleased
 - `HOST_VERSION` is 0.55.0, the ToolBelt release that will ship `agent.guide`.
-- **How to work in the plugin** (capability `agent.guide`, ToolBelt 0.55.0; docs/plugins.md, "Declaring the interaction map"). `declarePlugin`'s `guide` (at most 3,000 characters, `DECLARED_LIMITS.guide`) is given to agents with the plugin's map, after the map's own rules: what goes where when the plugin keeps several kinds of thing, the order a new one is recorded in, what not to do unasked and what to ask the person after a change. Older hosts refuse a declaration that has it: require the capability.
+- **How to work in the plugin** (capability `agent.guide`, ToolBelt 0.55.0; docs/plugins.md, "Declaring the interaction map"). `declarePlugin`'s `guide` (at most 4,000 characters, `DECLARED_LIMITS.guide`) is given to agents with the plugin's map, after the map's own rules: what goes where when the plugin keeps several kinds of thing, the order a new one is recorded in, what not to do unasked and what to ask the person after a change. Older hosts refuse a declaration that has it: require the capability.
 - `LIMITS.messagesPerHostMessage` (8): the messages a plugin may send beyond `LIMITS.messagesPerSecond` for each message the host sent it in that second and the one before.
 
 ## 0.42.0 — 2026-12-22

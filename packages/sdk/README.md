@@ -166,7 +166,7 @@ empty before the person is asked. `agent.entry-options` adds choices that follow
 declared select's `options: { vocabulary, entryFrom }` are the values of the vocabulary entry its
 holder's fact names (a fact declared `{ vocabulary }`), with fixed ones beside them (`also`), so a
 field whose choices depend on what a dialog is about is declared once. `agent.guide` adds the
-declaration's `guide` (at most 3,000 characters): how to work in the plugin, given to agents with
+declaration's `guide` (at most 4,000 characters): how to work in the plugin, given to agents with
 its map (what goes where, the order a new thing is recorded in, what to ask the person after a
 change). `agent.summary-choices` adds an approval summary's `choices`:
 what was picked in the dialog, with the items it reaches, nested.

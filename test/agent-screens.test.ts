@@ -49,6 +49,17 @@ describe("a row named without its screen", () => {
 		expect(r.text).toContain("in Shelves › Books");
 	}, 20_000);
 
+	// "Delete" on an arrangement's id was refused on the things' screen, where the id is an item of a thing's list.
+	test("a row action by an id that is only a drawer's list item on the default screen runs where the id is a row", async () => {
+		const r = await allowed("run_action", { action: "Mark", row: "7" });
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain("{id: 7} in Shelves › Books");
+		expect(r.text).toContain("the row is on Shelves › Books: it ran there");
+		// A reader's own id stays the reader's.
+		const reader = await allowed("run_action", { action: "Mark", row: "1" });
+		expect(reader.text).toContain("in Shelves › Readers");
+	}, 20_000);
+
 	test("a row action offered on both screens runs where the row is", async () => {
 		const r = await allowed("run_action", { action: "Mark", row: "Emma" });
 		expect(r.isError).toBeUndefined();

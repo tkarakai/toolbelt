@@ -261,7 +261,7 @@ export type Vocabularies = Record<string, VocabularyEntry[]>;
  * value of the declaration). The person's own words in a vocabulary have no limit of their own:
  * whatever a screen may show, its vocabulary may hold, and the map clips a long one (`word`).
  */
-export const DECLARED_LIMITS = { purpose: 200, guide: 3000, vocabularies: 32, entries: 500, values: 1000, text: 200, word: 80 } as const;
+export const DECLARED_LIMITS = { purpose: 200, guide: 4000, vocabularies: 32, entries: 500, values: 1000, text: 200, word: 80 } as const;
 
 /** Whether an action's records can be reverted: it's declared `revertible: true` (or the older `revert: true`). */
 export const isRevertible = (declaration: ActionDeclaration | undefined): boolean => declaration?.revertible === true || declaration?.revert === true;

@@ -19,7 +19,7 @@ import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { declaredMap, mapRules } from "./map";
 import { screenMap } from "./generated-map";
 import { isDeclared, placeOf } from "../../shared/declared";
-import { changes, ruledOutRowAction, ruleRefusal, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, missingRequired, requiredText, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type MissingValue, type Picked, type PickedForm, type Refusal } from "./act";
+import { changes, ruledOutRowAction, ruleRefusal, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, missingRequired, requiredText, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, ownRowIds, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type MissingValue, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	agentSettings,
 	atLeast,
@@ -966,6 +966,27 @@ export class AgentCore {
 		}
 		if (hits.length !== 1) throw refusal;
 		return hits[0]!;
+	}
+
+	/**
+	 * A row a call names without a screen, by an id that on the default screen is only an item of a
+	 * list in some row's drawer (a thing's arrangements, by the arrangements' ids): the one other
+	 * screen with tables where that id is a row of its own, or null.
+	 */
+	private async rowsOwnScreen(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: Manifest["screens"][number], named: unknown, tree: Node, id: string) {
+		const declared = this.o.host.declarations?.(p.id);
+		if (!(named === undefined || named === null || named === "") || !isDeclared(declared) || ownRowIds(tree).has(id)) return null;
+		const hits: { screen: Manifest["screens"][number]; r: Awaited<ReturnType<AgentCore["actingRow"]>> }[] = [];
+		for (const other of (p.info.manifest as Manifest).screens) {
+			if (other.id === screen.id || !Object.keys(declared.surfaces[`screen:${other.id}`]?.tables ?? {}).length) continue;
+			try {
+				const there = await this.actingInstance(session, p, other, undefined);
+				if (ownRowIds(there.tree).has(id)) hits.push({ screen: other, r: await this.actingRow(session, p, other, there, id, false) });
+			} catch (inner) {
+				if (!(inner instanceof AgentRefusal)) throw inner;
+			}
+		}
+		return hits.length === 1 ? hits[0]! : null;
 	}
 
 	/** The screens a declared plugin offers an action on (its toolbar, rows, details or list items), by the action's id or label. */
@@ -2599,6 +2620,13 @@ export class AgentCore {
 				}
 			}
 			if (r) {
+				// The id is only an item of a list in some row's drawer here, and a row of its own on one other screen: that row is meant.
+				const own = await this.rowsOwnScreen(session, p, screen, params.screen, r.a.tree, r.id);
+				if (own) {
+					({ screen, r } = own);
+					audit.screen = screen.id;
+					rowNotes.push(`the row is on ${p.name} › ${screen.title}: it ran there`);
+				}
 				({ a } = r);
 				input.row = r.id;
 				rowNotes.push(...r.notes);
@@ -3242,6 +3270,12 @@ export class AgentCore {
 				const others = isDeclared(declared) ? (p.info.manifest as Manifest).screens.filter((x) => Object.keys(declared.surfaces[`screen:${x.id}`]?.tables ?? {}).length > 0).map((x) => x.id) : [];
 				const there = await this.rowElsewhere(session, p, screen, params.screen, input.row, others, e);
 				({ screen, r } = there);
+				audit.screen = screen.id;
+				rowNotes.push(`the row is on ${p.name} › ${screen.title}: its fields were set there`);
+			}
+			const own = rowNotes.length ? null : await this.rowsOwnScreen(session, p, screen, params.screen, r.a.tree, r.id);
+			if (own) {
+				({ screen, r } = own);
 				audit.screen = screen.id;
 				rowNotes.push(`the row is on ${p.name} › ${screen.title}: its fields were set there`);
 			}

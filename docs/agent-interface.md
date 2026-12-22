@@ -342,7 +342,7 @@ small model reads quickly (`declaredMap` in `map.ts`):
   lists its entries by name alone.
 
 **How to work in the plugin** (`guide`, capability `agent.guide`, ToolBelt 0.55.0 or newer; at
-most 3,000 characters, `DECLARED_LIMITS.guide`): what an agent can't tell from the screens one by
+most 4,000 characters, `DECLARED_LIMITS.guide`): what an agent can't tell from the screens one by
 one. It follows the map's own rules as `How to work in <Plugin>, as the plugin says: …` and is
 part of the map's stamp. World's says that a card or an account is an arrangement and not a
 thing, in which order a new one is recorded in one call, to record only what the person said, and
@@ -980,9 +980,11 @@ other agents' and the person's screens never show them.
   World › Arrangements: it ran there`). A row's fields set without an action go the same way: to
   the one other screen with a table that has the row. With none or several such screens the
   default screen's refusal stands. An id can be something else on the default screen (an
-  arrangement's id is an item of a thing's list of them there): when what goes by it has no form
-  with the fields passed, the one other screen whose row of that name has a form with them all is
-  where they are set (`fillForm`).
+  arrangement's id is an item of a thing's list of them there, in the thing's drawer): an id
+  that is no row of the default screen's own (`ownRowIds`) and is one on a single other screen
+  with tables goes there (`rowsOwnScreen`), for an action and for a row's fields alike. And when
+  what a row's name finds on the default screen has no form with the fields passed, the one other
+  screen whose row of that name has a form with them all is where they are set (`fillForm`).
 - **The row of an action that makes one** (`runAction`): a model names what it is about to make
   as the action's row (`{"action": "New", "row": "Summit Bank", "values": {"Name": "Summit
   Bank"}}`). When no screen has that row, the action is the screen's own and not a row's, and one

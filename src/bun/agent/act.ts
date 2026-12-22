@@ -192,6 +192,23 @@ export function rowIds(tree: unknown, ids = new Set<string>()): Set<string> {
 	return ids;
 }
 
+/**
+ * The ids of a screen's own rows: its tables' rows and the items of lists that stand on the page,
+ * without what a row's drawer lists (a thing's arrangements, by the arrangements' ids). `rowIds`
+ * has those too.
+ */
+export function ownRowIds(tree: unknown, ids = new Set<string>()): Set<string> {
+	if (Array.isArray(tree)) for (const v of tree) ownRowIds(v, ids);
+	else if (tree && typeof tree === "object") {
+		const o = tree as Record<string, unknown>;
+		const rows = (list: Row[]) => list.forEach((r) => (ids.add(r.id), r.children && rows(r.children)));
+		if (o.type === "table" && Array.isArray(o.rows)) return rows(o.rows as Row[]), ids;
+		if (o.type === "list" && Array.isArray(o.items)) for (const i of o.items as { id: string }[]) ids.add(i.id);
+		for (const v of Object.values(o)) if (v && typeof v === "object") ownRowIds(v, ids);
+	}
+	return ids;
+}
+
 /** A row's table and its facts (declared mode), wherever in the tree the table is; undefined when no table has the row. */
 export function rowIn(tree: unknown, id: string): { table: string; facts?: Facts } | undefined {
 	if (Array.isArray(tree)) {

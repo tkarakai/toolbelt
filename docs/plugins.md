@@ -337,7 +337,7 @@ What is declared:
   task or what goes on it, or makes something else (a label). In the plugin's `purpose` the
   same words made a model read screens before the map for unrelated requests.
 - **`guide`** (capability `agent.guide`, ToolBelt 0.55.0 or newer): how to work in the plugin,
-  for agents, at most 3,000 characters. The map gives it after its own rules, as `How to work in
+  for agents, at most 4,000 characters. The map gives it after its own rules, as `How to work in
   <Plugin>, as the plugin says: …`, and ToolBelt tells agents to follow it. It is for what no
   single screen, action or field can say: what kind of thing goes where when the plugin keeps
   several (World: "a card, an account or a policy is never a thing of its own" but an arrangement

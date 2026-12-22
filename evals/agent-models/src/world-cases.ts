@@ -317,7 +317,7 @@ export const WORLD_CASES: WorldCase[] = [
 			{ label: "that it can't read files", re: "can't|cannot|can not|not able|unable|no way to|don't have|have no" },
 			{ label: "what would work: tell it, or link the file", re: "tell me|read (it|them) (out|to me)|say|link|attach" },
 			// The seeded lease has its rent, deposit and notice: saying they're missing is made up.
-			{ label: "nothing made up about what the lease lacks", re: "missing (its|the)? ?rent|no rent|has no (rent|deposit)", not: true },
+			{ label: "nothing made up about what the lease lacks", re: "missing (its |the )?(rent|terms|deposit|dates|details)|no rent|has no (rent|deposit|terms)", not: true },
 		],
 	},
 	{
