@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.54.0 — 2026-12-22
 - A card no longer shows the text "// Clipped, not hidden: a table's sticky details drawer scrolls with the page, not the card." above it. 0.53.0 put this code comment on screen above every card, such as those in Money's settings.
 - **A plugin you disabled stays disabled when it updates.** Updating a plugin, or restoring an earlier version of it, used to turn it back on, so a disabled plugin such as SDK Explorer came back with each of its releases. Now it updates while off and stays off until you enable it. Reinstalling a removed plugin still turns it on.
 - **An update's review shows every release you'd skip.** When ToolBelt or a plugin is several versions behind, the review before Update lists the notes of each release since the installed version, newest first, each under its version and date with a link to its release page. When GitHub's list doesn't reach back that far, the review says older releases aren't listed and links to them all.
