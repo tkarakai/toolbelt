@@ -95,6 +95,8 @@ export type ReleaseDescriptor = {
 };
 export type Candidate = {
   notes?: string;
+  /** Every release since the installed version, newest first, when reviewing an update. */
+  releaseHistory?: import("../shared/release-history").ReleaseHistory;
   lease?: string;
   manifest: PackageManifest;
   hash: string;

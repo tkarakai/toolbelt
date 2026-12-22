@@ -1245,6 +1245,11 @@ App updates are a separate signed-DMG flow in `updater.ts`, with installed-plugi
 preflight and busy-plugin preparation. Development builds permit manual metadata checks,
 but scheduled app checks and app installation require a stable build or an explicit test
 feed. The check button follows the request cooldown independently of installation support.
+When a check finds a newer release on GitHub's latest-release feed, the updater also reads the
+repository's release list once per available version (one page of 100, ETag-cached, best effort)
+and keeps the app releases (`v<semver>` tags, no drafts, prereleases only when the update is
+one) after the installed version as `history`, newest first, in `update.json`; the review shows
+each release's notes and falls back to the latest release's notes without it.
 `update.json` records the version of the last launch; the first launch of a newer version on an
 updating build reports `updatedFrom`, which the Mac window (not the popover or a paired device) announces once with a toast and
 acknowledges.
@@ -1321,7 +1326,10 @@ and their last successful check time. One section-wide recovery notice below the
 time and expandable GitHub response. The amber waiting notice becomes a green invitation to
 check again when the retry window opens, describing the failure as historical. Browser release
 guidance remains available on each card. Plugin approval displays the selected GitHub release’s
-Markdown notes and links its publisher to that exact release. Resizable dialogs move from their
+Markdown notes and links its publisher to that exact release. When it reviews an update of a
+plugin installed from the same repository, the resolve passes the installed version and reads
+one page of the repository's releases, so the review lists every release since, newest first
+(`src/bun/release-history.ts`, shared with the app updater). Resizable dialogs move from their
 header (or its focused arrow keys), with invisible edge/corner grips for resizing.
 
 On a plugin screen one collection owns the arrow and action keys: the table or list holding

@@ -1,5 +1,7 @@
 import { GitHubMetadata, githubMetadata, GitHubError, type GitHubCheckTrigger } from "./github-metadata";
 import type { GitHubFailure } from "../shared/github";
+import type { ReleaseHistory } from "../shared/release-history";
+import { HISTORY_PAGE, releasesBetween, validHistory } from "./release-history";
 // Keeps the official app up to date from GitHub releases — a port of Running.app's updater.
 // Checks now and then; when a newer release is out, downloads its disk image, checks it
 // (SHA-256 from GitHub, bundle id, version, code signature), swaps the app bundle in place and
@@ -74,6 +76,11 @@ export type UpdateState = {
   /** The newest release GitHub knows of, newer or not. */
   latest: Release | null;
   available: Release | null;
+  /**
+   * Every release from the installed version up to `available`, newest first, when GitHub's
+   * release list answered; null otherwise (the review shows `available.notes`).
+   */
+  history: ReleaseHistory | null;
   phase: Phase;
   /** The bundle an update would replace. */
   appPath: string | null;
@@ -96,6 +103,13 @@ export function releaseNotes(body: string | null | undefined): string {
   const s = body ?? "";
   const cut = s.indexOf("\n## Downloads");
   return (cut < 0 ? s : s.slice(0, cut)).trim();
+}
+
+/** The release list beside a GitHub "latest release" feed, or null for other feeds. */
+export function historyFeed(feed: string): string | null {
+  return /^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+\/releases\/latest$/.test(feed)
+    ? feed.replace(/\/latest$/, `?per_page=${HISTORY_PAGE}`)
+    : null;
 }
 
 /** A GitHub "latest release" answer → the release, or an UpdateError. */
@@ -188,6 +202,8 @@ export type Persisted = {
   lastChecked?: number | null;
   lastAttempt?: number | null;
   latest?: Release | null;
+  /** The release list read for `version` (the latest release then). */
+  history?: { version: string; history: ReleaseHistory };
   failure?: GitHubFailure;
   feed?: string;
   /** The version of the last launch, to notice the first launch after an upgrade. */
@@ -255,6 +271,7 @@ export class Updater {
   private lastAttempt: number | null = null;
   private latest: Release | null = null;
   private available: Release | null = null;
+  private history: { version: string; history: ReleaseHistory } | null = null;
   private lastError: string | null = null;
   private phase: Phase = { kind: "idle" };
   private updatedFrom: string | null = null;
@@ -299,6 +316,8 @@ export class Updater {
           const available = isNewer(r.version, this.o.version) ? r : null;
           this.latest = r;
           this.available = available;
+          const history = p.history && typeof p.history.version === "string" ? validHistory(p.history.history) : null;
+          if (history && p.history!.version === r.version) this.history = { version: r.version, history };
         }
       }
       this.lastChecked =
@@ -327,10 +346,19 @@ export class Updater {
       githubHistory: this.metadata.history(),
       latest: this.latest,
       available: this.available,
+      history: this.releaseHistory(),
       phase: this.phase,
       appPath: this.o.appPath,
       updatedFrom: this.updatedFrom,
     };
+  }
+
+  /** The stored list's releases newer than this version, up to the available one. */
+  private releaseHistory(): ReleaseHistory | null {
+    const available = this.available;
+    if (!available || this.history?.version !== available.version) return null;
+    const entries = this.history.history.entries.filter((e) => isNewer(e.version, this.o.version));
+    return entries.length ? { ...this.history.history, entries } : null;
   }
 
   private changed() {
@@ -346,6 +374,7 @@ export class Updater {
           lastChecked: this.lastChecked,
           lastAttempt: this.lastAttempt,
           latest: this.latest,
+          ...(this.history ? { history: this.history } : {}),
           feed: this.o.feed,
           failure: this.failure,
           ranVersion: this.o.version,
@@ -398,7 +427,9 @@ export class Updater {
       this.available = isNewer(release.version, this.o.version)
         ? release
         : null;
+      if (this.history?.version !== release.version) this.history = null;
       this.persist();
+      if (this.available && !this.history) await this.readHistory(this.available, trigger);
     } catch (e) {
       this.lastError = errorText(e);
       this.failure = e instanceof GitHubError ? e.failure : {kind: "invalid", message: errorText(e), at: this.o.now()};
@@ -407,6 +438,26 @@ export class Updater {
       this.persist();
       this.changed();
     }
+  }
+
+  /**
+   * Reads GitHub's release list once per available version, so the review can show every
+   * release since the installed one. Best effort: the review falls back to the latest notes.
+   */
+  private async readHistory(release: Release, trigger: GitHubCheckTrigger) {
+    const url = historyFeed(this.o.feed);
+    if (!url) return;
+    try {
+      const res = await this.metadata.get(url, {
+        trigger,
+        headers: { "User-Agent": `Toolbelt/${this.o.version}` },
+      });
+      const history = releasesBetween(res.data, this.o.version, release.version, {
+        notes: releaseNotes,
+        releases: release.page.replace(/\/tag\/[^/]+$/, ""),
+      });
+      if (history) this.history = { version: release.version, history };
+    } catch {}
   }
 
   /** Stop a download (only a download can be stopped). */

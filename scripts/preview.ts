@@ -309,7 +309,8 @@ manager.subscribe((state) => broadcast("pluginManagerState", state));
 
 // A pretend update, to design the Updates card and dialog: a newer release is "available";
 // Update runs through the phases on a timer. GET /update?phase=failed (downloading, verifying,
-// installing, relaunching, idle), /update?available=0 or /update?updatedFrom=0.0.9 sets the state directly.
+// installing, relaunching, idle), /update?available=0, /update?history=0 (only the latest
+// release's notes) or /update?updatedFrom=0.0.9 sets the state directly.
 const release = {
   version: "0.2.0",
   notes:
@@ -320,6 +321,15 @@ const release = {
   sha256: null,
   commit: "3f9c2d1e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",
   published: Date.now() - 2 * 86_400_000,
+};
+// The releases since the pretend installed 0.1.0, as the review lists them.
+const releaseHistory = {
+  entries: [
+    { version: release.version, notes: release.notes, page: "https://github.com/tkarakai/toolbelt/releases/tag/v0.2.0", published: release.published },
+    { version: "0.1.2", notes: "- **Quieter checks.** Update checks wait while GitHub asks to slow down.", page: "https://github.com/tkarakai/toolbelt/releases/tag/v0.1.2", published: Date.now() - 5 * 86_400_000 },
+    { version: "0.1.1", notes: "### Fixed\n\n- The menu bar icon keeps its badge after waking.\n- Settings opens on the tab it was left on.", page: "https://github.com/tkarakai/toolbelt/releases/tag/v0.1.1", published: Date.now() - 9 * 86_400_000 },
+  ],
+  releases: "https://github.com/tkarakai/toolbelt/releases",
 };
 let update: UpdateState = {
   githubHistory: githubMetadata(join(configDir(homedir()), "cache/github-metadata.json")).history(),
@@ -332,6 +342,7 @@ let update: UpdateState = {
   lastError: null,
   latest: release,
   available: release,
+  history: releaseHistory,
   phase: { kind: "idle" },
   appPath: "/Applications/Toolbelt.app",
   updatedFrom: null,
@@ -503,8 +514,10 @@ function updateRoute(url: URL): Response {
   if (q.has("available"))
     setUpdate({
       available: q.get("available") === "0" ? null : release,
+      history: q.get("available") === "0" ? null : releaseHistory,
       version: q.get("available") === "0" ? release.version : "0.1.0",
     });
+  if (q.has("history")) setUpdate({ history: q.get("history") === "0" ? null : releaseHistory });
   if (q.has("error")) setUpdate({ lastError: q.get("error") || null });
   // /update?updatedFrom=0.0.9 stands in for the first launch after an upgrade (its toast).
   if (q.has("updatedFrom")) setUpdate({ updatedFrom: q.get("updatedFrom") || null });

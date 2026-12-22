@@ -8,7 +8,7 @@ import {
   type Candidate,
 } from "./packages";
 import { PluginHost } from "./host";
-import { resolveGithub } from "./plugin-github";
+import { parseRepository, resolveGithub } from "./plugin-github";
 import { inspectPlugin } from "./plugin-inspection";
 import { identityOf } from "./services";
 import { apiServes, type ServiceState } from "../shared/services";
@@ -220,9 +220,11 @@ export class PluginManagerService {
     });
     this.emit();
     try {
+      const installed = this.installedFrom(request.repo ?? "");
       const candidate = await this.resolveRelease(this.packages, request.repo ?? "", {
         release: request.release,
         prerelease: request.prerelease,
+        ...(installed ? { since: installed.version } : {}),
         signal: controller.signal,
         onPhase: (phase) => {
           this.operations.set(operationId, {
@@ -248,6 +250,8 @@ export class PluginManagerService {
         hash: candidate.hash,
         release: candidate.release,
         notes: candidate.notes,
+        // Only for the plugin it updates: a release with another id is no update of it.
+        ...(candidate.releaseHistory && installed?.id === candidate.manifest.id ? { releaseHistory: candidate.releaseHistory } : {}),
         ...(candidate.manifest.services ? { services: candidate.manifest.services } : {}),
         channel: candidate.channel ?? "stable",
         compatibility: {
@@ -261,6 +265,14 @@ export class PluginManagerService {
       this.operations.delete(operationId);
       this.emit();
     }
+  }
+  /** The released plugin installed from this repository, whose update a resolve would review. */
+  private installedFrom(input: string) {
+    let repo: string;
+    try { repo = parseRepository(input).toLowerCase(); } catch { return undefined; }
+    return Object.values(this.packages.registry().plugins).find(
+      (p) => !p.removed && !p.local && p.repo?.toLowerCase() === repo,
+    );
   }
   private checking = false;
   /** Checks every released plugin, or only `only` (one plugin's own check, which leaves the schedule's last full check alone). */

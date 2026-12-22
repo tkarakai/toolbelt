@@ -140,6 +140,25 @@ test("release review carries publisher release notes and exact tag through RPC",
   } finally {rmSync(f.root,{recursive:true,force:true});}
 });
 
+test("an update's review asks for every release since the installed version and carries them", async () => {
+  const f = fixture();
+  try {
+    const releaseHistory = {entries:[{version:"2.0.0",notes:"- Two"},{version:"1.5.0",notes:"- One and a half"}]};
+    const since: (string | undefined)[] = [];
+    const service = new PluginManagerService(f.packages, f.host, async (manager, _repo, options) => {
+      since.push(options?.since);
+      const candidate = await f.resolve(manager, "test/first");
+      return {...candidate, repo: "test/first", releaseHistory};
+    });
+    const result = await service.handle({operation:"resolve",repo:"https://github.com/Test/First"});
+    expect(since).toEqual(["1.0.0"]);
+    expect(result.candidate?.releaseHistory).toEqual(releaseHistory);
+    // A repository nothing was installed from is a new installation: no installed version.
+    await service.handle({operation:"resolve",repo:"test/other"});
+    expect(since).toEqual(["1.0.0", undefined]);
+  } finally {rmSync(f.root,{recursive:true,force:true});}
+});
+
 test("plugin GitHub failures notify About immediately and persist the same notice on both tabs", async () => {
   const { Updater } = await import("../src/bun/updater");
   const { githubMetadata } = await import("../src/bun/github-metadata");

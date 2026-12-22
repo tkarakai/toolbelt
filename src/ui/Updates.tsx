@@ -22,7 +22,7 @@ import {
 import type { UpdateState } from "../shared/rpc";
 import { openUrl, rpc, updateListeners } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { Markdown } from "@/renderer/Render";
+import { ReleaseNotes } from "@/components/release-notes";
 import { Button } from "@/components/ui/button";
 import { SettingsGroup } from "./components/settings-layout";
 import { AboutSection, When } from "./components/about-section";
@@ -54,8 +54,15 @@ function simulate(kind: string) {
   if (kind === "off") simulated = null;
   else {
     const release = {version:"99.0.0",notes:"## Preview release\n\nSample improvements for reviewing the update experience.",page:"https://github.com/tkarakai/toolbelt/releases",dmg:"",size:48*1048576,sha256:null,commit:"3f9c2d1e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",published:Date.now()};
+    // A few releases since the installed one, to review the update's notes across versions.
+    const day = 86400_000, page = (v: string) => `https://github.com/tkarakai/toolbelt/releases/tag/v${v}`;
+    const history = {entries:[
+      {version:"99.0.0",notes:release.notes,page:page("99.0.0"),published:Date.now()},
+      {version:"98.1.0",notes:"- **Calmer reviews.** Sample notes of an earlier release.\n- A second change with `code`.",page:page("98.1.0"),published:Date.now()-2*day},
+      {version:"98.0.0",notes:"### Fixes\n\n- Sample fix in an older release.",page:page("98.0.0"),published:Date.now()-5*day},
+    ], incomplete:true, releases:"https://github.com/tkarakai/toolbelt/releases"};
     const checkFailed = kind === "check-failed" || kind === "check-failed-cached";
-    simulated = {...current, enabled:true, available:kind === "check-failed" || kind === "up-to-date" ? null : release, latest:kind === "check-failed" || kind === "up-to-date" ? null : release, checking:false, lastError:checkFailed ? "GitHub’s request quota is exhausted." : null,
+    simulated = {...current, enabled:true, available:kind === "check-failed" || kind === "up-to-date" ? null : release, history:kind === "check-failed" || kind === "up-to-date" ? null : history, latest:kind === "check-failed" || kind === "up-to-date" ? null : release, checking:false, lastError:checkFailed ? "GitHub’s request quota is exhausted." : null,
       failure:checkFailed ? {at:Date.now(),kind:"quota", message:"GitHub’s request quota is exhausted.", status:403, detail:"API rate limit exceeded", retryAt:Date.now()+12*60000} : undefined,
       retryAt:checkFailed ? Date.now()+12*60000 : undefined,
       phase: kind === "downloading" ? {kind,received:24*1048576,total:48*1048576,speed:2*1048576} : kind === "failed" ? {kind,message:"Simulated update failure. Your app has not been changed."} : {kind:checkFailed || kind === "up-to-date" ? "idle" : kind as "idle"|"verifying"|"installing"|"relaunching"}};
@@ -271,14 +278,8 @@ export function UpdateDialog({ s }: { s: UpdateState }) {
         <div className="min-h-64">
           {kind === "idle" && (
             <div className="animate-in fade-in-0 duration-200">
-              <div className="max-h-72 overflow-auto px-5 py-4">
-                {r?.notes ? (
-                  <Markdown text={r.notes} />
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    No release notes.
-                  </p>
-                )}
+              <div className="max-h-[min(28rem,55vh)] overflow-auto px-5 py-4">
+                <ReleaseNotes notes={r?.notes} history={s.history} since={s.version} empty="No release notes." />
               </div>
               <div className="mx-5 mb-5 flex gap-3 rounded-lg bg-amber-500/10 p-3">
                 <RotateCw className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
