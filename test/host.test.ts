@@ -104,6 +104,28 @@ describe("PluginHost", () => {
     expect(count(host!.open("echo", "screen:main"))).toBe("count 1");
   });
 
+  // An assistant's batch is dozens of events in a second, each answered by a result, a toast and a
+  // render: more than a plugin may send on its own, and not a runaway.
+  test("what a plugin sends in answer to the host isn't held against its message rate; a flood of its own is", async () => {
+    const trees: string[] = [];
+    host = new PluginHost({ dirs: [join(fixtures, "limits", "chatty")], bun: process.execPath, host: { name: "test", version: "0" }, data });
+    host.subscribe({ plugins: () => {}, tree: (_p, _s, tree) => trees.push(JSON.stringify(tree)), toast: () => {}, navigate: () => {} });
+    host.start();
+    host.open("chatty", "screen:main");
+    await until(() => trees.length);
+    // 60 events at once, each answered with five badges: over `LIMITS.messagesPerSecond`, within what the events earn.
+    expect(60 * 5).toBeGreaterThan(LIMITS.messagesPerSecond);
+    for (let i = 0; i < 60; i++) host.event("chatty", "screen:main", "tick");
+    await until(() => host!.list().find((p) => p.manifest.id === "chatty")!.badge === 300);
+    expect(host.list().find((p) => p.manifest.id === "chatty")!.state).toBe("running");
+
+    // One event answered with hundreds of messages is the plugin's own doing.
+    await Bun.sleep(2100);
+    host.event("chatty", "screen:main", "flood");
+    const info = await until(() => host!.list().find((p) => p.manifest.id === "chatty" && p.state === "crashed"));
+    expect(info.error).toBe("Protocol message rate exceeds limit");
+  }, 20_000);
+
   test("a floating plugin renders its floating surface and gets the agent command", async () => {
     const trees: { plugin: string; surface: string; tree: Node }[] = [];
     const toasts: string[] = [];

@@ -1,0 +1,13 @@
+{
+  "id": "shelves",
+  "name": "Shelves",
+  "icon": "library",
+  "version": "1.0.0",
+  "protocol": 3,
+  "entry": "index.ts",
+  "agent": { "access": "act" },
+  "screens": [
+    { "id": "readers", "title": "Readers", "default": true, "role": "content" },
+    { "id": "books", "title": "Books", "role": "content" }
+  ]
+}

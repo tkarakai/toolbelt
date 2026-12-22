@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- **An assistant can record something new in one go.** Telling it "I got a Visa from Summit Bank with an 8,000 dollar limit" is one request to it: the bank, the card and the card's limit. Before, a request with several changes was refused when a later one named something an earlier one makes (the card names the bank), and the assistant had to send them one by one. Now ToolBelt runs such a request in parts, each once what it builds on is there, and asks you for each part.
+- **Plugins can tell an assistant how to work in them** (`agent.guide`): what kind of thing goes where, in which order a new one is recorded, and what to ask you after a change, so an assistant can lead you through the details of what you just added, one question at a time. Plugins need an update to use it.
+- **What an assistant reads about a plugin is shorter**, by about a fifth for a plugin with large dialogs such as World: how a value is written and when a group of fields shows is said once, and a dialog that several actions open is described once. A local model starts answering sooner.
+- An assistant's values for a dialog land in the right fields whatever order it gives them in. Before, an amount given before the type it belongs to could land in another field with the same label, and the change was refused.
+- An assistant that names who is in a role, or names in any field that takes names, can write them the way it naturally does (one name, a list, or the role with its names); a name that isn't there yet is refused with what to make first.
+- An assistant's change that names a row and no screen runs where that row is, when only one screen has both the row and the action. A row's fields set by its number go to the screen whose row has those fields; before, a number that was also something else on the first screen was refused there.
+- An assistant that names what it is about to add as the row to add it on ("New" on the row "Summit Bank") is no longer refused: the row is left out.
+- A field's name an assistant writes one letter off is read as the field it means. A small local model that makes such a slip repeats it when refused, and got stuck on it.
+- A plugin is no longer stopped for sending too many messages while it answers many changes at once: several things added in one request could stop World.
+- An assistant's refused calls no longer count toward its 60 changes a minute (30 before), so correcting a call doesn't make it wait.
 
 ## 0.54.0 — 2026-12-22
 - A card no longer shows the text "// Clipped, not hidden: a table's sticky details drawer scrolls with the page, not the card." above it. 0.53.0 put this code comment on screen above every card, such as those in Money's settings.

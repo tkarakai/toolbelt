@@ -165,7 +165,10 @@ settle it"), listed in its Repeats menu above the frequencies; the field then ho
 empty before the person is asked. `agent.entry-options` adds choices that follow a fact: a
 declared select's `options: { vocabulary, entryFrom }` are the values of the vocabulary entry its
 holder's fact names (a fact declared `{ vocabulary }`), with fixed ones beside them (`also`), so a
-field whose choices depend on what a dialog is about is declared once. `agent.summary-choices` adds an approval summary's `choices`:
+field whose choices depend on what a dialog is about is declared once. `agent.guide` adds the
+declaration's `guide` (at most 3,000 characters): how to work in the plugin, given to agents with
+its map (what goes where, the order a new thing is recorded in, what to ask the person after a
+change). `agent.summary-choices` adds an approval summary's `choices`:
 what was picked in the dialog, with the items it reaches, nested.
 `ui.row-swipe` adds a table row action's `swipe` (`"leading"` or `"trailing"`): on touch screens
 a sideways swipe on the row reveals it, and pulling the row all the way runs the side's first

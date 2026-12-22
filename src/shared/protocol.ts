@@ -261,7 +261,7 @@ export type Vocabularies = Record<string, VocabularyEntry[]>;
  * value of the declaration). The person's own words in a vocabulary have no limit of their own:
  * whatever a screen may show, its vocabulary may hold, and the map clips a long one (`word`).
  */
-export const DECLARED_LIMITS = { purpose: 200, vocabularies: 32, entries: 500, values: 1000, text: 200, word: 80 } as const;
+export const DECLARED_LIMITS = { purpose: 200, guide: 3000, vocabularies: 32, entries: 500, values: 1000, text: 200, word: 80 } as const;
 
 /** Whether an action's records can be reverted: it's declared `revertible: true` (or the older `revert: true`). */
 export const isRevertible = (declaration: ActionDeclaration | undefined): boolean => declaration?.revertible === true || declaration?.revert === true;
@@ -519,6 +519,13 @@ export type Declarations = {
 	 * live lists the `vocabularies` message fills.
 	 */
 	purpose?: string;
+	/**
+	 * How an agent best works in the plugin, in a few sentences (capability `agent.guide`, at most
+	 * `DECLARED_LIMITS.guide` characters): the order things are made in, what belongs where, and what
+	 * to ask the person about something new that they didn't say. The map gives it before its
+	 * screens. Hosts without the capability ignore it.
+	 */
+	guide?: string;
 	surfaces?: Record<string, SurfaceDeclaration>;
 	dialogs?: Record<string, DialogDeclaration>;
 	vocabularies?: Record<string, { describe?: string }>;

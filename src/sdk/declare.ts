@@ -75,6 +75,12 @@ export type VocabularyDefinition = { describe?: string; entries: () => Vocabular
 export type PluginDeclaration = {
   /** What the plugin holds and what else it is good for, one line for agents (at most 200 characters). */
   purpose: string;
+  /**
+   * How an agent best works in the plugin, in a few sentences (capability `agent.guide`, at most
+   * 2000 characters): the order things are made in, what belongs where, and what to ask the person
+   * about something new that they didn't say. Hosts without the capability ignore it.
+   */
+  guide?: string;
   /** `screen:<id>` → the screen: one per screen of the manifest. */
   surfaces: Record<string, SurfaceDefinition>;
   actions: Record<string, ActionDefinition>;
@@ -118,7 +124,7 @@ export type DialogOptions = {
 /** What `declarePlugin` returns: the declaration as it is sent, and the builders that draw from it. */
 export type DeclaredPlugin = {
   /** The declaration as the host gets it. */
-  readonly declarations: Pick<Declarations, "actions" | "forms" | "purpose" | "surfaces" | "dialogs" | "vocabularies">;
+  readonly declarations: Pick<Declarations, "actions" | "forms" | "purpose" | "guide" | "surfaces" | "dialogs" | "vocabularies">;
   /** The vocabularies as they are now (read once per render pass). */
   vocabularies(): Vocabularies;
   /** Forgets the vocabularies read: the next call reads them again. The SDK calls it before every render pass. */
@@ -192,6 +198,7 @@ export function declarePlugin(declaration: PluginDeclaration): DeclaredPlugin {
   );
   const declarations: DeclaredPlugin["declarations"] = {
     purpose: declaration.purpose,
+    ...(declaration.guide !== undefined ? { guide: declaration.guide } : {}),
     surfaces,
     actions,
     forms,

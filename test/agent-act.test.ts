@@ -143,6 +143,28 @@ describe("which form and values", () => {
 		expect(pickForm(two(), declared, { values: { Labels: { Colour: "red" } } }, 0)).toMatchObject({ refused: expect.stringContaining('Labels has no tag "Colour". Its tags: Priority.'), reason: "value doesn't fit" });
 		expect(pickForm(two(), declared, { values: { Labels: { Parent: "launch" }, Related: { Parent: "DNS" } } }, 0)).toMatchObject({ refused: expect.stringContaining('Labels has no tag "Parent"') });
 	});
+	// A model writes who is in a role as a name, a list of names, or the role with its names.
+	test("coerce: a field that takes names alone takes them as a model writes them", () => {
+		const who: Field = { type: "tags", id: "role1", label: "Tenant", value: [], keys: [{ key: "1", label: "Me", flag: true }, { key: "2", label: "Dana Lee", flag: true }] };
+		expect(fieldKind(who)).toBe('names, one ("A") or a list (["A", "B"]); {"<name>": false} takes one out: Me [1], Dana Lee [2]');
+		expect(coerce(who, "Dana Lee")).toEqual({ value: [{ key: "2" }] });
+		expect(coerce(who, ["Me", "Dana Lee"])).toEqual({ value: [{ key: "1" }, { key: "2" }] });
+		expect(coerce(who, "Me, Dana Lee")).toEqual({ value: [{ key: "1" }, { key: "2" }] });
+		// The role and who is in it: a key that names no tag is the names' label, not a tag.
+		expect(coerce(who, { Tenant: ["Me", "Dana Lee"] })).toEqual({ value: [{ key: "1" }, { key: "2" }] });
+		expect(coerce(who, { Landlord: "Dana Lee" })).toEqual({ value: [{ key: "2" }] });
+		const both = { ...who, value: [{ key: "1" }, { key: "2" }] } as Field;
+		expect(coerce(both, { "Dana Lee": false })).toEqual({ value: [{ key: "1" }] });
+		// A name that isn't there: what to make first.
+		const refused = coerce(who, "Harbor Mutual") as { refused: string };
+		expect(refused.refused).toContain('Tenant [role1] has no tag "Harbor Mutual". Its tags: Me [1], Dana Lee [2].');
+		expect(refused.refused).toContain("It takes those names only: one that isn't there yet has to be made first, where the map says they come from; then make this call again.");
+		// A field with valued tags keeps its own notation and refusal.
+		const tags: Field = { type: "tags", id: "labels", label: "Labels", value: [], keys: [{ key: "area", label: "Area", values: ["Home", "Work"] }, { key: "flag", label: "Flagged", flag: true }] };
+		expect(fieldKind(tags)).toContain('tags, set with {"<tag>": "<value>"}');
+		expect((coerce(tags, { Colour: "red" }) as { refused: string }).refused).not.toContain("made first");
+	});
+
 	test("coerce: switches, durations, tags, colors", () => {
 		const tags: Field = { type: "tags", id: "labels", label: "Labels", value: [], keys: [{ key: "area", label: "Area", values: ["Home", "Work"] }, { key: "flag", label: "Flagged", flag: true }] };
 		expect(coerce(tags, "area: work, Flagged")).toEqual({ value: [{ key: "area", value: "Work" }, { key: "flag" }] });
@@ -372,17 +394,19 @@ describe("the core acting on real plugins", () => {
 	});
 	const rows = Array.from({ length: 201 }, (_, i) => `r${i}`);
 
-	test("at most 30 changes a minute per session", async () => {
+	test("at most 60 changes a minute per session; a call refused before anything was asked or ran isn't one", async () => {
 		const core = world.agents.core;
 		const s = core.openSession("busy-agent", "interactive");
-		for (let i = 0; i < 30; i++) expect((await core.call(s, "run_action", { plugin: "errands", action: "done-all", rows })).text).toContain("at most 200 rows");
+		// A model that corrects a refused call isn't told to wait a minute for it.
+		for (let i = 0; i < 70; i++) expect((await core.call(s, "run_action", { plugin: "errands", action: "done-all", rows })).text).toContain("at most 200 rows");
+		for (let i = 0; i < 3; i++) expect((await core.call(s, "run_batch", { plugin: "errands", steps: Array.from({ length: 20 }, () => ({ action: "copy-list" })) })).isError).toBeUndefined();
 		const limited = await core.call(s, "run_action", { plugin: "errands", action: "copy-list" });
 		expect(limited).toMatchObject({ isError: true, kind: "refused" });
-		expect(limited.text).toContain("30 changes in the last minute");
+		expect(limited.text).toContain("60 changes in the last minute");
 		// Another session isn't limited.
 		expect((await core.call(core.openSession("other-agent", "interactive"), "run_action", { plugin: "errands", action: "copy-list" })).isError).toBeUndefined();
 		core.closeSession(s);
-	});
+	}, 30_000);
 
 	test("a change that needs no approval plays no action sound", async () => {
 		const core = world.agents.core;

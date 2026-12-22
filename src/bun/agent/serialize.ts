@@ -163,6 +163,8 @@ export function fieldKind(f: Field): string {
 		case "recurrence":
 			return `a repeat rule in words, such as "every 2 weeks on mon", "monthly on the 2nd tue" or "dec 10 yearly"${f.choices?.length ? `, or one of: ${recurrenceChoices(f.choices)}` : ""}${f.none ? `, or null (${f.none})` : ""}`;
 		case "tags":
+			// Names alone (every tag a flag: who is in a role, which kinds a role takes): said as names, not as tags with values.
+			if (f.keys.length && f.keys.every((k) => k.flag)) return `${NAMES_TAKEN}: ${f.keys.map((k) => labelled(k.label, k.key)).join(", ")}`;
 			return `tags, set with {"<tag>": "<value>"}: ${f.keys.map((k) => `${labelled(k.label, k.key)}${k.flag ? " (true or false)" : !k.values?.length ? "" : k.values.length > CHOICES_SHOWN ? ` (one of ${k.values.length}, such as ${JSON.stringify(k.values[0])}${k.freeform ? ", or any" : ""})` : ` (${k.values.join(", ")}${k.freeform ? ", or any" : ""})`}`).join(", ")}`;
 		case "options":
 			return "list of items";
@@ -174,6 +176,9 @@ export function fieldKind(f: Field): string {
 			return "text";
 	}
 }
+
+/** How a tags field whose tags are all flags is set: by the names themselves. */
+export const NAMES_TAKEN = 'names, one ("A") or a list (["A", "B"]); {"<name>": false} takes one out';
 
 /** A filter's options a read leaves out (its unchecked options with rows), for `search_screens`. */
 export type Hidden = { id: string; label: string; options: { value: string; label: string; count?: number }[] };

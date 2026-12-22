@@ -321,6 +321,35 @@ After the title line with the plugin's `purpose`, each screen has a section with
   first when the name is taken`): it has several `submit` actions, of which one asks;
 - page forms and the actions of cards, sections and lists.
 
+What a map would say many times it says once, so a plugin with large dialogs stays within what a
+small model reads quickly (`declaredMap` in `map.ts`):
+
+- how a value is written, in full with the first field of its type (`an amount: plain digits
+  with "." … such as "1234.50 USD", or null to clear`) and shortly after it (`an amount`, `a
+  number`, `date YYYY-MM-DD`, `a repeat rule in words`); the rules at the top say that null clears
+  a date, an amount or a number. What "required" asks of the agent is said with the first
+  required field (`required, no default: from the person's words, else ask them`); the others
+  read `required (no default)`;
+- fields in a row that show only under the same thing, under it: `{only when type Loan:
+  Principal (…); Balloon amount (…; only when repayment Balloon)}`. What else one of them asks
+  stays on it (`ruleClauses`);
+- a dialog's fields, with the first action that opens it when they take more than 300 characters
+  (`DIALOG_ONCE`); another action that opens the same forms over the same facts reads `its
+  values: the fields of Edit [edit-term] above, each under its "only when"`;
+- a field that takes names alone (a `tags` field whose vocabulary entries are all flags) reads
+  `names, one ("A") or a list (["A", "B"]); {"<name>": false} takes one out: the "people" in
+  Vocabulary` the first time and `names: the "people" in Vocabulary` after it. Such a vocabulary
+  lists its entries by name alone.
+
+**How to work in the plugin** (`guide`, capability `agent.guide`, ToolBelt 0.55.0 or newer; at
+most 3,000 characters, `DECLARED_LIMITS.guide`): what an agent can't tell from the screens one by
+one. It follows the map's own rules as `How to work in <Plugin>, as the plugin says: …` and is
+part of the map's stamp. World's says that a card or an account is an arrangement and not a
+thing, in which order a new one is recorded in one call, to record only what the person said, and
+what to ask after recording one (a card's limit, due day and rate). ToolBelt's instructions tell
+agents to follow it, and that a question it calls for after a change is the one exception to
+ending with what changed.
+
 A label with a live value (`Clear {count} done`) is shown as declared and named by its id.
 Fields kept for the person are named as such with the plugin's reason; actions, forms and
 dialogs declared `agent: false` are left out. A plugin the agent can only read gets its screens,
@@ -346,8 +375,15 @@ A declared map isn't cached: computing it reads no screen.
 What the declaration adds to acting. `change` with `values` on an action that `opens` a dialog
 refuses when another dialog opened than the declared one, gives each value to the form of the
 dialog that shows its field (a dialog may hold several forms; the map lists their fields as the
-dialog's), fills fields in rounds where a field
-shows only once another is set (`only when Repeats is on`), and submits with the dialog's declared
+dialog's), sets them one at a time in whatever order they were passed (`fillAndRun` in
+`core.ts`): a value whose field isn't shown yet, or is refused for now, waits for the others, so
+a field that shows only once another is set (`only when Repeats is on`) and a label two fields
+share (the Amount of a deposit and of a schedule, of which the dialog shows the one its Type
+calls for) both land where they belong. A value whose field went away when another was set is
+set again on the field that has its label now. A name that is no shown field's exact id or label
+(a tag by its own name, a name a letter off) is read as a single call reads it once nothing else
+moves. Only what is still wrong when nothing moves any
+more is refused, with the standard refusal. It submits with the dialog's declared
 `submit`: of several, the one the dialog offers now, so one that asks the person is asked for like
 any confirmed action. An action refused for a row, in its row menu or its drawer, says the rule
 and the facts of the row that the rule reads (`"Clear notes" isn't offered for row "c1". Clear
@@ -837,7 +873,18 @@ The person allows or denies them together; there is no per-step choice.
   the point where it would ask (`approveChange`), and holds it there (`Batch.plan`, tracked with an
   `AsyncLocalStorage` step context): rows and names are resolved, kept details and previews are
   taken, and a step that needs no approval (it changes only the acting copy) runs as it comes. A
-  step that can't be prepared refuses the whole batch before anything is asked. Then one
+  step that can't be prepared refuses the whole batch before anything is asked, with one
+  exception: a later step that names what an earlier step makes (`namesWhatEarlierStepsMake`: a
+  row, a name in a field or an option that isn't there, whose words the steps before it pass in
+  their values). Then the batch runs in parts (`runStaged`):
+  the steps before it as a batch of their own, asked for and run, then the rest prepared again,
+  which now finds what was made; and so on, each part with its own question unless a grant
+  covers it. A model writes "add the bank, then the card it issues, then the card's limit" as one
+  call, and this is what makes that call work. The result is `Done: all n steps ran in <Plugin>,
+  the later ones once those they build on were made.` When a later part is refused or denied the
+  result says which steps ran and stay done, that they aren't to be sent again, and what was in
+  the way of the next. A refused batch of several steps ends with what to send: "Send all n
+  steps again, with step k corrected as its message says." Then one
   `ChangeRequest` with every step's `ChangeStep` asks the person (`effect` the worst of the steps',
   `grantable` only when every step is a plain write). When a write grant covers every step nothing
   is asked; a step a grant covers is marked `granted` in a batch that asks anyway.
@@ -894,7 +941,7 @@ The person allows or denies them together; there is no per-step choice.
   denial, a timeout or a withdrawn call runs none.
 - **Rows and limits.** A step's `rows` are asked for with the rest, whatever their effect (outside
   a batch, actions that ask every time ask per row); a step that would still ask more than once is
-  refused, to be run on its own. Each step counts toward the session's 30 acting calls a minute.
+  refused, to be run on its own. Each step counts toward the session's 60 acting calls a minute.
 - **Results.** "Done: all n steps ran in <Plugin>." with how they were allowed, then each step's
   result under "Step n:"; JSON `{ outcome: "done", steps: [each step's own JSON], at, atIso }`.
 
@@ -926,6 +973,37 @@ other agents' and the person's screens never show them.
   `select`, `combobox` or `tags` field by value or label; a dialog by its title. An action the
   screen doesn't offer is refused with the row's (or the screen's) actions and what each does. The result says how names were read
   (`Names read as: …`).
+- **Which screen**, in a declared plugin, when a call names none (`screenFor`, `rowElsewhere` in
+  `core.ts`): the default screen, unless the action is declared on one other screen alone (`New
+  arrangement` then needs no `screen`), or the action is on several and the row the call names is
+  on one of those alone and not on the default one (a row's Edit: the result notes `the row is on
+  World › Arrangements: it ran there`). A row's fields set without an action go the same way: to
+  the one other screen with a table that has the row. With none or several such screens the
+  default screen's refusal stands. An id can be something else on the default screen (an
+  arrangement's id is an item of a thing's list of them there): when what goes by it has no form
+  with the fields passed, the one other screen whose row of that name has a form with them all is
+  where they are set (`fillForm`).
+- **The row of an action that makes one** (`runAction`): a model names what it is about to make
+  as the action's row (`{"action": "New", "row": "Summit Bank", "values": {"Name": "Summit
+  Bank"}}`). When no screen has that row, the action is the screen's own and not a row's, and one
+  of the values is that same name, the row is left out and the result notes it (`"New" makes
+  "Summit Bank" and takes no row: row was left out`). Any other missing row is refused as before.
+- **A field's name a letter off** (`spotsFor` in `act.ts`): a name of five letters or more that
+  is no field's id or label anywhere in the plugin is read as the one field of the form that is
+  one letter away (two for a name of twelve or more), `Renevs automatically` as Renews
+  automatically. A small model that slips this way repeats the slip when refused, so the refusal
+  never helped. A name that is a field's somewhere in the plugin is never read as another: it
+  may be one the dialog shows later.
+- **An item's action without its item** is refused with the row's items and, since the model
+  often meant the row itself (`Edit` with the row's Renews date), with how to set a row's own
+  fields: "leave action out: pass row and values".
+- **Names in a field.** A `tags` field whose keys are all flags takes the names themselves: one
+  (`"Dana Lee"`), a list, or several in one string with commas; `{"<name>": false}` takes one
+  out. An object whose one key names no tag is read as the names given as its value (`{"Tenant":
+  ["Me", "Dana Lee"]}` for a field labelled by a role), since that is how a model writes a role
+  and who is in it. A name that isn't there is refused with where such names come from: "one that
+  isn't there yet has to be made first, where the map says they come from; then make this call
+  again." `values.steps` is refused with how several changes are sent.
 - **Where:** `row` addresses a row's actions (also list items' and those in its drawer:
   composers, timeline entries, detail actions) and a bulk action on that one row; `rows` (at most
   200) a bulk action; `table` narrows when row ids repeat. Without rows, an open dialog in the
@@ -1159,8 +1237,10 @@ other agents' and the person's screens never show them.
 - **Autonomous sessions** run only what needs no approval or what a grant covers; anything that
   would ask is refused at once, pointing to a later release (wave B2).
 - **Limits:** one pending approval per session (a session's acting calls run one at a time, a
-  second waiting behind the first's approval); at most 30 acting calls a minute per session
-  (`ACTIONS_PER_MINUTE`, refusals counted); bulk actions take at most 200 rows (`BULK_ROWS`).
+  second waiting behind the first's approval); at most 60 acting calls a minute per session
+  (`ACTIONS_PER_MINUTE`). A call refused before the person was asked and before anything ran
+  doesn't count: a model that corrects a refused call isn't told to wait a minute for it. Bulk
+  actions take at most 200 rows (`BULK_ROWS`).
 
 ### Write grants
 

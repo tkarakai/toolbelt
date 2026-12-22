@@ -27,10 +27,10 @@ You have no other tools here: no files, no shell, no web. Keep answers short and
 /** The plugin's Claude Code isolation (CLAUDE_ISOLATION in toolbelt-agent's session.ts). */
 export const CLAUDE_ISOLATION = { claudeCode: { options: { tools: [], settingSources: [], strictMcpConfig: true, allowDangerouslySkipPermissions: false } } };
 
-type Update = { sessionUpdate: string; content?: { type: string; text?: string } | unknown[]; toolCallId?: string; title?: string; rawInput?: unknown; rawOutput?: unknown; status?: string; _meta?: Record<string, unknown> };
+export type Update = { sessionUpdate: string; content?: { type: string; text?: string } | unknown[]; toolCallId?: string; title?: string; rawInput?: unknown; rawOutput?: unknown; status?: string; _meta?: Record<string, unknown> };
 
 /** A minimal ACP client over a child process's stdio. */
-class Acp {
+export class Acp {
 	private id = 1;
 	private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
 	private proc: ReturnType<typeof Bun.spawn>;
@@ -92,13 +92,13 @@ class Acp {
 }
 
 /** ToolBelt's tool name from an ACP tool call: `mcp__toolbelt__read_screen`, or a title naming it. */
-function toolOf(u: Update): string {
+export function toolOf(u: Update): string {
 	const meta = (u._meta?.claudeCode as { toolName?: string } | undefined)?.toolName;
 	const text = [meta, u.title].filter(Boolean).join(" ");
 	return text.match(/mcp__toolbelt__([a-z_]+)/)?.[1] ?? text.match(/\btoolbelt\.([a-z_]+)/)?.[1] ?? text.match(/\b(toolbelt_status|list_screens|read_screen|search_screens|show_screen)\b/)?.[1] ?? (u.title || "unknown");
 }
 
-function outputOf(u: Update): string {
+export function outputOf(u: Update): string {
 	if (Array.isArray(u.content))
 		return u.content
 			.map((c: any) => (c?.type === "content" ? (c.content?.text ?? "") : c?.text ?? ""))
@@ -123,7 +123,7 @@ export type AcpOptions = RunOptions & {
  * says), the note on a spoken question, and when a message was sent. Without a checkout: the copy above.
  */
 type PluginTexts = { intro: (agent: "claude" | "model-api") => string; spoken: string; sentAt: (d: Date) => string };
-async function pluginTexts(dir: string | undefined): Promise<PluginTexts> {
+export async function pluginTexts(dir: string | undefined): Promise<PluginTexts> {
 	if (!dir) return { intro: () => PLUGIN_PREAMBLE, spoken: "", sentAt: () => "" };
 	const m = (await import(join(dir, "src/session.ts"))) as { PREAMBLE: string; SPOKEN: string; sentAt: (d: Date) => string; introFor?: (agent: string | null) => string };
 	return { intro: (agent) => (m.introFor ? m.introFor(agent) : m.PREAMBLE), spoken: m.SPOKEN, sentAt: m.sentAt };

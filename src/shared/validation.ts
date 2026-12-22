@@ -1108,6 +1108,10 @@ const declarations: Schema = object({
   actions: ids(actionDeclaration, RESERVED_EVENTS),
   forms: ids(object({ effect: enumeration("view", "write"), agent: optional(bool), fields: optional(ids(formField)), when: optional(when) })),
   purpose: optional(purpose),
+  guide: optional((v, p) => {
+    text(v, p);
+    if (!(v as string).trim() || (v as string).length > DECLARED_LIMITS.guide) fail(p);
+  }),
   surfaces: optional(record(surfaceDeclaration)),
   dialogs: optional(ids(dialogDeclaration)),
   vocabularies: optional((v, p) => {
