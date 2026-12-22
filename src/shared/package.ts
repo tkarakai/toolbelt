@@ -98,6 +98,11 @@ export const CAPABILITIES = [
   "ui.segmented-field",
   "ui.section-button-label",
   "ui.card-icon",
+  "ui.options-columns",
+  "ui.card-color",
+  "ui.form-row",
+  "ui.tag-placeholder",
+  "ui.tag-select",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,

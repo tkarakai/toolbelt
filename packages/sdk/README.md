@@ -190,6 +190,15 @@ dimmed with why.
 with optional reordering and a color per item; `leastUsedHue` picks colors for new items the
 same way. `TagKey.colors` gives `tags` values colors of their own; older hosts ignore it. A dot can be
 `"rainbow"` for something whose parts each have their own color.
+`ui.options-columns` makes an `options` field a grid: `columns` (with `textColumn` and
+`countColumn`) head it, each with a `tooltip` that explains it, and an item's `cells` put other
+fields of the same form in its row (`blank` says why a cell has none). Those fields keep their
+ids, values and events; older hosts ignore the columns and draw them as rows. `ui.card-color`
+makes a card's title dot a `color` field of a form in the same dialog (`color: { form, field }`),
+`ui.form-row` puts a dialog form's fields on one line (`appearance: "row"`; the SDK takes it out
+for older hosts, `withoutRowForms`), `ui.tag-placeholder` is what a `tags` field reads while
+empty (`placeholder`), and `ui.tag-select` draws a one-value `tags` field as a dropdown with
+the value's icon (`appearance: "select"`).
 Tables with `appearance: "document"` drop row lines and tinted section headers; `Tag.shade`
 (0–1) and `TagKey.shades` draw tags as steps of their color's intensity. Older hosts ignore
 both. Page toolbar actions can have a `key` too.

@@ -95,7 +95,7 @@ export type FormOptions = {
   fields?: Record<string, FieldExtra>;
   title?: string;
   description?: string;
-  appearance?: "inline";
+  appearance?: "inline" | "row";
 };
 
 export type DialogOptions = {

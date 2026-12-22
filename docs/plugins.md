@@ -1203,7 +1203,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences`, `ui.typed-values` and `ui.date-styles` ([language & region](#language--region)), `ui.segmented-field`, `ui.section-button-label` and `ui.card-icon` ([collapsible cards](#collapsible-cards)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences`, `ui.typed-values` and `ui.date-styles` ([language & region](#language--region)), `ui.segmented-field`, `ui.section-button-label` and `ui.card-icon` ([collapsible cards](#collapsible-cards)), `ui.options-columns`, `ui.card-color`, `ui.form-row`, `ui.tag-placeholder` and `ui.tag-select` ([option lists](#option-lists)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -2242,6 +2242,58 @@ Two items can end up with the same text after a rename: decide whether that merg
 refused. The host never asks before removing an item, so let a dialog's Cancel undo it, or
 confirm when you save. Hosts without the capability reject the field type, so require it.
 
+#### A grid of options (`ui.options-columns`)
+
+With `ui.options-columns` (ToolBelt 0.52.0 or newer), `columns` turns the list into a grid, for
+items that each carry a few settings of their own (a role's place, the kinds it takes, whether
+it holds shares). Each item is a row; after its text comes a cell per column, and the cell
+holds **another field of the same form**, named by the item's `cells`:
+
+```ts
+{ type: "options", id: "roles", label: "Roles", colors: true, reorder: true,
+  textColumn: { label: "Role", tooltip: "What this place is called." },
+  columns: [
+    { id: "place", label: "Place", tooltip: "Participant: one of the parties. Subject: what it's about." },
+    { id: "owns", label: "Owns", tooltip: "On: its shares are ownership.", align: "center" },
+  ],
+  countColumn: { label: "In it", tooltip: "How many are in this role now." },
+  value: [
+    { key: "r1", text: "Owner", cells: { place: "place1", owns: "owns1" }, count: 4 },
+    { key: "r2", text: "Owned", cells: { place: "place2" }, blank: { owns: "The subject is what's owned" }, count: 3 },
+  ] }
+// …and in the same form: the fields place1, owns1 and place2, as usual.
+```
+
+| Field | Meaning |
+| --- | --- |
+| `columns` | The columns after the items' text: `{ id, label, tooltip?, align? }`. `align: "center"` centers a narrow column (a switch). Ids are unique. |
+| `textColumn`, `countColumn` | The heads of the items' own text and of their `count`: `{ label, tooltip? }`. Without `textColumn` the text is headed by the field's label. |
+| `OptionItem.cells` | Column id → the id of the field of this form drawn in that cell. Not sent back. |
+| `OptionItem.blank` | Column id → why the item has nothing in that column: the cell shows a dash with these words as its tooltip. Not sent back. |
+
+The fields in cells stay ordinary fields. They keep their ids, values and `field` events, a
+`when` rule still decides whether they exist, and agents read and set them exactly as before:
+the grid is only where the person finds them. The form draws them in the item's row instead of
+as rows of its own, a size smaller (a segmented control, a `tags` field whose Add is its plus
+alone, a switch), and each names itself with its `label`, so say whose it is there ("Owner
+holds shares"). A cell whose item names no field, or a field the form doesn't have, is empty; give
+`blank` when the reason isn't obvious.
+
+A head with a `tooltip` is dotted under and explains its column on hover, on focus and on a
+tap. Say there what a switch does when it's on and what a number counts: that is what the
+person can't see from the cell. With `reorder`, each row shows its position where its grip
+appears on hover and focus. In a dialog the grid takes the dialog's width, its label and
+`description` above it; give the dialog `wide: true` for more than two or three columns.
+
+Where the field is narrower than 42 rem (a phone, a dialog that isn't wide), the columns
+don't fit: each item is its own row with its cells under it, one per line, each after its
+column's label, which still explains the column on a tap. A `blank` reason is written out
+there, so keep it short.
+
+Older hosts ignore `columns`, `cells` and `blank`: they draw the plain list, and the form draws
+the cells' fields as rows, as before. Check the capability only to say things differently (a
+longer `description` where there are no heads to explain the columns).
+
 `TagKey.colors` maps a `tags` key's values to hues: each value's pill and its entry in the
 value picker take that color instead of the key's. A key with `colors` and no `color` shows a
 rainbow dot in the picker. Older hosts ignore it.
@@ -2262,7 +2314,24 @@ dialog's section and a drawer's section. It takes the card's `tone` when it has 
 otherwise. Use it for what kind of thing the card holds (the type of term a dialog edits, a kind
 of account), with the title still saying it in words: it's decoration, hidden from screen readers,
 and a card without a title draws none. Older hosts ignore it. Older hosts draw a dialog's card
-as a box and its forms' titles in the labels' size. When a dialog's content changes height (a plugin
+as a box and its forms' titles in the labels' size.
+
+A card that shows the thing a dialog's form edits (its icon and its name) can carry that thing's
+color too: `color: { form, field }` (capability `ui.card-color`, ToolBelt 0.52.0 or newer) names a
+`color` field of a form in the same dialog, and the card's title starts with a dot in that color.
+Pressing the dot opens the swatches, and a pick is that field's `field` event, as if the form's
+own swatches had been used; the form no longer draws the field. It stays a field of the form:
+agents read and set it as before, and an approval's preview marks the dot. The dot is drawn in
+a dialog, by a card with a title that isn't `collapsible`; anywhere else, and on older hosts, the
+card has no dot and the form draws its swatches.
+
+A form's `appearance: "row"` (capability `ui.form-row`, ToolBelt 0.52.0 or newer) puts its
+fields side by side on one line of a dialog, each after its label: a few short fields that
+belong together (a name, a verb, an icon). Text, textarea and combobox fields share the room
+left; the others keep their own width, and the line wraps where it must. A field's
+`description` is its tooltip there. On a phone and outside a dialog the form is drawn as usual.
+For hosts without the capability the SDK takes the appearance out before sending the tree
+(`withoutRowForms`), so the plugin needs no fallback of its own. When a dialog's content changes height (a plugin
 adds or leaves out a section as a switch changes), its height eases over 200 ms, unless the
 person reduces motion.
 
@@ -2630,6 +2699,18 @@ definePlugin({
   A dropdown shows a `description` as a quieter second line and ignores `tone`. Agents read each
   option with its description. Older hosts draw a dropdown, so require the capability where the
   descriptions matter.
+- `ui.tag-placeholder` (ToolBelt 0.52.0 or newer): a `tags` field's `placeholder` is what it
+  reads while it holds no pill, muted, before its Add button: what an empty field means where
+  that isn't "nothing" ("Any kind" for the kinds a role takes). Read-only, it stands where "None"
+  would. Older hosts ignore it.
+- `ui.tag-select` (ToolBelt 0.52.0 or newer): a `tags` field's `appearance: "select"` draws it as
+  a dropdown instead of a pill: a select's trigger showing the value's icon (from the key's
+  catalog) beside its words, which opens the key's value picker (the rich picker, with a
+  catalog). Use it to pick one of many things that have an icon or a description (a kind's icon,
+  an account), where a pill reads as a label rather than a control. It applies to a field with
+  one key that holds one value (not a `flag`, not `multiple`, not `addOnly`), usually `required`;
+  any other field, and a read-only one, keeps its pills. The value is the same `TagValue[]`, and
+  agents read and set it as any tags field. Older hosts ignore it and draw the pill.
 - `ui.segmented-field` (ToolBelt 0.50.0 or newer): a `select` field's `appearance: "segmented"`
   draws its options as a segmented control, for two to four short, exclusive options ("In" or
   "Out"). It is a radio group: ←/→ (and ↑/↓) move the pick and wrap around, Home and End go to the

@@ -4,7 +4,7 @@
 // (capability `ui.options-field`) is in OptionsField.tsx. Typing stays here; the plugin hears
 // committed values (blur, ⌘↵, a pick).
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { ArrowUpRight, Check, ChevronsUpDown, Loader2, Plus, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, ChevronsUpDown, Loader2, Plus, Sparkles, X } from "lucide-react";
 import { HUES, TAG_SEARCH_LIMITS, type Field, type Hue, type Tag, type TagCatalog, type TagKey, type TagSearchAnswer, type TagValue } from "../../shared/protocol";
 import { Icon } from "@/lib/icon";
 import { cn } from "@/lib/utils";
@@ -18,6 +18,7 @@ import { SurfaceContext } from "@/lib/uistate";
 import { rpc } from "@/lib/store";
 import { ENTERING, enterStyle } from "./row-motion";
 import { ReadOnly } from "./read-only";
+import { Compact } from "./cells";
 import { keyValues } from "../../shared/catalogs";
 
 /** The page's value catalogs (`ui.rich-tag-picker`), for the `tags` fields on it (its rows' panes and its dialog). */
@@ -451,6 +452,10 @@ export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: strin
 	const commit = (next: TagValue[]) => (setTags(next), onChange(next));
 	const keyOf = (key: string) => field.keys.find((k) => k.key === key);
 	const readOnly = useContext(ReadOnly);
+	// In an `options` grid's cell, Add is its plus alone once the field says something beside it.
+	const compact = useContext(Compact);
+	// What the field reads while it holds no pill (`placeholder`, capability `ui.tag-placeholder`).
+	const empty = !tags.some((t) => keyOf(t.key)) && field.placeholder ? <span data-tags-placeholder className={cn("text-muted-foreground", compact ? "text-xs" : "text-sm")}>{field.placeholder}</span> : null;
 	// Read-only: its pills alone, with nothing to change, remove or add (an `addOnly` field is only an Add button: nothing).
 	if (readOnly) {
 		if (field.addOnly) return null;
@@ -460,10 +465,13 @@ export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: strin
 					const k = keyOf(tag.key);
 					return k ? <TagPill key={`${tag.key}\u0000${tag.value ?? ""}`} k={k} tag={tag} bare={field.keys.length === 1} /> : null;
 				})}
-				{!tags.some((t) => keyOf(t.key)) && <span className="text-sm text-muted-foreground">None</span>}
+				{empty ?? (!tags.some((t) => keyOf(t.key)) && <span className="text-sm text-muted-foreground">None</span>)}
 			</div>
 		);
 	}
+	// `appearance: "select"` (`ui.tag-select`): its one key's one value as a dropdown's trigger.
+	const selectKey = tagSelectKey(field);
+	if (selectKey) return <TagSelect id={id} label={field.label} k={selectKey} tag={tags.find((t) => t.key === selectKey.key)} onSet={(v) => commit([{ key: selectKey.key, value: v }])} />;
 	// `addOnly`: only the Add button. Every key stays on offer, and a pick is sent on its own.
 	if (field.addOnly) {
 		const add = (key: string, value?: string) => onChange([keyOf(key)!.flag ? { key } : { key, value: value ?? "" }]);
@@ -490,9 +498,58 @@ export function TagsField({ id, field, onChange, onOpen, onCreate }: { id: strin
 				if (!k) return null;
 				return <TagPillEditor key={k.multiple ? `${tag.key}\u0000${tag.value ?? ""}` : tag.key} k={k} tag={tag} bare={field.keys.length === 1} onSet={(v) => set(tag.key, v, i)} onOpen={onOpen && (() => onOpen(tag))} onRemove={pillRemovable(field.required, tags.length) ? () => commit(tags.filter((_, n) => n !== i)) : undefined} />;
 			})}
-			{unused.length > 0 && <AddTag keys={unused} onAdd={set} create={onCreate && field.create && { label: field.create.label, onCreate }} />}
+			{empty}
+			{unused.length > 0 && <AddTag keys={unused} onAdd={set} create={onCreate && field.create && { label: field.create.label, onCreate }} bare={compact && (tags.length > 0 || !!empty) ? `Add to ${field.label}` : undefined} />}
 			{!tags.length && !unused.length && <span className="text-sm text-muted-foreground">No keys to add</span>}
 		</div>
+	);
+}
+
+/**
+ * The key a `tags` field drawn as a dropdown picks a value of (`appearance: "select"`, capability
+ * `ui.tag-select`): its only key, when that key holds one value. Any other field keeps its pills.
+ */
+export const tagSelectKey = (field: Of<"tags">): TagKey | null => {
+	const k = field.keys[0];
+	return field.appearance === "select" && !field.addOnly && field.keys.length === 1 && k && !k.flag && !k.multiple ? k : null;
+};
+
+/**
+ * A `tags` field as a dropdown (`ui.tag-select`): a select's trigger showing the value's icon
+ * (from the key's catalog) and its words, which opens the key's value picker.
+ */
+function TagSelect({ id, label, k, tag, onSet }: { id: string; label: string; k: TagKey; tag?: TagValue; onSet: (v: string) => void }) {
+	const [open, setOpen] = useState(false);
+	const catalogs = useContext(TagCatalogs);
+	const catalog = k.catalog ? catalogs?.[k.catalog] : undefined;
+	const icon = pillIcon(catalog, tag?.value);
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger asChild>
+				{/* Drawn as a select's trigger (components/ui/select.tsx), so the two read as the same control. */}
+				<button
+					type="button"
+					id={id}
+					role="combobox"
+					aria-expanded={open}
+					aria-haspopup="dialog"
+					aria-label={tag?.value ? `${label}: ${tag.value}` : label}
+					data-tags-select
+					className="flex h-8 w-44 max-w-full items-center gap-2 rounded-lg border border-input bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap outline-none transition-colors select-none hover:bg-accent focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring dark:bg-input/30 dark:hover:bg-accent"
+				>
+					{icon && <Icon name={icon} aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+					<span className={cn("min-w-0 flex-1 truncate text-left", !tag?.value && "text-muted-foreground")}>{tag?.value || "Choose…"}</span>
+					<ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+				</button>
+			</PopoverTrigger>
+			<PopoverContent className={cn("p-0", catalog ? "w-[21rem] max-w-[calc(100vw-1rem)]" : "w-64")} align="start">
+				{catalog ? (
+					<RichPicker k={k} catalog={catalog} placeholder={`${k.label}…`} onPick={(v) => (setOpen(false), onSet(v))} />
+				) : (
+					<Picker options={valueOptions(k)} value={tag?.value ?? ""} freeform={anyText(k)} placeholder={`${k.label}…`} onPick={(v) => (setOpen(false), onSet(v))} />
+				)}
+			</PopoverContent>
+		</Popover>
 	);
 }
 
@@ -581,7 +638,7 @@ function TagPillEditor({ k, tag, bare, onSet, onOpen, onRemove }: { k: TagKey; t
  * + Add: a key, then its value. With `create`, the value picker also offers making a new one
  * (`ui.tag-create`). `label` and `primary` dress the button (`ui.tag-add-button`).
  */
-function AddTag({ keys, onAdd, create, label, primary, keepOpen }: { keys: TagKey[]; onAdd: (key: string, value?: string) => void; create?: { label: string; onCreate: (key: string, text: string) => void }; label?: string; primary?: boolean; keepOpen?: boolean }) {
+function AddTag({ keys, onAdd, create, label, primary, keepOpen, bare }: { keys: TagKey[]; onAdd: (key: string, value?: string) => void; create?: { label: string; onCreate: (key: string, text: string) => void }; label?: string; primary?: boolean; keepOpen?: boolean; /** Its plus alone, named by this (an `options` grid's cell). */ bare?: string }) {
 	const [open, setOpen] = useState(false);
 	// The chosen key by name, so a render that changes its values (after an add that kept the picker open) shows them.
 	const [keyId, setKeyId] = useState<string | null>(null);
@@ -625,9 +682,11 @@ function AddTag({ keys, onAdd, create, label, primary, keepOpen }: { keys: TagKe
 					type="button"
 					variant={primary ? "default" : "outline"}
 					size="sm"
-					className={cn("h-7 gap-1 text-xs", primary ? "rounded-md px-2.5 shadow-xs" : "border-dashed")}
+					aria-label={bare}
+					title={bare}
+					className={cn("h-7 gap-1 text-xs", primary ? "rounded-md px-2.5 shadow-xs" : "border-dashed", bare && "size-6 p-0")}
 				>
-					<Plus className="size-3.5" /> {label ?? "Add"}
+					<Plus className="size-3.5" /> {!bare && (label ?? "Add")}
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent

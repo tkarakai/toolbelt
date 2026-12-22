@@ -441,6 +441,7 @@ const localDateTime: Schema = (v, p) => {
   const date = new Date(Date.UTC(y, mo - 1, d));
   if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) fail(p);
 };
+const optionHead = object({ label: text, tooltip: optional(text) });
 const field: Schema = (v, p) => {
   const base = { id: text, label: text, description: optional(text), autofocus: optional(bool), indent: optional(bool) };
   switch ((v as any)?.type) {
@@ -528,6 +529,8 @@ const field: Schema = (v, p) => {
         create: optional(action),
         addOnly: optional(bool),
         required: optional(bool),
+        placeholder: optional(text),
+        appearance: optional(literal("select")),
         add: optional(object({ label: optional(text), primary: optional(bool) })),
         value: array(object({ key: text, value: optional(text) })),
         keys: array(
@@ -559,13 +562,22 @@ const field: Schema = (v, p) => {
       object({
         ...base,
         type: literal("options"),
-        value: array(object({ key: optional(text), text, color: optional(hue), count: optional(count) })),
+        value: array(object({ key: optional(text), text, color: optional(hue), count: optional(count), cells: optional(record(text)), blank: optional(record(text)) })),
         colors: optional(bool),
         reorder: optional(bool),
         placeholder: optional(text),
+        columns: optional(array(object({ id: text, label: text, tooltip: optional(text), align: optional(literal("center")) }))),
+        textColumn: optional(optionHead),
+        countColumn: optional(optionHead),
       })(v, p);
       const keys = (v as any).value.flatMap((o: { key?: string }) => (o.key === undefined ? [] : [o.key]));
       if (new Set(keys).size !== keys.length) fail(`${p}.value`);
+      // A grid's columns have ids of their own, and items name only those.
+      const columns = ((v as any).columns ?? []).map((c: { id: string }) => c.id);
+      if (new Set(columns).size !== columns.length) fail(`${p}.columns`);
+      (v as any).value.forEach((o: { cells?: Record<string, string>; blank?: Record<string, string> }, i: number) => {
+        for (const part of ["cells", "blank"] as const) if (Object.keys(o[part] ?? {}).some((c) => !columns.includes(c))) fail(`${p}.value[${i}].${part}`);
+      });
       break;
     }
     case "duration": {
@@ -783,7 +795,7 @@ const node: Schema = (v, p) => {
       title: optional(text),
       description: optional(text),
       fields: array(field),
-      appearance: optional(literal("inline")),
+      appearance: optional(enumeration("inline", "row")),
     }),
     empty: object({
       ...base,
@@ -798,6 +810,7 @@ const node: Schema = (v, p) => {
         id: optional(text),
         title: optional(text),
         icon: optional(text),
+        color: optional(object({ form: text, field: text })),
         description: optional(text),
         tone: optional(tone),
         actions,
