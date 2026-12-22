@@ -188,7 +188,6 @@ export function OptionsField({ id, field, onChange }: { id: string; field: Of; o
 		<OptionRow
 			key={item.id}
 			item={item}
-			index={i}
 			colors={!!field.colors}
 			reorder={grips}
 			readOnly={readOnly}
@@ -340,7 +339,6 @@ const CELL = "order-2 flex min-h-8 min-w-0 basis-full items-center justify-betwe
 
 function OptionRow({
 	item,
-	index,
 	grid,
 	colors,
 	reorder,
@@ -354,7 +352,6 @@ function OptionRow({
 	gripHandlers,
 }: {
 	item: Item;
-	index: number;
 	grid?: Grid;
 	colors: boolean;
 	reorder: boolean;
@@ -384,10 +381,9 @@ function OptionRow({
 			)}
 		>
 			{reorder && grid && (
-				// Its place in the order, where the grip shows on hover and focus.
-				<span {...gripHandlers} aria-hidden title="Drag to move (⌥↑ ⌥↓)" className={cn("relative flex h-6 w-5 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground", dragging && "cursor-grabbing")}>
-					<span className={cn("text-xs tabular-nums transition-opacity duration-150 group-focus-within/row:opacity-0 group-hover/row:opacity-0", dragging && "opacity-0")}>{index + 1}</span>
-					<GripVertical className={cn("absolute size-3.5 opacity-0 transition-opacity duration-150 group-focus-within/row:opacity-70 group-hover/row:opacity-70", dragging && "opacity-100")} />
+				// A row's grip stays in sight in a grid: its track would be empty otherwise, and nothing hovers on a phone.
+				<span {...gripHandlers} aria-hidden data-option-grip title="Drag to move (⌥↑ ⌥↓)" className={cn("flex h-6 w-5 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground opacity-45 transition-opacity duration-150 group-focus-within/row:opacity-80 group-hover/row:opacity-80 hover:!opacity-100", dragging && "cursor-grabbing !opacity-100")}>
+					<GripVertical className="size-3.5" />
 				</span>
 			)}
 			{reorder && !grid && (

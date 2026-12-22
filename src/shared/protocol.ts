@@ -1166,7 +1166,7 @@ export type Field = (
 	 * compact size. A cell with no field is empty, or with the item's `blank` reason a dash that
 	 * says it as its tooltip. Every column has a head: its `label`, and with `tooltip`, what the column means,
 	 * shown on hover, focus or a tap. `textColumn` heads the items' own text and `countColumn`
-	 * their `count`. With `reorder`, each row shows its position where its grip appears. In a
+	 * their `count`. With `reorder`, each row's grip stays in sight. In a
 	 * dialog the grid takes the dialog's width, its label above it. Where the columns don't fit
 	 * (under 42 rem: a phone, a narrow dialog), each item is its row with its cells under it, one
 	 * per line, each beside its column's label. Older hosts ignore `columns`, `cells` and `blank`:

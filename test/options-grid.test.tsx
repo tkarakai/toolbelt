@@ -108,9 +108,8 @@ describe("options grid, card color, row forms", () => {
 		// Nothing to show, and why: a dash with the reason, and the reason in words for the stacked layout.
 		expect(grid).toContain(`aria-label="Owns: The subject is what&#x27;s owned"`);
 		expect(count(grid, "The subject is what&#x27;s owned")).toBe(2);
-		// Each row shows its place in the order where its grip appears, and its count under the count's head.
-		expect(grid).toMatch(/>1<\/span>/);
-		expect(grid).toMatch(/>2<\/span>/);
+		// Each row has its grip to drag it by, and its count under the count's head.
+		expect(count(grid, "data-option-grip")).toBe(2);
 		expect(grid).toContain(">4</span>");
 	});
 

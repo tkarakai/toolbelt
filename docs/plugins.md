@@ -2281,8 +2281,8 @@ holds shares"). A cell whose item names no field, or a field the form doesn't ha
 
 A head with a `tooltip` is dotted under and explains its column on hover, on focus and on a
 tap. Say there what a switch does when it's on and what a number counts: that is what the
-person can't see from the cell. With `reorder`, each row shows its position where its grip
-appears on hover and focus. In a dialog the grid takes the dialog's width, its label and
+person can't see from the cell. With `reorder`, each row starts with its grip, always in sight
+(a plain list shows it on hover and focus), to drag it by; ⌥↑ ⌥↓ move it too. In a dialog the grid takes the dialog's width, its label and
 `description` above it; give the dialog `wide: true` for more than two or three columns.
 
 Where the field is narrower than 42 rem (a phone, a dialog that isn't wide), the columns
