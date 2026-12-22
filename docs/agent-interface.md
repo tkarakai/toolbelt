@@ -332,7 +332,9 @@ The map has two parts with a stamp each (8 hex of the text), both on its second 
   updated. An agent keeps it.
 - **The vocabulary**, at the end, is the person's own words as the plugin last sent them: label
   names and values, kinds, relation types. Fields and filters above refer to it by name (`one of
-  the "rooms" in Vocabulary`). It changes when the person edits those, and it can be read alone:
+  the "rooms" in Vocabulary`; `one of the values of the contract's kind in the "kinds" in
+  Vocabulary` for a field whose choices are one entry's values, the entry a fact of its dialog or
+  row names: `agent.entry-options`). It changes when the person edits those, and it can be read alone:
   `read_map {plugin, part: "vocabulary"}`, `toolbelt map <plugin> --vocabulary`. That read gives
   both stamps, so an agent sees whether the map it holds is still the plugin's. `part` on a
   plugin that hasn't declared its map is refused with what to call instead. Values that are other

@@ -137,7 +137,7 @@ function oneRuleText(when: Rule, facts: Record<string, FactDeclaration> | undefi
 /** A holder's facts as the map lists them once: each with its values, and what a computed one means. */
 function factsLine(facts: Record<string, FactDeclaration> | undefined): string {
 	return Object.entries(facts ?? {})
-		.map(([id, f]) => `${labelled(f.label ?? id, id)}${f.values ? ` (${choiceList(f.values)})` : ""}${f.describe ? `: ${clip(oneLine(f.describe).replace(/\.$/, ""), 200)}` : ""}`)
+		.map(([id, f]) => `${labelled(f.label ?? id, id)}${f.values ? ` (${choiceList(f.values)})` : f.vocabulary !== undefined ? ` (one of the ${JSON.stringify(f.vocabulary)} in Vocabulary)` : ""}${f.describe ? `: ${clip(oneLine(f.describe).replace(/\.$/, ""), 200)}` : ""}`)
 		.join("; ");
 }
 
@@ -150,8 +150,11 @@ function entryText(e: VocabularyEntry): string {
 	return `${labelled(word(e.label), word(e.id))}${takes}${e.describe ? `: ${clip(oneLine(e.describe).replace(/\.$/, ""), 200)}` : ""}`;
 }
 
-/** What a declared field takes, in the words reads use for a rendered one; vocabularies and rows are named, not listed. */
-function declaredKind(d: FormFieldDeclaration, lists?: Map<string, { list: { label: string } }>): string {
+/**
+ * What a declared field takes, in the words reads use for a rendered one; vocabularies and rows
+ * are named, not listed. `facts`: its holder's, for choices that follow one (`entryFrom`).
+ */
+function declaredKind(d: FormFieldDeclaration, lists?: Map<string, { list: { label: string } }>, facts?: Record<string, FactDeclaration>): string {
 	const inVocabulary = (name: string) => `the ${JSON.stringify(name)} in Vocabulary`;
 	const row = (table: string) => `a row of ${table}, by the person's words for it`;
 	switch (d.type) {
@@ -160,7 +163,12 @@ function declaredKind(d: FormFieldDeclaration, lists?: Map<string, { list: { lab
 			const any = d.type === "combobox" && d.freeform ? "text or " : "";
 			const source = d.options!;
 			if (Array.isArray(source)) return `${any}one of: ${choiceList(source)}`;
-			return "rows" in source ? `${any}${row(source.rows)}` : `${any}one of ${inVocabulary(source.vocabulary)}`;
+			if ("rows" in source) return `${any}${row(source.rows)}`;
+			// Fixed choices beside the vocabulary's, then the vocabulary's: its entries, or the values of the entry a fact names.
+			const also = source.also?.length ? `${choiceList(source.also)}, or ` : "";
+			if (source.entryFrom === undefined) return `${any}${also}one of ${inVocabulary(source.vocabulary)}`;
+			const fact = facts?.[source.entryFrom];
+			return `${any}${also}one of the values of ${oneLine(fact?.label ?? source.entryFrom)} in ${inVocabulary(source.vocabulary)}`;
 		}
 		case "tags":
 			// A field that adds to a list holds nothing: its tags are items to add.
@@ -198,7 +206,7 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 		const said = f.describe ? oneLine(f.describe).trim().replace(/\.$/, "") : "";
 		const only = f.when ? `; only when ${ruleText(f.when, facts)}` : "";
 		// Required (`agent.required-fields`): no default to fall back on, so it comes from the person's words or a question to them.
-		const takes = `${declaredKind(f, lists)}${f.required ? "; required, no default: from the person's words, else ask them" : ""}`;
+		const takes = `${declaredKind(f, lists, facts)}${f.required ? "; required, no default: from the person's words, else ask them" : ""}`;
 		const kind = `${said ? `${takes}. ${clip(said, FIELD_DESCRIBE)}` : takes}${only}`;
 		if (kind.length > 70) {
 			const before = told.get(kind);

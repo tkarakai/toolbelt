@@ -175,15 +175,30 @@ export type RecurrenceChoice = { value: string; label: string; description?: str
  * A fact a holder declares: its `values` (each with a label where the id isn't the word people
  * use), or none for a true/false fact. `label` names it in the map where its id doesn't read well;
  * `describe` says what a computed one means.
+ *
+ * `vocabulary` (capability `agent.entry-options`), in place of `values`: its value is the id of
+ * one of that vocabulary's entries as they are now, such as the kind of the thing a dialog is
+ * about; a holder that leaves it out names no entry. Rules (`when`) can't name such a fact: its
+ * values are the person's own. A field's choices can follow it (`ChoiceSource`'s `entryFrom`).
  */
-export type FactDeclaration = { values?: Choice[]; label?: string; describe?: string };
+export type FactDeclaration = { values?: Choice[]; vocabulary?: string; label?: string; describe?: string };
 
 /** The types a declared form field may have: a `Field`'s `type`. */
 export const FIELD_TYPES = ["text", "textarea", "select", "combobox", "switch", "datetime", "duration", "recurrence", "tags", "options", "color", "environment", "money", "number"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
-/** Where a field's choices come from: fixed ones, a vocabulary's entries, or a table's rows (named by the person's words; never listed). */
-export type ChoiceSource = Choice[] | { vocabulary: string } | { rows: string };
+/**
+ * Where a field's choices come from: fixed ones, a vocabulary's entries, or a table's rows (named
+ * by the person's words; never listed).
+ *
+ * With `entryFrom` (capability `agent.entry-options`; a form field's `options` only) the choices
+ * are the values of one entry of the vocabulary, the one its holder's fact `entryFrom` names (a
+ * fact declared with that `vocabulary`): the roles of this arrangement's kind, the sizes of this
+ * product. One field then serves every entry, and follows the person's changes as any vocabulary
+ * does. While its holder carries no such fact the field has none of the vocabulary's choices.
+ * `also` are fixed choices offered beside the vocabulary's ("Either party").
+ */
+export type ChoiceSource = Choice[] | { vocabulary: string; entryFrom?: string; also?: Choice[] } | { rows: string };
 
 /**
  * A list on a row (capability `agent.lists`): a collection of items, each with an identity and
