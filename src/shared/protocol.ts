@@ -1585,6 +1585,14 @@ export type Node =
 			type: "card";
 			id?: string;
 			title?: string;
+			/**
+			 * Capability `ui.card-icon`: a Lucide icon before the title, wherever the card draws one
+			 * (a box, a dialog's section, a drawer's section), in the card's `tone` when it has one,
+			 * else muted. It says what kind of thing the card holds (a type of term, a kind of
+			 * account); the title still names it, and a card without a title draws no icon. Older
+			 * hosts ignore it.
+			 */
+			icon?: string;
 			description?: string;
 			tone?: Tone;
 			actions?: Action[];

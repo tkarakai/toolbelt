@@ -1,5 +1,6 @@
 // Table cells and drawer section buttons, server-rendered: folded values keep their tone, values
-// cut for width end in …, and a section's action can carry its label (`ui.section-button-label`).
+// cut for width end in …, a section's action can carry its label (`ui.section-button-label`), and
+// a card's title an icon (`ui.card-icon`).
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
@@ -80,6 +81,21 @@ describe("table cells and section buttons", () => {
 		expect(labelled).toContain("<svg"); // the icon stays
 		const quiet = html(<R.SectionActionButton action={{ ...settle, primary: false, showLabel: true }} onClick={() => {}} />);
 		expect(quiet).toContain('data-variant="outline"');
+	});
+
+	test("a card's icon sits before its title, in the card's tone or muted (ui.card-icon)", () => {
+		expect(CAPABILITIES).toContain("ui.card-icon");
+		const toned = html(<R.CardTitleIcon node={{ icon: "percent", tone: "info" }} />);
+		expect(toned).toContain("<svg");
+		expect(toned).toContain('aria-hidden="true"');
+		expect(toned).toContain("data-card-icon");
+		for (const c of textClass("info").split(" ")) expect(toned).toContain(c);
+		// Without a tone (or with the default one) it's muted, as a section's chevron is.
+		for (const tone of [undefined, "default"] as const) expect(html(<R.CardTitleIcon node={{ icon: "percent", tone }} />)).toContain("text-muted-foreground");
+		// No icon, nothing drawn.
+		expect(html(<R.CardTitleIcon node={{}} />)).toBe("");
+		expect(() => validateTree({ type: "card", id: "term-type", title: "Interest rate", icon: "percent", tone: "info", boxed: true, children: [] })).not.toThrow();
+		expect(() => validateTree({ type: "card", id: "term-type", title: "Interest rate", icon: 7 as never, children: [] })).toThrow();
 	});
 
 	test("showLabel is a valid action field, and hosts list the capability", () => {

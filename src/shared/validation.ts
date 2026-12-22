@@ -797,6 +797,7 @@ const node: Schema = (v, p) => {
         ...base,
         id: optional(text),
         title: optional(text),
+        icon: optional(text),
         description: optional(text),
         tone: optional(tone),
         actions,

@@ -9,7 +9,7 @@ export const SDK_VERSION = "0.40.0";
  * a release config names another (docs/releases.md). A host change that adds to the protocol or the
  * capabilities, or to what a declaration may hold, sets it to the app version that will ship the change.
  */
-export const HOST_VERSION = "0.51.0";
+export const HOST_VERSION = "0.52.0";
 export const CAPABILITIES = [
   "ui.core",
   "ui.action-key",
@@ -97,6 +97,7 @@ export const CAPABILITIES = [
   "ui.date-styles",
   "ui.segmented-field",
   "ui.section-button-label",
+  "ui.card-icon",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,

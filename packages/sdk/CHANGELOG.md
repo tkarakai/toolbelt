@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+- `HOST_VERSION` is 0.52.0, the ToolBelt release that will ship `ui.card-icon`.
+- A `card`'s `icon` draws a Lucide icon before its title (capability `ui.card-icon`, ToolBelt 0.52.0; docs/plugins.md, "Collapsible cards"): in a box, a dialog's section and a drawer's section, in the card's `tone` when it has one, else muted. It says what kind of thing the card holds; a card without a title draws none. Older hosts ignore it.
 
 ## 0.40.0 — 2026-12-21
 - `HOST_VERSION` is 0.51.0, the ToolBelt release that will ship `ui.section-button-label`.
