@@ -132,6 +132,8 @@ export type InstalledSummary = {
 	enabled: boolean;
 	phase?: string;
 	availableVersion?: string;
+	/** Why this ToolBelt can't run the available version ("Needs ToolBelt 0.55.0 or newer"). */
+	availableBlocked?: string;
 	channel?: string;
 	/** The manifest's `agent.access`. */
 	declared: AgentAccess;
@@ -778,13 +780,13 @@ export class AgentCore {
 	}
 
 	// ── access ───────────────────────────────────────────────────────────
-	private pluginsWithAccess(): (AgentPlugin & { info: PluginInfo; update?: string })[] {
+	private pluginsWithAccess(): (AgentPlugin & { info: PluginInfo; update?: string; blocked?: string })[] {
 		const choices = this.o.settings().access;
-		const updates = new Map((this.o.installed?.() ?? []).map((p) => [p.id, p.availableVersion]));
+		const updates = new Map((this.o.installed?.() ?? []).map((p) => [p.id, p]));
 		return this.o.host.list().map((info) => {
 			const declared = declaredAccess(info.manifest);
 			const choice = choices[info.manifest.id];
-			const update = updates.get(info.manifest.id);
+			const { availableVersion: update, availableBlocked: blocked } = updates.get(info.manifest.id) ?? {};
 			return {
 				id: info.manifest.id,
 				name: info.manifest.name,
@@ -793,6 +795,7 @@ export class AgentCore {
 				choice,
 				effective: effectiveAccess(declared, choice),
 				...(update ? { update } : {}),
+				...(update && blocked ? { blocked } : {}),
 				info,
 			};
 		});
@@ -3746,7 +3749,7 @@ export class AgentCore {
 						update?.available ? `App update available: ${update.available}` : `No app update available${update?.lastChecked ? ` (checked ${when(update.lastChecked, this.now())})` : ""}`,
 						"",
 						"Plugins (read_map lists what each is for, and maps one):",
-						...plugins.map((p) => `- ${p.name} (${p.id}) ${p.info.manifest.version}: ${p.info.state}${p.info.state !== "running" ? " (can't be read until the person restarts it)" : badgeOf(p.info) !== null ? `, badge ${badgeOf(p.info)}` : ""}${p.update ? `; update available: ${p.update}` : ""}. Access: ${accessText(p)}`),
+						...plugins.map((p) => `- ${p.name} (${p.id}) ${p.info.manifest.version}: ${p.info.state}${p.info.state !== "running" ? " (can't be read until the person restarts it)" : badgeOf(p.info) !== null ? `, badge ${badgeOf(p.info)}` : ""}${p.update ? `; update available: ${p.update}${p.blocked ? ` (${p.blocked})` : ""}` : ""}. Access: ${accessText(p)}`),
 						...(plugins.length ? [] : ["- none"]),
 						...(waiting.length ? ["", "Lines (what these plugins say needs the person now: each plugin's own short list, not everything it has. Read its screen to list or count things, and to act):", ...waiting.map(({ plugin, line }) => `- [${line.urgency}] ${plugin.name}: ${line.title}${line.reason ? ` (${line.reason})` : ""}; row ${JSON.stringify(line.id)} on screen ${line.screen}`)] : []),
 						...(hidden > 0 ? ["", `${hidden} more plugin${hidden === 1 ? " is" : "s are"} not available to agents (the plugin doesn't allow it, or the person hasn't).`] : []),
@@ -3756,7 +3759,7 @@ export class AgentCore {
 						data: {
 							app: { ...app, location: app.location ?? null, pid: process.pid },
 							update: update ? { ...update, lastCheckedIso: iso(update.lastChecked) } : null,
-							plugins: plugins.map((p) => ({ id: p.id, name: p.name, version: p.info.manifest.version, state: p.info.state, badge: badgeOf(p.info), lines: linesOf(p.info, this.now()), access: p.effective, ceiling: p.ceiling, availableVersion: p.update ?? null, screens: p.info.manifest.screens.map((s) => ({ id: s.id, title: s.title })) })),
+							plugins: plugins.map((p) => ({ id: p.id, name: p.name, version: p.info.manifest.version, state: p.info.state, badge: badgeOf(p.info), lines: linesOf(p.info, this.now()), access: p.effective, ceiling: p.ceiling, availableVersion: p.update ?? null, ...(p.blocked ? { availableBlocked: p.blocked } : {}), screens: p.info.manifest.screens.map((s) => ({ id: s.id, title: s.title })) })),
 							hiddenPlugins: Math.max(0, hidden),
 						},
 					};
@@ -3963,12 +3966,13 @@ export class AgentCore {
 							enabled: p.enabled,
 							access: p.access,
 							availableVersion: p.availableVersion ?? null,
+							...(p.availableVersion && p.availableBlocked ? { availableBlocked: p.availableBlocked } : {}),
 							repo: p.repo ?? null,
 							channel: p.channel ?? null,
 						}));
 					return {
 						text: installed.length
-							? installed.map((p) => `- ${p.name} (${p.id}) ${p.version}${p.repo ? ` from ${p.repo}` : ""}: ${p.state}${p.availableVersion ? `; update available: ${p.availableVersion}` : ""}${p.channel === "prerelease" ? " (prerelease channel)" : ""}`).join("\n")
+							? installed.map((p) => `- ${p.name} (${p.id}) ${p.version}${p.repo ? ` from ${p.repo}` : ""}: ${p.state}${p.availableVersion ? `; update available: ${p.availableVersion}${p.availableBlocked ? ` (${p.availableBlocked})` : ""}` : ""}${p.channel === "prerelease" ? " (prerelease channel)" : ""}`).join("\n")
 							: "No plugins are available to agents.",
 						data: { plugins: installed },
 					};

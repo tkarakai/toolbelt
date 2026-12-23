@@ -19,6 +19,7 @@ import {
 import { join, dirname, resolve, basename } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { requireProtocol } from "../shared/protocol";
+import { hostRangeText } from "../shared/plugin-inspection";
 import { randomUUID } from "node:crypto";
 import {
   CAPABILITIES,
@@ -58,6 +59,8 @@ export type Installed = {
   availableCommit?: string;
   availableSince?: number;
   availablePublishedAt?: number;
+  /** What the available release needs, kept only when the ToolBelt that found it couldn't run it. */
+  availableNeeds?: Pick<PackageManifest, "protocol" | "requires" | "capabilities">;
   dataInitialized?: boolean;
   deleteDataPending?: boolean;
   dataSchema?: number;
@@ -345,7 +348,7 @@ function validateInstalled(id: string, p: Installed, root: string) {
 export function checkCompatibility(m: PackageManifest, hostVersion = "0.1.0") {
   requireProtocol(m);
   if (!Bun.semver.satisfies(hostVersion, m.requires.host))
-    throw new Error("Plugin requires another ToolBelt host version");
+    throw new Error(`Plugin needs ToolBelt ${hostRangeText(m.requires.host)}; this is ${hostVersion}`);
   if (!Bun.semver.satisfies(Bun.version, m.requires.bun))
     throw new Error("Plugin requires another Bun version");
   if (
@@ -571,11 +574,15 @@ export class PackageManager {
       .catch(() => {});
     return current;
   }
+  /**
+   * Verifies an archive and keeps it as a candidate. `review`: a package this ToolBelt can't run
+   * is staged too, so an update check or a review can say what it needs; `install` still refuses it.
+   */
   async stage(
     bytes: Uint8Array,
     expectedHash: string,
     repo: string,
-    options: { local?: boolean } = {},
+    options: { local?: boolean; review?: boolean } = {},
   ): Promise<Candidate> {
     if (options.local && !this.development)
       throw new Error("Local plugin archives are only accepted in a development profile");
@@ -590,7 +597,7 @@ export class PackageManager {
       const manifest = parsePackageManifest(
         JSON.parse(readFileSync(join(dir, "toolbelt.json"), "utf8")),
       );
-      checkCompatibility(manifest, this.hostVersion);
+      if (!options.review) checkCompatibility(manifest, this.hostVersion);
       validateFiles(dir, manifest);
       if (manifest.repo.toLowerCase() !== repo.toLowerCase())
         throw new Error("Package publisher/repository mismatch");

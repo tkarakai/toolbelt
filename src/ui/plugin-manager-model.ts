@@ -1,5 +1,6 @@
 import type { GitHubFailure } from "../shared/github";
 import type { Installed } from "../bun/packages";
+import { updateReady } from "../shared/plugin-inspection";
 import type { ManifestServices, ServiceGrant, ServiceState } from "../shared/services";
 export type Phase =
   | "not installed"
@@ -35,6 +36,10 @@ export type ManagedPlugin = Installed & {
   cleanup?: boolean;
   recovery?: RecoveryChoice[];
   availableVersion?: string;
+  /** Why this ToolBelt can't run the available version ("Needs ToolBelt 0.55.0 or newer"). */
+  availableBlocked?: string;
+  /** The ToolBelt range the available version needs, when that is what blocks it. */
+  availableToolBelt?: string;
   inspection?: import("../shared/plugin-inspection").PluginInspection;
   /** Whether it can use each service its manifest uses now (capability `services`). */
   serviceStates?: Record<string, ServiceState>;
@@ -47,7 +52,12 @@ export type Candidate = {
   repo: string;
   hash: string;
   channel?: "stable" | "prerelease";
-  compatibility?: { compatible: boolean; summary: string };
+  compatibility?: {
+    compatible: boolean;
+    summary: string;
+    /** The ToolBelt range it needs, beside this one's version. */
+    host?: { requires: string; version: string; ok: boolean };
+  };
   notes?: string;
   /** Every release since the installed version, newest first, when it reviews an update. */
   releaseHistory?: import("../shared/release-history").ReleaseHistory;
@@ -138,18 +148,21 @@ export function updateCheckFailed(plugin: Pick<ManagedPlugin, "logs" | "checkAct
 }
 
 /** What a manual "Check for updates" found, for its toast. Failures also stay in the recovery notice. */
-export function pluginCheckResult(plugins: Pick<ManagedPlugin, "manifest" | "removed" | "availableVersion" | "updateFailure">[]): { kind: "current" | "updates" | "failed" | "none"; title: string; description?: string } {
+export function pluginCheckResult(plugins: Pick<ManagedPlugin, "manifest" | "removed" | "availableVersion" | "availableBlocked" | "updateFailure">[]): { kind: "current" | "updates" | "blocked" | "failed" | "none"; title: string; description?: string } {
   const live = plugins.filter(p => !p.removed);
   if (!live.length) return { kind: "none", title: "No plugins to check" };
-  const updates = live.filter(p => p.availableVersion);
+  const updates = live.filter(updateReady);
+  const blocked = live.filter(p => p.availableVersion && p.availableBlocked);
   const failed = live.filter(p => p.updateFailure);
   const names = (list: typeof live, version = false) => list.map(p => version ? `${p.manifest.name} ${p.availableVersion}` : p.manifest.name).join(" · ");
+  const waiting = blocked.map(p => `${p.manifest.name} ${p.availableVersion}: ${p.availableBlocked!.replace(/^N/, "n")}`).join(" · ");
   if (updates.length) return {
     kind: "updates",
     title: updates.length === 1 ? `Update available for ${updates[0]!.manifest.name}` : `${updates.length} plugin updates available`,
-    description: names(updates, true) + (failed.length ? ` · Couldn’t check ${names(failed)}` : ""),
+    description: names(updates, true) + (waiting ? ` · ${waiting}` : "") + (failed.length ? ` · Couldn’t check ${names(failed)}` : ""),
   };
-  if (failed.length) return { kind: "failed", title: failed.length === live.length && live.length > 1 ? "Couldn’t check plugin updates" : `Couldn’t check ${names(failed)}`, description: failed.length < live.length ? "The other plugins are up to date." : undefined };
+  if (failed.length) return { kind: "failed", title: failed.length === live.length && live.length > 1 ? "Couldn’t check plugin updates" : `Couldn’t check ${names(failed)}`, description: waiting || (failed.length < live.length ? "The other plugins are up to date." : undefined) };
+  if (blocked.length) return { kind: "blocked", title: blocked.length === 1 ? `${blocked[0]!.manifest.name} ${blocked[0]!.availableVersion} can’t be installed yet` : `${blocked.length} plugin updates can’t be installed yet`, description: blocked.length === 1 ? blocked[0]!.availableBlocked : waiting };
   return { kind: "current", title: live.length === 1 ? `${live[0]!.manifest.name} is up to date` : "All plugins are up to date", description: names(live) };
 }
 

@@ -1,6 +1,7 @@
 import { GitHubButton } from "./components/github-button";
 import { UpdateRecovery, useRecoveryClock } from "./components/update-recovery";
 import { visibleGitHubFailure } from "../shared/github";
+import { updateReady } from "../shared/plugin-inspection";
 import { ManualUpdate } from "./components/manual-update";
 import { RepositoryLink } from "./components/repository-link";
 import { buildInfo } from "./build-info";
@@ -508,7 +509,7 @@ export function PopoverUpdateRow({ onPanelChange, compact = false }: { onPanelCh
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => { onPanelChange?.(open); }, [open, onPanelChange]);
-  const plugins = manager.plugins.filter(p => !p.removed && p.availableVersion);
+  const plugins = manager.plugins.filter(updateReady);
   useEffect(() => { if (!app && !plugins.length) setOpen(false); }, [!!app, plugins.length]);
   if (!app && !plugins.length) return null;
   const show = () => rpc.send.showWindow({ plugin: "toolbelt", screen: "updates" });
@@ -547,15 +548,15 @@ function useUpdateManager() {
 }
 
 export function usePluginUpdateCount() {
-  return useUpdateManager().plugins.filter(p => !p.removed && !!p.availableVersion).length;
+  return useUpdateManager().plugins.filter(updateReady).length;
 }
 
 export function usePluginUpdateAvailable() {
-  return useUpdateManager().plugins.some(p => !p.removed && !!p.availableVersion);
+  return useUpdateManager().plugins.some(updateReady);
 }
 
 export function useAnyUpdateAvailable() {
   const app = useUpdateAvailable();
   const manager = useUpdateManager();
-  return !!app || manager.plugins.some(p => !p.removed && !!p.availableVersion);
+  return !!app || manager.plugins.some(updateReady);
 }
