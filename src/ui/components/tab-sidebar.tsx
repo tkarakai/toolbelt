@@ -12,6 +12,7 @@ import { useSlidingThumb } from "@/lib/sliding-thumb";
 import { useHeldModifiers, usePersisted } from "@/lib/uistate";
 import { Kbd } from "@/components/ui/kbd";
 import { Button } from "@/components/ui/button";
+import { SidebarSeparator } from "@/components/ui/sidebar";
 import { ResizeHandle } from "@/components/resize-handle";
 import { ShortcutTooltip } from "@/components/shortcut-tooltip";
 
@@ -167,10 +168,12 @@ export function TabSidebar({ label, tabs, value, onChange }: { label: string; ta
 					) : (
 						tab
 					);
-					// A group's heading; on the rail, a rule.
+					// A group's heading under a thin line; on the rail, the line alone. With the list's gap,
+					// the spacing is the main sidebar's (`SidebarSectionDivider`).
 					return startsGroup(tabs, i) ? (
 						<Fragment key={t.id}>
-							{collapsed ? <div role="presentation" className="mx-2 my-1.5 shrink-0 border-t" /> : <div role="presentation" className="shrink-0 truncate px-2 pt-4 pb-1 text-xs font-medium text-muted-foreground">{t.group}</div>}
+							{i > 0 && <SidebarSeparator className={cn("mb-1.5", collapsed ? "mt-1.5" : "mt-2.5")} />}
+							{!collapsed && <div role="presentation" className="flex h-8 shrink-0 items-center px-2 text-xs font-medium text-muted-foreground"><span className="truncate">{t.group}</span></div>}
 							{item}
 						</Fragment>
 					) : (

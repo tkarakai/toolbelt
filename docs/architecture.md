@@ -374,6 +374,16 @@ filling the tab itself (`lib/sliding-thumb.ts`; `index.css`, "Sliding selection"
 (a fill, or a line in its line variant), `TabSidebar` and `MobileTabBar`. A tab in these groups
 sets its text color when chosen, never its background.
 
+The sidebar's header holds the title bar's controls: the sidebar button, ToolBelt's icon and name
+as far as the sidebar's width allows, and Back and Forward at its right edge (`.title-controls` in
+`index.css`).
+Collapsed, the same elements reach over the pane's header, whose name starts after them, so the
+sidebar button stays where it is. They start at a fixed pixel offset, as the window buttons don't
+scale with the app's zoom. The title bar's height does: the page reports it (`WindowButtons` in
+`App.tsx`, message `titleBarHeight`) and the main process centers the window buttons in it
+(`placeWindowButtons`, `shared/window-buttons.ts`), again after each resize. A narrow window and a section focus put the buttons in the pane's
+header instead, as the sidebar is a sheet or hidden there.
+
 The sidebar's tools and the popover's row list plugins with a content screen (`inToolsList` in
 `shared/protocol.ts`); a pane's tabs are its content screens only, and none show for a single
 one. Settings screens (`role: "settings"`, [plugins.md](plugins.md#screens-and-their-roles)) are
@@ -430,7 +440,7 @@ Choosing an item where you are is not: a step records the plugin's shared select
 window leaves it (read before a handoff overwrites it), and moving back or forward writes that
 selection back and hands it off, so the screen shows that item again. Moves skip steps whose
 plugin no longer has content screens; Settings pages keep their own Esc return (`before`).
-The header's Back and Forward buttons (`PageNavButtons`), ⌘[ and ⌘] outside text fields and
+The title bar's Back and Forward buttons (`PageNavButtons`), ⌘[ and ⌘] outside text fields and
 overlays, and the mouse's side buttons move through it. It holds 50 steps in memory for the
 window's life and is off on touch screens, whose tabs replace their history entry.
 Each change is timestamped. A relayed copy or storage event older than the view's current

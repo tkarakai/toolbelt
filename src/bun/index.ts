@@ -81,6 +81,7 @@ import { ViewStore } from "./views";
 import { KeychainBackend, SecretStore, profileKey } from "./secrets";
 import { cleanView, withoutFocus } from "../shared/views";
 import { PERSON } from "../shared/protocol";
+import { WINDOW_BUTTONS, windowButtonsTop } from "../shared/window-buttons";
 import pkg from "../../package.json" with { type: "json" };
 
 // Nothing a plugin does, and no error after startup, ends ToolBelt: a stray one is logged instead.
@@ -587,6 +588,10 @@ function makeRPC() {
           if (win.isMaximized()) win.unmaximize();
           else win.maximize();
         },
+        titleBarHeight: ({ height }) => {
+          titleBarHeight = height;
+          placeWindowButtons();
+        },
         debugReport: ({ id, value }) => debugReport(id, value),
         quit: () => Utils.quit(),
         voiceAudio: (payload) => voice.message(rpc, "voiceAudio", payload),
@@ -725,6 +730,13 @@ const remoteAccess = new RemoteAccess({
 // ── main window ──────────────────────────────────────────────────────────
 // Created on demand and destroyed when closed. The Dock icon (and ⌘-Tab) only while it's open.
 let win: BrowserWindow | null = null;
+/** The main window's title bar (px), as its page last reported it: it follows the app's zoom. */
+let titleBarHeight = 48;
+/** Centers the macOS window buttons in the title bar. In full screen macOS shows its own bar. */
+function placeWindowButtons() {
+  if (!win || win.isFullScreen()) return;
+  win.setWindowButtonPosition(WINDOW_BUTTONS.left, windowButtonsTop(titleBarHeight));
+}
 let winRPC: ViewRPC | null = null;
 
 let pendingWindowNavigation: WindowNavigation | null = null;
@@ -759,6 +771,7 @@ function showWindow(plugin?: string, screen?: string, selection?: NavigationSele
     trafficLightOffset: { x: 6, y: 6 },
     rpc: winRPC,
   });
+  placeWindowButtons();
   win.activate();
   // Remember its place and size as the person moves and resizes it. Minimized or full screen
   // isn't a frame to open in.
@@ -768,6 +781,8 @@ function showWindow(plugin?: string, screen?: string, selection?: NavigationSele
   };
   win.on("move", remember);
   win.on("resize", remember);
+  // macOS lays the buttons out again when the window changes size or leaves full screen.
+  win.on("resize", placeWindowButtons);
   win.on("close", () => {
     windowFrame.flush();
     if (winRPC) releaseView(winRPC);
