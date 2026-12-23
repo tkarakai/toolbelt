@@ -375,7 +375,8 @@ filling the tab itself (`lib/sliding-thumb.ts`; `index.css`, "Sliding selection"
 sets its text color when chosen, never its background.
 
 The sidebar's header holds the title bar's controls: the sidebar button, ToolBelt's icon and name
-as far as the sidebar's width allows, then Back and Forward (`.title-controls` in `index.css`).
+as far as the sidebar's width allows, and Back and Forward at its right edge (`.title-controls` in
+`index.css`).
 Collapsed, the same elements reach over the pane's header, whose name starts after them, so the
 sidebar button stays where it is. They start at a fixed pixel offset, as the window buttons don't
 scale with the app's zoom. The title bar's height does: the page reports it (`WindowButtons` in

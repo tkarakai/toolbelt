@@ -428,7 +428,7 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 				</SidebarHeader>
 			) : (
 				<SidebarHeader onDoubleClick={zoomOnDoubleClick} className={cn("electrobun-webkit-app-region-drag relative h-12 shrink-0 p-0", state === "collapsed" && "pane-plate border-r-0!")}>
-					<div className="title-controls absolute inset-y-0 flex w-max items-center" data-collapsed={state === "collapsed" || undefined}>
+					<div className="title-controls absolute inset-y-0 flex items-center" data-collapsed={state === "collapsed" || undefined}>
 						<CollapseButton />
 						<div className="title-app-icon">
 							<img src="./pwa/icon-180.png" alt="" draggable={false} className="ml-2 size-5 max-w-none rounded-[5px]" />
@@ -436,7 +436,7 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 						<div className="title-app-name" aria-hidden={state === "collapsed" || undefined}>
 							<span className="block pl-1.5 text-sm font-semibold whitespace-nowrap">ToolBelt</span>
 						</div>
-						<PageNavButtons className="ml-1" />
+						<PageNavButtons className="ml-auto" />
 					</div>
 				</SidebarHeader>
 			)}

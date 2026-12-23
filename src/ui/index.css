@@ -507,18 +507,19 @@ html:not([data-input-modality="keyboard"]) :focus-visible:not(input:not([type="c
 .pane-plate { background: color-mix(in oklab, var(--foreground) 7%, var(--pane-chrome)); border-right: 1px solid var(--pane-edge); }
 
 /* The title bar's controls (`AppSidebar` in App.tsx): the sidebar button, ToolBelt's icon and name,
-   then Back and Forward. The icon and the name show when the open sidebar has room for them beside
+   then Back and Forward at the sidebar's right edge. The icon and the name show when the open sidebar has room for them beside
    the buttons: a width of 0 or all of theirs, computed from the sidebar's final width, so they
    don't flicker while it opens. Collapsed, both fold away and Back and Forward slide up to the
    sidebar button; the pane's name starts after them. `--title-controls-size` is the buttons' own width. */
-.title-controls { left: var(--title-controls-start); }
+.title-controls { left: var(--title-controls-start); width: calc(var(--sidebar-width) - var(--title-controls-start) - 0.25rem); transition: width 200ms var(--ease-out); }
+.title-controls[data-collapsed] { width: var(--title-controls-size); }
 .title-app-icon, .title-app-name { overflow: hidden; transition: width 200ms var(--ease-out); }
 .title-app-icon { width: clamp(0px, (var(--sidebar-width) - var(--title-controls-start) - var(--title-controls-size) - 2rem + 1px) * 999, 1.75rem); }
 .title-app-name { width: clamp(0px, (var(--sidebar-width) - var(--title-controls-start) - var(--title-controls-size) - 6rem + 1px) * 999, 4rem); }
 .title-controls[data-collapsed] :is(.title-app-icon, .title-app-name) { width: 0; }
 .pane-plate { transition: padding-left 200ms var(--ease-out); }
 .pane-plate-beside-controls { padding-left: calc(var(--title-controls-start) + var(--title-controls-size) + 0.5rem - var(--sidebar-width-icon)); }
-@media (prefers-reduced-motion: reduce) { .title-app-icon, .title-app-name, .pane-plate { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .title-controls, .title-app-icon, .title-app-name, .pane-plate { transition: none; } }
 
 /* Folder tabs (`TabsList variant="folder"`, components/header-tab.tsx): the active tab is cut from
    the page below it, with rounded shoulders and feet that flare into the header's line, and a line
