@@ -123,6 +123,8 @@ export type ToolbeltRPC = {
             selectionChanged: { plugin: string; selection: import("./navigation").NavigationSelection | null; at?: number };
 			closeWindow: {};
 			zoomWindow: {};
+			/** The main window's title bar is this tall (px; it follows the app's zoom): center the window buttons in it. */
+			titleBarHeight: { height: number };
 			/** Debug channel: the value of a script the main process evaluated in this view. */
 			debugReport: { id: number; value: unknown };
 			quit: {};
