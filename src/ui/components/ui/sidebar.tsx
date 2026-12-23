@@ -362,7 +362,25 @@ function SidebarSeparator({
     <Separator
       data-slot="sidebar-separator"
       data-sidebar="separator"
-      className={cn("mx-2 w-auto bg-sidebar-border", className)}
+      className={cn("mx-2 bg-sidebar-border data-horizontal:w-auto", className)}
+      {...props}
+    />
+  )
+}
+
+/** The line above a section's label that sets it off from the section before it; first child of a
+ *  `SidebarGroup` with `pt-0`. With the padding of the group before, 12 px above and 8 px below;
+ *  8 px on both sides on the rail, which has no labels. The tab sidebar matches it (tab-sidebar.tsx). */
+function SidebarSectionDivider({
+  className,
+  ...props
+}: React.ComponentProps<typeof Separator>) {
+  return (
+    <SidebarSeparator
+      className={cn(
+        "mt-1 mb-2 transition-[margin] duration-200 ease-out group-data-[collapsible=icon]:mt-0 motion-reduce:transition-none",
+        className
+      )}
       {...props}
     />
   )
@@ -700,6 +718,7 @@ export {
   SidebarMenuSubItem,
   SidebarProvider,
   SidebarRail,
+  SidebarSectionDivider,
   SidebarSeparator,
   SidebarTrigger,
   useSidebar,

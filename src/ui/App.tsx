@@ -68,6 +68,7 @@ import {
 	SidebarGroup,
 	SidebarGroupContent,
 	SidebarGroupLabel,
+	SidebarSectionDivider,
 	SidebarHeader,
 	SidebarInset,
 	SidebarMenu,
@@ -443,7 +444,7 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 			<SidebarContent>
 				{/* A paired device has no popover: its lines are a page of their own, first in the list. */}
 				{remoteClient && (
-					<SidebarGroup className="pb-0">
+					<SidebarGroup>
 						<SidebarGroupContent>
 							<SidebarMenu>
 								<SidebarMenuItem>
@@ -457,7 +458,8 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 						</SidebarGroupContent>
 					</SidebarGroup>
 				)}
-				<SidebarGroup>
+				<SidebarGroup className={cn(remoteClient && "pt-0")}>
+					{remoteClient && <SidebarSectionDivider />}
 					<SidebarGroupLabel>Tools</SidebarGroupLabel>
 					<SidebarGroupContent>
 						<SidebarMenu {...drag} ref={(el) => { tools.current = el; drag.ref(el); }} onKeyDown={roving}>

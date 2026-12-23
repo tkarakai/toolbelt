@@ -28,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { ShortcutTooltip } from "@/components/shortcut-tooltip";
 import { keyboardInset } from "@/hooks/use-keyboard-inset";
-import { SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
+import { SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarSectionDivider, useSidebar } from "@/components/ui/sidebar";
 
 type FloatingNode = Extract<Node, { type: "floating" }>;
 /** Where a window sits: `x` from the left and `bottom` from the bottom of the window, so an ask
@@ -264,6 +264,7 @@ export function FloatingSidebarItems({ row, active, hints = false }: { row: stri
 	if (!f?.plugins.length) return null;
 	return (
 		<SidebarGroup className="pt-0">
+			<SidebarSectionDivider />
 			<SidebarGroupLabel>Floating</SidebarGroupLabel>
 			<SidebarGroupContent>
 				<SidebarMenu data-floating-items aria-label="Floating tools">
