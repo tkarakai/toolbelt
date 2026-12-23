@@ -315,6 +315,34 @@ export function hiddenFields(declared: Declared, dialog: string, keys: string[])
 	});
 }
 
+/**
+ * For an open dialog that asks nothing now: what the values given say, when all they can mean is
+ * "press its button". A dialog with nothing to fill has only that to do, and a call with values
+ * asks for it; a model that won't send an empty `{}` names a field the dialog asks in another case
+ * (what happens to the subtasks, of a task that has none) or makes up a go-ahead
+ * (`"confirm": true`, the button by its name). Each such value with why it was left out; null when
+ * the dialog asks something, or a value says anything else.
+ */
+export function pressesOnly(tree: Node, declared: Declared, dialog: string, values: Record<string, unknown>, names: string[]): string[] | null {
+	const keys = Object.keys(values);
+	if (!keys.length) return null;
+	if (offerings(tree).fields.some((f) => f.dialog === dialog && !f.control && fillable(f.field as Field) && !personOnly(declared, f.form, f.field.id))) return null;
+	const hidden = new Map(hiddenFields(declared, dialog, keys).map((h) => [h.key, h.only]));
+	const goAhead = new Set(["confirm", "confirmed", "confirmation", "yes", "ok", "okay", "true", "press", "submit", ...names.map(norm)]);
+	const notes: string[] = [];
+	for (const key of keys) {
+		const only = hidden.get(key);
+		if (only !== undefined) {
+			notes.push(`${quote(key)} isn't asked now (it shows only when ${only}): it was left out`);
+			continue;
+		}
+		const v = values[key];
+		if (!goAhead.has(norm(key)) || !(v === true || (typeof v === "string" && goAhead.has(norm(v))))) return null;
+		notes.push(`${quote(key)} isn't a field (the dialog asks nothing): its button was pressed`);
+	}
+	return notes;
+}
+
 /** A field with nothing in it: no choice picked, no text, no date, no tags. */
 export function isEmptyField(f: Field): boolean {
 	switch (f.type) {

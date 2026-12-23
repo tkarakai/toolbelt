@@ -52,6 +52,18 @@ describe("names in an agent's view", () => {
 		expect(refusal({ filters: { status: ["nope"] } })).toBe('Filter Workflow [status] has no option "nope". Its options: Inbox, Archived.');
 	});
 
+	// "Which of my tasks have stalled?" went to the Status label, whose options have no Stalled; Workflow's do.
+	test("a value that is another filter's is refused with which filter has it", () => {
+		const said = refusal({ filters: { project: ["archived"] } });
+		expect(said).toStartWith('Filter Project [label:1] has no option "archived". Its options: ');
+		expect(said).toEndWith(' Filter Workflow [status] has it: pass {"Workflow": ["archived"]}.');
+		// A label that is also another filter's id goes by its own id.
+		expect(refusal({ filters: { project: ["blocked"] } })).toEndWith(' Filter Status [label:3] has it: pass {"label:3": ["blocked"]}.');
+		// No other filter has it: only this one's options.
+		expect(refusal({ filters: { project: ["nope"] } })).toEndWith(".");
+		expect(refusal({ filters: { project: ["nope"] } })).not.toContain("has it");
+	});
+
 	test("an option label shared by two options, or one filter named twice, is refused", () => {
 		expect(refusal({ filters: { project: ["home"] } })).toBe('"home" names more than one option of Project [label:1]: Home [p1], Home [p2]. Pass the value in brackets.');
 		expect(resolveNames({ filters: { project: ["p2"] } }, names).view).toEqual({ filters: { "label:1": ["p2"] } });

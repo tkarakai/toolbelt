@@ -19,7 +19,7 @@ import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { declaredMap, mapRules } from "./map";
 import { screenMap } from "./generated-map";
 import { isDeclared, placeOf } from "../../shared/declared";
-import { changes, ruledOutRowAction, ruleRefusal, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, missingRequired, requiredText, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, ownRowIds, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type MissingValue, type Picked, type PickedForm, type Refusal } from "./act";
+import { changes, ruledOutRowAction, ruleRefusal, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, missingRequired, requiredText, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, ownRowIds, pressesOnly, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type MissingValue, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	agentSettings,
 	atLeast,
@@ -1790,6 +1790,9 @@ export class AgentCore {
 	}
 
 	/** The session's acting instance of a screen; a batch step with a lane has one of its own (`~<lane>`). */
+	/** Per acting copy: the dialog an action last opened there without values, and the row it was opened for. */
+	private openedFor = new Map<string, { dialog: string; row: string | undefined }>();
+
 	private actingId(session: AgentSession, screen: string) {
 		const lane = stepContext.getStore()?.lane;
 		return `agent:${session.id}:${screen}${lane ? `~${lane}` : ""}`;
@@ -2695,6 +2698,17 @@ export class AgentCore {
 			audit.rows = input.rows.length;
 			return { text: [...(rowNotes.length ? [`Names read as: ${rowNotes.join("; ")}.`] : []), ...lines].join("\n") };
 		}
+		// The open dialog's own button, sent as the action with the row the dialog was opened for (a
+		// model reads "Dialog actions: Delete task" and sends that, with the row again): it is pressed.
+		if ("refused" in pick && values === undefined && input.row !== undefined) {
+			const open = openDialog(a.tree);
+			const was = open ? this.openedFor.get(a.instance) : undefined;
+			const press = open && was?.dialog === open.id && was.row === input.row ? pickAction(a.tree, declared, { ...input, row: undefined, dialog: open.id }) : null;
+			if (open && press && "offering" in press && press.offering.dialog === open.id && !press.rows.length) {
+				const ran = await this.runAction(session, { plugin: params.plugin, screen: screen.id, ...(params.open_window === true ? { open_window: true } : {}), action: press.offering.name, dialog: open.id }, hooks, audit);
+				return { ...ran, text: [...ran.text.split("\n"), `Names read as: ${JSON.stringify(input.action)} is the button of dialog ${JSON.stringify(open.title)}, which was open for that row: it was pressed.`].join("\n") };
+			}
+		}
 		// In a batch: an action this row offers only once an earlier step has changed the row (Back to
 		// To do, then Start working on it) is planned from the declaration and resolved in its turn.
 		const later = "refused" in pick && pick.reason === "not offered for that row" ? this.laterStep(screen, a.tree, declared, input, values) : null;
@@ -2820,6 +2834,8 @@ export class AgentCore {
 		const opened = values === undefined && s.outcome === "ok" && effect === "view" && after.tree ? openDialog(after.tree) : null;
 		const opens = declared.actions[name]?.opens;
 		const onlyOpened = opened && (opens !== undefined ? opens === opened.id : openDialog(before)?.id !== opened.id) ? opened : null;
+		// Which row the dialog is about, for a later call that names its button with that row.
+		if (onlyOpened) this.openedFor.set(a.instance, { dialog: onlyOpened.id, row: input.row });
 		const head =
 			unchanged
 				? `Already so: "${label}"${on} had nothing to change in ${where}. Nothing changed.`
@@ -2889,6 +2905,13 @@ export class AgentCore {
 				isError: true,
 				kind: "error",
 			};
+		// A dialog that asks nothing now has only its button to press: values that name what it asks
+		// in another case, or that only say "go ahead", press it, and the answer says they were left out.
+		const moot = pressesOnly(tree, says ?? NO_DECLARATIONS, dialog.id, values, [opened.id, opened.label, ...offerings(tree).actions.filter((o) => o.dialog === dialog.id).flatMap((o) => [o.name, o.action.label])]);
+		if (moot) {
+			values = {};
+			opened = { ...opened, names: [...opened.names, `Values read as: ${moot.join("; ")}.`] };
+		}
 		// A declared dialog's field may show only once another is set (its `when` over the dialog's
 		// facts), so the values go in rounds: those whose fields are shown now, then the rest against
 		// the dialog as it is then. A round that finds none of its fields fills all that is left, for

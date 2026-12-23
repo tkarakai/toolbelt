@@ -468,6 +468,67 @@ describe("a dialog's values, as a model writes them", () => {
 		core().closeSession(s);
 	}, 20_000);
 
+	/** Runs a change and answers its question. */
+	const run = async (s: ReturnType<ReturnType<typeof core>["openSession"]>, args: Record<string, unknown>) => {
+		await Bun.sleep(1050);
+		const pending = core().call(s, "run_action", { plugin: "chores", ...args });
+		return Promise.race([pending, allow().then(() => pending)]);
+	};
+	/** The chores the person's list shows, by name. */
+	const names = () => ((world.host.snapshot("chores", "screen:list", "test:chores")?.tree as { children: { rows?: { cells: Record<string, unknown> }[] }[] } | undefined)?.children.flatMap((c) => c.rows ?? []) ?? []).map((r) => JSON.stringify(r.cells));
+	const listed = (name: string) => names().some((n) => n.includes(name));
+	/** A done chore of that name, with no notes: its Retire dialog asks nothing. */
+	const done = async (s: ReturnType<ReturnType<typeof core>["openSession"]>, name: string) => {
+		expect((await run(s, { action: "New chore", values: { Name: name } })).isError).toBeUndefined();
+		expect((await run(s, { action: "Finish", row: name })).isError).toBeUndefined();
+	};
+
+	// A local model asked to delete a task with nothing under it: {"action": "Delete", "values": {"subtasks": "keep"}},
+	// then {"confirm": true}, {"ok": true}… against a dialog that asks nothing; it never sent {}.
+	test("a dialog that asks nothing is pressed by values that only say go ahead, or name what it asks in another case", async () => {
+		const s = core().openSession("press-agent", "interactive");
+		await done(s, "Empty the bins");
+		await done(s, "Sweep the stairs");
+		// Anything else is still refused: it isn't a field, and it doesn't say "press".
+		const other = await core().call(s, "run_action", { plugin: "chores", action: "Retire…", row: "Empty the bins", values: { Name: "Something" } });
+		expect(other).toMatchObject({ isError: true });
+		expect(other.text).toContain("asks nothing now");
+		expect(listed("Empty the bins")).toBe(true);
+
+		// It has no notes, so its Retire dialog doesn't ask what happens to them.
+		const r = await run(s, { action: "Retire…", row: "Empty the bins", values: { notes: "keep" } });
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain('Done: "Retire…" filled and ran "Retire"');
+		expect(r.text).toContain('Values read as: "notes" isn\'t asked now (it shows only when');
+		await until(() => !listed("Empty the bins") || null, 4000, "the bins chore retired");
+
+		const y = await run(s, { action: "Retire…", row: "Sweep the stairs", values: { confirm: true } });
+		expect(y.isError).toBeUndefined();
+		expect(y.text).toContain('Values read as: "confirm" isn\'t a field (the dialog asks nothing): its button was pressed.');
+		await until(() => !listed("Sweep the stairs") || null, 4000, "the stairs chore retired");
+		core().closeSession(s);
+	}, 40_000);
+
+	// The same model, after "Dialog actions: Delete task": {"action": "Delete task", "row": "30"}.
+	// (Here the button goes by its id: its label, Retire, reads as the row's own Retire….)
+	test("the open dialog's button, sent as the action with the row it was opened for, is pressed; with another row it isn't", async () => {
+		const s = core().openSession("button-agent", "interactive");
+		await done(s, "Fold the towels");
+		await done(s, "Air the duvets");
+		const opened = await core().call(s, "run_action", { plugin: "chores", action: "Retire…", row: "Fold the towels" });
+		expect(opened.text).toContain("Not done yet");
+		const wrong = await core().call(s, "run_action", { plugin: "chores", action: "retire-chore", row: "Air the duvets" });
+		expect(wrong).toMatchObject({ isError: true });
+		expect(listed("Fold the towels") && listed("Air the duvets")).toBe(true);
+
+		const r = await run(s, { action: "retire-chore", row: "Fold the towels" });
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain('"retire-chore" is the button of dialog "Retire Fold the towels?", which was open for that row: it was pressed.');
+		await until(() => !listed("Fold the towels") || null, 4000, "the towels chore retired");
+		expect(listed("Air the duvets")).toBe(true);
+		core().closeSession(s);
+	}, 40_000);
+
 	// What a model writes when it nests the next change in the first one's values.
 	test("steps written inside a change's values are refused with how several changes go", async () => {
 		const s = core().openSession("nested-agent", "interactive");

@@ -990,6 +990,25 @@ other agents' and the person's screens never show them.
   Bank"}}`). When no screen has that row, the action is the screen's own and not a row's, and one
   of the values is that same name, the row is left out and the result notes it (`"New" makes
   "Summit Bank" and takes no row: row was left out`). Any other missing row is refused as before.
+- **A filter value that is another filter's** (`resolveNames` in `names.ts`): `{"Status":
+  ["Stalled"]}` where Stalled is a value of Workflow is refused with Status's options and, when
+  exactly one other filter of the screen has every value given, with that filter: `Filter
+  Workflow [workflow-state] has it: pass {"Workflow": ["Stalled"]}`. The filter goes by its label
+  unless the label also names another filter, then by its id.
+- **Pressing a dialog that asks nothing** (`pressesOnly` in `act.ts`, `fillAndRun`): a small model
+  rarely sends the empty `values: {}` such a dialog takes. It names a field the dialog asks only
+  in another case (`{"subtasks": "keep"}` for a task with nothing under it), or makes up a
+  go-ahead (`{"confirm": true}`, `{"ok": true}`, the button by its name). When the open dialog
+  shows no field to fill, and every value given is a declared field its `when` hides now or such
+  a go-ahead (a key that is confirm, yes, ok, press, submit, or the action's or a dialog button's
+  id or label, set to `true` or to one of those words), the button is pressed as `{}` presses it
+  and the result says what was left out (`Values read as: …`). Any other value is refused as
+  before, and nothing is left out of a dialog that asks something.
+- **The dialog's button, named as the action with its row** (`runAction`): after a call that only
+  opened a dialog for a row, a model sends the dialog's button as the action with that row again
+  (`{"action": "Delete task", "row": "30"}`), which no row offers. When that dialog is still open
+  in the acting copy and it was opened for that same row, the button is pressed and the result
+  notes it. With another row, or after another dialog was opened, it is refused as before.
 - **A field's name a letter off** (`spotsFor` in `act.ts`): a name of five letters or more that
   is no field's id or label anywhere in the plugin is read as the one field of the form that is
   one letter away (two for a name of twelve or more), `Renevs automatically` as Renews

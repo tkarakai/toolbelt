@@ -90,7 +90,10 @@ export function resolveNames(input: NamedView, names: ViewNames): { view: NamedV
 					const p = use.picks[bad];
 					const name = labelled(use.f.label, use.f.id);
 					if ("ambiguous" in p) throw new NameRefusal(`${quote(strings[bad])} names more than one option of ${name}: ${optionList(p.ambiguous)}. Pass the value in brackets.`);
-					throw new NameRefusal(`Filter ${name} has no option ${quote(strings[bad])}. Its options: ${optionList(use.f.options ?? [])}.`);
+					// The value is another filter's (a task's "Stalled" is its Workflow, not its Status label): which one, said with the refusal.
+					const others = names.filters.filter((f) => f !== use.f && f.options && strings.every((v) => "value" in pickOption(f.options, v)));
+					const there = others.length === 1 ? ` Filter ${labelled(others[0].label, others[0].id)} has ${strings.length === 1 ? "it" : "them"}: pass {${quote(others[0].label && candidates(names.filters, others[0].label).length === 1 ? others[0].label : others[0].id)}: ${JSON.stringify(strings)}}.` : "";
+					throw new NameRefusal(`Filter ${name} has no option ${quote(strings[bad])}. Its options: ${optionList(use.f.options ?? [])}.${there}`);
 				}
 				chosen = use.f;
 				picked = use.picks.map((p) => (p as { value: string }).value);
