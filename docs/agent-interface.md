@@ -995,6 +995,16 @@ other agents' and the person's screens never show them.
   exactly one other filter of the screen has every value given, with that filter: `Filter
   Workflow [workflow-state] has it: pass {"Workflow": ["Stalled"]}`. The filter goes by its label
   unless the label also names another filter, then by its id.
+- **The row a step of the same batch added, by the title the model expects** (`runStaged`,
+  `namesWhatEarlierStepsMake`): a model adds a policy and, in the same call, a term on "Northgate
+  Insurance insures Gray Subaru Outback", the title it expects, which the row may not go by. A
+  missing row counts as made by the steps before it when they pass every word of its name that
+  tells something (words of one or two letters aside when two longer ones remain; a word of six
+  letters or more by its first five, insures for Insurance), so the batch runs in parts. When
+  the row still isn't found once those steps ran, and exactly one of them passed those words
+  and added exactly one row, that row is the one meant: the step runs on it, on its screen, and
+  the result says so (`Names read as: row "…" is the row step 2 added, {id: 38}`). With none or
+  several such steps the refusal stands, with what ran.
 - **Pressing a dialog that asks nothing** (`pressesOnly` in `act.ts`, `fillAndRun`): a small model
   rarely sends the empty `values: {}` such a dialog takes. It names a field the dialog asks only
   in another case (`{"subtasks": "keep"}` for a task with nothing under it), or makes up a

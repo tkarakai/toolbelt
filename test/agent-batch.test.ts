@@ -391,6 +391,23 @@ describe("run_batch: a step that names what an earlier step makes", () => {
 		core().closeSession(s);
 	}, 20_000);
 
+	// A model adds a policy and, in the same request, a term on "Northgate Insurance insures Gray
+	// Subaru Outback": the title it expects, in words it passed, that the row doesn't go by.
+	test("a later step that names the new row by other words the step passed finds the row that step added", async () => {
+		await Bun.sleep(1050);
+		const s = core().openSession("titled-agent", "interactive");
+		const pending = core().call(s, "run_batch", { plugin: "chores", steps: [{ action: "New chore", values: { Name: "Scrub the gutters", Room: "Yard" } }, { action: "Start", row: "Yard gutters scrub" }] });
+		const seen = new Set<string>();
+		expect((await allowNext(seen)).change!.steps).toHaveLength(1);
+		expect((await allowNext(seen)).change!.steps).toMatchObject([{ label: "Start" }]);
+		const r = await pending;
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain("Done: all 2 steps ran in Chores");
+		expect(r.text).toMatch(/Names read as: row "Yard gutters scrub" is the row step 1 added, \{id: c\d+\}\./);
+		await until(() => /Scrub the gutters.* doing/.test(names()) || null, 4000, "the new chore, started");
+		core().closeSession(s);
+	}, 20_000);
+
 	test("a row no earlier step passes is refused whole, with what to send next", async () => {
 		const s = core().openSession("unstaged-agent", "interactive");
 		const r = await core().call(s, "run_batch", { plugin: "chores", steps: [{ action: "New chore", values: { Name: "Dust the shelves" } }, { action: "Start", row: "Polish the moon" }] });

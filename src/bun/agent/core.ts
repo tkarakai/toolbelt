@@ -248,7 +248,10 @@ export function namesWhatEarlierStepsMake(refusal: string, earlier: unknown[]): 
 	// Gray Subaru Outback"): a longer word counts when the steps pass one that starts like it.
 	const passes = (x: string) => text.includes(x) || (x.length >= 6 && text.includes(x.slice(0, 5)));
 	return names.some((name) => {
-		const w = words(name);
+		const all = words(name);
+		// The small words of a title ("rents to me") say nothing when it has two that do.
+		const telling = all.filter((x) => x.length > 2);
+		const w = telling.length >= 2 ? telling : all;
 		return w.length > 0 && w.every(passes);
 	});
 }
@@ -3062,6 +3065,10 @@ export class AgentCore {
 		let data: CallResult["data"];
 		let from = 0;
 		let upto = at;
+		// The one row each step that ran added, and where: what a later step may mean by a name no row has.
+		const made = new Map<number, { screen: string; id: string }>();
+		const read = new Set<string>();
+		raw = [...raw];
 		while (from < total) {
 			const renumber = (text: string) => text.replace(/\b([Ss])tep (\d+) of \d+/g, (_, c: string, n: string) => `${c}tep ${Number(n) + from} of ${total}`).replace(/^(\s*)Step (\d+):/gm, (_, pad: string, n: string) => `${pad}Step ${Number(n) + from}:`);
 			let r: CallResult;
@@ -3077,6 +3084,21 @@ export class AgentCore {
 				upto = from + split;
 				continue;
 			}
+			// A later step names a row no screen has, by words one earlier step passed when it added a
+			// row (the title the model expects its new policy to get): that row is the one meant.
+			const missing = r.isError && from ? /\bhas no row ("(?:[^"\\]|\\.)*")/.exec(r.text) : null;
+			if (missing && !read.has(missing[1]!)) {
+				read.add(missing[1]!);
+				const said = JSON.parse(missing[1]!) as string;
+				const named = (row: unknown) => typeof row === "string" && (row === said || (said.endsWith("…") && row.startsWith(said.slice(0, -1))));
+				const makers = [...made.keys()].filter((k) => namesWhatEarlierStepsMake(`has no row ${missing[1]}`, [raw[k]]));
+				const by = makers.length === 1 ? made.get(makers[0]!)! : null;
+				if (by && raw.slice(from).some((step) => named((step as { row?: unknown } | null)?.row))) {
+					raw = raw.map((step, j) => (j >= from && named((step as { row?: unknown } | null)?.row) ? { ...(step as object), row: by.id, screen: (step as { screen?: unknown }).screen ?? by.screen } : step));
+					done.push(`Names read as: row ${missing[1]} is the row step ${makers[0]! + 1} added, {id: ${by.id}}.`);
+					continue;
+				}
+			}
 			if (r.isError) {
 				audit.result = "error";
 				audit.detail = from ? "a later part of the batch didn't go through" : "a step couldn't be prepared";
@@ -3090,6 +3112,11 @@ export class AgentCore {
 			approval ||= head.replace(/^.*?\. /, "").replace(/allowed (?:the change|both changes|all \d+ changes) in ToolBelt, at once/, "allowed them in ToolBelt");
 			done.push(...lines);
 			data = r.data;
+			((r.data as { steps?: { screen?: unknown; changes?: { lines?: unknown } }[] } | undefined)?.steps ?? []).forEach((step, i) => {
+				const lines = Array.isArray(step.changes?.lines) ? (step.changes.lines as unknown[]) : [];
+				const added = lines.flatMap((l) => (typeof l === "string" ? [/^\s*\+ added: .*\{id: ([^}]+)\}/.exec(l)?.[1]] : [])).filter((id): id is string => !!id);
+				if (added.length === 1 && typeof step.screen === "string") made.set(from + i, { screen: step.screen, id: added[0]! });
+			});
 			from = upto;
 			upto = total;
 		}
