@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { CircleCheck, CircleX, ShieldCheck, ShieldAlert } from "lucide-react";
-import type { PluginInspection } from "../../shared/plugin-inspection";
+import { unmetRequirements, type PluginInspection } from "../../shared/plugin-inspection";
 import type { ManagedPlugin } from "../plugin-manager-model";
 import { cn } from "../lib/utils";
 import { pillClass } from "../renderer/colors";
@@ -8,18 +8,6 @@ import { DiagnosticDisclosure } from "./diagnostic-disclosure";
 import { dateOf } from "../lib/time";
 
 const day = (at?: number) => (at ? dateOf(at) : undefined);
-
-/** Requirements the plugin declares that this host doesn't meet, in words. */
-export function unmetRequirements(i: PluginInspection) {
-  const unmet: string[] = [];
-  if (!i.host.ok) unmet.push(`ToolBelt ${i.host.requires}`);
-  if (!i.bun.ok) unmet.push(`Bun ${i.bun.requires}`);
-  if (!i.platforms.ok) unmet.push(`platform ${i.platforms.declared.join(", ")}`);
-  if (!i.protocol.ok) unmet.push(`protocol ${i.protocol.plugin}`);
-  const missing = i.capabilities.required.filter((c) => !c.supported);
-  if (missing.length) unmet.push(`${missing.length === 1 ? "capability" : "capabilities"} ${missing.map((c) => c.id).join(", ")}`);
-  return unmet;
-}
 
 /** How the plugin's `agent.access` declaration reads to a person. */
 export function agentAccessText(access: PluginInspection["agentAccess"]) {
@@ -48,7 +36,7 @@ function Capabilities({ items, optional = false }: { items: { id: string; suppor
 
 function updateText(p: ManagedPlugin) {
   if (p.local) return "Local archive, not checked for updates";
-  if (p.availableVersion) return `Version ${p.availableVersion} is available${p.availablePublishedAt ? `, released ${day(p.availablePublishedAt)}` : ""}`;
+  if (p.availableVersion) return `Version ${p.availableVersion} is available${p.availablePublishedAt ? `, released ${day(p.availablePublishedAt)}` : ""}${p.availableBlocked ? `. ${p.availableBlocked}` : ""}`;
   if (p.updateFailure) return "The last check failed";
   if (p.updateCheckedAt) return `Up to date (checked ${day(p.updateCheckedAt)})`;
   return "Not checked yet";

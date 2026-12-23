@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **A plugin update that needs a newer ToolBelt no longer shows as a failed check.** Settings → Plugins lists the update with the ToolBelt version it needs, and its review shows that version beside yours, with the release notes. Update stays off there until ToolBelt is new enough, and a button leads to ToolBelt's own update. The plugin you have keeps working, the update badges stay quiet about it, and once ToolBelt is updated the plugin's update is offered without another check.
 
 ## 0.55.0 — 2026-12-23
 - A thin line now separates the sections of a sidebar, such as Floating in the main sidebar and Plugin settings in Settings, with even spacing around it. A collapsed sidebar shows the line too.

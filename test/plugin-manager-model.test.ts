@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { updateReady } from "../src/shared/plugin-inspection";
 import {
   canInstall,
   canRecover,
@@ -85,6 +86,19 @@ test("a manual plugin check says what it found, including nothing new", () => {
   // One plugin's own check names it when it fails.
   expect(pluginCheckResult([p("Upkeep", { updateFailure: { kind: "quota" } })])).toEqual({ kind: "failed", title: "Couldn’t check Upkeep", description: undefined });
   expect(pluginCheckResult([p("Processes", { updateFailure: { kind: "quota" } }), p("Upkeep", { updateFailure: { kind: "quota" } })]).title).toBe("Couldn’t check plugin updates");
+});
+
+test("an update this ToolBelt can't run is neither a failed check nor an available update", () => {
+  const p = (name: string, extra: Record<string, unknown> = {}) => ({ manifest: { name } as never, ...extra });
+  const world = p("World", { availableVersion: "0.9.0", availableBlocked: "Needs ToolBelt 0.55.0 or newer" });
+  const money = p("Money", { availableVersion: "0.5.0", availableBlocked: "Needs ToolBelt 0.55.0 or newer" });
+  expect(pluginCheckResult([world])).toEqual({ kind: "blocked", title: "World 0.9.0 can’t be installed yet", description: "Needs ToolBelt 0.55.0 or newer" });
+  expect(pluginCheckResult([world, money, p("Upkeep")])).toEqual({ kind: "blocked", title: "2 plugin updates can’t be installed yet", description: "World 0.9.0: needs ToolBelt 0.55.0 or newer · Money 0.5.0: needs ToolBelt 0.55.0 or newer" });
+  expect(pluginCheckResult([world, p("Agent", { availableVersion: "0.21.0" })])).toEqual({ kind: "updates", title: "Update available for Agent", description: "Agent 0.21.0 · World 0.9.0: needs ToolBelt 0.55.0 or newer" });
+  expect(pluginCheckResult([world, p("Agent", { updateFailure: { kind: "quota" } })])).toMatchObject({ kind: "failed", title: "Couldn’t check Agent", description: "World 0.9.0: needs ToolBelt 0.55.0 or newer" });
+  expect(updateReady({ availableVersion: "0.9.0", availableBlocked: "Needs ToolBelt 0.55.0 or newer" })).toBe(false);
+  expect(updateReady({ availableVersion: "0.9.0" })).toBe(true);
+  expect(updateReady({ availableVersion: "0.9.0", removed: true })).toBe(false);
 });
 
 test("the installed list's filters and search", () => {

@@ -128,7 +128,7 @@ export async function resolveGithub(
   if (bytes.length !== target.size)
     throw new Error("Downloaded package size mismatch");
   options.onPhase?.("verifying");
-  const candidate = await manager.stage(bytes, target.sha256, repo);
+  const candidate = await manager.stage(bytes, target.sha256, repo, { review: true });
   if (
     candidate.manifest.id !== descriptor.id ||
     candidate.manifest.version !== descriptor.version

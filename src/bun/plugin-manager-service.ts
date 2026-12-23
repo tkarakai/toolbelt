@@ -9,7 +9,8 @@ import {
 } from "./packages";
 import { PluginHost } from "./host";
 import { parseRepository, resolveGithub } from "./plugin-github";
-import { inspectPlugin } from "./plugin-inspection";
+import { compatibilityOf, inspectPlugin, type PackageNeeds } from "./plugin-inspection";
+import { incompatibilityText } from "../shared/plugin-inspection";
 import { identityOf } from "./services";
 import { apiServes, type ServiceState } from "../shared/services";
 export type ManagerRequest = {
@@ -84,6 +85,22 @@ export class PluginManagerService {
       this.listeners.delete(listener);
     };
   }
+  private get hostVersion() {
+    return this.packages.hostVersion ?? "0.1.0";
+  }
+  /** Why this ToolBelt can't run a found release; compared anew each time, as ToolBelt may have updated since. */
+  private blocked(needs: PackageNeeds | undefined): { availableBlocked?: string; availableToolBelt?: string } {
+    if (!needs) return {};
+    try {
+      const compatibility = compatibilityOf(needs, { hostVersion: this.hostVersion });
+      return {
+        availableBlocked: incompatibilityText(compatibility),
+        ...(compatibility.host.ok ? {} : { availableToolBelt: needs.requires.host }),
+      };
+    } catch {
+      return {}; // A damaged record: the review compares the release itself.
+    }
+  }
   private emit() {
     const state = this.read();
     for (const listener of this.listeners) {
@@ -129,8 +146,9 @@ export class PluginManagerService {
             ...(p.manifest.services?.uses?.length && this.host.services
               ? { serviceStates: Object.fromEntries(p.manifest.services.uses.map((u) => [u.id, this.host.services.state(p.manifest, u.id)])) as Record<string, ServiceState> }
               : {}),
-            inspection: inspectPlugin(p.manifest, { hostVersion: this.packages.hostVersion ?? "0.1.0", sdk: runtime?.sdk }),
+            inspection: inspectPlugin(p.manifest, { hostVersion: this.hostVersion, sdk: runtime?.sdk }),
             availableVersion: this.available.get(p.id) ?? p.availableVersion,
+            ...this.blocked(p.availableNeeds),
             recovery: (p.history ?? []).map((h) => ({
               id: recoveryChoiceId(h),
               version: h.installed.version,
@@ -236,6 +254,7 @@ export class PluginManagerService {
           this.emit();
         },
       });
+      const compatibility = compatibilityOf(candidate.manifest, { hostVersion: this.hostVersion });
       const token = crypto.randomUUID();
       this.candidates.set(token, {
         candidate,
@@ -255,9 +274,11 @@ export class PluginManagerService {
         ...(candidate.manifest.services ? { services: candidate.manifest.services } : {}),
         channel: candidate.channel ?? "stable",
         compatibility: {
-          compatible: true,
+          compatible: compatibility.compatible,
           summary:
+            incompatibilityText(compatibility) ??
             "Host, Bun, platform and required capabilities are compatible",
+          host: compatibility.host,
         },
       };
     } finally {
@@ -288,7 +309,7 @@ export class PluginManagerService {
     try {
       let error: string | undefined;
       const results = new Map<string, {checkedAt?: number; failure?: GitHubFailure}>();
-      const updates = new Map<string, {version: string; channel?: "stable" | "prerelease"; commit?: string; publishedAt?: number} | undefined>();
+      const updates = new Map<string, {version: string; channel?: "stable" | "prerelease"; commit?: string; publishedAt?: number; needs?: PackageNeeds} | undefined>();
       // Local development archives have no release to compare against.
       for (const p of Object.values(this.packages.registry().plugins).filter(
         (p) => !p.removed && !p.local && (only === undefined || p.id === only),
@@ -299,12 +320,14 @@ export class PluginManagerService {
             prerelease: p.channel === "prerelease",
           });
           if (Bun.semver.order(candidate.manifest.version, p.version) > 0) {
+            const { protocol, requires, capabilities } = candidate.manifest;
+            const blocked = this.blocked({ protocol, requires, capabilities }).availableBlocked;
             this.states.set(p.id, {
               phase: p.enabled ? "ready" : "disabled",
-              logs: [...(this.states.get(p.id)?.logs ?? p.checkActivities ?? []), `${new Date().toLocaleString()} · Update available: ${candidate.manifest.version}`].slice(-40),
+              logs: [...(this.states.get(p.id)?.logs ?? p.checkActivities ?? []), `${new Date().toLocaleString()} · Update available: ${candidate.manifest.version}${blocked ? ` (${blocked})` : ""}`].slice(-40),
             });
             this.available.set(p.id, candidate.manifest.version);
-            updates.set(p.id, {version: candidate.manifest.version, channel: candidate.channel, commit: candidate.commit, publishedAt: candidate.publishedAt});
+            updates.set(p.id, {version: candidate.manifest.version, channel: candidate.channel, commit: candidate.commit, publishedAt: candidate.publishedAt, ...(blocked ? {needs: {protocol, requires, capabilities}} : {})});
           } else {
             this.states.set(p.id, {phase: p.enabled ? "ready" : "disabled", logs: [...(this.states.get(p.id)?.logs ?? p.checkActivities ?? []), `${new Date().toLocaleString()} · Update check succeeded: already up to date`].slice(-40)});
             this.available.delete(p.id);
@@ -343,6 +366,7 @@ export class PluginManagerService {
           plugin.availableChannel = release?.channel;
           plugin.availableCommit = release?.commit;
           plugin.availablePublishedAt = release?.publishedAt;
+          plugin.availableNeeds = release?.needs;
         }
       }
       for (const plugin of Object.values(registry.plugins)) {
@@ -451,6 +475,7 @@ export class PluginManagerService {
           delete p.availableCommit;
           delete p.availableSince;
           delete p.availablePublishedAt;
+          delete p.availableNeeds;
           delete p.updateFailure;
           delete p.updateCheckedAt;
           this.available.delete(p.id);

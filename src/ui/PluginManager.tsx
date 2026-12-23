@@ -8,7 +8,7 @@ import { RepositoryLink } from "./components/repository-link";
 import { PluginInspectionDetails } from "./components/plugin-inspection";
 import { PluginServices, ReviewServices } from "./components/plugin-services";
 import { toast } from "sonner";
-import { Activity, TriangleAlert, CircleCheck, CircleX, Check, ChevronRight, Search, Plus, History as HistoryIcon } from "lucide-react";
+import { Activity, CircleArrowUp, TriangleAlert, CircleCheck, CircleX, Check, ChevronRight, Search, Plus, History as HistoryIcon } from "lucide-react";
 import { AboutSection, When } from "./components/about-section";
 import { DiagnosticDisclosure } from "./components/diagnostic-disclosure";
 import { ENTERING, enterStyle } from "./renderer/row-motion";
@@ -29,6 +29,8 @@ import { Checkbox } from "./components/ui/checkbox";
 import { LocalSourceControl, ResetDataDialog } from "./Development";
 import { useDevelopment } from "./lib/store";
 import { settingsScreens } from "../shared/protocol";
+import { hostRangeText, reachesMinimum } from "../shared/plugin-inspection";
+import { useUpdateAvailable } from "./Updates";
 import { pluginSettingsSection } from "./lib/plugin-settings";
 import {
   Dialog,
@@ -116,6 +118,15 @@ const FILTERS: { id: PluginFilter; label: string }[] = [
 /** While another action runs, these buttons stay focusable (so a keyboard user's place isn't lost)
  *  but look disabled; their actions go through `run`, which ignores them until it's free. */
 const BUSY = "aria-disabled:cursor-default aria-disabled:opacity-50";
+/** The way to an update that needs a newer ToolBelt: ToolBelt's own update, on About. */
+function ToolBeltFirst({ range, onLeave }: { range: string; onLeave?: () => void }) {
+  const app = useUpdateAvailable();
+  const ready = !!app && reachesMinimum(app.version, range);
+  return <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+    <p className="min-w-[min(14rem,100%)] flex-1 text-sm text-muted-foreground">{ready ? `ToolBelt ${app.version} is available. Update ToolBelt first; this update is then ready to install here.` : "Once ToolBelt is updated to that version, this update is ready to install here."}</p>
+    <Button variant={ready ? "default" : "outline"} size="sm" onClick={() => { onLeave?.(); location.hash = "#/toolbelt/updates"; }}>{ready ? "Update ToolBelt…" : "Check ToolBelt updates"}</Button>
+  </div>;
+}
 const FAILURE_LOG = /· (?:failed|quarantined|Update check failed|Runtime failure)\b/i;
 /** The Installed tab of Settings → Plugins: the plugin list, its checks and the Add plugin dialog. */
 export function PluginManager({
@@ -305,7 +316,7 @@ export function PluginManager({
       const after = (await adapter.read()).plugins.find(q => q.id === p.id);
       const result = pluginCheckResult(after ? [after] : []);
       if (result.kind === "current") toast.success(result.title);
-      else if (result.kind === "updates") toast.info(result.title, {description: result.description});
+      else if (result.kind === "updates" || result.kind === "blocked") toast.info(result.title, {description: result.description});
       else if (result.kind === "failed") toast.error(result.title, {description: "You can check its releases in your browser from its details."});
     } finally { if (mounted.current) setCheckingIds(ids => { const next = new Set(ids); next.delete(p.id); return next; }); }
   });
@@ -315,7 +326,7 @@ export function PluginManager({
       await adapter.checkUpdates!();
       const result = pluginCheckResult((await adapter.read()).plugins);
       if (result.kind === "current") toast.success(result.title, {description: result.description});
-      else if (result.kind === "updates") toast.info(result.title, {description: result.description});
+      else if (result.kind === "updates" || result.kind === "blocked") toast.info(result.title, {description: result.description});
       else if (result.kind === "failed") toast.error(result.title, {description: result.description});
       else toast(result.title);
     } catch { toast.error("Couldn’t check plugin updates.", {description: "You can check each plugin’s releases in your browser from its details."}); } finally { if (mounted.current) setCheckingAll(false); }
@@ -334,6 +345,7 @@ export function PluginManager({
       : checking ? { icon: <Loader2 className="size-3.5 animate-spin"/>, text: "Checking…", tone: "text-muted-foreground" }
       : p.local ? { icon: null, text: "Local archive", tone: "text-muted-foreground" }
       : failedCheck ? { icon: <TriangleAlert className="size-3.5"/>, text: "Couldn’t check", tone: "text-amber-700 dark:text-amber-400" }
+      : p.availableVersion && p.availableBlocked ? { icon: <CircleArrowUp className="size-3.5"/>, text: p.availableBlocked, tone: "text-muted-foreground" }
       : p.availableVersion ? { icon: <Download className="size-3.5"/>, text: `${p.availableVersion} available`, tone: "text-sky-700 dark:text-sky-400" }
       : p.updateCheckedAt ? { icon: null, text: "Up to date", tone: "text-muted-foreground" }
       : { icon: null, text: "Not checked yet", tone: "text-muted-foreground" };
@@ -341,11 +353,12 @@ export function PluginManager({
     const statePill = (size: "sm" | "md") => <span role={size === "md" ? "status" : undefined} className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full", size === "sm" ? "px-1.5 py-px text-[11px]" : "px-2 py-0.5 text-xs", pillClass(pill[1]))}><span className="size-1.5 rounded-full bg-current" aria-hidden="true"/>{pill[0]}</span>;
     const updateStatus = checking ? { icon: <Loader2 className="size-4 animate-spin text-muted-foreground"/>, text: "Checking for updates…", tone: "" }
       : failedCheck ? { icon: <TriangleAlert className="size-4"/>, text: "Couldn’t check for updates", tone: "text-amber-700 dark:text-amber-400" }
+      : p.availableVersion && p.availableBlocked ? { icon: <CircleArrowUp className="size-4 text-muted-foreground"/>, text: `Version ${p.availableVersion} ${p.availableBlocked.replace(/^N/, "n")}`, tone: "" }
       : p.availableVersion ? { icon: <Download className="size-4"/>, text: `Version ${p.availableVersion} is available`, tone: "text-sky-700 dark:text-sky-400" }
       : p.updateCheckedAt ? { icon: <Check className="size-4 text-emerald-600 dark:text-emerald-400"/>, text: `${p.manifest.name} is up to date`, tone: "" }
       : { icon: <RotateCw className="size-4 text-muted-foreground"/>, text: "Not checked yet", tone: "" };
     const lastLog = p.logs?.at(-1);
-    const versionText = <span className="font-mono">{p.version}{p.availableVersion && !checking && <><span className="mx-1 text-muted-foreground" aria-label="updates to">→</span><span className="text-sky-700 dark:text-sky-400">{p.availableVersion}</span></>}</span>;
+    const versionText = <span className="font-mono">{p.version}{p.availableVersion && !checking && <><span className="mx-1 text-muted-foreground" aria-label="updates to">→</span><span className={p.availableBlocked ? "text-muted-foreground" : "text-sky-700 dark:text-sky-400"}>{p.availableVersion}</span></>}</span>;
     return (
       <article key={p.id} aria-label={p.manifest.name} style={fresh.has(p.id) ? enterStyle : undefined}
         className={cn("min-w-0 overflow-hidden border-x border-b bg-card transition-[margin,border-radius] duration-200 ease-out motion-reduce:transition-none", starts && "rounded-t-xl border-t", ends && "rounded-b-xl", starts && index > 0 && "mt-2", (open || ends) && "shadow-sm", fresh.has(p.id) && ENTERING)}>
@@ -358,14 +371,14 @@ export function PluginManager({
               <span className="flex min-w-0 items-center gap-2"><span className="min-w-[3rem] truncate text-sm font-medium">{p.manifest.name}</span>{pill[0] !== "Running" && <span className="hidden @lg:contents">{statePill("sm")}</span>}</span>
               <span className="hidden truncate text-xs text-muted-foreground @xl:block">{p.local ? "Local archive" : p.repo}</span>
               {/* In a narrow list the version and status replace the repository line. */}
-              <span className="block truncate text-xs text-muted-foreground @xl:hidden">{versionText}{!(p.availableVersion && !checking && !active && !failedCheck) && <span className={status.tone}> · {status.text}</span>}</span>
+              <span className="block truncate text-xs text-muted-foreground @xl:hidden">{versionText}{!(p.availableVersion && !p.availableBlocked && !checking && !active && !failedCheck) && <span className={status.tone}> · {status.text}</span>}</span>
             </span>
             <span className="hidden shrink-0 flex-col items-end gap-0.5 text-right @xl:flex">
               <span className="font-mono text-xs">{versionText}</span>
               <span className={cn("inline-flex items-center gap-1 text-xs", status.tone)}>{status.icon}{status.text}{!active && !checking && !p.local && p.updateCheckedAt && <span className="text-muted-foreground"> · {elapsedTime(Math.max(0, now - p.updateCheckedAt))}</span>}</span>
             </span>
           </button>
-          {p.availableVersion && !checking && <GitHubButton retryAt={state.schedule?.retryAt} size="sm" className={`${BUSY} h-7 px-2 text-xs @xl:px-2.5`} aria-label={`Update ${p.manifest.name}`} aria-disabled={busy || undefined} disabled={active || retryAt > now} onClick={() => review(p.repo, undefined, p.channel === "prerelease")}><Download/><span className="hidden @xl:inline">Update</span></GitHubButton>}
+          {p.availableVersion && !checking && <GitHubButton retryAt={state.schedule?.retryAt} size="sm" variant={p.availableBlocked ? "outline" : "default"} className={`${BUSY} h-7 px-2 text-xs @xl:px-2.5`} aria-label={p.availableBlocked ? `Review ${p.manifest.name} ${p.availableVersion}` : `Update ${p.manifest.name}`} aria-disabled={busy || undefined} disabled={active || retryAt > now} onClick={() => review(p.repo, undefined, p.channel === "prerelease")}>{p.availableBlocked ? "Review" : <><Download/><span className="hidden @xl:inline">Update</span></>}</GitHubButton>}
           {p.local ? <span className="size-8 shrink-0" aria-hidden="true"/> : <GitHubButton retryAt={state.schedule?.retryAt} hint="Check for updates" variant="ghost" size="icon-sm" className={`${BUSY} text-muted-foreground`} aria-label={`Check ${p.manifest.name} for updates`} aria-disabled={busy || undefined} disabled={checking || active || !adapter.checkUpdate || retryAt > now} onClick={() => checkOne(p)}>{checking ? <Loader2 className="animate-spin"/> : <RotateCw/>}</GitHubButton>}
           <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className={`${BUSY} text-muted-foreground`} aria-label={`Actions for ${p.manifest.name}`} title="Plugin actions" aria-disabled={busy || undefined} disabled={active} onPointerDown={e => { if (busy) e.preventDefault(); }} onKeyDown={e => { if (busy && ["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) e.preventDefault(); }}><MoreHorizontal/></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
@@ -418,7 +431,8 @@ export function PluginManager({
                     <div className="flex flex-wrap items-center gap-2 text-sm font-medium">{updateCheckFailed(p) ? "Previously found update" : p.manifest.name} <span className="font-mono">{p.availableVersion}</span>{p.availableCommit && <span className="font-mono font-normal text-muted-foreground">({p.availableCommit.slice(0, 7)})</span>}<span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs font-normal", pillClass(p.availableChannel === "prerelease" ? "warning" : p.availableChannel === "stable" ? "info" : "muted"))}>{p.availableChannel === "prerelease" ? "Prerelease" : p.availableChannel === "stable" ? "Stable" : "Channel not recorded"}</span></div>
                     {p.availablePublishedAt && <p className="text-xs text-muted-foreground">Released <When at={p.availablePublishedAt} now={now} dateOnly/></p>}
                   </div>
-                  <GitHubButton retryAt={state.schedule?.retryAt} size="sm" className={BUSY} aria-disabled={busy || undefined} disabled={active || retryAt > now} onClick={() => review(p.repo, undefined, p.channel === "prerelease")}><Download/>Review and Update</GitHubButton>
+                  <GitHubButton retryAt={state.schedule?.retryAt} size="sm" className={BUSY} aria-disabled={busy || undefined} disabled={active || retryAt > now} onClick={() => review(p.repo, undefined, p.channel === "prerelease")}>{p.availableBlocked ? "Review" : <><Download/>Review and Update</>}</GitHubButton>
+                  {p.availableToolBelt && <div className="w-full border-t border-sky-500/20 pt-3"><ToolBeltFirst range={p.availableToolBelt}/></div>}
                 </div>}
                 {outdated && <p className="text-sm text-muted-foreground">This version was made for an earlier ToolBelt, so ToolBelt doesn’t start it. Update it to use it; its data is kept.</p>}
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -577,7 +591,7 @@ export function PluginManager({
             <DialogHeader>
               <DialogTitle icon={<DialogDownload className="size-5"/>} className="pr-7">{updating ? "Review update for" : "Review"} {candidate?.name}</DialogTitle>
               <DialogDescription>
-                Approve this publisher before any plugin or migration code runs.
+                {candidate?.compatibility?.compatible === false ? "See what’s in this version. This ToolBelt can’t install it yet." : "Approve this publisher before any plugin or migration code runs."}
               </DialogDescription>
             </DialogHeader>
             {candidate && (
@@ -592,9 +606,11 @@ export function PluginManager({
                   <dd>{candidate.version}</dd>
                   <dt>Channel</dt>
                   <dd>{candidate.channel ?? "Not reported"}</dd>
+                  {candidate.compatibility?.host && <><dt>Requires</dt>
+                  <dd>ToolBelt {hostRangeText(candidate.compatibility.host.requires)}{!candidate.compatibility.host.ok && <span className="font-medium"> · you have {candidate.compatibility.host.version}</span>}</dd></>}
                   <dt>Compatibility</dt>
                   <dd>
-                    {candidate.compatibility?.summary ??
+                    {candidate.compatibility?.host?.ok === false ? "Not compatible with this ToolBelt" : candidate.compatibility?.summary ??
                       "Compatibility review is not available in this build. Installation is blocked."}
                   </dd>
                   <dt>SHA-256</dt>
@@ -614,6 +630,10 @@ export function PluginManager({
                   <ReleaseNotes notes={candidate.notes} history={candidate.releaseHistory} since={replacing ? replacing.version : undefined} empty="The publisher didn’t include notes for this release."/>
                 </section>
                 </div>
+                {candidate.compatibility?.compatible === false && <div role="note" className="shrink-0 space-y-2 rounded-lg border border-sky-500/20 bg-sky-500/5 p-3">
+                  <p id="review-blocked" className="text-sm font-medium">{candidate.name} {candidate.version} {candidate.compatibility.summary.replace(/^N/, "n")}{replacing && !needsUpdate(replacing) ? `. You can keep using ${replacing.version}.` : "."}</p>
+                  {candidate.compatibility.host?.ok === false && <ToolBeltFirst range={candidate.compatibility.host.requires} onLeave={dismissCandidate}/>}
+                </div>}
                 <DialogFooter className="shrink-0 pr-8">
                   <Button
                     variant="outline"
@@ -624,6 +644,7 @@ export function PluginManager({
                   </Button>
                   <Button
                     disabled={busy || !canInstall(candidate)}
+                    aria-describedby={candidate.compatibility?.compatible === false ? "review-blocked" : undefined}
                     onClick={() =>
                       void run(async () => {
                         await adapter.install(candidate.token);

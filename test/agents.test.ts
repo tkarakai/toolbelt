@@ -1005,7 +1005,7 @@ describe("agent core", () => {
 			save: () => {},
 			app: () => ({ name: "ToolBelt Dev", version: "9.9.9", channel: "dev", developmentProfile: null, location: "/w/a/build.noindex/Toolbelt-dev.app" }),
 			installed: () => [
-				{ id: "tasks", name: "Tasks", version: "1.0.0", repo: "me/tasks", enabled: true, phase: "ready", availableVersion: "1.1.0", declared: "read" },
+				{ id: "tasks", name: "Tasks", version: "1.0.0", repo: "me/tasks", enabled: true, phase: "ready", availableVersion: "1.1.0", availableBlocked: "Needs ToolBelt 9.0.0 or newer", declared: "read" },
 				{ id: "notes", name: "Notes", version: "1.0.0", enabled: true, phase: "ready", declared: "read" },
 				{ id: "old", name: "Old", version: "0.1.0", enabled: false, declared: "read" },
 			],
@@ -1016,14 +1016,14 @@ describe("agent core", () => {
 		});
 		const session = core.openSession("t", "interactive");
 		const status = await core.call(session, "toolbelt_status");
-		expect(status.text).toContain("- Tasks (tasks) 1.0.0: running; update available: 1.1.0. Access:");
+		expect(status.text).toContain("- Tasks (tasks) 1.0.0: running; update available: 1.1.0 (Needs ToolBelt 9.0.0 or newer). Access:");
 		// Which build answers: two builds of one version are told apart by where they run from.
 		expect(status.text).toStartWith(`ToolBelt Dev 9.9.9 (dev), answering from /w/a/build.noindex/Toolbelt-dev.app (process ${process.pid})`);
 		expect(((await core.call(session, "toolbelt_status", { format: "json" })).data as { app: unknown }).app).toMatchObject({ location: "/w/a/build.noindex/Toolbelt-dev.app", pid: process.pid });
-		expect(((await core.call(session, "toolbelt_status", { format: "json" })).data as { plugins: unknown[] }).plugins[0]).toMatchObject({ id: "tasks", state: "running", access: "read", availableVersion: "1.1.0" });
+		expect(((await core.call(session, "toolbelt_status", { format: "json" })).data as { plugins: unknown[] }).plugins[0]).toMatchObject({ id: "tasks", state: "running", access: "read", availableVersion: "1.1.0", availableBlocked: "Needs ToolBelt 9.0.0 or newer" });
 		const plugins = await core.call(session, "list_plugins", { format: "json" });
 		expect((plugins.data as { plugins: unknown[] }).plugins).toEqual([
-			{ id: "tasks", name: "Tasks", version: "1.0.0", state: "running", enabled: true, access: "read", availableVersion: "1.1.0", repo: "me/tasks", channel: null },
+			{ id: "tasks", name: "Tasks", version: "1.0.0", state: "running", enabled: true, access: "read", availableVersion: "1.1.0", availableBlocked: "Needs ToolBelt 9.0.0 or newer", repo: "me/tasks", channel: null },
 			{ id: "notes", name: "Notes", version: "1.0.0", state: "crashed", enabled: true, access: "read", availableVersion: null, repo: null, channel: null },
 			{ id: "old", name: "Old", version: "0.1.0", state: "disabled", enabled: false, access: "read", availableVersion: null, repo: null, channel: null },
 		]);

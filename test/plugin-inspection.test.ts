@@ -7,7 +7,8 @@ import { PluginManagerService } from "../src/bun/plugin-manager-service";
 import { atomicJSON, readRegistry, type Candidate, type Installed, type PackageManager, type Registry } from "../src/bun/packages";
 import type { PluginHost } from "../src/bun/host";
 import { parsePackageManifest } from "../src/shared/package";
-import { agentAccessText, unmetRequirements } from "../src/ui/components/plugin-inspection";
+import { agentAccessText } from "../src/ui/components/plugin-inspection";
+import { hostRangeText, incompatibilityText, reachesMinimum, unmetRequirements } from "../src/shared/plugin-inspection";
 
 const manifest = (overrides: Record<string, unknown> = {}) => parsePackageManifest({
   formatVersion: 1, id: "demo", name: "Demo", repo: "test/demo", version: "1.0.0", entry: "index.js", protocol: 3, agent: { access: "read" },
@@ -44,7 +45,19 @@ test("unmet requirements and unknown capabilities are reported, not thrown", () 
   expect(i.capabilities.required).toEqual([{ id: "ui.core", supported: true }, { id: "ui.future", supported: false }]);
   expect(i.capabilities.optional).toEqual([{ id: "ui.someday", supported: false }]);
   expect(i.sdk).toBeUndefined();
-  expect(unmetRequirements(i)).toEqual(["ToolBelt >=9.0.0", "Bun >=2.0.0", "platform linux-x64", "capability ui.future"]);
+  expect(unmetRequirements(i)).toEqual(["ToolBelt 9.0.0 or newer", "Bun >=2.0.0", "platform linux-x64", "capability ui.future"]);
+  // An older ToolBelt explains the rest, so its version stands alone.
+  expect(incompatibilityText(i)).toBe("Needs ToolBelt 9.0.0 or newer");
+  expect(incompatibilityText({ ...i, host: { ...i.host, ok: true } })).toBe("Needs Bun >=2.0.0; platform linux-x64; capability ui.future");
+  expect(hostRangeText(">=0.5.0 <1.0.0")).toBe(">=0.5.0 <1.0.0");
+});
+
+test("a ToolBelt release is offered as the way to a plugin update only when it reaches its minimum", () => {
+  expect(reachesMinimum("0.55.0", ">=0.55.0")).toBe(true);
+  expect(reachesMinimum("1.0.0", ">= 0.55.0")).toBe(true);
+  expect(reachesMinimum("0.54.9", ">=0.55.0")).toBe(false);
+  expect(reachesMinimum("0.55.0-rc.1", ">=0.55.0")).toBe(false);
+  expect(reachesMinimum("0.55.0", ">=0.55.0 <1.0.0")).toBe(false);
 });
 
 test("an unsupported optional capability alone keeps a plugin compatible", () => {

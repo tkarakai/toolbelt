@@ -1255,7 +1255,9 @@ CI and release runners follow `requires.platforms`:
   test or build step that runs macOS tools or compiles and runs macOS binaries. Planning,
   plain bundle builds and publishing run on Linux; the SDK skips its in-build check for a
   target that isn't the runner's.
-`requires.host` and `requires.bun` are compatible ranges, not SDK equality checks.
+`requires.host` and `requires.bun` are compatible ranges, not SDK equality checks. A plain minimum
+(`">=0.55.0"`) reads best: people on an older ToolBelt see the update as "Needs ToolBelt 0.55.0 or
+newer", can review it, and can install it once ToolBelt is updated.
 
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,

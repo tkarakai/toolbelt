@@ -81,6 +81,7 @@ import { ViewStore } from "./views";
 import { KeychainBackend, SecretStore, profileKey } from "./secrets";
 import { cleanView, withoutFocus } from "../shared/views";
 import { PERSON } from "../shared/protocol";
+import { updateReady } from "../shared/plugin-inspection";
 import { WINDOW_BUTTONS, windowButtonsTop } from "../shared/window-buttons";
 import pkg from "../../package.json" with { type: "json" };
 
@@ -302,6 +303,7 @@ const agents = createAgentInterface({
       enabled: p.enabled,
       phase: p.phase,
       availableVersion: p.availableVersion,
+      availableBlocked: p.availableBlocked,
       channel: p.channel,
       declared: declaredAccess(p.manifest),
     })),
@@ -401,10 +403,10 @@ function actorOf(view: View): PersonActor {
   }
   return { kind: "person", via: view === popRPC ? "popover" : "window" };
 }
-let pluginUpdateAvailable = manager.read().plugins.some(p => !p.removed && !!p.availableVersion);
+let pluginUpdateAvailable = manager.read().plugins.some(updateReady);
 manager.subscribe((state) => {
   views.forEach((view) => view.send.pluginManagerState(state));
-  pluginUpdateAvailable = state.plugins.some(p => !p.removed && !!p.availableVersion);
+  pluginUpdateAvailable = state.plugins.some(updateReady);
   showTrayAlert(pluginUpdateAvailable || !!updater.state().available);
 });
 

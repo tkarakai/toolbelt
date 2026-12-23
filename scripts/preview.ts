@@ -205,6 +205,7 @@ const agents = createAgentInterface({
       enabled: p.enabled,
       phase: p.phase,
       availableVersion: p.availableVersion,
+      availableBlocked: p.availableBlocked,
       channel: p.channel,
       declared: declaredAccess(p.manifest),
     })),
