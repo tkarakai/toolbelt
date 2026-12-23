@@ -43,7 +43,7 @@ export default {
 		watchIgnore: ["dist/**", "build-seed/**", "build-cli/**"],
 		mac: {
 			bundleCEF: false,
-			// bun run icons (Running's official/dev artwork)
+			// bun run icons (scripts/artwork)
 			icons: variant.icons,
 		},
 	},

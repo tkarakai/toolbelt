@@ -470,7 +470,7 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 				<SidebarMenu>
 					{/* Expanded, the header's chip shows the profile; the collapsed rail has no room for it. */}
 					{development?.active ? <SidebarMenuItem className="hidden group-data-[collapsible=icon]:block">
-						<SidebarMenuButton tooltip={`Plugin development: ${development.profile}${development.sandbox ? " (sandbox)" : ""}`} onClick={() => go(TOOLBELT, "plugin-development")} className={cn(row, pillClass("warning"), "hover:bg-amber-500/25")}>
+						<SidebarMenuButton tooltip={`Plugin development: ${development.profile}${development.sandbox ? " (sandbox)" : ""}`} onClick={() => go(TOOLBELT, "plugin-development")} className={cn(row, pillClass("emerald"), "hover:bg-emerald-500/25")}>
 							<FlaskConical />
 							<span className="truncate">Development · <span className="font-mono">{development.profile}</span>{development.sandbox && " · sandbox"}</span>
 						</SidebarMenuButton>
@@ -521,7 +521,7 @@ function ProfileChip({ className, onClick }: { className?: string; onClick: () =
 				type="button"
 				onClick={onClick}
 				aria-label={label}
-				className={cn("electrobun-webkit-app-region-no-drag inline-flex min-w-0 items-center gap-1 truncate rounded-full px-2 font-medium transition-colors hover:bg-amber-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", pillClass("warning"), isMobile ? "h-7 text-[13px]" : "h-5 text-[11px]", className)}
+				className={cn("electrobun-webkit-app-region-no-drag inline-flex min-w-0 items-center gap-1 truncate rounded-full px-2 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", development.active ? cn(pillClass("emerald"), "hover:bg-emerald-500/25") : cn(pillClass("warning"), "hover:bg-amber-500/25"), isMobile ? "h-7 text-[13px]" : "h-5 text-[11px]", className)}
 			>
 				{development.active ? <FlaskConical className="size-3 shrink-0" /> : <Box className="size-3 shrink-0" />}
 				<span className="truncate">{development.active ? <span className="font-mono">{development.profile}</span> : "Sandbox"}{development.active && development.sandbox && " · sandbox"}</span>
@@ -682,7 +682,7 @@ function PluginPane({ info, screen, chosen, go, handoff, onHandoffApplied }: { i
 		<div ref={root} className={cn("flex h-dvh min-h-0 flex-col animate-in fade-in-0 duration-200", isMobile && "overflow-hidden")}>
 			<MobileBar edge="top" mobile={isMobile} hidden={barsHidden} onFocus={showBars}>
 			<PaneHeader manifest={paged && page ? { name: page.title, icon: page.icon ?? m.icon } : m} plugin={m.id} back={paged ? { label: m.name, onBack: () => go(m.id) } : undefined}>
-                {development && <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">DEV</Badge>}
+                {development && <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300">DEV</Badge>}
 				{screens.length > 1 && !isMobile && !sidebarTabs && !focusChrome && (
 					<Tabs value={screen} onValueChange={(s) => go(m.id, s)} className="electrobun-webkit-app-region-no-drag min-w-0 shrink self-stretch overflow-hidden">
 						<TabsList variant="folder">
