@@ -1197,13 +1197,17 @@ const PHONE_FOOTER = "phone:px-4 phone:pt-3 phone:[&_[data-slot=button]]:h-[46px
  * Animates an element's height when what it shows changes (`deps`): a dialog growing or
  * shrinking as a plugin adds or leaves out a section. The new height is measured after React
  * commits, before paint; the old one is pinned, then eased to the new one at 200 ms. Not for
- * window resizes (continuous), the first paint, or with reduced motion.
+ * window resizes (continuous), the first paint, or with reduced motion, nor while the element has
+ * a height of its own (`fixed`: a dialog the person sized). Takes the element itself rather than
+ * a ref: a dialog's content mounts in a portal, after its component's first effects.
  */
-function useHeightTransition(ref: React.RefObject<HTMLElement | null>, deps: unknown) {
+function useHeightTransition(el: HTMLElement | null, deps: unknown, fixed: boolean) {
 	// The last natural height; while a transition runs, its end listener and fallback timer.
 	const last = useRef<number | null>(null);
 	const onEnd = useRef<((e: TransitionEvent) => void) | null>(null);
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	// The laid-out height: unlike its rectangle, not scaled by the opening zoom.
+	const heightOf = (el: HTMLElement) => parseFloat(getComputedStyle(el).height);
 	const detach = (el: HTMLElement) => {
 		clearTimeout(timer.current);
 		if (onEnd.current) el.removeEventListener("transitionend", onEnd.current);
@@ -1215,14 +1219,25 @@ function useHeightTransition(ref: React.RefObject<HTMLElement | null>, deps: unk
 		delete el.dataset.heightAnimating;
 	};
 	useLayoutEffect(() => {
-		const el = ref.current;
-		if (!el) return;
+		if (!el) {
+			// Closed: the next one to open starts from its own height.
+			last.current = null;
+			return;
+		}
+		if (fixed) {
+			// Its height is React's to set: leave it, and start afresh once it follows its content again.
+			detach(el);
+			el.style.transition = "";
+			delete el.dataset.heightAnimating;
+			last.current = null;
+			return;
+		}
 		// Mid-transition (a plugin's updates come in bursts), carry on from where the height is now.
-		const from = onEnd.current ? el.getBoundingClientRect().height : last.current;
+		const from = onEnd.current ? heightOf(el) : last.current;
 		detach(el);
 		el.style.transition = "none";
 		el.style.height = "";
-		const now = el.getBoundingClientRect().height;
+		const now = heightOf(el);
 		last.current = now;
 		if (from === null || Math.abs(now - from) < 1 || matchMedia("(prefers-reduced-motion: reduce)").matches) return settle(el);
 		el.dataset.heightAnimating = "";
@@ -1233,8 +1248,18 @@ function useHeightTransition(ref: React.RefObject<HTMLElement | null>, deps: unk
 		onEnd.current = (e) => e.target === el && e.propertyName === "height" && settle(el);
 		el.addEventListener("transitionend", onEnd.current);
 		timer.current = setTimeout(() => settle(el), 260);
-	}, [deps]);
-	useEffect(() => () => void (ref.current && settle(ref.current)), []);
+	}, [el, deps, fixed]);
+	// What changes the height without a change in `deps` (a note growing as it's typed, the window)
+	// is where the next transition starts from.
+	useEffect(() => {
+		if (!el || fixed) return;
+		const watch = new ResizeObserver(() => {
+			if (!onEnd.current) last.current = heightOf(el);
+		});
+		watch.observe(el);
+		return () => watch.disconnect();
+	}, [el, fixed]);
+	useEffect(() => () => void (el && detach(el)), [el]);
 }
 
 /** Nodes that fill the space they get (and scroll themselves). */
@@ -1281,15 +1306,15 @@ function DialogBody({ d, emit, close, className, style, header, children }: { d:
 	// See `useDefaultAction`. Esc is Cancel / Close.
 	const main = d.actions?.find((a) => a.primary && !a.disabled && a.checked === undefined);
 	const defaultAction = useDefaultAction(main && (() => emit(main.id, payloadFor({ kind: "action", action: main.id, dialog: d.id }))));
-	const content = useRef<HTMLDivElement>(null);
-	useHeightTransition(content, d.children);
+	const [content, setContent] = useState<HTMLDivElement | null>(null);
+	useHeightTransition(content, d.children, style?.height !== undefined);
 	// The `color` fields its cards' title dots are (`ui.card-color`).
 	const hosted = useMemo(() => hostedIn(d.children), [d.children]);
 	// On a phone, Cancel and a single action sit side by side at thumb height, as an approval's do.
 	const single = (d.actions ?? []).filter((a) => a.checked === undefined).length === 1;
 	return (
 		<DialogContent
-			ref={content}
+			ref={setContent}
 			{...defaultAction.handlers}
 			className={cn("flex max-h-[85vh] flex-col gap-0 p-0 duration-200", d.wide ? "sm:max-w-3xl" : "sm:max-w-lg", className)}
 			style={style}
