@@ -56,8 +56,8 @@ export const MCP_INSTRUCTIONS =
 
 /**
  * A screen read with paging and a view (RFC 6570 form-style query): read_screen's parameters.
- * View controls named by the screen go as `filter.<id>=a,b`, `sort.<table>=-key` and
- * `control.<id>=value`; `view=person` reads the person's view.
+ * View controls named by the screen go as `filter.<id>=a,b`, `sort.<table>=-key`,
+ * `control.<id>=value` and `sidebar.<id>=item`; `view=person` reads the person's view.
  */
 export const SCREEN_TEMPLATE = "toolbelt://screens/{plugin}/{screen}{?table,parent,offset,max_rows,details,view,search}";
 
@@ -67,7 +67,7 @@ export const MCP_RESOURCE_TEMPLATES = [
 		uriTemplate: SCREEN_TEMPLATE,
 		name: "screen",
 		title: "A ToolBelt screen, paged",
-		description: "One screen as text, with read_screen's paging and view: table and offset for the next page of a long table, parent to page one row's child rows, max_rows, details=true for rows' inspector details; search, filter.<id>=a,b, sort.<table>=-key and control.<id>=value for your own view of it, or view=person for the person's.",
+		description: "One screen as text, with read_screen's paging and view: table and offset for the next page of a long table, parent to page one row's child rows, max_rows, details=true for rows' inspector details; search, filter.<id>=a,b, sort.<table>=-key, control.<id>=value and sidebar.<id>=item for your own view of it, or view=person for the person's.",
 		mimeType: "text/markdown",
 	},
 ];
@@ -85,7 +85,7 @@ const OLD_VALUES = {
 /** The `view` parameter of read_screen and show_screen. */
 const VIEW_PARAM = {
 	description:
-		'Your own search, filters and sort for this read: {"search": "words", "filters": {"<filter>": ["<option>", …]}, "sort": {"<table>": "<column>" or "-<column>"}, "controls": {"<control>": "<value>"}}. Filters, options and columns go by the labels or ids a read shows, in any case. Parts left out keep the screen\'s defaults; an empty filter list means all its options, hidden ones included. "person" reads what the person\'s screens show now.',
+		'Your own search, filters and sort for this read: {"search": "words", "filters": {"<filter>": ["<option>", …]}, "sort": {"<table>": "<column>" or "-<column>"}, "controls": {"<control>": "<value>"}, "sidebar": {"<sidebar>": "<item>"}}. Filters, options, columns and a sidebar\'s items go by the labels or ids a read shows, in any case; sidebar picks the item the screen shows. Parts left out keep the screen\'s defaults; an empty filter list means all its options, hidden ones included. "person" reads what the person\'s screens show now.',
 	anyOf: [
 		{ type: "string", enum: ["person"] },
 		{
@@ -95,6 +95,7 @@ const VIEW_PARAM = {
 				filters: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } },
 				sort: { type: "object", additionalProperties: { type: ["string", "null"] } },
 				controls: { type: "object", additionalProperties: { type: "string" } },
+				sidebar: { type: "object", additionalProperties: { type: "string" } },
 			},
 			additionalProperties: false,
 		},

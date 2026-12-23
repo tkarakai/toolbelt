@@ -33,10 +33,11 @@
 //   await host.preferences({ region: "DE", currency: "EUR" });
 //   expect(JSON.stringify(host.shown("screen:main"))).toContain("2.000,00 €");
 import { definePlugin, ServiceCallError, type Context, type PluginDefinition } from "./index";
-import { isRevertible, PERSON, PROTOCOL_VERSION, TAG_SEARCH_LIMITS, type TagCatalog, type TagSearchAnswer, type Declarations, type HostMessage, type InView, type Line, type Node, type Origin, type PluginMessage, type RecordChange, type RevertRecord, type ViewState, type Vocabularies } from "../shared/protocol";
+import { isRevertible, PERSON, PROTOCOL_VERSION, TAG_SEARCH_LIMITS, type TagCatalog, type TagSearchAnswer, type Declarations, type HostMessage, type InView, type Line, type Node, type Origin, type PageSidebar, type PluginMessage, type RecordChange, type RevertRecord, type ViewState, type Vocabularies } from "../shared/protocol";
 import { CAPABILITIES } from "../shared/package";
 import { checkLines, checkRecords, offeredLines, serviceChangeProblem, validateMessage } from "../shared/validation";
-import { undeclared } from "../shared/actions";
+import { checkEvent, payloadFor, undeclared } from "../shared/actions";
+import { selectedOf } from "../shared/views";
 import { declarationProblem, renderProblem } from "../shared/declared";
 import type { FieldExpect } from "../shared/expect";
 import type { ServiceCaller, ServiceChange, ServiceError, ServiceState } from "../shared/services";
@@ -579,10 +580,58 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 			const id = `f${++ids}`;
 			return serviceAnswer(id, `forgetting in ${service}`, { type: "service-forget", id, service, caller: { ...FAKE_CALLER, ...caller } }, options.timeout);
 		},
+		/**
+		 * The page sidebar of an instance's latest tree (capability `ui.page-sidebar`), with
+		 * `selected` as the host draws it: the item the tree names, else the first. Undefined when
+		 * the page has none.
+		 */
+		sidebar(surface: string, instance: string = PERSON): (PageSidebar & { selected?: string }) | undefined {
+			const tree = trees.get(key(surface, instance));
+			const sb = tree?.type === "page" ? tree.sidebar : undefined;
+			if (!sb) return undefined;
+			const item = selectedOf(sb.items, sb.selected);
+			return item ? { ...sb, selected: item.id } : sb;
+		},
+		/**
+		 * Chooses an item of the page sidebar as the person (or, with `instance`, an agent's
+		 * instance) does: a `sidebar-select` event, checked against the tree as the host checks it.
+		 */
+		async selectItem(surface: string, item: string, options: { instance?: string; origin?: Origin; agent?: string; timeout?: number } = {}): Promise<FakeResult> {
+			const sb = sidebarOf(surface, options.instance);
+			return checkedEvent(surface, "sidebar-select", payloadFor({ kind: "sidebar-select", sidebar: sb.id, item }), options);
+		},
+		/** Drops an item of a `reorder` page sidebar before `before` (null: at the end): a `sidebar-reorder` event, checked. */
+		async reorderItem(surface: string, item: string, before: string | null, options: { instance?: string; origin?: Origin; agent?: string; timeout?: number } = {}): Promise<FakeResult> {
+			const sb = sidebarOf(surface, options.instance);
+			return checkedEvent(surface, "sidebar-reorder", payloadFor({ kind: "sidebar-reorder", sidebar: sb.id, item, before }), options);
+		},
+		/**
+		 * Runs an action from an item's menu in the page sidebar (`{ sidebar, item }`), or with
+		 * `item` null the sidebar's `add` (`{ sidebar }`), checked against the tree as the host
+		 * checks it. `text`: for an action with `input`.
+		 */
+		async itemAction(surface: string, action: string, item: string | null, options: { instance?: string; origin?: Origin; agent?: string; timeout?: number; text?: string } = {}): Promise<FakeResult> {
+			const sb = sidebarOf(surface, options.instance);
+			return checkedEvent(surface, action, payloadFor({ kind: "action", action, sidebar: sb.id, ...(item !== null ? { item } : {}), ...(options.text !== undefined ? { text: options.text } : {}) }), options);
+		},
 		/** Waits until the plugin has handled what was sent and rendered. */
 		async idle() {
 			for (let i = 0; i < 5; i++) await settle();
 		},
+	};
+	/** The page sidebar of an instance's latest tree; throws when there is none. */
+	const sidebarOf = (surface: string, instance: string = PERSON): PageSidebar => {
+		const tree = trees.get(key(surface, instance));
+		const sb = tree?.type === "page" ? tree.sidebar : undefined;
+		if (!sb) throw new Error(`${surface} (${instance}) shows no page sidebar`);
+		return sb;
+	};
+	/** An event checked against the instance's latest tree as the host checks a person's event; throws with the host's refusal. */
+	const checkedEvent = (surface: string, name: string, payload: unknown, options: { instance?: string; origin?: Origin; agent?: string; timeout?: number }) => {
+		const tree = trees.get(key(surface, options.instance ?? PERSON));
+		const checked = tree ? checkEvent(tree, name, payload, declarations.views[surface]) : { refused: "nothing is rendered" };
+		if ("refused" in checked) throw new Error(`the host would refuse ${JSON.stringify(name)} on ${surface}: ${checked.refused}`);
+		return host.event(surface, name, payload, options);
 	};
 	return host;
 }

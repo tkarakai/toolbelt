@@ -77,6 +77,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RAIL_IN_SECTION, RAIL_PAD, RailContext, RailMarks, subFieldPlaces, type RailPlace } from "./Rail";
+import { PageSidebarBack, PageSidebarColumn, PageSidebarList } from "./page-sidebar";
+import { useEdgeBack } from "@/components/tab-sidebar";
 import { moment, relative as historyRelative, timeOfDay, useNow } from "@/lib/time";
 import { toast } from "sonner";
 import { focusSections } from "../../shared/sections";
@@ -634,7 +636,12 @@ function Page({ node, emit }: { node: Extract<Node, { type: "page" }>; emit: Emi
 	const highlight = useMemo(() => (words.length ? new RegExp(`(${words.map(escape).sort((a, b) => b.length - a.length).join("|")})`, "ig") : null), [words.join("\n")]);
 	const { run, dialog: confirm } = useConfirm(emit);
 	runRef.current = (a) => run(a);
-	const hasToolbar = !!(node.search || node.controls?.length || node.actions?.length || node.summary);
+	// A page sidebar (`ui.page-sidebar`, page-sidebar.tsx): on a phone, its list until an item is opened.
+	const sidebar = node.sidebar && node.sidebar.items.length + (node.sidebar.add ? 1 : 0) > 0 ? node.sidebar : undefined;
+	const [sidebarOpened, setSidebarOpened] = useState(false);
+	const sidebarList = !!sidebar && phone && !sidebarOpened;
+	useEdgeBack(sidebar && phone && sidebarOpened ? () => setSidebarOpened(false) : null);
+	const hasToolbar = !sidebarList && !!(node.search || node.controls?.length || node.actions?.length || node.summary);
 	// A narrow toolbar shows its actions as icon buttons.
 	const toolbar = useRef<HTMLDivElement>(null);
 	const [compact, setCompact] = useState(false);
@@ -701,6 +708,7 @@ const stacked = compact && toolbarWidth < STACK_TOOLBAR && document.documentElem
 		<TagCatalogs.Provider value={node.tagCatalogs}>
 <SectionFocus.Provider value={focusUI}>
 <div ref={root} className="@container/page relative flex h-full min-h-0 min-w-0 flex-col">
+			{sidebar && phone && sidebarOpened && <PageSidebarBack sidebar={sidebar} onBack={() => setSidebarOpened(false)} />}
 			{focused && focusable && (
 				<FocusBar
 					chips={orderFocus(focusable.sections, focus).map((id) => ({ id, label: labelOf(id) }))}
@@ -747,8 +755,15 @@ const stacked = compact && toolbarWidth < STACK_TOOLBAR && document.documentElem
 					)}
 				</div>
 			)}
+			{sidebarList ? (
+				<div data-page-scroll className="min-h-0 flex-1 overflow-auto">
+					<PageSidebarList sidebar={sidebar!} emit={emit} run={run} onOpen={() => setSidebarOpened(true)} />
+				</div>
+			) : (
+			<div className={cn("flex min-h-0 min-w-0 flex-1", !sidebar && "contents")}>
+			{sidebar && !phone && <PageSidebarColumn sidebar={sidebar} emit={emit} run={run} />}
 			{/* `data-page-scroll`, a `data-mixed` column or a page's last table: end with room for a phone's floating button (index.css). */}
-			<div data-page-scroll={narrow || undefined} className={cn("min-h-0 flex-1", narrow ? "overflow-auto" : mixed ? "flex overflow-y-auto overscroll-contain" : "flex")}>
+			<div data-page-scroll={narrow || undefined} className={cn("min-h-0 min-w-0 flex-1", narrow ? "overflow-auto" : mixed ? "flex overflow-y-auto overscroll-contain" : "flex")}>
 				<div
 					data-page-column
 					data-mixed={mixed || undefined}
@@ -767,6 +782,8 @@ const stacked = compact && toolbarWidth < STACK_TOOLBAR && document.documentElem
 					))}
 				</div>
 			</div>
+			</div>
+			)}
 			{confirm}
 			<PageDialog dialog={node.dialog} emit={emit} />
 			{focusable && <span role="status" aria-live="polite" className="sr-only">{announced}</span>}

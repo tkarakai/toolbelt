@@ -1,0 +1,13 @@
+{
+  "id": "notebooks",
+  "name": "Notebooks",
+  "icon": "notebook",
+  "version": "1.0.0",
+  "description": "Notes kept in notebooks: a page sidebar fixture.",
+  "protocol": 3,
+  "entry": "index.ts",
+  "repo": "example/notebooks",
+  "agent": { "access": "act" },
+  "capabilities": { "optional": ["ui.page-sidebar"] },
+  "screens": [{ "id": "notes", "title": "Notes", "default": true, "role": "content" }]
+}

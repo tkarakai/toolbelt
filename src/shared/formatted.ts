@@ -12,3 +12,4 @@ export type DetailItem = Formatted<P.DetailItem>;
 export type GroupLabel = Formatted<P.GroupLabel>;
 export type Dialog = Formatted<P.Dialog>;
 export type FilledHistory = Formatted<P.FilledHistory>;
+export type PageSidebar = Formatted<P.PageSidebar>;

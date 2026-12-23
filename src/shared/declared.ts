@@ -5,7 +5,7 @@
 // (`declarePlugin`, `fakeHost`) and the host, which computes the map from the same declaration
 // (src/bun/agent/map.ts).
 import { treeParts, type Holder } from "./actions";
-import type { ActionDeclaration, Choice, ChoiceSource, Declarations, FactDeclaration, Facts, FactValue, Field, FormFieldDeclaration, ListDeclaration, Node, Rule, Vocabularies, VocabularyEntry, When } from "./protocol";
+import type { ActionDeclaration, Choice, ChoiceSource, Declarations, FactDeclaration, SidebarDeclaration, Facts, FactValue, Field, FormFieldDeclaration, ListDeclaration, Node, Rule, Vocabularies, VocabularyEntry, When } from "./protocol";
 
 const quote = (s: string) => JSON.stringify(s.length > 64 ? `${s.slice(0, 63)}…` : s);
 const has = (o: object | undefined, id: string) => !!o && Object.hasOwn(o, id);
@@ -74,7 +74,7 @@ const factsText = (facts: Facts | undefined) =>
 		: "none";
 
 /** The places an action may be `on`, by kind. */
-export const PLACES = ["toolbar", "rows", "bulk", "details", "page", "dialog", "items"] as const;
+export const PLACES = ["toolbar", "rows", "bulk", "details", "page", "dialog", "items", "sidebar"] as const;
 export type PlaceKind = (typeof PLACES)[number];
 export const placeOf = (place: string): { kind: PlaceKind; id: string } | null => {
 	const at = place.indexOf(":");
@@ -104,6 +104,13 @@ export function listsOf(d: Declared): Map<string, { table: string; surface: stri
 	return out;
 }
 
+/** Sidebar id → the surface that declares it, and its declaration (`ui.page-sidebar`). */
+export function sidebarsOf(d: Declared): Map<string, { surface: string; sidebar: SidebarDeclaration }> {
+	const out = new Map<string, { surface: string; sidebar: SidebarDeclaration }>();
+	for (const [surface, s] of Object.entries(d.surfaces)) if (s.sidebar) out.set(s.sidebar.id, { surface, sidebar: s.sidebar });
+	return out;
+}
+
 /** The facts the holder of a place declares; null for a place that names nothing declared. */
 function placeFacts(d: Declared, place: string, tables: Map<string, string>): Record<string, FactDeclaration> | null {
 	const at = placeOf(place);
@@ -112,6 +119,8 @@ function placeFacts(d: Declared, place: string, tables: Map<string, string>): Re
 	if (at.kind === "dialog") return has(d.dialogs, at.id) ? (d.dialogs![at.id].facts ?? {}) : null;
 	// An item carries no facts: every item of a list offers its actions.
 	if (at.kind === "items") return listsOf(d).has(at.id) ? {} : null;
+	// A page sidebar's items carry the facts its declaration lists.
+	if (at.kind === "sidebar") return sidebarsOf(d).get(at.id)?.sidebar.facts ?? (sidebarsOf(d).has(at.id) ? {} : null);
 	const surface = tables.get(at.id);
 	if (surface === undefined) return null;
 	return at.kind === "bulk" ? (d.surfaces[surface].facts ?? {}) : (d.surfaces[surface].tables![at.id].facts ?? {});
@@ -154,6 +163,12 @@ export function declarationProblem(d: Declarations, screens: string[]): string |
 			tables.set(table, surface);
 		}
 	}
+	const sidebars = new Map<string, string>();
+	for (const [surface, s] of Object.entries(d.surfaces)) {
+		if (!s.sidebar) continue;
+		if (sidebars.has(s.sidebar.id)) return `sidebar ${quote(s.sidebar.id)} is declared by ${quote(sidebars.get(s.sidebar.id)!)} and ${quote(surface)}: sidebar ids are unique in a plugin`;
+		sidebars.set(s.sidebar.id, surface);
+	}
 	const lists = new Map<string, string>();
 	for (const s of Object.values(d.surfaces))
 		for (const [table, t] of Object.entries(s.tables ?? {}))
@@ -184,7 +199,7 @@ export function declarationProblem(d: Declarations, screens: string[]): string |
 		return null;
 	};
 	for (const [surface, s] of Object.entries(d.surfaces)) {
-		const problem = factProblem(`surface ${quote(surface)}`, s.facts) ?? Object.entries(s.tables ?? {}).map(([table, t]) => factProblem(`table ${quote(table)}`, t.facts)).find((p) => p !== null);
+		const problem = factProblem(`surface ${quote(surface)}`, s.facts) ?? Object.entries(s.tables ?? {}).map(([table, t]) => factProblem(`table ${quote(table)}`, t.facts)).find((p) => p !== null) ?? (s.sidebar ? factProblem(`sidebar ${quote(s.sidebar.id)}`, s.sidebar.facts) : null);
 		if (problem) return problem;
 	}
 	for (const [id, dialog] of Object.entries(d.dialogs ?? {})) {
@@ -237,7 +252,7 @@ export function declarationProblem(d: Declarations, screens: string[]): string |
 		const what = `action ${quote(id)}`;
 		for (const place of a.on ?? []) {
 			const facts = placeFacts(d, place, tables);
-			if (!facts) return `${what} is on ${quote(place)}, which names no declared ${placeOf(place) ? (placeOf(place)!.kind === "dialog" ? "dialog" : placeOf(place)!.kind === "items" ? "list" : placeOf(place)!.kind === "toolbar" || placeOf(place)!.kind === "page" ? "screen" : "table") : "place (toolbar:<screen>, rows:<table>, bulk:<table>, details:<table>, page:<screen>, dialog:<dialog> or items:<list>)"}`;
+			if (!facts) return `${what} is on ${quote(place)}, which names no declared ${placeOf(place) ? (placeOf(place)!.kind === "dialog" ? "dialog" : placeOf(place)!.kind === "items" ? "list" : placeOf(place)!.kind === "sidebar" ? "sidebar" : placeOf(place)!.kind === "toolbar" || placeOf(place)!.kind === "page" ? "screen" : "table") : "place (toolbar:<screen>, rows:<table>, bulk:<table>, details:<table>, page:<screen>, dialog:<dialog>, items:<list> or sidebar:<sidebar>)"}`;
 			const problem = whenProblem(a.when, facts);
 			if (problem) return `${what}'s rule ${problem} (${place})`;
 		}
@@ -472,6 +487,8 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 						? `bulk:${o.table}`
 						: o.kind === "detail"
 							? `details:${o.table}`
+							: o.holder.kind === "sidebar"
+							? `sidebar:${o.holder.sidebar}`
 							: o.of !== undefined && o.item && (o.kind === "item" || o.kind === "entry")
 							? `items:${o.of}`
 							: o.holder.kind === "dialog"
@@ -488,7 +505,7 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 		if (o.kind !== "tag" && o.text !== !!a.text) return `action ${quote(o.name)} (${o.place}) ${o.text ? "takes text, which isn't declared (text: true)" : "is declared to take text and doesn't"}`;
 		for (const m of o.action.menu ?? []) if (usable(m.id) && !a.alternates?.includes(m.id)) return `action ${quote(o.name)} (${o.place}) has ${quote(m.id)} on its menu, which isn't one of its declared alternates`;
 		// Where its holder's facts decide it (a dialog's buttons, a row's drawer, the page's parts), they pass its rule.
-		const ruled = o.holder.kind === "dialog" ? "the dialog's" : place.startsWith("details:") ? "its row's" : place.startsWith("page:") ? "the page's" : null;
+		const ruled = o.holder.kind === "dialog" ? "the dialog's" : place.startsWith("details:") ? "its row's" : place.startsWith("page:") ? "the page's" : place.startsWith("sidebar:") ? "its item's" : null;
 		if (ruled && !passes(a.when, o.holder.facts)) return `action ${quote(o.name)} (${o.place}) is offered though ${ruled} facts (${factsText(o.holder.facts)}) don't pass its rule: ${whenText(a.when!)}`;
 	}
 
@@ -542,6 +559,29 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 	}
 
 	// Tables this surface declares: their action lists, and every row by its facts.
+	// A page sidebar (`ui.page-sidebar`): the one the surface declares, its items offering the actions their facts call for.
+	for (const sb of parts.sidebars) {
+		const decl = s.sidebar;
+		if (!decl || decl.id !== sb.id) return `sidebar ${quote(sb.id)} isn't declared for ${quote(surface)} (surfaces[${JSON.stringify(surface)}].sidebar)`;
+		if (!!sb.reorder !== !!decl.reorder) return `sidebar ${quote(sb.id)} ${sb.reorder ? "can be reordered, which isn't declared (reorder: true)" : "is declared to be reordered (reorder) and can't be"}`;
+		const itemActions = declaredOn(`sidebar:${sb.id}`);
+		const listed = (sb.actions ?? []).map((a) => a.id).filter(usable);
+		if (!sameSet(listed, itemActions.map(([a]) => a))) return `sidebar ${quote(sb.id)}'s actions: it ${difference(listed, itemActions.map(([a]) => a)).replace(/"([^"]*)"/g, 'action "$1"')}`;
+		for (const it of sb.items) {
+			const what = `item ${quote(it.id)} of sidebar ${quote(sb.id)}`;
+			const problem = factsProblem(it.facts, decl.facts, vocabularies);
+			if (problem) return `${what} ${problem}`;
+			const offers = (it.actions ?? listed).filter((a) => listed.includes(a));
+			for (const [aid, a] of itemActions) {
+				const should = passes(a.when, it.facts);
+				if (should !== offers.includes(aid))
+					return should
+						? `${what} doesn't offer ${quote(aid)}, which its facts (${factsText(it.facts)}) call for${a.when ? `: declared when ${whenText(a.when)}` : ": declared for every item"}`
+						: `${what} offers ${quote(aid)}, which its facts (${factsText(it.facts)}) don't: declared when ${whenText(a.when!)}`;
+			}
+		}
+	}
+
 	for (const t of parts.tables) {
 		const id = t.node.id;
 		if (!hereTable(id)) continue;
@@ -579,8 +619,8 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 		const form = has(d.forms, f.id) ? d.forms[f.id] : undefined;
 		if (!forAgents(form) || personal(f.holder)) continue;
 		const h = f.holder;
-		const listed = h.kind === "page" ? s.forms : h.kind === "dialog" ? dialogDecl?.forms : hereTable(h.table) ? s.tables![h.table].forms : undefined;
-		const where = h.kind === "page" ? "the page" : h.kind === "dialog" ? `dialog ${quote(h.dialog)}` : `rows of table ${quote(h.table)}`;
+		const listed = h.kind === "page" ? s.forms : h.kind === "dialog" ? dialogDecl?.forms : h.kind === "row" && hereTable(h.table) ? s.tables![h.table].forms : undefined;
+		const where = h.kind === "page" ? "the page" : h.kind === "dialog" ? `dialog ${quote(h.dialog)}` : h.kind === "row" ? `rows of table ${quote(h.table)}` : `sidebar ${quote(h.sidebar)}`;
 		if (!listed?.includes(f.id)) return `${f.place} isn't declared for ${where}`;
 		if (!passes(form!.when, h.facts)) return `${f.place} is shown though its holder's facts (${factsText(h.facts)}) don't pass its rule: ${whenText(form!.when!)}`;
 		const spots = parts.fields.filter((x) => x.form === f.id && sameHolder(x.holder, h));
@@ -624,4 +664,4 @@ export function renderProblem(tree: Node, surface: string, d: Declarations, voca
 	return null;
 }
 
-const sameHolder = (a: Holder, b: Holder) => a.kind === b.kind && (a.kind === "page" || (a.kind === "dialog" && b.kind === "dialog" && a.dialog === b.dialog) || (a.kind === "row" && b.kind === "row" && a.table === b.table && a.row === b.row));
+const sameHolder = (a: Holder, b: Holder) => a.kind === b.kind && (a.kind === "page" || (a.kind === "dialog" && b.kind === "dialog" && a.dialog === b.dialog) || (a.kind === "row" && b.kind === "row" && a.table === b.table && a.row === b.row) || (a.kind === "sidebar" && b.kind === "sidebar" && a.sidebar === b.sidebar && a.item === b.item));
