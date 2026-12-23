@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **A plugin's dialog no longer jumps the first time its size changes.** Picking another type in a dialog that shows other fields for it (World's Add term) eases the dialog to its new height. Before, that worked from the second change on. A dialog you've resized also keeps the size you gave it when its content changes.
 - **A plugin update that needs a newer ToolBelt no longer shows as a failed check.** Settings → Plugins lists the update with the ToolBelt version it needs, and its review shows that version beside yours, with the release notes. Update stays off there until ToolBelt is new enough, and a button leads to ToolBelt's own update. The plugin you have keeps working, the update badges stay quiet about it, and once ToolBelt is updated the plugin's update is offered without another check.
 
 ## 0.55.0 — 2026-12-23
