@@ -104,6 +104,7 @@ export const CAPABILITIES = [
   "ui.tag-placeholder",
   "ui.tag-select",
   "agent.entry-options",
+  "ui.page-sidebar",
   "agent.guide",
 ] as const;
 export const LIMITS = {

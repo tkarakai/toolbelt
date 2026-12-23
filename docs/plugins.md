@@ -2643,6 +2643,82 @@ definePlugin({
 - A plugin may read `view.focus` for its own choices, such as where a new row lands. Older hosts
   never send the event and get no `focus` in the tree; `section-focus` can't be an action id.
 
+### A page sidebar
+
+With `ui.page-sidebar`, a `page` carries `sidebar`: a column of the plugin's items at the page's
+left (a chart of accounts per book, a notebook per topic), with the page's other children beside it
+showing the selected item. It looks and behaves like ToolBelt's own tab sidebar (Settings).
+
+```ts
+type PageSidebar = {
+  id: string;
+  title?: string;             // the heading over the items
+  items: SidebarItem[];       // at most MAX_SIDEBAR_ITEMS (200), unique ids
+  selected?: string;          // an item's id; the SDK fills it from the view (below)
+  actions?: Action[];         // every item's menu (right click, a long press, ⇧F10)
+  add?: Action;               // the "+" under the items, sent with { sidebar }
+  reorder?: boolean;          // drag (or ⌘↑/⌘↓) to move items: `sidebar-reorder`
+};
+type SidebarItem = { id: string; title: string; icon?: string; count?: number | TextValue; dot?: Dot; hue?: Hue; actions?: string[]; facts?: Facts };
+```
+
+```ts
+definePlugin({
+  views: { "screen:settings": { sidebar: { books: null } } },   // sidebar id → start item (null: the first)
+  render: {
+    "screen:settings": (ctx, view) => {
+      const items = books.map((b) => ({ id: b.id, title: b.name, count: b.accounts.length, hue: b.hue }));
+      const book = selectedOf(items, view.sidebar.books);          // the chosen item, else the first
+      return { type: "page", sidebar: { id: "books", title: "Charts of accounts", items, actions, add, reorder: true }, children: details(book) };
+    },
+  },
+});
+```
+
+- **Selection is view state.** Declare the sidebar in `views[surface].sidebar`. The SDK applies
+  the reserved `sidebar-select` event (`{ sidebar, item }`), which doesn't reach `onEvent`, tells
+  `onView` first (it may refuse), fills `selected` in the tree and gives the plugin
+  `view.sidebar[id]`. The host saves it with the person's view, so it survives re-renders and
+  restarts, and every screen of the person follows it. An unset or stale id falls back to the
+  first item: read it with `selectedOf(items, view.sidebar.id)`. `ctx.selectItem(surface,
+  sidebar, item, instance?)` changes it from the plugin. A sidebar the view doesn't declare gets
+  `sidebar-select` in `onEvent` and sets `selected` itself.
+- **Items.** A row is 36px: the item's `icon`, its `title`, its `dot` and its `count` at the right
+  (a number, or a typed value ToolBelt formats). `hue` tints the item's two-letter tile on the
+  collapsed rail. The selection is the tab sidebar's sliding shape.
+- **Menu.** `actions` is each item's menu. An item's `actions` (ids) offers only those, as a row's
+  do; without it, every one. A `destructive` tone is drawn in red after a rule, and `confirm` asks
+  first. The action is sent with `{ sidebar, item }`.
+- **Add.** `add` is a "+" row under the last item in the primary color, its label as the
+  tooltip; it is never dragged. It is sent with `{ sidebar }`.
+- **Reorder.** With `reorder`, the person drags a whole row as in the tools sidebar (it lifts
+  after 5px, or a long press on touch; Esc cancels), or presses ⌘↑ / ⌘↓ on the focused item. Each
+  move sends `sidebar-reorder` (`{ sidebar, item, before }`, `before` the item it now precedes, or
+  null at the end) to `onEvent`; the plugin stores the order and renders it. The host shows the
+  new order until then.
+- **Width and rail.** About 224px wide. The right edge resizes it; dragging it far left,
+  double-clicking it, ↵ on it or the button at the bottom collapses it to a 52px rail of tiles
+  with the titles as tooltips. A page too narrow for the column and its content folds it by
+  itself. Width and collapse are kept per plugin and screen on the person's device.
+- **Phones.** On a narrow screen the items are a list, as Settings' tabs are; choosing one opens
+  it as a page with a back button (and the left-edge swipe), and its menu opens with a long press.
+- **Agents.** Agents read the items with their ids, counts and the one shown, and pick one with
+  their own view (`view.sidebar`, or `sidebar.<id>=item` in a screen resource); they never send
+  `sidebar-select`, and their instances keep their own selection. They run an item's menu action
+  with `row` naming the item, the add as a page action, and with `reorder` the built-in "Move"
+  (`sidebar-reorder`) with `row` and `target`: the item it goes before, or `"end"`.
+- **Declared mode.** Declare the sidebar on its surface, `sidebar: { id, label, item, describe?,
+  facts?, reorder? }`, item actions `on: "sidebar:<id>"` (with `when` over the item's facts), and
+  the add `on: "page:<screen>"`. Draw them with `ui.sidebarActions(id)`, `ui.sidebarItem(id, {
+  id, title, facts, … })` (its actions are those its facts pass) and `ui.action(addId)`; the host
+  refuses a render whose sidebar, `reorder`, actions or items' offers differ.
+- **Older hosts.** A host without the capability ignores `page.sidebar` and draws only the
+  children, and never sends the events. Nothing is stripped: check
+  `ctx.capabilities.has("ui.page-sidebar")` and fall back (a segmented control or a choice
+  control for the item). In declared mode, a host without it refuses `surface.sidebar` and
+  `on: "sidebar:<id>"`, so require ToolBelt's version that has it (`requires.host`).
+  `sidebar-select` and `sidebar-reorder` can't be action ids.
+
 ### Row dots, section pills and pane buttons
 
 - `ui.row-dot`: `Row.dot` (a `Dot`) sits in the row's leading slot, the one the unread dot uses,

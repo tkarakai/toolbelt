@@ -110,6 +110,13 @@ table in `views[surface].focus` (`{ tasks: [] }`), keep rendering every section,
 with `{ table, groups }`, the header keys from the top, so the plugin opens its new-row dialog
 with that group's values filled in. `add: false` on a section or group label leaves it off there
 and in the groups inside. Declare the action `on: "page:<screen>"`.
+`ui.page-sidebar` adds `page.sidebar` (`PageSidebar`): the plugin's items in a column at the
+page's left, each with a menu (`actions`), a "+" (`add`) and drag-to-reorder (`sidebar-reorder`).
+The selection is view state: declare `views[surface].sidebar` (`{ books: null }`), read
+`view.sidebar.books` with `selectedOf(items, …)`; the SDK applies `sidebar-select`. Older hosts
+ignore the sidebar, so check `ctx.capabilities.has("ui.page-sidebar")`. In declared mode, declare
+`surface.sidebar` and item actions `on: "sidebar:<id>"`, and draw them with `ui.sidebarActions`
+and `ui.sidebarItem`. The fake host has `sidebar`, `selectItem`, `reorderItem` and `itemAction`.
 `ui.catalog-values` lets a `tags` key with a `catalog` leave out `values` and take its
 catalog's, so keys over the same long list don't each repeat it; the SDK lists them for hosts
 without it. A catalog no key in the rendered tree names isn't sent.

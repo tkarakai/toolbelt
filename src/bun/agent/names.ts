@@ -11,9 +11,11 @@ export type ViewNames = {
 	filters: Named[];
 	controls: Named[];
 	tables: { id: string; columns: { key: string; title: string }[] | null }[];
+	/** Page sidebars (`ui.page-sidebar`): their items as options, by id and title. */
+	sidebars?: Named[];
 };
 /** An agent's view object, before its names are checked. */
-export type NamedView = { search?: unknown; filters?: Record<string, unknown>; sort?: Record<string, unknown>; controls?: Record<string, unknown> };
+export type NamedView = { search?: unknown; filters?: Record<string, unknown>; sort?: Record<string, unknown>; controls?: Record<string, unknown>; sidebar?: Record<string, unknown> };
 
 /** A name that doesn't resolve to one thing; the caller refuses it as a view refusal. */
 export class NameRefusal extends Error {}
@@ -136,6 +138,28 @@ export function resolveNames(input: NamedView, names: ViewNames): { view: NamedV
 		}
 		out.controls = controls;
 		if (changed.length) parts.push(`controls {${changed.join(", ")}}`);
+	}
+
+	if (input.sidebar && typeof input.sidebar === "object" && !Array.isArray(input.sidebar)) {
+		const sidebar: Record<string, unknown> = {};
+		const changed: string[] = [];
+		for (const [key, value] of Object.entries(input.sidebar)) {
+			const found = candidates(names.sidebars ?? [], key);
+			const c = found.find((x) => x.id === key) ?? (found.length === 1 ? found[0] : undefined);
+			if (!c && found.length > 1) throw new NameRefusal(`${quote(key)} names more than one sidebar: ${found.map((x) => labelled(x.label, x.id)).join(", ")}. Pass the id in brackets.`);
+			const id = c?.id ?? key;
+			let v = value;
+			if (c && typeof value === "string") {
+				const p = pickOption(c.options, value);
+				if ("ambiguous" in p) throw new NameRefusal(`${quote(value)} names more than one item of ${labelled(c.label, c.id)}: ${optionList(p.ambiguous)}. Pass the item's id in brackets.`);
+				if ("value" in p) v = p.value;
+			}
+			if (Object.hasOwn(sidebar, id)) throw new NameRefusal(`Two keys name the sidebar ${quote(id)}; pass it once.`);
+			sidebar[id] = v;
+			if (id !== key || v !== value) changed.push(`${quote(id)}: ${JSON.stringify(v)}`);
+		}
+		out.sidebar = sidebar;
+		if (changed.length) parts.push(`sidebar {${changed.join(", ")}}`);
 	}
 
 	if (input.sort && typeof input.sort === "object" && !Array.isArray(input.sort)) {

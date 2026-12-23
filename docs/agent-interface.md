@@ -249,7 +249,7 @@ Reading one that doesn't exist for agents is `-32002`; reading one whose plugin 
 now (crashed, failed render) is `-32603` with the reason. The template
 `toolbelt://screens/{plugin}/{screen}{?table,parent,offset,max_rows,details,view,search}` reads a
 screen with `read_screen`'s paging and view: `search=…`, `filter.<id>=a,b` (empty for all),
-`sort.<table>=-key` and `control.<id>=value`, or `view=person`. An unknown or malformed
+`sort.<table>=-key`, `control.<id>=value` and `sidebar.<id>=item`, or `view=person`. An unknown or malformed
 parameter, or a view control or option the screen doesn't offer, is `-32602`. A resource read's
 paging notes name the URI to read next, keeping its view
 (`toolbelt://screens/kit/queue?filter.state=failed&table=jobs&offset=50`), rather than
@@ -463,13 +463,13 @@ screens share one, `PERSON`; the core opens agent instances of its own through
   `view` (the view is changed by run_action's or fill_form's `view`).
 - **Its own view.** `read_screen` without `view` reads `agent:default`: the screen as it starts,
   with the plugin's default search, filters and sort, whatever the person set. With `view`
-  (`{ search, filters: { id: [values] }, sort: { table: "key" | "-key" | null }, controls: { id: value } }`)
+  (`{ search, filters: { id: [values] }, sort: { table: "key" | "-key" | null }, controls: { id: value }, sidebar: { id: item } }`)
   it reads the declared defaults overlaid with those; `sort: { table: null }` reads the table
   unsorted, also one that starts sorted (the view state's `null` sort). Each distinct view (canonical JSON) is one
   instance, `agent:<hash>`, shared by every session that asks for it; reads never send events,
   so sharing is safe. The person's screens never change.
-- **Names.** A filter, control or sortable column can be named by its id or its label (a column
-  by its title), and an option by its value or its label, ignoring case and surrounding spaces
+- **Names.** A filter, control, page sidebar or sortable column can be named by its id or its label (a column
+  by its title), and an option (a sidebar's item) by its value or its label, ignoring case and surrounding spaces
   (`names.ts`). Labels come from the person's or the default agent instance's latest tree; a view
   naming controls on a screen with no tree yet renders the default instance first. A filter and
   its values are read together: of the filters the key could name (an exact id, else any id or
@@ -1045,6 +1045,11 @@ other agents' and the person's screens never show them.
   several places is refused with them; `dialog` (or `table`) picks one. `target` must be one of the
   action's targets, `text` is required for actions that take it and refused otherwise; disabled
   actions are refused.
+- **A page sidebar** (`ui.page-sidebar`): its items are named as rows are, so `row` addresses an
+  item's menu actions; its `add` is a page action. On a sidebar with `reorder`, the built-in
+  action "Move" (`sidebar-reorder`) moves `row` before `target` (an item's id or title) or to
+  `"end"`; it is a write. Which item the screen shows is view state (`view.sidebar`): agents never
+  send `sidebar-select`, and the host refuses it from them.
 - **Rows:** a row the acting instance's view hides is found by clearing its search and filters
   (the acting copy keeps that view). A row the screen doesn't have is refused with close ids and
   titles. When the words fit no title, the screen's own search is asked for them first, with its

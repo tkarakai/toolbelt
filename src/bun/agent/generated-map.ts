@@ -9,7 +9,7 @@ import type { Action, Field, GroupLabel, Node, Row, Section } from "../../shared
 import { offerings } from "../../shared/actions";
 import { formForAgents, forAgents, openDialog } from "./act";
 import { labelled } from "./names";
-import { effectNote, oneLine, type Declared } from "./serialize";
+import { effectNote, oneLine, txt, type Declared } from "./serialize";
 import { clip, fieldSpec, screenNote, VALUES_SHOWN, type Told } from "./map";
 
 const labelOf = (g: GroupLabel) => (typeof g === "string" ? g : g.label);
@@ -145,6 +145,17 @@ export function screenMap(o: MapInput): string[] {
 		lines.push(`Filter ${labelled(f.label, f.id)}: ${options.join(", ")}.${hidden.length ? ` It starts without ${hidden.join(", ")}: name them, or pass [] for all.` : ""}`);
 	}
 	for (const c of tree.controls ?? []) if ("options" in c && Array.isArray(c.options)) lines.push(`Control ${labelled(c.label ?? c.id, c.id)}: ${c.options.map((x) => labelled(x.label, x.value)).join(", ")}.`);
+	if (tree.sidebar) {
+		// A page sidebar (`ui.page-sidebar`): its items are picked with view.sidebar, and acted on as rows.
+		const sb = tree.sidebar;
+		lines.push(`Sidebar ${labelled(txt(sb.title) || sb.id, sb.id)}: pick the item the screen shows with view.sidebar {${JSON.stringify(sb.id)}: "<item>"}; a read lists the items.`);
+		if (o.acting) {
+			const items = (sb.actions ?? []).filter((a) => forAgents(declared, a.id));
+			if (items.length) lines.push("Each item's actions (pass row: the item; an item may offer only some):", ...items.map((a) => actionLine(a, o, "", sharedLabels(items))));
+			if (sb.reorder) lines.push(`- Move [sidebar-reorder]: puts an item elsewhere in the sidebar (pass row: the item, target: the item it goes before, or "end").`);
+			if (sb.add && forAgents(declared, sb.add.id)) lines.push("Sidebar add (no row):", actionLine(sb.add, o, "", new Set()));
+		}
+	}
 	if (o.acting) {
 		const toolbar = (tree.actions ?? []).filter((a) => forAgents(declared, a.id));
 		if (toolbar.length) lines.push("Toolbar actions (no row):", ...toolbar.map((a) => actionLine(a, o, "", sharedLabels(toolbar))));

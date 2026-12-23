@@ -2,7 +2,7 @@ import { isLocalDate, RECURRENCE_LIMITS, recurrenceProblem } from "./recurrence"
 import { LIMITS, SECRET_NAME } from "./package";
 import { currencyOf, DATE_STYLES, isTyped, localDateParts, TYPED_LIMITS } from "./formats";
 import { SERVICE_ERRORS, SERVICE_ID, SERVICE_METHOD } from "./services";
-import { DECLARED_LIMITS, FIELD_TYPES, HISTORY_LIMITS, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS, TAG_SEARCH_LIMITS, type Declarations, type Line, type LineAction, type Node, type PluginMessage, type RecordChange } from "./protocol";
+import { DECLARED_LIMITS, FIELD_TYPES, HISTORY_LIMITS, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, MAX_SIDEBAR_ITEMS, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SUMMARY_LIMITS, TAG_SEARCH_LIMITS, type Declarations, type Line, type LineAction, type Node, type PluginMessage, type RecordChange } from "./protocol";
 
 type Schema = (value: unknown, path: string) => void;
 const fail = (path: string): never => {
@@ -681,6 +681,37 @@ const dialog: Schema = (v, p) =>
     resizable: optional(bool),
     facts: optional(facts),
   })(v, p);
+/**
+ * A page sidebar (`ui.page-sidebar`): at most `MAX_SIDEBAR_ITEMS` items with unique ids, and a
+ * `selected` id that is one of them.
+ */
+const pageSidebar: Schema = (v, p) => {
+  object({
+    id: text,
+    title: optional(text),
+    items: array(
+      object({
+        id: text,
+        title: text,
+        icon: optional(text),
+        count: optional(union(number, display)),
+        dot: optional(dot),
+        hue: optional(hue),
+        actions: optional(array(text)),
+        facts: optional(facts),
+      }),
+    ),
+    selected: optional(text),
+    actions,
+    add: optional(action),
+    reorder: optional(bool),
+  })(v, p);
+  const s = v as { items: { id: string }[]; selected?: string };
+  if (s.items.length > MAX_SIDEBAR_ITEMS) fail(`${p}.items`);
+  const ids = s.items.map((it) => it.id);
+  if (new Set(ids).size !== ids.length) fail(`${p}.items`);
+  if (s.selected !== undefined && !ids.includes(s.selected)) fail(`${p}.selected`);
+};
 const segmented = object({
   type: literal("segmented"), id: text, value: text, label: optional(text),
   options: array(object({ value: text, label: text, icon: optional(text), tooltip: optional(text) })),
@@ -721,6 +752,7 @@ const node: Schema = (v, p) => {
       children,
       dialog: optional(dialog),
       tagCatalogs: optional(record(tagCatalog)),
+      sidebar: optional(pageSidebar),
     }),
     table: object({
       ...base,
@@ -978,6 +1010,7 @@ export const viewState: Schema = object({
   arrange: optional(arrangement),
   focus: optional(record(array(text))),
   lastFocus: optional(record(array(text))),
+  sidebar: optional(record(text)),
 });
 const viewDeclaration: Schema = object({
   search: optional(bool),
@@ -986,6 +1019,7 @@ const viewDeclaration: Schema = object({
   controls: optional(record(text)),
   arrange: optional(arrangement),
   focus: optional(record(array(text))),
+  sidebar: optional(record(union(text, literal(null)))),
   options: optional(object({ filters: optional(record(array(text))), controls: optional(record(array(text))) })),
 });
 export function validateViewState(value: unknown) {
@@ -1100,6 +1134,7 @@ const surfaceDeclaration: Schema = object({
   controls: optional(ids(filterDeclaration)),
   tables: optional(ids(object({ row: optional(shortText), facts: factDeclarations, forms: optional(array(word)), lists: optional(ids(object({ label: word, item: shortText, describe: optional(shortText) }))) }))),
   forms: optional(array(word)),
+  sidebar: optional(object({ id: word, label: word, item: shortText, describe: optional(shortText), facts: factDeclarations, reorder: optional(bool) })),
 });
 const dialogDeclaration: Schema = object({ title: optional(word), forms: optional(array(word)), submit: optional(array(word)), facts: factDeclarations, agent: optional(bool), describe: optional(shortText) });
 const declarations: Schema = object({

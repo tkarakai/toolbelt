@@ -392,7 +392,22 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 		}
 		if (s.filtersFrom !== undefined) body.push(`More filters: one for each of the ${JSON.stringify(s.filtersFrom)} in Vocabulary, taking its values.`);
 		for (const [id, c] of Object.entries(s.controls ?? {})) body.push(`Control ${labelled(c.label, id)}: ${Array.isArray(c.options) ? choiceList(c.options) : `one of the ${JSON.stringify(c.options.vocabulary)} in Vocabulary`}.`);
+		// A page sidebar (`ui.page-sidebar`): its items, the one view.sidebar picks, and what an item's menu offers.
+		const sb = s.sidebar;
+		if (sb) {
+			const starts = view?.sidebar && Object.hasOwn(view.sidebar, sb.id) ? view.sidebar[sb.id] : undefined;
+			const pick = view?.sidebar && Object.hasOwn(view.sidebar, sb.id) ? ` Pick the item the screen shows with view.sidebar {${JSON.stringify(sb.id)}: "<item>"}${typeof starts === "string" ? ` (it starts on ${JSON.stringify(starts)})` : " (it starts on the first)"}; a read lists the items.` : "";
+			body.push(`Sidebar ${labelled(sb.label, sb.id)}: each item is ${oneLine(sb.item).replace(/\.$/, "")}.${sb.describe ? ` ${sentence(clip(oneLine(sb.describe), FIELD_DESCRIBE))}` : ""}${pick}`);
+		}
 		const start = body.length;
+		if (o.acting && sb) {
+			const items = on(`sidebar:${sb.id}`);
+			const ruled = new Set(items.flatMap(([, a]) => Object.keys(whenFacts(a.when))));
+			const facts = Object.fromEntries(Object.entries(sb.facts ?? {}).filter(([id, f]) => f.values || ruled.has(id)));
+			if (Object.keys(facts).length) body.push(`An item's facts: ${factsLine(facts)}.`);
+			if (items.length) body.push(`Each item's actions (pass row: the item). ${items.some(([, a]) => a.when) ? 'One without "Items:" is on every item.' : "Every item offers them."}`, ...items.map(([id, a]) => line(id, a, shared(items), sb.facts, "Items")));
+			if (sb.reorder) body.push(`- Move [sidebar-reorder]: puts an item elsewhere in the sidebar (pass row: the item, target: the item it goes before, or "end").`);
+		}
 		if (o.acting) {
 			const toolbar = on(`toolbar:${screen.id}`);
 			const other = on(`page:${screen.id}`);
@@ -457,7 +472,7 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 			const other = on(`page:${screen.id}`);
 			if (other.length) body.push("Other actions on the screen, on the parts it has (no row):", ...other.map(([id, a]) => line(id, a, shared(other), s.facts, "Only when")));
 		}
-		if (body.length === start && !Object.keys(s.filters ?? {}).length && !view?.search) body.push("Text to read; nothing to filter or act on.");
+		if (body.length === start && !sb && !Object.keys(s.filters ?? {}).length && !view?.search) body.push("Text to read; nothing to filter or act on.");
 	}
 
 	const names = Object.keys(d.vocabularies ?? {});
@@ -485,5 +500,5 @@ export function declaredMap(o: DeclaredMapInput): DeclaredMap {
 /** Where an action is, in a refusal's words: the kind of place and what it names. */
 export const placeText = (place: string) => {
 	const at = placeOf(place);
-	return at ? `${at.kind === "rows" ? "rows of" : at.kind === "bulk" ? "several rows of" : at.kind === "details" ? "a row's details in" : at.kind === "dialog" ? "dialog" : at.kind === "items" ? "items of list" : at.kind === "toolbar" ? "the toolbar of" : "the page of"} ${at.id}` : place;
+	return at ? `${at.kind === "rows" ? "rows of" : at.kind === "bulk" ? "several rows of" : at.kind === "details" ? "a row's details in" : at.kind === "dialog" ? "dialog" : at.kind === "items" ? "items of list" : at.kind === "toolbar" ? "the toolbar of" : at.kind === "sidebar" ? "items of sidebar" : "the page of"} ${at.id}` : place;
 };

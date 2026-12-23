@@ -64,6 +64,11 @@ export type ViewState = {
 	focus?: Record<string, string[]>;
 	/** Table id → the focus the person last had, which the host's picker starts from. Set by the SDK. */
 	lastFocus?: Record<string, string[]>;
+	/**
+	 * Capability `ui.page-sidebar`. Page sidebar id → the id of its selected item. Every instance
+	 * keeps its own: the person's screens share one, each agent's instance has its own.
+	 */
+	sidebar?: Record<string, string>;
 };
 
 /**
@@ -86,6 +91,13 @@ export type ViewDeclaration = {
 	 * table here lets the person focus on its declared sections.
 	 */
 	focus?: Record<string, string[]>;
+	/**
+	 * Capability `ui.page-sidebar`. Page sidebar id → the item it starts on, or null: its first
+	 * item. Declaring a sidebar here makes its selection view state: the SDK applies its
+	 * `sidebar-select` events, fills the sidebar's `selected` and gives it to `render` as
+	 * `view.sidebar`, and an id that is no longer an item falls back to the first.
+	 */
+	sidebar?: Record<string, string | null>;
 	/**
 	 * The values a filter or control may take. The SDK refuses a view change outside them (the
 	 * instance keeps its view) and drops them from a saved view. Without an entry, any value.
@@ -129,7 +141,7 @@ export type ActionDeclaration = {
 	 * map"). How the map and the button name it; `{placeholders}` are filled when it is drawn.
 	 */
 	label?: string;
-	/** Where it appears: `toolbar:<screen>`, `rows:<table>`, `bulk:<table>`, `details:<table>`, `page:<screen>`, `dialog:<dialog>` or `items:<list>` (on each item of a row's list). */
+	/** Where it appears: `toolbar:<screen>`, `rows:<table>`, `bulk:<table>`, `details:<table>`, `page:<screen>`, `dialog:<dialog>`, `items:<list>` (on each item of a row's list) or `sidebar:<sidebar>` (on each item of a page sidebar, by the item's facts; capability `ui.page-sidebar`). */
 	on?: string[];
 	/**
 	 * Which holders offer it, by their facts: every listed fact must be one of its values; of a
@@ -213,6 +225,15 @@ export type ListDeclaration = { label: string; item: string; describe?: string }
 /** A declared table: what a row is, the facts its rows carry, the forms in a row's drawer, and the lists a row holds (ids unique in a plugin). */
 export type TableDeclaration = { row?: string; facts?: Record<string, FactDeclaration>; forms?: string[]; lists?: Record<string, ListDeclaration> };
 
+/**
+ * A page's sidebar in declared mode (capability `ui.page-sidebar`): its id (unique in a plugin,
+ * the place `sidebar:<id>` its items' actions are on), what it is (`label`, "Charts of accounts"),
+ * what one item is (`item`, as an agent reads it), the facts its items carry (a rule of an item
+ * action reads them), and whether people and agents can reorder its items (`reorder`, as the
+ * page's sidebar has it). The page's other content shows the selected item.
+ */
+export type SidebarDeclaration = { id: string; label: string; item: string; describe?: string; facts?: Record<string, FactDeclaration>; reorder?: boolean };
+
 /** A declared filter or page control: its label and fixed options, or the entries of a vocabulary as options. */
 export type FilterDeclaration = { label: string; options: Choice[] | { vocabulary: string } };
 
@@ -229,6 +250,8 @@ export type SurfaceDeclaration = {
 	controls?: Record<string, FilterDeclaration>;
 	tables?: Record<string, TableDeclaration>;
 	forms?: string[];
+	/** Capability `ui.page-sidebar`: the page's sidebar. */
+	sidebar?: SidebarDeclaration;
 };
 
 /**
@@ -532,7 +555,7 @@ export type Declarations = {
 };
 
 /** Built-in event names, which can't be action ids. */
-export const RESERVED_EVENTS = ["field", "search", "filter", "filter-arrange", "sort", "select", "reorder", "dialog-close", "section-focus"] as const;
+export const RESERVED_EVENTS = ["field", "search", "filter", "filter-arrange", "sort", "select", "reorder", "dialog-close", "section-focus", "sidebar-select", "sidebar-reorder"] as const;
 
 /** Who sent an event: the person (any of their screens) or an agent acting for them. */
 export type Origin = "person" | "agent";
@@ -1419,6 +1442,53 @@ export type ToolStatus = "running" | "done" | "failed" | "waiting";
  */
 export type Suggestion = { id: string; label: string; icon?: string; group?: string; meta?: string; metaAt?: number };
 
+/** The most items a page sidebar holds. */
+export const MAX_SIDEBAR_ITEMS = 200;
+
+/**
+ * One item of a page sidebar (capability `ui.page-sidebar`): its id (unique in the sidebar),
+ * title, Lucide `icon`, a `count` at the row's right (a number, text, or a typed value), a status
+ * `dot` before the title, and the `hue` that tints its two-letter tile on the collapsed rail.
+ * `actions` are the ids of the sidebar's `actions` this item's menu offers (default: all), as a
+ * row's `actions` pick from its table's. `facts`: declared mode, what the item's actions' rules read.
+ */
+export type SidebarItem = {
+	id: string;
+	title: string;
+	icon?: string;
+	count?: number | TextValue;
+	dot?: Dot;
+	hue?: Hue;
+	actions?: string[];
+	facts?: Facts;
+};
+
+/**
+ * A page's sidebar (capability `ui.page-sidebar`; docs/plugins.md, "A page sidebar"): a narrow
+ * column at the page's left listing `items`, one of them `selected`, and the page's other
+ * children at its right showing that item. `title` heads the column, beside the item count.
+ *
+ * - Choosing an item sends `sidebar-select` with `{ sidebar, item }`. Declared in
+ *   `views[surface].sidebar`, the selection is view state: the SDK applies the event, fills
+ *   `selected` and gives the plugin `view.sidebar[id]`; an unset or stale one is the first item.
+ * - `actions` are each item's menu (a right click or long press on it, or ⋯ on the phone's list),
+ *   sent with `{ sidebar, item }`; `confirm` asks first and `tone: "destructive"` is red, as in a
+ *   row's menu. An item's `actions` picks which it offers.
+ * - `add` is a + row after the last item, its label the tooltip, sent with `{ sidebar }`.
+ * - `reorder`: people drag items (⌘↑/⌘↓ on the focused one), sending `sidebar-reorder` with
+ *   `{ sidebar, item, before }` (`before`: the item it now precedes, null at the end).
+ */
+export type PageSidebar = {
+	id: string;
+	title?: string;
+	items: SidebarItem[];
+	/** The selected item's id (the SDK fills it for a sidebar declared in the view). Absent or unknown: the first. */
+	selected?: string;
+	actions?: Action[];
+	add?: Action;
+	reorder?: boolean;
+};
+
 /**
  * A floating window's ring ("context 38% full"): `value` from 0 to 1 fills it clockwise, `tone`
  * colors it (amber for `warning`, red for `danger`), and `busy` moves a highlight around it
@@ -1480,6 +1550,11 @@ export type Node =
 			tagCatalogs?: Record<string, TagCatalog>;
 			/** Declared mode: the page's facts, one value for each fact its surface declares. */
 			facts?: Facts;
+			/**
+			 * Capability `ui.page-sidebar`: a column of items at the page's left, one of them
+			 * selected; the page's other children show the selected item. See `PageSidebar`.
+			 */
+			sidebar?: PageSidebar;
 	  }
 	| {
 			type: "table";
@@ -2086,6 +2161,7 @@ export type EventPayloads = {
 	 * - boxed card: `{ rowId: card id }` (`{}` for a card without an id)
 	 * - dialog: `{ dialog }`
 	 * - list item: `{ rowId: item id }`; the list's `open`: `{ list, item }`
+	 * - page sidebar item's menu: `{ sidebar, item }`; the sidebar's `add`: `{ sidebar }`
 	 * - timeline entry: `{ timeline, entryId }`; its `edit`: `{ timeline, entryId, text }`
 	 * - composer: `{ composer, text }`
 	 * - a `tags` field's `open`: `{ form, field, key, value }` (no `value` for a flag)
@@ -2109,6 +2185,8 @@ export type EventPayloads = {
 		composer?: string;
 		/** A list's `open`: the list's id and the item's. */
 		list?: string;
+		/** A page sidebar's item action (`{ sidebar, item }`) or its `add` (`{ sidebar }`). */
+		sidebar?: string;
 		item?: string;
 		/** A `tags` field's `open`: the form, the field, and the pill's key and value; its `create`: the key. */
 		form?: string;
@@ -2149,6 +2227,13 @@ export type EventPayloads = {
 	 * they left the focus). The SDK applies it for tables declared in `views.focus`.
 	 */
 	"section-focus": { table: string; sections: string[] };
+	/**
+	 * The person chose an item of a page sidebar (`ui.page-sidebar`). The SDK applies it for
+	 * sidebars declared in `views.sidebar`.
+	 */
+	"sidebar-select": { sidebar: string; item: string };
+	/** An item of a `reorder` page sidebar was dragged (or moved with ⌘↑/⌘↓) before `before`; null: to the end. */
+	"sidebar-reorder": { sidebar: string; item: string; before: string | null };
 	/** The selection rested on a row (`selectEvents` tables); null when cleared. */
 	select: { table: string; rowId: string | null };
 	/**

@@ -157,10 +157,13 @@ export type {
   DialogDeclaration,
   VocabularyEntry,
   Vocabularies,
+  PageSidebar,
+  SidebarItem,
+  SidebarDeclaration,
 } from "../shared/protocol";
-export { declarePlugin, type ActionDefinition, type DeclaredPlugin, type DialogDefinition, type DialogOptions, type FactDefinition, type FieldDefinition, type FormDefinition, type FormOptions, type PluginDeclaration, type RuleDefinition, type SurfaceDefinition, type TableDefinition, type VocabularyDefinition, type WhenDefinition } from "./declare";
+export { declarePlugin, type ActionDefinition, type DeclaredPlugin, type DialogDefinition, type DialogOptions, type FactDefinition, type FieldDefinition, type FormDefinition, type FormOptions, type PluginDeclaration, type RuleDefinition, type SidebarDefinition, type SurfaceDefinition, type TableDefinition, type VocabularyDefinition, type WhenDefinition } from "./declare";
 export { declarationProblem, fillTemplate, fitsTemplate, isDeclared, passes, renderProblem } from "../shared/declared";
-export { DECLARED_LIMITS, FIELD_TYPES, HUES, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SCREEN_ROLES, SUMMARY_LIMITS, TAG_SEARCH_LIMITS } from "../shared/protocol";
+export { DECLARED_LIMITS, FIELD_TYPES, HUES, LINE_LIMITS, LINE_URGENCIES, MAX_SECTION_DEPTH, MAX_SIDEBAR_ITEMS, PERSON, PREVIEW_LIMITS, RECORD_LIMITS, RESERVED_EVENTS, SCREEN_ROLES, SUMMARY_LIMITS, TAG_SEARCH_LIMITS } from "../shared/protocol";
 export type { ScreenDeclaration, ScreenRole } from "../shared/protocol";
 
 /**
@@ -205,7 +208,7 @@ export {
   type ServiceState,
   type ServiceUse,
 } from "../shared/services";
-export { applyView, cleanView, MAX_FOCUS, resolveView, viewProblem, withoutFocus, type View } from "../shared/views";
+export { applyView, cleanView, MAX_FOCUS, resolveView, selectedOf, viewProblem, withoutFocus, type View } from "../shared/views";
 export { leastUsedHue } from "../shared/hues";
 export { FIELD_EXPECT, sameFieldValue, type FieldExpect } from "../shared/expect";
 export { duration, fullStamp, relative, stamp } from "../shared/time";
@@ -527,6 +530,14 @@ export type Context = {
    * the `move-on` capability.
    */
   moveOn(row: string): boolean;
+  /**
+   * Chooses `item` in a page sidebar declared in `views[surface].sidebar` (capability
+   * `ui.page-sidebar`), as if that instance's screen had chosen it: after adding an item, say, to
+   * show it. `instance`: the person's screens by default; from `onEvent`, `info.instance` is the
+   * one that sent the event. Returns false (and changes nothing) when the sidebar isn't declared,
+   * the instance isn't open or the plugin's `onView` refuses it.
+   */
+  selectItem(surface: string, sidebar: string, item: string, instance?: string): boolean;
   /** Surfaces with at least one open instance: poll and watch only for these. */
   readonly open: ReadonlySet<string>;
   /**
@@ -1221,6 +1232,14 @@ export function definePlugin(
       return true;
     },
     open,
+    selectItem(surface, sidebar, item, instance = PERSON) {
+      if (quiet("selectItem")) return false;
+      const declared = views()[surface];
+      const state = instances.get(surface)?.get(instance);
+      if (!state || !declared?.sidebar || !Object.hasOwn(declared.sidebar, sidebar) || typeof item !== "string" || !item) return false;
+      if (state.sidebar?.[sidebar] === item) return true;
+      return changeView(surface, instance, { ...state, sidebar: { ...state.sidebar, [sidebar]: item } }) === null;
+    },
     get inView() {
       return inView;
     },
