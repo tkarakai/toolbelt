@@ -1299,7 +1299,11 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 		// refused) that is no field's name anywhere in the plugin: the one field here it is closest to.
 		// A name that is a field's elsewhere (one this dialog shows later) is never read as another.
 		const k = norm(key);
-		if (k.length < 5 || fieldNames(declared).has(k)) return { fields: [], tag: false };
+		if (k.length < 4 || fieldNames(declared).has(k)) return { fields: [], tag: false };
+		// A name cut short ("Rene" for Renews, the same slip): the one field here whose name starts with it.
+		const begun = own.filter((f) => fillable(f.field) && !personOnly(declared, f.form, f.field.id) && (norm(f.field.id).startsWith(k) || (!!f.field.label && norm(f.field.label).startsWith(k))));
+		if (begun.length === 1) return { fields: [begun[0]], tag: false };
+		if (k.length < 5) return { fields: [], tag: false };
 		const limit = k.length >= 12 ? 2 : 1;
 		const near = own
 			.filter((f) => fillable(f.field) && !personOnly(declared, f.form, f.field.id))

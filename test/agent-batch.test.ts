@@ -475,6 +475,20 @@ describe("a dialog's values, as a model writes them", () => {
 		core().closeSession(s);
 	}, 20_000);
 
+	// The same model wrote "Rene" for Renews, eighteen times running.
+	test("a field's name cut short is read as the one field that starts with it", async () => {
+		await Bun.sleep(1050);
+		const s = core().openSession("short-agent", "interactive");
+		const pending = core().call(s, "run_action", { plugin: "chores", action: "New chore", values: { Repe: true, Every: "Week", Name: "Water the cacti" } });
+		const r = await Promise.race([pending, allow().then(() => pending)]);
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain('Repeats [repeats] = "on"');
+		// Too short to mean one field, or the start of none: refused as before.
+		const none = await core().call(s, "run_action", { plugin: "chores", action: "New chore", values: { Rep: true, Name: "Water the moss" } });
+		expect(none).toMatchObject({ isError: true });
+		core().closeSession(s);
+	}, 20_000);
+
 	// A model named what it was about to make as the action's row: {"action": "New", "row": "Summit Bank", "values": {"Name": "Summit Bank"}}.
 	test("an action that makes a row, given that row's name as row, runs without it; another missing row is still refused", async () => {
 		const s = core().openSession("made-agent", "interactive");

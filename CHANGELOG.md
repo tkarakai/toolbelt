@@ -11,7 +11,7 @@
 - An assistant that names what it is about to add as the row to add it on ("New" on the row "Summit Bank") is no longer refused: the row is left out.
 - An assistant's confirmation of a dialog that asks nothing, such as deleting a task with nothing under it, goes through however it says "go ahead". A local model that wouldn't send the empty answer such a dialog takes tried one made-up answer after another until its steps ran out, and the task stayed.
 - An assistant that filters by a value another filter has ("stalled" under Status, where Workflow has it) is told which filter to use, so it finds the tasks instead of answering that there are none.
-- A field's name an assistant writes one letter off is read as the field it means. A small local model that makes such a slip repeats it when refused, and got stuck on it.
+- A field's name an assistant writes one letter off, or cuts short, is read as the field it means. A small local model that makes such a slip repeats it when refused, and got stuck on it.
 - A plugin is no longer stopped for sending too many messages while it answers many changes at once: several things added in one request could stop World.
 - An assistant's refused calls no longer count toward its 60 changes a minute (30 before), so correcting a call doesn't make it wait.
 

@@ -1023,8 +1023,9 @@ other agents' and the person's screens never show them.
   is no field's id or label anywhere in the plugin is read as the one field of the form that is
   one letter away (two for a name of twelve or more), `Renevs automatically` as Renews
   automatically. A small model that slips this way repeats the slip when refused, so the refusal
-  never helped. A name that is a field's somewhere in the plugin is never read as another: it
-  may be one the dialog shows later.
+  never helped. A name of four letters or more that is cut short (`Rene`) is read as the one
+  field of the form whose id or label starts with it. A name that is a field's somewhere in the
+  plugin is never read as another: it may be one the dialog shows later.
 - **An item's action without its item** is refused with the row's items and, since the model
   often meant the row itself (`Edit` with the row's Renews date), with how to set a row's own
   fields: "leave action out: pass row and values".
