@@ -2,6 +2,8 @@
 // all of them, all or nothing before they run, in order after; dialogs in lanes of their own.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createWorld, until, type World } from "./agent-scenarios/harness";
+import { editDistance } from "../src/bun/agent/act";
+import { namesWhatEarlierStepsMake } from "../src/bun/agent/core";
 
 type Errand = { id: string; title: string; done: boolean; note: string; priority: string; labels?: { key: string; value?: string }[] };
 type State = { errands: Errand[]; removed: string[]; drafts: string[]; counts: Record<string, number> };
@@ -210,15 +212,16 @@ describe("run_batch", () => {
 		expect(r.text).toContain("These 2 changes need the person's approval, and an autonomous session can't ask for it.");
 		core().closeSession(auto);
 		const s = core().openSession("limited-agent", "interactive");
-		// Calls refused at once (too many rows) still count, as run_action's do.
+		// Calls refused at once (too many rows) don't count, as run_action's don't.
 		const rows = Array.from({ length: 201 }, (_, i) => `r${i}`);
 		for (let i = 0; i < 15; i++) await core().call(s, "run_action", { plugin: "errands", action: "done-all", rows });
+		for (let i = 0; i < 3; i++) expect((await core().call(s, "run_batch", { plugin: "errands", steps: Array.from({ length: 16 }, () => ({ action: "copy-list" })) })).isError).toBeUndefined();
 		const over = await core().call(s, "run_batch", { plugin: "errands", steps: Array.from({ length: 16 }, () => ({ action: "copy-list" })) });
 		expect(over).toMatchObject({ isError: true, kind: "refused" });
-		expect(over.text).toContain("15 changes in the last minute, and this batch has 16");
+		expect(over.text).toContain("48 changes in the last minute, and this batch has 16");
 		expect((await core().call(s, "run_batch", { plugin: "errands", steps: [{ action: "copy-list" }] })).text).toContain("No approval needed");
 		core().closeSession(s);
-	});
+	}, 30_000);
 });
 
 // A step whose row offers its action only once an earlier step has changed that row (a declared
@@ -346,5 +349,256 @@ describe("run_batch: a step after an earlier step's move on the same row", () =>
 		expect(r.text).toContain("Done: all 5 steps ran in Chores.");
 		expect(await settled({ c1: "doing", c3: "done", c4: "open" })).toMatchObject({ c1: "doing", c3: "done", c4: "open" });
 		core().closeSession(s);
+	});
+});
+
+// A model writes "add it, then do this to it" as one call. A later step that names what an earlier
+// one makes can't be prepared before that one ran: the batch runs in parts (docs/agent-interface.md,
+// "Batches"). A name no earlier step passes is simply wrong, and nothing runs.
+describe("run_batch: a step that names what an earlier step makes", () => {
+	let world: World;
+	beforeAll(async () => {
+		world = await createWorld({ declared: true });
+		world.host.open("chores", "screen:list", "test:chores", { filters: { status: [] } });
+	});
+	afterAll(async () => {
+		await world.stop();
+	});
+	const core = () => world.agents.core;
+	const names = () => {
+		const tree = world.host.snapshot("chores", "screen:list", "test:chores")?.tree as { children: { rows: { id: string; cells: Record<string, unknown>; facts: { state: string } }[] }[] } | undefined;
+		return (tree?.children[0]?.rows ?? []).map((r) => `${JSON.stringify(r.cells)} ${r.facts.state}`).join("\n");
+	};
+	/** Allows the next question that isn't one of `seen`. */
+	const allowNext = async (seen: Set<string>) => {
+		const q = await until(() => core().state().approvals.find((a) => a.change && !seen.has(a.id)), 4000, "the next part's question");
+		seen.add(q.id);
+		world.agents.handle({ operation: "answer", id: q.id, allow: true, scope: "once" });
+		return q;
+	};
+
+	test("the steps before it run first, then the rest finds what they made: each part is asked for", async () => {
+		const s = core().openSession("staged-agent", "interactive");
+		const pending = core().call(s, "run_batch", { plugin: "chores", steps: [{ action: "New chore", values: { Name: "Sweep the porch" } }, { action: "Start", row: "Sweep the porch" }] });
+		const seen = new Set<string>();
+		expect((await allowNext(seen)).change!.steps).toHaveLength(1);
+		expect((await allowNext(seen)).change!.steps).toMatchObject([{ label: "Start" }]);
+		const r = await pending;
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain("Done: all 2 steps ran in Chores, the later ones once those they build on were made.");
+		expect(r.text).toContain("Step 2: Done:");
+		await until(() => /Sweep the porch.* doing/.test(names()) || null, 4000, "the new chore, started");
+		core().closeSession(s);
+	}, 20_000);
+
+	// A model adds a policy and, in the same request, a term on "Northgate Insurance insures Gray
+	// Subaru Outback": the title it expects, in words it passed, that the row doesn't go by.
+	test("a later step that names the new row by other words the step passed finds the row that step added", async () => {
+		await Bun.sleep(1050);
+		const s = core().openSession("titled-agent", "interactive");
+		const pending = core().call(s, "run_batch", { plugin: "chores", steps: [{ action: "New chore", values: { Name: "Scrub the gutters", Room: "Yard" } }, { action: "Start", row: "Yard gutters scrub" }] });
+		const seen = new Set<string>();
+		expect((await allowNext(seen)).change!.steps).toHaveLength(1);
+		expect((await allowNext(seen)).change!.steps).toMatchObject([{ label: "Start" }]);
+		const r = await pending;
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain("Done: all 2 steps ran in Chores");
+		expect(r.text).toMatch(/Names read as: row "Yard gutters scrub" is the row step 1 added, \{id: c\d+\}\./);
+		await until(() => /Scrub the gutters.* doing/.test(names()) || null, 4000, "the new chore, started");
+		core().closeSession(s);
+	}, 20_000);
+
+	test("a row no earlier step passes is refused whole, with what to send next", async () => {
+		const s = core().openSession("unstaged-agent", "interactive");
+		const r = await core().call(s, "run_batch", { plugin: "chores", steps: [{ action: "New chore", values: { Name: "Dust the shelves" } }, { action: "Start", row: "Polish the moon" }] });
+		expect(r).toMatchObject({ isError: true });
+		expect(r.text).toContain("Step 2 of 2 couldn't be prepared, so nothing was asked and no step that changes your data ran:");
+		expect(r.text).toContain("Send all 2 steps again, with step 2 corrected as its message says.");
+		expect(names()).not.toContain("Dust the shelves");
+		core().closeSession(s);
+	});
+
+	test("a later part that fails says which steps ran and aren't to be sent again", async () => {
+		const s = core().openSession("half-staged-agent", "interactive");
+		// "Wash the windows" is made by step 1; step 2 names it and an action it doesn't offer.
+		const pending = core().call(s, "run_batch", { plugin: "chores", steps: [{ action: "New chore", values: { Name: "Wash the windows" } }, { action: "Reopen", row: "Wash the windows" }] });
+		const seen = new Set<string>();
+		await allowNext(seen);
+		const r = await pending;
+		expect(r).toMatchObject({ isError: true });
+		expect(r.text).toContain("Step 1 ran and stays done (the person can revert it in ToolBelt's History): don't send it again, only step 2, corrected.");
+		expect(names()).toContain("Wash the windows");
+		core().closeSession(s);
+	}, 20_000);
+
+	test("what counts as naming what an earlier step makes", () => {
+		const earlier = [{ action: "New", values: { Name: "Summit Bank", Kind: "Organization" } }];
+		expect(namesWhatEarlierStepsMake('World › Arrangements has no row "Summit Bank", by id or by title.', earlier)).toBe(true);
+		expect(namesWhatEarlierStepsMake('Issuer [role1] has no tag "summit bank". Its tags: Me.', earlier)).toBe(true);
+		expect(namesWhatEarlierStepsMake('"Summit Bank" fits no item of Terms on row "x".', earlier)).toBe(true);
+		// A name they don't pass, a refusal about something else, and no earlier values.
+		expect(namesWhatEarlierStepsMake('World › Arrangements has no row "Harbor Mutual", by id or by title.', earlier)).toBe(false);
+		expect(namesWhatEarlierStepsMake('Limit [creditLimit] is required and empty, so "Save" wasn\'t pressed.', earlier)).toBe(false);
+		expect(namesWhatEarlierStepsMake('World › Arrangements has no row "Summit Bank".', [{ action: "Start", row: "c1" }])).toBe(false);
+		// The title the plugin will give what a step makes: its words as passed, one in another form.
+		const policy = [{ action: "New arrangement", values: { Kind: "Insurance", role1: "Northgate Insurance", role2: "Gray Subaru Outback", role3: "Me" } }];
+		expect(namesWhatEarlierStepsMake('World › Arrangements has no row "Northgate Insurance insures Gray Subaru Outback", by id or by title.', policy)).toBe(true);
+		expect(namesWhatEarlierStepsMake('World › Arrangements has no row "Northgate Insurance covers Gray Subaru Outback", by id or by title.', policy)).toBe(false);
+	});
+});
+
+// A small model writes a field's name a letter off and repeats it when refused, and gives a
+// dialog's values in any order (docs/agent-interface.md, "Finding what the agent names").
+describe("a dialog's values, as a model writes them", () => {
+	let world: World;
+	beforeAll(async () => {
+		world = await createWorld({ declared: true });
+		world.host.open("chores", "screen:list", "test:chores", { filters: { status: [] } });
+	});
+	afterAll(async () => {
+		await world.stop();
+	});
+	const core = () => world.agents.core;
+	const allow = async () => {
+		const q = await until(() => core().state().approvals.find((a) => a.change), 4000, "the question");
+		world.agents.handle({ operation: "answer", id: q.id, allow: true, scope: "once" });
+	};
+
+	test("a field that shows only once another is set can be given before it; a name a letter off is read as the field it is closest to", async () => {
+		const s = core().openSession("order-agent", "interactive");
+		const pending = core().call(s, "run_action", { plugin: "chores", action: "New chore", values: { Every: "Week", Repeatts: true, Name: "Water the ferns" } });
+		const r = await Promise.race([pending, allow().then(() => pending)]);
+
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain('Repeats [repeats] = "on"');
+		expect(r.text).toContain('Every [every] = "Week"');
+		core().closeSession(s);
+	}, 20_000);
+
+	// The same model wrote "Rene" for Renews, eighteen times running.
+	test("a field's name cut short is read as the one field that starts with it", async () => {
+		await Bun.sleep(1050);
+		const s = core().openSession("short-agent", "interactive");
+		const pending = core().call(s, "run_action", { plugin: "chores", action: "New chore", values: { Repe: true, Every: "Week", Name: "Water the cacti" } });
+		const r = await Promise.race([pending, allow().then(() => pending)]);
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain('Repeats [repeats] = "on"');
+		// Too short to mean one field, or the start of none: refused as before.
+		const none = await core().call(s, "run_action", { plugin: "chores", action: "New chore", values: { Rep: true, Name: "Water the moss" } });
+		expect(none).toMatchObject({ isError: true });
+		core().closeSession(s);
+	}, 20_000);
+
+	// A model named what it was about to make as the action's row: {"action": "New", "row": "Summit Bank", "values": {"Name": "Summit Bank"}}.
+	test("an action that makes a row, given that row's name as row, runs without it; another missing row is still refused", async () => {
+		const s = core().openSession("made-agent", "interactive");
+		const pending = core().call(s, "run_action", { plugin: "chores", action: "New chore", row: "Beat the carpets", values: { Name: "Beat the carpets" } });
+		const r = await Promise.race([pending, allow().then(() => pending)]);
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain('"New chore" makes "Beat the carpets" and takes no row: row was left out');
+
+		const other = await core().call(s, "run_action", { plugin: "chores", action: "New chore", row: "Polish the moon", values: { Name: "Shake the mats" } });
+		expect(other).toMatchObject({ isError: true });
+		expect(other.text).toContain('has no row "Polish the moon"');
+		core().closeSession(s);
+	}, 20_000);
+
+	/** Runs a change and answers its question. */
+	const run = async (s: ReturnType<ReturnType<typeof core>["openSession"]>, args: Record<string, unknown>) => {
+		await Bun.sleep(1050);
+		const pending = core().call(s, "run_action", { plugin: "chores", ...args });
+		return Promise.race([pending, allow().then(() => pending)]);
+	};
+	/** The chores the person's list shows, by name. */
+	const names = () => ((world.host.snapshot("chores", "screen:list", "test:chores")?.tree as { children: { rows?: { cells: Record<string, unknown> }[] }[] } | undefined)?.children.flatMap((c) => c.rows ?? []) ?? []).map((r) => JSON.stringify(r.cells));
+	const listed = (name: string) => names().some((n) => n.includes(name));
+	/** A done chore of that name, with no notes: its Retire dialog asks nothing. */
+	const done = async (s: ReturnType<ReturnType<typeof core>["openSession"]>, name: string) => {
+		expect((await run(s, { action: "New chore", values: { Name: name } })).isError).toBeUndefined();
+		expect((await run(s, { action: "Finish", row: name })).isError).toBeUndefined();
+	};
+
+	// A local model asked to delete a task with nothing under it: {"action": "Delete", "values": {"subtasks": "keep"}},
+	// then {"confirm": true}, {"ok": true}… against a dialog that asks nothing; it never sent {}.
+	test("a dialog that asks nothing is pressed by values that only say go ahead, or name what it asks in another case", async () => {
+		const s = core().openSession("press-agent", "interactive");
+		await done(s, "Empty the bins");
+		await done(s, "Sweep the stairs");
+		// Anything else is still refused: it isn't a field, and it doesn't say "press".
+		const other = await core().call(s, "run_action", { plugin: "chores", action: "Retire…", row: "Empty the bins", values: { Name: "Something" } });
+		expect(other).toMatchObject({ isError: true });
+		expect(other.text).toContain("asks nothing now");
+		expect(listed("Empty the bins")).toBe(true);
+
+		// It has no notes, so its Retire dialog doesn't ask what happens to them.
+		const r = await run(s, { action: "Retire…", row: "Empty the bins", values: { notes: "keep" } });
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain('Done: "Retire…" filled and ran "Retire"');
+		expect(r.text).toContain('Values read as: "notes" isn\'t asked now (it shows only when');
+		await until(() => !listed("Empty the bins") || null, 4000, "the bins chore retired");
+
+		const y = await run(s, { action: "Retire…", row: "Sweep the stairs", values: { confirm: true } });
+		expect(y.isError).toBeUndefined();
+		expect(y.text).toContain('Values read as: "confirm" isn\'t a field (the dialog asks nothing): its button was pressed.');
+		await until(() => !listed("Sweep the stairs") || null, 4000, "the stairs chore retired");
+		core().closeSession(s);
+	}, 40_000);
+
+	// The same model, after "Dialog actions: Delete task": {"action": "Delete task", "row": "30"}.
+	// (Here the button goes by its id: its label, Retire, reads as the row's own Retire….)
+	test("the open dialog's button, sent as the action with the row it was opened for, is pressed; with another row it isn't", async () => {
+		const s = core().openSession("button-agent", "interactive");
+		await done(s, "Fold the towels");
+		await done(s, "Air the duvets");
+		const opened = await core().call(s, "run_action", { plugin: "chores", action: "Retire…", row: "Fold the towels" });
+		expect(opened.text).toContain("Not done yet");
+		const wrong = await core().call(s, "run_action", { plugin: "chores", action: "retire-chore", row: "Air the duvets" });
+		expect(wrong).toMatchObject({ isError: true });
+		expect(listed("Fold the towels") && listed("Air the duvets")).toBe(true);
+
+		const r = await run(s, { action: "retire-chore", row: "Fold the towels" });
+		expect(r.isError).toBeUndefined();
+		expect(r.text).toContain('"retire-chore" is the button of dialog "Retire Fold the towels?", which was open for that row: it was pressed.');
+		await until(() => !listed("Fold the towels") || null, 4000, "the towels chore retired");
+		expect(listed("Air the duvets")).toBe(true);
+		core().closeSession(s);
+	}, 40_000);
+
+	// What a model writes when it nests the next change in the first one's values.
+	test("steps written inside a change's values are refused with how several changes go", async () => {
+		const s = core().openSession("nested-agent", "interactive");
+		const r = await core().call(s, "run_action", { plugin: "chores", action: "New chore", values: { Name: "Shake the rugs", steps: [{ action: "Start", row: "Shake the rugs" }] } });
+		expect(r).toMatchObject({ isError: true });
+		expect(r.text).toContain("steps isn't a field: several changes go as");
+		core().closeSession(s);
+	});
+
+	test("fields of a dialog passed as a row's own, and an item's action without its item, are refused with what to pass", async () => {
+		const s = core().openSession("hint-agent", "interactive");
+		// Until is Postpone…'s field, not the chore's own.
+		const until = await core().call(s, "fill_form", { plugin: "chores", row: "c1", values: { Until: "2027-01-05" } });
+		expect(until).toMatchObject({ isError: true });
+		expect(until.text).toContain('Row "c1" has no such fields of its own. It is a field of the dialog that Postpone… [postpone] opens: pass that action with it as values.');
+		// Unlink is an action of a link, an item of the chore's list.
+		const unlink = await core().call(s, "run_action", { plugin: "chores", action: "Unlink", row: "c1", values: { Name: "x" } });
+		expect(unlink).toMatchObject({ isError: true });
+		expect(unlink.text).toContain("To set the row's own fields rather than an item's, leave action out: pass row and values.");
+		core().closeSession(s);
+	});
+
+	test("a name that is another field's somewhere in the plugin is never read as a field here", async () => {
+		const s = core().openSession("named-agent", "interactive");
+		// "Effort" is a row's field, not the dialog's: it isn't read as anything the dialog has.
+		const r = await core().call(s, "run_action", { plugin: "chores", action: "New chore", values: { Name: "Air the rugs", Effort: "Big" } });
+		expect(r).toMatchObject({ isError: true });
+		expect(r.text).toContain("Effort");
+		core().closeSession(s);
+	});
+
+	test("letters to add, drop or change", () => {
+		expect(editDistance("renevs", "renews")).toBe(1);
+		expect(editDistance("repeatts", "repeats")).toBe(1);
+		expect(editDistance("rate", "rate")).toBe(0);
+		expect(editDistance("limit", "notice")).toBeGreaterThan(2);
 	});
 });

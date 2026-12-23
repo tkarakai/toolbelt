@@ -236,7 +236,7 @@ typing rests 250 ms, keeps the last 20 answers while the picker is open and neve
 for a query the person has changed (`searchedSection` in `pure.ts`).
 
 The host validates every message, tree and host action payload. Limits include a 4 MiB frame,
-32 levels, 50,000 tree values/nodes, 120 messages and 16 MiB per second, 30 renders per second per instance (every open view re-renders on an invalidation),
+32 levels, 50,000 tree values/nodes, 120 messages and 16 MiB per second (and 8 more messages for each message the host sent the plugin in that second and the one before, `LIMITS.messagesPerHostMessage`: answering many events, as a batch of an agent's changes sends them, isn't a flood), 30 renders per second per instance (every open view re-renders on an invalidation),
 100 voice messages per second (their own budget) with base64 audio chunks of at most 64 KiB,
 and 64 KiB bounded log handling. Handshake and prepare deadlines are 10 seconds; migration
 completion is bounded to 60 seconds. Archive limits are 64 MiB compressed, 256 MiB expanded

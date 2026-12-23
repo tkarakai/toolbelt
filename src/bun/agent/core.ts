@@ -18,8 +18,8 @@ import { LIMITS } from "../../shared/package";
 import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { declaredMap, mapRules } from "./map";
 import { screenMap } from "./generated-map";
-import { isDeclared } from "../../shared/declared";
-import { actionEffect, changes, ruledOutRowAction, ruleRefusal, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, missingRequired, requiredText, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type MissingValue, type Picked, type PickedForm, type Refusal } from "./act";
+import { isDeclared, placeOf } from "../../shared/declared";
+import { actionEffect, changes, ruledOutRowAction, ruleRefusal, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, missingRequired, requiredText, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, ownRowIds, pressesOnly, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type MissingValue, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	agentSettings,
 	atLeast,
@@ -220,7 +220,41 @@ export function parseSince(v: unknown, now: number): number | undefined {
 export type CallHooks = { progress?(message: string, progress: number, total: number): void; signal?: AbortSignal };
 
 /** Agents' changes a session may start in a minute, at most. */
-export const ACTIONS_PER_MINUTE = 30;
+export const ACTIONS_PER_MINUTE = 60;
+/**
+ * Whether a step's refusal is one an earlier step of its batch may cure: it names a row, a tag or
+ * a choice that isn't there, and the steps before it pass that name in their values (a bank that
+ * step 1 adds and step 2 puts in a role). A name no earlier step passes is simply wrong, and the
+ * batch is refused whole, as before anything ran. Every word of the name has to be passed, or, for
+ * a word of six letters or more, one that starts with its first five (insures, for Insurance).
+ */
+export function namesWhatEarlierStepsMake(refusal: string, earlier: unknown[]): boolean {
+	const QUOTED = /"((?:[^"\\]|\\.)*)"/g;
+	const names: string[] = [];
+	for (const m of refusal.matchAll(/\bhas no (?:row|tag|value|option|choice|item) ("(?:[^"\\]|\\.)*"|\[[^\]]*\])/g)) names.push(...[...m[1]!.matchAll(QUOTED)].map((x) => x[1]!));
+	for (const m of refusal.matchAll(/"((?:[^"\\]|\\.)*)" fits no (?:row|item|value)\b/g)) names.push(m[1]!);
+	if (!names.length) return false;
+	const passed: string[] = [];
+	const collect = (v: unknown) => {
+		if (typeof v === "string") passed.push(v.toLowerCase());
+		else if (Array.isArray(v)) v.forEach(collect);
+		else if (v && typeof v === "object") Object.values(v).forEach(collect);
+	};
+	for (const step of earlier) collect((step as { values?: unknown } | null)?.values);
+	const text = passed.join("\n");
+	const words = (name: string) => name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+	// A row an earlier step makes may be named by the title the plugin will give it (step 2 adds an
+	// Insurance with "Northgate Insurance" and the car, step 3 names "Northgate Insurance insures
+	// Gray Subaru Outback"): a longer word counts when the steps pass one that starts like it.
+	const passes = (x: string) => text.includes(x) || (x.length >= 6 && text.includes(x.slice(0, 5)));
+	return names.some((name) => {
+		const all = words(name);
+		// The small words of a title ("rents to me") say nothing when it has two that do.
+		const telling = all.filter((x) => x.length > 2);
+		const w = telling.length >= 2 ? telling : all;
+		return w.length > 0 && w.every(passes);
+	});
+}
 /** A search result's size limit in characters: enough for a dozen hits, small enough to read in a second or two. */
 export const SEARCH_BUDGET = 6000;
 /** How long a change's approval may wait in all while the person inspects its details (ms). */
@@ -902,6 +936,96 @@ export class AgentCore {
 			throw new AgentRefusal(`${p.name} has no screen "${String(screenId)}".${close.length ? ` Did you mean ${close.map((c) => `"${c}"`).join(" or ")}?` : ""} Its screens: ${manifest.screens.map((s) => `${s.id} (${s.title})`).join(", ")}.`);
 		}
 		return { p, screen };
+	}
+
+	/**
+	 * The screen a change means. Without `screen` it is the default one, unless the action it names
+	 * is declared on one other screen alone: then that screen, so "New arrangement" needs no
+	 * `screen` to be found (a model that knows the action leaves the screen out).
+	 */
+	private screenFor(params: Record<string, unknown>) {
+		const found = this.screenOf(params.plugin, params.screen);
+		const none = params.screen === undefined || params.screen === null || params.screen === "";
+		const wanted = typeof params.action === "string" ? params.action.trim() : "";
+		if (!none || !wanted) return found;
+		const screens = this.screensOffering(found.p.id, wanted);
+		if (screens.size !== 1 || screens.has(found.screen.id)) return found;
+		const manifest = found.p.info.manifest as Manifest;
+		const screen = manifest.screens.find((x) => x.id === [...screens][0]);
+		return screen ? { p: found.p, screen } : found;
+	}
+
+	/**
+	 * A row a call names without a screen, which the default screen doesn't have: the one other
+	 * screen among `screens` that has it, with the session's acting copy there. Throws `refusal`
+	 * (the default screen's) when a screen was named, it isn't about a missing row, or none or
+	 * several of those screens have the row.
+	 */
+	private async rowElsewhere(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: Manifest["screens"][number], named: unknown, wanted: string, screens: string[], refusal: unknown) {
+		const none = named === undefined || named === null || named === "";
+		if (!none || !(refusal instanceof ActRefusal) || refusal.reason !== "no such row") throw refusal;
+		const manifest = p.info.manifest as Manifest;
+		const hits: { screen: Manifest["screens"][number]; r: Awaited<ReturnType<AgentCore["actingRow"]>> }[] = [];
+		for (const id of screens) {
+			const other = manifest.screens.find((x) => x.id === id);
+			if (!other || other.id === screen.id) continue;
+			try {
+				const there = await this.actingInstance(session, p, other, undefined);
+				hits.push({ screen: other, r: await this.actingRow(session, p, other, there, wanted, false) });
+			} catch (inner) {
+				if (!(inner instanceof AgentRefusal)) throw inner;
+			}
+		}
+		if (hits.length !== 1) throw refusal;
+		return hits[0]!;
+	}
+
+	/**
+	 * A row a call names without a screen, by an id that on the default screen is only an item of a
+	 * list in some row's drawer (a thing's arrangements, by the arrangements' ids): the one other
+	 * screen with tables where that id is a row of its own, or null.
+	 */
+	private async rowsOwnScreen(session: AgentSession, p: AgentPlugin & { info: PluginInfo }, screen: Manifest["screens"][number], named: unknown, tree: Node, id: string) {
+		const declared = this.o.host.declarations?.(p.id);
+		if (!(named === undefined || named === null || named === "") || !isDeclared(declared) || ownRowIds(tree).has(id)) return null;
+		const hits: { screen: Manifest["screens"][number]; r: Awaited<ReturnType<AgentCore["actingRow"]>> }[] = [];
+		for (const other of (p.info.manifest as Manifest).screens) {
+			if (other.id === screen.id || !Object.keys(declared.surfaces[`screen:${other.id}`]?.tables ?? {}).length) continue;
+			try {
+				const there = await this.actingInstance(session, p, other, undefined);
+				if (ownRowIds(there.tree).has(id)) hits.push({ screen: other, r: await this.actingRow(session, p, other, there, id, false) });
+			} catch (inner) {
+				if (!(inner instanceof AgentRefusal)) throw inner;
+			}
+		}
+		return hits.length === 1 ? hits[0]! : null;
+	}
+
+	/** The screens a declared plugin offers an action on (its toolbar, rows, details or list items), by the action's id or label. */
+	private screensOffering(plugin: string, wanted: string): Set<string> {
+		const screens = new Set<string>();
+		const d = this.o.host.declarations?.(plugin);
+		if (!isDeclared(d)) return screens;
+		const same = (x: string) => x.trim().toLowerCase() === wanted.trim().toLowerCase();
+		// Where each table and list is: its screen.
+		const home = new Map<string, string>();
+		for (const [surface, s] of Object.entries(d.surfaces)) {
+			if (!surface.startsWith("screen:")) continue;
+			for (const [table, t] of Object.entries(s.tables ?? {})) {
+				home.set(`table:${table}`, surface.slice(7));
+				for (const list of Object.keys(t.lists ?? {})) home.set(`list:${list}`, surface.slice(7));
+			}
+		}
+		for (const [id, a] of Object.entries(d.actions)) {
+			if (a.agent === false || !(same(id) || (a.label !== undefined && same(a.label)))) continue;
+			for (const place of a.on ?? []) {
+				const at = placeOf(place);
+				if (!at) continue;
+				const screen = at.kind === "toolbar" || at.kind === "page" ? at.id : at.kind === "items" ? home.get(`list:${at.id}`) : at.kind === "dialog" ? undefined : home.get(`table:${at.id}`);
+				if (screen !== undefined) screens.add(screen);
+			}
+		}
+		return screens;
 	}
 
 	/** A screen's view controls: ids and defaults from the declaration, options from its latest tree. */
@@ -1703,6 +1827,9 @@ export class AgentCore {
 	}
 
 	/** The session's acting instance of a screen; a batch step with a lane has one of its own (`~<lane>`). */
+	/** Per acting copy: the dialog an action last opened there without values, and the row it was opened for. */
+	private openedFor = new Map<string, { dialog: string; row: string | undefined }>();
+
 	private actingId(session: AgentSession, screen: string) {
 		const lane = stepContext.getStore()?.lane;
 		return `agent:${session.id}:${screen}${lane ? `~${lane}` : ""}`;
@@ -2261,11 +2388,23 @@ export class AgentCore {
 		const chain = previous.then(() => mine);
 		this.actQueue.set(session.id, chain);
 		await previous;
+		// A call refused before the person was asked and before anything ran took none of their
+		// attention: it doesn't count, so a corrected call isn't told to wait a minute.
+		const refund = () => {
+			if (audit.approval !== undefined) return;
+			const left = this.actTimes.get(session.id) ?? [];
+			for (let i = 0; i < cost; i++) {
+				const at = left.lastIndexOf(now);
+				if (at >= 0) left.splice(at, 1);
+			}
+		};
 		try {
 			const result = await body(audit);
+			if (result.isError) refund();
 			record(result.isError ? "error" : "ok", result.isError ? (audit.detail ?? (audit.result === "not-handled" ? "the plugin didn't handle it" : audit.result === "no-answer" ? "no answer from the plugin" : "the plugin failed")) : undefined);
 			return result;
 		} catch (error) {
+			refund();
 			const kind = error instanceof ViewRefusal ? "invalid" : error instanceof AgentRefusal ? "refused" : error instanceof AgentUnavailable ? "unavailable" : "error";
 			if (error instanceof ActRefusal && error.approval) audit.approval = error.approval;
 			const detail = error instanceof ActRefusal ? error.reason : error instanceof ViewRefusal ? "view refused" : error instanceof AgentRefusal ? "refused" : error instanceof AgentUnavailable ? "unavailable" : "error";
@@ -2467,7 +2606,9 @@ export class AgentCore {
 
 	/** run_action: one action in the session's acting instance, approved where it matters. */
 	private async runAction(session: AgentSession, params: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit, approved?: "once" | "grant"): Promise<CallResult> {
-		const { p, screen } = this.screenOf(params.plugin, params.screen);
+		const found = this.screenFor(params);
+		const p = found.p;
+		let screen = found.screen;
 		audit.plugin = p.id;
 		audit.screen = screen.id;
 		this.mayAct(p);
@@ -2487,16 +2628,49 @@ export class AgentCore {
 		const values = params.values;
 		// `{}` presses the dialog's button with nothing filled (a dialog that asks nothing, or nothing more).
 		if (values !== undefined && (!values || typeof values !== "object" || Array.isArray(values))) throw new ActRefusal('values must be an object: {"<field id or label>": value, …}, or {} for a dialog that asks nothing.', "malformed call");
+		// Steps written inside one change's values (a model nests what comes next): they go beside it.
+		if (values && Array.isArray((values as Record<string, unknown>).steps)) throw new ActRefusal('steps isn\'t a field: several changes go as {"plugin": …, "steps": [{"action": …, "values": {…}}, …]}, each step a change of its own, none inside another\'s values. Nothing was done.', "malformed call");
 		const input = { action, row: text("row"), rows: rows as string[] | undefined, item: text("item"), table: text("table"), dialog: text("dialog"), target: text("target"), text: text("text") };
 		if (input.item !== undefined && input.rows) throw new ActRefusal("item names one item of one row's list: pass row, not rows.", "malformed call");
 		let a = await this.actingInstance(session, p, screen, params.view as ViewInput | undefined);
 		// Rows can be named by id or by title.
 		const rowNotes: string[] = [];
 		if (input.row !== undefined) {
-			const r = await this.actingRow(session, p, screen, a, input.row);
-			({ a } = r);
-			input.row = r.id;
-			rowNotes.push(...r.notes);
+			let r: Awaited<ReturnType<typeof this.actingRow<typeof a>>> | undefined;
+			try {
+				r = await this.actingRow(session, p, screen, a, input.row);
+			} catch (e) {
+				// No screen was named and the row isn't on the default one: the action is offered on
+				// other screens too (a row's Edit), and the row is on one of those alone. Then that is
+				// the screen meant; the refusal stands when none or several have it.
+				try {
+					const there = await this.rowElsewhere(session, p, screen, params.screen, input.row, [...this.screensOffering(p.id, action)], e);
+					({ screen, r } = there);
+					audit.screen = screen.id;
+					rowNotes.push(`the row is on ${p.name} › ${screen.title}: it ran there`);
+				} catch (missing) {
+					// The row is what the action is about to make (New, with the new thing's name as row and
+					// again among its values), and the action is the screen's own: it takes no row.
+					const named = norm(input.row);
+					const made = Object.values((values as Record<string, unknown> | undefined) ?? {}).some((v) => typeof v === "string" && norm(v) === named);
+					const free = made ? pickAction(a.tree, this.o.host.declarations?.(p.id) ?? NO_DECLARATIONS, { ...input, row: undefined }) : null;
+					if (!free || !("offering" in free) || free.rows.length) throw missing;
+					rowNotes.push(`"${action}" makes "${input.row}" and takes no row: row was left out`);
+					input.row = undefined;
+				}
+			}
+			if (r) {
+				// The id is only an item of a list in some row's drawer here, and a row of its own on one other screen: that row is meant.
+				const own = await this.rowsOwnScreen(session, p, screen, params.screen, r.a.tree, r.id);
+				if (own) {
+					({ screen, r } = own);
+					audit.screen = screen.id;
+					rowNotes.push(`the row is on ${p.name} › ${screen.title}: it ran there`);
+				}
+				({ a } = r);
+				input.row = r.id;
+				rowNotes.push(...r.notes);
+			}
 		}
 		if (input.rows) {
 			const ids: string[] = [];
@@ -2560,6 +2734,17 @@ export class AgentCore {
 			}
 			audit.rows = input.rows.length;
 			return { text: [...(rowNotes.length ? [`Names read as: ${rowNotes.join("; ")}.`] : []), ...lines].join("\n") };
+		}
+		// The open dialog's own button, sent as the action with the row the dialog was opened for (a
+		// model reads "Dialog actions: Delete task" and sends that, with the row again): it is pressed.
+		if ("refused" in pick && values === undefined && input.row !== undefined) {
+			const open = openDialog(a.tree);
+			const was = open ? this.openedFor.get(a.instance) : undefined;
+			const press = open && was?.dialog === open.id && was.row === input.row ? pickAction(a.tree, declared, { ...input, row: undefined, dialog: open.id }) : null;
+			if (open && press && "offering" in press && press.offering.dialog === open.id && !press.rows.length) {
+				const ran = await this.runAction(session, { plugin: params.plugin, screen: screen.id, ...(params.open_window === true ? { open_window: true } : {}), action: press.offering.name, dialog: open.id }, hooks, audit);
+				return { ...ran, text: [...ran.text.split("\n"), `Names read as: ${JSON.stringify(input.action)} is the button of dialog ${JSON.stringify(open.title)}, which was open for that row: it was pressed.`].join("\n") };
+			}
 		}
 		// In a batch: an action this row offers only once an earlier step has changed the row (Back to
 		// To do, then Start working on it) is planned from the declaration and resolved in its turn.
@@ -2686,6 +2871,8 @@ export class AgentCore {
 		const opened = values === undefined && s.outcome === "ok" && effect === "view" && after.tree ? openDialog(after.tree) : null;
 		const opens = declared.actions[name]?.opens;
 		const onlyOpened = opened && (opens !== undefined ? opens === opened.id : openDialog(before)?.id !== opened.id) ? opened : null;
+		// Which row the dialog is about, for a later call that names its button with that row.
+		if (onlyOpened) this.openedFor.set(a.instance, { dialog: onlyOpened.id, row: input.row });
 		const head =
 			unchanged
 				? `Already so: "${label}"${on} had nothing to change in ${where}. Nothing changed.`
@@ -2755,39 +2942,102 @@ export class AgentCore {
 				isError: true,
 				kind: "error",
 			};
+		// A dialog that asks nothing now has only its button to press: values that name what it asks
+		// in another case, or that only say "go ahead", press it, and the answer says they were left out.
+		const moot = pressesOnly(tree, says ?? NO_DECLARATIONS, dialog.id, values, [opened.id, opened.label, ...offerings(tree).actions.filter((o) => o.dialog === dialog.id).flatMap((o) => [o.name, o.action.label])]);
+		if (moot) {
+			values = {};
+			opened = { ...opened, names: [...opened.names, `Values read as: ${moot.join("; ")}.`] };
+		}
 		// A declared dialog's field may show only once another is set (its `when` over the dialog's
 		// facts), so the values go in rounds: those whose fields are shown now, then the rest against
 		// the dialog as it is then. A round that finds none of its fields fills all that is left, for
 		// the refusal that names what the dialog takes.
 		// A dialog may hold several forms, and the map lists their fields as the dialog's: each
 		// value goes to the form that shows its field.
-		const formOf = (key: string) => {
-			const t = this.o.host.snapshot(p.id, surface, instance)?.tree;
-			const k = key.trim().toLowerCase();
-			return t ? offerings(t).fields.find((f) => f.dialog !== undefined && (f.field.id.toLowerCase() === k || (f.field.label ?? "").trim().toLowerCase() === k))?.form : undefined;
-		};
 		let left = Object.entries(values);
 		const sets: string[] = [];
 		let filled: CallResult = { text: "" };
-		while (left.length) {
-			const now = isDeclared(says) ? left.filter(([k]) => formOf(k) !== undefined) : left;
-			const round = now.length ? now : left;
-			left = left.filter((e) => !round.includes(e));
-			const byForm = new Map<string | undefined, [string, unknown][]>();
-			for (const entry of round) {
-				const form = isDeclared(says) && now.length ? formOf(entry[0]) : undefined;
-				byForm.set(form, [...(byForm.get(form) ?? []), entry]);
-			}
-			for (const [form, part] of byForm) {
-				try {
-					filled = await this.fillForm(session, { ...base, ...(form !== undefined && byForm.size > 1 ? { form } : {}), values: Object.fromEntries(part) }, hooks, audit);
-				} catch (error) {
-					if (!(error instanceof AgentRefusal)) throw error;
-					throw new ActRefusal(`${error.message} Dialog "${dialog.title}" is open in your acting copy${sets.length ? ` with ${sets.length === 1 ? "its first values" : "some values"} set` : ""} and nothing was changed: call change again with the same action and corrected values.`, error instanceof ActRefusal ? error.reason : "refused");
+		const stillOpen = (error: AgentRefusal) =>
+			new ActRefusal(`${error.message} Dialog "${dialog.title}" is open in your acting copy${sets.length ? ` with ${sets.length === 1 ? "its first values" : "some values"} set` : ""} and nothing was changed: call change again with the same action and corrected values.`, error instanceof ActRefusal ? error.reason : "refused");
+		if (isDeclared(says)) {
+			// The values are given in any order, and setting one field can change which others show
+			// (a term's Type decides which "Amount" is asked): so each value goes to the field shown
+			// for it when its turn comes, one at a time. A value that doesn't fit yet waits for the
+			// others, and one whose field went away as another was set is set again on the field
+			// that has its name now. Only what is still wrong when nothing moves anymore is refused.
+			const shownFor = (key: string) => {
+				const t = this.o.host.snapshot(p.id, surface, instance)?.tree;
+				const k = key.trim().toLowerCase();
+				const fields = t ? offerings(t).fields.filter((f) => f.dialog !== undefined) : [];
+				const f = fields.find((x) => x.field.id.toLowerCase() === k || (x.field.label ?? "").trim().toLowerCase() === k);
+				return f ? { id: f.field.id, form: f.form, forms: new Set(fields.map((x) => x.form)).size } : undefined;
+			};
+			type Waiting = { entry: [string, unknown]; error?: AgentRefusal; again: number };
+			let waiting: Waiting[] = left.map((entry) => ({ entry, again: 0 }));
+			const went = new Map<Waiting, string>();
+			for (;;) {
+				let moved = false;
+				for (const item of [...waiting]) {
+					const at = shownFor(item.entry[0]);
+					if (!at) continue;
+					try {
+						filled = await this.fillForm(session, { ...base, ...(at.forms > 1 ? { form: at.form } : {}), values: { [item.entry[0]]: item.entry[1] } }, hooks, audit);
+					} catch (error) {
+						if (!(error instanceof AgentRefusal)) throw error;
+						item.error = error;
+						continue;
+					}
+					if (filled.isError) return filled;
+					sets.push(filled.text.split("\n")[0]);
+					waiting = waiting.filter((x) => x !== item);
+					delete item.error;
+					went.set(item, at.id);
+					moved = true;
 				}
-				if (filled.isError) return filled;
-				sets.push(filled.text.split("\n")[0]);
+				for (const [item, id] of went) {
+					const at = shownFor(item.entry[0]);
+					if (at?.id === id || item.again >= 2) continue;
+					item.again++;
+					went.delete(item);
+					waiting.push(item);
+					if (at) moved = true;
+				}
+				// What names no shown field by its exact name (a name a letter off, a tag by its own
+				// name) is read as a single call reads it, once nothing else moves.
+				if (!moved)
+					for (const item of [...waiting]) {
+						if (shownFor(item.entry[0])) continue;
+						let one: CallResult;
+						try {
+							one = await this.fillForm(session, { ...base, values: { [item.entry[0]]: item.entry[1] } }, hooks, audit);
+						} catch (error) {
+							if (!(error instanceof AgentRefusal)) throw error;
+							continue;
+						}
+						if (one.isError) continue;
+						filled = one;
+						sets.push(one.text.split("\n")[0]);
+						waiting = waiting.filter((x) => x !== item);
+						moved = true;
+					}
+				if (!waiting.length || !moved) break;
 			}
+			const refused = waiting.find((x) => x.error)?.error;
+			if (refused) throw stillOpen(refused);
+			left = waiting.map((x) => x.entry);
+		}
+		// What is left (in a plugin that declares nothing: everything) is filled together: values no
+		// field of the dialog takes now get the refusal that names what it does take.
+		if (left.length) {
+			try {
+				filled = await this.fillForm(session, { ...base, values: Object.fromEntries(left) }, hooks, audit);
+			} catch (error) {
+				if (!(error instanceof AgentRefusal)) throw error;
+				throw stillOpen(error);
+			}
+			if (filled.isError) return filled;
+			sets.push(filled.text.split("\n")[0]);
 		}
 		const declared = this.o.host.declarations?.(p.id) ?? NO_DECLARATIONS;
 		const now = this.o.host.snapshot(p.id, surface, instance)?.tree ?? tree;
@@ -2807,7 +3057,10 @@ export class AgentCore {
 		// Declared mode: the dialog's declared submit (the one its facts call for now); otherwise its one button that changes something.
 		const submit = isDeclared(declared) && open && Object.hasOwn(declared.dialogs ?? {}, open.id) ? declared.dialogs![open.id].submit : undefined;
 		const changing = [...new Map(buttons.filter((o) => (submit?.length ? submit.includes(o.name) : (declared.actions[o.name]?.effect ?? "view") !== "view")).map((o) => [o.name, o])).values()];
-		const set = sets.map((line, i) => (i ? line.replace(/^Done: set/, "Then") : line)).join(" ");
+		// One line for all of them: "Done: set 3 fields of "New" in World › Things: Name = …; Kind = …."
+		const parts = sets.map((line) => /^Done: set \d+ fields? of (.+?): (.*?)\.?$/.exec(line));
+		const whole = parts.every((m) => m && m[1] === parts[0]![1]);
+		const set = whole && parts.length > 1 ? `Done: set ${parts.length} fields of ${parts[0]![1]}: ${parts.map((m) => m![2]).join("; ")}.` : sets.map((line, i) => (i ? line.replace(/^Done: set/, "Then") : line)).join(" ");
 		if (!open || changing.length !== 1)
 			return {
 				text: [`${set}`, `Dialog "${dialog.title}" is filled but not submitted: ${changing.length ? `it has ${changing.length} buttons that change something (${changing.map((o) => labelled(o.action.label, o.name)).join(", ")}); run the one meant by its label` : "it has no button that changes something"}.`, ...opened.names].join("\n"),
@@ -2826,7 +3079,81 @@ export class AgentCore {
 	 * checked again against the screen as it is then. A step that fails stops the rest; what ran
 	 * stays done. A refusal or no answer runs none.
 	 */
-	private async runBatch(session: AgentSession, params: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit): Promise<CallResult> {
+	/**
+	 * A batch whose step `at` (0-based) names something an earlier step makes (the row it adds, a
+	 * name it puts in a list): it runs in parts, each a batch of its own made of the steps that can
+	 * be prepared together, the next part once the one before it ran. The person is asked once per
+	 * part unless a grant covers it. What ran stays, and the answer says so, so the agent sends only
+	 * what is left.
+	 */
+	private async runStaged(session: AgentSession, params: Record<string, unknown>, raw: unknown[], at: number, hooks: CallHooks | undefined, audit: ActAudit): Promise<CallResult> {
+		const total = raw.length;
+		const name = this.plugin(params.plugin).name;
+		const done: string[] = [];
+		let approval = "";
+		let data: CallResult["data"];
+		let from = 0;
+		let upto = at;
+		// The one row each step that ran added, and where: what a later step may mean by a name no row has.
+		const made = new Map<number, { screen: string; id: string }>();
+		const read = new Set<string>();
+		raw = [...raw];
+		while (from < total) {
+			const renumber = (text: string) => text.replace(/\b([Ss])tep (\d+) of \d+/g, (_, c: string, n: string) => `${c}tep ${Number(n) + from} of ${total}`).replace(/^(\s*)Step (\d+):/gm, (_, pad: string, n: string) => `${pad}Step ${Number(n) + from}:`);
+			let r: CallResult;
+			try {
+				r = await this.runBatch(session, { ...params, steps: raw.slice(from, upto) }, hooks, from === 0 ? audit : {}, true);
+			} catch (error) {
+				const kind = error instanceof ViewRefusal ? "invalid" : error instanceof AgentRefusal ? "refused" : error instanceof AgentUnavailable ? "unavailable" : "error";
+				r = { text: error instanceof Error ? error.message : String(error), isError: true, kind };
+			}
+			// This part has a step that builds on an earlier one of it: the part ends before that step.
+			const split = (r.data as { splitAt?: number } | undefined)?.splitAt;
+			if (r.isError && split !== undefined) {
+				upto = from + split;
+				continue;
+			}
+			// A later step names a row no screen has, by words one earlier step passed when it added a
+			// row (the title the model expects its new policy to get): that row is the one meant.
+			const missing = r.isError && from ? /\bhas no row ("(?:[^"\\]|\\.)*")/.exec(r.text) : null;
+			if (missing && !read.has(missing[1]!)) {
+				read.add(missing[1]!);
+				const said = JSON.parse(missing[1]!) as string;
+				const named = (row: unknown) => typeof row === "string" && (row === said || (said.endsWith("…") && row.startsWith(said.slice(0, -1))));
+				const makers = [...made.keys()].filter((k) => namesWhatEarlierStepsMake(`has no row ${missing[1]}`, [raw[k]]));
+				const by = makers.length === 1 ? made.get(makers[0]!)! : null;
+				if (by && raw.slice(from).some((step) => named((step as { row?: unknown } | null)?.row))) {
+					raw = raw.map((step, j) => (j >= from && named((step as { row?: unknown } | null)?.row) ? { ...(step as object), row: by.id, screen: (step as { screen?: unknown }).screen ?? by.screen } : step));
+					done.push(`Names read as: row ${missing[1]} is the row step ${makers[0]! + 1} added, {id: ${by.id}}.`);
+					continue;
+				}
+			}
+			if (r.isError) {
+				audit.result = "error";
+				audit.detail = from ? "a later part of the batch didn't go through" : "a step couldn't be prepared";
+				const ran = from ? `Step${from === 1 ? " 1 ran and stays" : `s 1 to ${from} ran and stay`} done (the person can revert ${from === 1 ? "it" : "them"} in ToolBelt's History): don't send ${from === 1 ? "it" : "them"} again, only step${from + 1 === total ? ` ${total}` : `s ${from + 1} to ${total}`}, corrected. ` : "";
+				// Of a later part, "nothing ran" holds for that part alone: the steps before it did.
+				const why = from ? renumber(r.text).replace(", so nothing was asked and no step that changes your data ran:", `, so ${from + 1 === upto ? `step ${upto}` : `steps ${from + 1} to ${upto}`} didn't run:`) : renumber(r.text);
+				return { text: [`${ran}${why}`, ...done].join("\n"), isError: true, kind: r.kind ?? "error" };
+			}
+			const [head = "", ...lines] = renumber(r.text).split("\n");
+			// Each part was allowed (or granted) on its own: said once, for all of them.
+			approval ||= head.replace(/^.*?\. /, "").replace(/allowed (?:the change|both changes|all \d+ changes) in ToolBelt, at once/, "allowed them in ToolBelt");
+			done.push(...lines);
+			data = r.data;
+			((r.data as { steps?: { screen?: unknown; changes?: { lines?: unknown } }[] } | undefined)?.steps ?? []).forEach((step, i) => {
+				const lines = Array.isArray(step.changes?.lines) ? (step.changes.lines as unknown[]) : [];
+				const added = lines.flatMap((l) => (typeof l === "string" ? [/^\s*\+ added: .*\{id: ([^}]+)\}/.exec(l)?.[1]] : [])).filter((id): id is string => !!id);
+				if (added.length === 1 && typeof step.screen === "string") made.set(from + i, { screen: step.screen, id: added[0]! });
+			});
+			from = upto;
+			upto = total;
+		}
+		audit.result = "ok";
+		return { text: [`Done: all ${total} steps ran in ${name}, the later ones once those they build on were made. ${approval}`.trim(), ...done].join("\n"), ...(data !== undefined ? { data } : {}) };
+	}
+
+	private async runBatch(session: AgentSession, params: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit, part = false): Promise<CallResult> {
 		const p = this.plugin(params.plugin);
 		audit.plugin = p.id;
 		this.mayAct(p);
@@ -2909,10 +3236,13 @@ export class AgentCore {
 				recordStep(i, first);
 				if (first.result.isError) {
 					await stopRest(0, new ActRefusal(`Not run: ${label(i).toLowerCase()} couldn't be prepared.`, "an earlier step failed"));
+					// A step that names what an earlier one makes (the row it adds, a name it puts in a list)
+					// can't be prepared before that one ran: the steps before it run first, then the rest.
+					if (i > 0 && first.error instanceof AgentRefusal && namesWhatEarlierStepsMake(first.result.text, raw.slice(0, i))) return part ? { text: first.result.text, isError: true, kind: "refused", data: { splitAt: i } } : await this.runStaged(session, params, raw, i, hooks, audit);
 					for (let j = 0; j < steps.length; j++) if (j !== i && results[j]?.error) recordStep(j, results[j]!, "not run: another step couldn't be prepared");
 					audit.result = "error";
 					audit.detail = "a step couldn't be prepared";
-					return { text: [`${label(i)} couldn't be prepared, so nothing was asked and no step that changes your data ran: ${first.result.text}`, ...this.batchDone(results, i)].join("\n"), isError: true, kind: first.result.kind ?? "error" };
+					return { text: [`${label(i)} couldn't be prepared, so nothing was asked and no step that changes your data ran: ${first.result.text}`, ...this.batchDone(results, i), ...(steps.length > 1 ? [`Send all ${steps.length} steps again, with step ${i + 1} corrected as its message says.`] : [])].join("\n"), isError: true, kind: first.result.kind ?? "error" };
 				}
 			}
 			const planned = batch.planned.map((x, i) => (x ? { ...x, index: i } : null)).filter((x): x is PlannedStep & { index: number } => !!x);
@@ -2998,7 +3328,9 @@ export class AgentCore {
 
 	/** fill_form: field events in the session's acting instance, one per value, in order. */
 	private async fillForm(session: AgentSession, params: Record<string, unknown>, hooks: CallHooks | undefined, audit: ActAudit): Promise<CallResult> {
-		const { p, screen } = this.screenOf(params.plugin, params.screen);
+		const found = this.screenOf(params.plugin, params.screen);
+		const p = found.p;
+		let screen = found.screen;
 		audit.plugin = p.id;
 		audit.screen = screen.id;
 		this.mayAct(p);
@@ -3013,14 +3345,58 @@ export class AgentCore {
 		let a = await this.actingInstance(session, p, screen, params.view as ViewInput | undefined);
 		const rowNotes: string[] = [];
 		if (input.row !== undefined) {
-			const r = await this.actingRow(session, p, screen, a, input.row);
-			({ a } = r);
+			let r: Awaited<ReturnType<AgentCore["actingRow"]>>;
+			try {
+				r = await this.actingRow(session, p, screen, a, input.row);
+			} catch (e) {
+				// No screen was named and the row is on one other screen alone: its fields are set there.
+				const declared = this.o.host.declarations?.(p.id);
+				const others = isDeclared(declared) ? (p.info.manifest as Manifest).screens.filter((x) => Object.keys(declared.surfaces[`screen:${x.id}`]?.tables ?? {}).length > 0).map((x) => x.id) : [];
+				const there = await this.rowElsewhere(session, p, screen, params.screen, input.row, others, e);
+				({ screen, r } = there);
+				audit.screen = screen.id;
+				rowNotes.push(`the row is on ${p.name} › ${screen.title}: its fields were set there`);
+			}
+			const own = rowNotes.length ? null : await this.rowsOwnScreen(session, p, screen, params.screen, r.a.tree, r.id);
+			if (own) {
+				({ screen, r } = own);
+				audit.screen = screen.id;
+				rowNotes.push(`the row is on ${p.name} › ${screen.title}: its fields were set there`);
+			}
+			a = r.a as typeof a;
 			input.row = r.id;
 			rowNotes.push(...r.notes);
 			a = await this.actingPanes(p.id, a, [r.id]);
 		}
 		const declared = this.o.host.declarations?.(p.id) ?? NO_DECLARATIONS;
-		const picked = await this.picked<PickedForm>(p, screen, a, pickForm(a.tree, declared, input, this.now()), "fill_form");
+		let form = pickForm(a.tree, declared, input, this.now());
+		// No screen was named, and what goes by that id here has no such fields (an arrangement's id
+		// is also an item of a thing's list of them): the one other screen whose row of that name
+		// has a form with them all is the one meant.
+		if ("refused" in form && form.reason === "unknown form" && input.row !== undefined && (params.screen === undefined || params.screen === null || params.screen === "") && isDeclared(declared)) {
+			const manifest = p.info.manifest as Manifest;
+			const hits: { screen: Manifest["screens"][number]; a: typeof a; id: string; notes: string[]; form: PickedForm }[] = [];
+			for (const other of manifest.screens) {
+				if (other.id === screen.id || !Object.keys(declared.surfaces[`screen:${other.id}`]?.tables ?? {}).length) continue;
+				try {
+					const r = await this.actingRow(session, p, other, await this.actingInstance(session, p, other, undefined), params.row as string, false);
+					const there = (await this.actingPanes(p.id, r.a as typeof a, [r.id])) as typeof a;
+					const f = pickForm(there.tree, declared, { ...input, row: r.id }, this.now());
+					if ("form" in f) hits.push({ screen: other, a: there, id: r.id, notes: r.notes, form: f });
+				} catch (inner) {
+					if (!(inner instanceof AgentRefusal)) throw inner;
+				}
+			}
+			if (hits.length === 1) {
+				const hit = hits[0]!;
+				({ screen, a, form } = hit);
+				input.row = hit.id;
+				audit.screen = screen.id;
+				rowNotes.length = 0;
+				rowNotes.push(`the row is on ${p.name} › ${screen.title}: its fields were set there`, ...hit.notes);
+			}
+		}
+		const picked = await this.picked<PickedForm>(p, screen, a, form, "fill_form");
 		const effect: ActionEffect = declared.forms[picked.form]?.effect === "write" ? "write" : "view";
 		audit.form = picked.form;
 		audit.rows = picked.row ? 1 : 0;

@@ -29,6 +29,53 @@ export type MissingValue = { field: string; key: { key: string; label: string; v
 export type MissingRow = { missingRow: string };
 
 const norm = (s: string) => s.trim().toLowerCase();
+
+/** How many letters to add, drop or change to make one word the other. */
+export function editDistance(a: string, b: string): number {
+	const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+	for (let i = 1; i <= a.length; i++) {
+		let prev = d[0];
+		d[0] = i;
+		for (let j = 1; j <= b.length; j++) {
+			const t = d[j];
+			d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+			prev = t;
+		}
+	}
+	return d[b.length];
+}
+
+/**
+ * Where a declared plugin takes fields that a row's own forms don't have: the action whose dialog
+ * has them all, in words for a refusal ("" when none or several dialogs do, or it isn't declared).
+ */
+function dialogFor(declared: Declared, keys: string[]): string {
+	if (!isDeclared(declared) || !keys.length) return "";
+	const has = (form: string, key: string) => Object.entries(declared.forms[form]?.fields ?? {}).some(([id, f]) => f.agent !== false && (norm(id) === norm(key) || (f.label !== undefined && norm(f.label) === norm(key))));
+	const dialogs = Object.entries(declared.dialogs ?? {}).filter(([, d]) => d.agent !== false && keys.every((key) => (d.forms ?? []).some((form) => has(form, key))));
+	const openers = Object.entries(declared.actions).filter(([, a]) => a.agent !== false && a.opens !== undefined && dialogs.some(([id]) => id === a.opens));
+	if (!openers.length) return "";
+	const said = openers.slice(0, 3).map(([id, a]) => {
+		const list = a.on?.find((place) => place.startsWith("items:"));
+		return `${labelled(a.label ?? id, id)}${list ? ` (on an item of the list ${listNamed(declared, list.slice("items:".length)).label}: pass row and item)` : ""}`;
+	});
+	return `${keys.length === 1 ? "It is a field" : "They are fields"} of the dialog that ${said.join(" or ")} opens: pass that action with ${keys.length === 1 ? "it" : "them"} as values.`;
+}
+
+/** Every field's id and label a plugin declares, in lower case: what counts as a field's name in it. */
+const namesOf = new WeakMap<object, Set<string>>();
+function fieldNames(declared: Declared): Set<string> {
+	const made = namesOf.get(declared);
+	if (made) return made;
+	const names = new Set<string>();
+	for (const form of Object.values(declared.forms ?? {}))
+		for (const [id, f] of Object.entries(form.fields ?? {})) {
+			names.add(norm(id));
+			if (f.label) names.add(norm(f.label));
+		}
+	namesOf.set(declared, names);
+	return names;
+}
 const quote = (s: string) => JSON.stringify(s.length > 64 ? `${s.slice(0, 63)}…` : s);
 const list = (names: string[]) => (names.length ? names.join(", ") : "none");
 
@@ -173,6 +220,23 @@ export function rowIds(tree: unknown, ids = new Set<string>()): Set<string> {
 	return ids;
 }
 
+/**
+ * The ids of a screen's own rows: its tables' rows and the items of lists that stand on the page,
+ * without what a row's drawer lists (a thing's arrangements, by the arrangements' ids). `rowIds`
+ * has those too.
+ */
+export function ownRowIds(tree: unknown, ids = new Set<string>()): Set<string> {
+	if (Array.isArray(tree)) for (const v of tree) ownRowIds(v, ids);
+	else if (tree && typeof tree === "object") {
+		const o = tree as Record<string, unknown>;
+		const rows = (list: Row[]) => list.forEach((r) => (ids.add(r.id), r.children && rows(r.children)));
+		if (o.type === "table" && Array.isArray(o.rows)) return rows(o.rows as Row[]), ids;
+		if (o.type === "list" && Array.isArray(o.items)) for (const i of o.items as { id: string }[]) ids.add(i.id);
+		for (const v of Object.values(o)) if (v && typeof v === "object") ownRowIds(v, ids);
+	}
+	return ids;
+}
+
 /** A row's table and its facts (declared mode), wherever in the tree the table is; undefined when no table has the row. */
 export function rowIn(tree: unknown, id: string): { table: string; facts?: Facts } | undefined {
 	if (Array.isArray(tree)) {
@@ -277,6 +341,34 @@ export function hiddenFields(declared: Declared, dialog: string, keys: string[])
 		const found = fields.find((f) => f.rules.length && (norm(f.id) === k || (f.label !== undefined && norm(f.label) === k)));
 		return found ? [{ key, only: found.rules.map((w) => ruleText(w, spec.facts)).filter(Boolean).join(" and ") || "its dialog's facts allow it" }] : [];
 	});
+}
+
+/**
+ * For an open dialog that asks nothing now: what the values given say, when all they can mean is
+ * "press its button". A dialog with nothing to fill has only that to do, and a call with values
+ * asks for it; a model that won't send an empty `{}` names a field the dialog asks in another case
+ * (what happens to the subtasks, of a task that has none) or makes up a go-ahead
+ * (`"confirm": true`, the button by its name). Each such value with why it was left out; null when
+ * the dialog asks something, or a value says anything else.
+ */
+export function pressesOnly(tree: Node, declared: Declared, dialog: string, values: Record<string, unknown>, names: string[]): string[] | null {
+	const keys = Object.keys(values);
+	if (!keys.length) return null;
+	if (offerings(tree).fields.some((f) => f.dialog === dialog && !f.control && fillable(f.field as Field) && !personOnly(declared, f.form, f.field.id))) return null;
+	const hidden = new Map(hiddenFields(declared, dialog, keys).map((h) => [h.key, h.only]));
+	const goAhead = new Set(["confirm", "confirmed", "confirmation", "yes", "ok", "okay", "true", "press", "submit", ...names.map(norm)]);
+	const notes: string[] = [];
+	for (const key of keys) {
+		const only = hidden.get(key);
+		if (only !== undefined) {
+			notes.push(`${quote(key)} isn't asked now (it shows only when ${only}): it was left out`);
+			continue;
+		}
+		const v = values[key];
+		if (!goAhead.has(norm(key)) || !(v === true || (typeof v === "string" && goAhead.has(norm(v))))) return null;
+		notes.push(`${quote(key)} isn't a field (the dialog asks nothing): its button was pressed`);
+	}
+	return notes;
 }
 
 /** A field with nothing in it: no choice picked, no text, no date, no tags. */
@@ -425,7 +517,7 @@ export function pickAction(tree: Node, declared: Declared, input: ActionInput): 
 			const items = [...new Map(here.map((o) => [`${o.item!.of}\n${o.item!.id}`, o.item!])).values()];
 			const list = listNamed(declared, (here[0] ?? onItems[0]).item!.of).label;
 			return {
-				refused: `${labelled(onItems[0].action.label, onItems[0].name)} acts on one item of the list ${list}: pass row and item (the item, by the person's words for it).${items.length ? ` Items on this row: ${itemList(items)}.` : ""} Nothing was done.`,
+				refused: `${labelled(onItems[0].action.label, onItems[0].name)} acts on one item of the list ${list}: pass row and item (the item, by the person's words for it).${items.length ? ` Items on this row: ${itemList(items)}.` : ""}${input.row !== undefined ? " To set the row's own fields rather than an item's, leave action out: pass row and values." : ""} Nothing was done.`,
 				reason: "needs an item",
 			};
 		}
@@ -480,7 +572,7 @@ export function pickAction(tree: Node, declared: Declared, input: ActionInput): 
 			const ofList = Object.entries(declared.actions).find(([id, a]) => a.agent !== false && a.on?.some((place) => place.startsWith("items:")) && (id === wanted || norm(id) === norm(wanted) || norm(a.label ?? "") === norm(wanted)));
 			if (ofList) {
 				const list = listNamed(declared, ofList[1].on!.find((place) => place.startsWith("items:"))!.slice("items:".length)).label;
-				return { refused: `${labelled(ofList[1].label ?? ofList[0], ofList[0])} acts on one item of the list ${list}: pass row and item (the item, by the person's words for it).${input.row !== undefined ? ` Row ${quote(input.row)} has no such item now.` : ""} Nothing was done.`, reason: "needs an item" };
+				return { refused: `${labelled(ofList[1].label ?? ofList[0], ofList[0])} acts on one item of the list ${list}: pass row and item (the item, by the person's words for it).${input.row !== undefined ? ` Row ${quote(input.row)} has no such item now. To set the row's own fields rather than an item's, leave action out: pass row and values.` : ""} Nothing was done.`, reason: "needs an item" };
 			}
 			// Declared mode: an action of this table that this row's facts don't call for (one in its drawer is in no tree then).
 			const why = input.row !== undefined ? ruleRefusal(tree, declared, wanted, input.row) : "";
@@ -974,7 +1066,11 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 		}
 		case "tags": {
 			const keyOf = (given: string) => tagKeyOf(field, given);
-			const noKey = (keyName: string) => ({ refused: `${name} has no tag ${JSON.stringify(keyName)}. Its tags: ${field.keys.map((k) => labelled(k.label, k.key)).join(", ")}.` });
+			// Names alone (every tag a flag): who is in a role, which kinds something takes.
+			const names = field.keys.length > 0 && field.keys.every((k) => k.flag);
+			const noKey = (keyName: string) => ({
+				refused: `${name} has no tag ${JSON.stringify(keyName)}. Its tags: ${field.keys.map((k) => labelled(k.label, k.key)).join(", ")}.${names ? ` It takes those names only: one that isn't there yet has to be made first, where the map says they come from; then make this call again.` : ""}`,
+			});
 			/** A tag's value as the key knows it: exactly, in any case, or the one value starting with it, containing it ("#6" for "#6 Renew passport"), containing each of its words in any order or, unless the tag takes any text, having each in some form ("passport renewal"). */
 			const valueOf = (key: (typeof field.keys)[number], value: string): { value: string } | { refused: string } | { missing: MissingValue } => {
 				const known = pickNamed(key.values ?? [], value, !key.freeform);
@@ -997,7 +1093,20 @@ export function coerce(field: Field, raw: unknown): { value: unknown } | { refus
 				let next = field.value.map((t) => ({ key: t.key, ...(t.value !== undefined ? { value: t.value } : {}) }));
 				for (const [keyName, given] of Object.entries(raw as Record<string, unknown>)) {
 					const key = keyOf(keyName);
-					if (!key) return noKey(keyName);
+					if (!key) {
+						// {"Insurer": "Harbor Mutual"} in a field of names alone: the names are its value (a
+						// model writes the field's own label as the tag). Each has to be one of the field's.
+						const meant = (Array.isArray(given) ? given : [given]).flatMap((g) => (typeof g === "string" ? g.split(",").map((x) => x.trim()).filter(Boolean) : [g]));
+						if (names && meant.length && meant.every((g): g is string => typeof g === "string")) {
+							for (const g of meant) {
+								const k = keyOf(g);
+								if (!k) return noKey(g);
+								if (!next.some((t) => t.key === k.key)) next.push({ key: k.key });
+							}
+							continue;
+						}
+						return noKey(keyName);
+					}
 					const off = given === null || given === false || (typeof given === "string" && ["", "none", "null", "off", "false", "no"].includes(norm(given)) && (key.flag || !key.values?.some((v) => norm(v) === norm(given))));
 					if (off) {
 						next = next.filter((t) => t.key !== key.key);
@@ -1223,7 +1332,23 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 		const named = own.filter((f) => norm(f.field.id) === norm(key) || (f.field.label && norm(f.field.label) === norm(key)) || (!f.field.label && declaredLabel(f) !== undefined && norm(declaredLabel(f)!) === norm(key)));
 		if (named.length) return { fields: named, tag: false };
 		const tagged = own.filter((f) => f.field.type === "tags" && fillable(f.field) && !personOnly(declared, f.form, f.field.id) && f.field.keys.some((k) => norm(k.key) === norm(key) || norm(k.label) === norm(key)));
-		return { fields: tagged, tag: tagged.length > 0 };
+		if (tagged.length) return { fields: tagged, tag: true };
+		// A name a letter off ("Renevs automatically": a small model's slip, which it repeats when
+		// refused) that is no field's name anywhere in the plugin: the one field here it is closest to.
+		// A name that is a field's elsewhere (one this dialog shows later) is never read as another.
+		const k = norm(key);
+		if (k.length < 4 || fieldNames(declared).has(k)) return { fields: [], tag: false };
+		// A name cut short ("Rene" for Renews, the same slip): the one field here whose name starts with it.
+		const begun = own.filter((f) => fillable(f.field) && !personOnly(declared, f.form, f.field.id) && (norm(f.field.id).startsWith(k) || (!!f.field.label && norm(f.field.label).startsWith(k))));
+		if (begun.length === 1) return { fields: [begun[0]], tag: false };
+		if (k.length < 5) return { fields: [], tag: false };
+		const limit = k.length >= 12 ? 2 : 1;
+		const near = own
+			.filter((f) => fillable(f.field) && !personOnly(declared, f.form, f.field.id))
+			.map((f) => ({ f, d: Math.min(editDistance(k, norm(f.field.id)), f.field.label ? editDistance(k, norm(f.field.label)) : Infinity) }))
+			.filter((x) => x.d <= limit);
+		const closest = near.filter((x) => x.d === Math.min(...near.map((y) => y.d)));
+		return { fields: closest.length === 1 ? [closest[0].f] : [], tag: false };
 	};
 	let chosen = input.form === undefined ? undefined : at.find((f) => f.form === input.form);
 	if (!chosen && input.form !== undefined) {
@@ -1258,6 +1383,9 @@ export function pickForm(tree: Node, declared: Declared, input: FormInput, now: 
 					refused: `Dialog ${quote(dialog.title)} asks nothing now, so ${Object.keys(input.values).map(quote).join(", ")} ${Object.keys(input.values).length === 1 ? "isn't a field" : "aren't fields"} of it. Pass values {} to press its button with nothing filled. Nothing was done.`,
 					reason: "dialog asks nothing",
 				};
+			// Fields of a dialog an action opens (a term's due day, set on the arrangement's row): which action takes them.
+			const opener = !having.length && !dialog && input.row !== undefined ? dialogFor(declared, Object.keys(input.values)) : "";
+			if (opener) return { refused: `Row ${quote(input.row!)} has no such fields of its own. ${opener} Nothing was done.`, reason: "unknown form" };
 			return {
 				refused: having.length > 1
 					? `More than one form here has those fields: ${having.map((f) => labelled(titleOf(f), f.form)).join(", ")}. Pass form. Nothing was done.`

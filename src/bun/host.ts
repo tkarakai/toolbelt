@@ -434,6 +434,10 @@ export class PluginProcess implements ServiceEndpoint {
   >();
   private messageWindow = Date.now();
   private messageCount = 0;
+  /** Messages the host sent the plugin in this second and the one before: each earns it answers (`LIMITS.messagesPerHostMessage`). */
+  private sentWindow = Date.now();
+  private sentCount = 0;
+  private sentBefore = 0;
   private inputWindow = Date.now();
   private inputBytes = 0;
   /** Renders this second, per instance key: the render rate is per instance (each open view re-renders on an invalidation). */
@@ -609,9 +613,23 @@ export class PluginProcess implements ServiceEndpoint {
       this.changed();
     }
   }
+  /** Host messages sent in the current second, after moving on from an older one: what was sent longer ago earns nothing now. */
+  private sentNow(): number {
+    const age = Date.now() - this.sentWindow;
+    if (age >= 1000) {
+      this.sentBefore = age < 2000 ? this.sentCount : 0;
+      this.sentCount = 0;
+      this.sentWindow = Date.now();
+    }
+    return this.sentCount;
+  }
+
   private startUnchecked() {
     this.messageWindow = Date.now();
     this.messageCount = 0;
+    this.sentWindow = Date.now();
+    this.sentCount = 0;
+    this.sentBefore = 0;
     this.inputWindow = Date.now();
     this.inputBytes = 0;
     this.renderCounts.clear();
@@ -773,6 +791,7 @@ export class PluginProcess implements ServiceEndpoint {
       this.opts.diagnostic?.(this.manifest.id, "host-message", redacted(msg));
       stdin.write(JSON.stringify(msg) + "\n");
       stdin.flush();
+      this.sentCount = this.sentNow() + 1;
     } catch {}
   }
 
@@ -939,7 +958,9 @@ export class PluginProcess implements ServiceEndpoint {
             this.messageWindow = Date.now();
             this.messageCount = 0;
           }
-          if (++this.messageCount > LIMITS.messagesPerSecond) {
+          // What the plugin sends on its own is capped; what it sends in answer to the host isn't a
+          // runaway (an agent's batch is dozens of events in a second, each answered by a result and renders).
+          if (++this.messageCount > LIMITS.messagesPerSecond + (this.sentNow() + this.sentBefore) * LIMITS.messagesPerHostMessage) {
             this.fail("Protocol message rate exceeds limit");
             return;
           }

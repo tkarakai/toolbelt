@@ -336,6 +336,22 @@ What is declared:
   model asked to start a shopping list looks for a shopping plugin, asks whether it should be a
   task or what goes on it, or makes something else (a label). In the plugin's `purpose` the
   same words made a model read screens before the map for unrelated requests.
+- **`guide`** (capability `agent.guide`, ToolBelt 0.55.0 or newer): how to work in the plugin,
+  for agents, at most 4,000 characters. The map gives it after its own rules, as `How to work in
+  <Plugin>, as the plugin says: …`, and ToolBelt tells agents to follow it. It is for what no
+  single screen, action or field can say: what kind of thing goes where when the plugin keeps
+  several (World: "a card, an account or a policy is never a thing of its own" but an arrangement
+  between a person and an organization), the order a new one is recorded in (the things it
+  names, then the arrangement, then its terms, as steps of one change), what not to do unasked
+  ("record what the person said and nothing more"), and what to ask after a change. That last
+  one matters for a person who talks to an assistant: ToolBelt tells agents to end with what
+  changed and no offer, except where a plugin's guide says what to ask ("after recording, ask
+  one short question naming what such an arrangement usually has and the person didn't say: a
+  card its limit, due day and rate"). With it a small local model leads a person through a
+  card's details one question at a time; without it the person has to know what to say. Keep it
+  to rules that hold for every request, each in a sentence, with the plugin's own words for
+  things: a model reads it with every message. What one field takes belongs in that field's
+  `describe`.
 - **Places.** An action is `on` one or more of `toolbar:<screen>`, `rows:<table>`,
   `bulk:<table>`, `details:<table>` (a row's drawer and its parts), `items:<list>` (each item of
   a [list on a row](#lists-on-a-row)), `page:<screen>` (cards,
@@ -1244,7 +1260,7 @@ CI and release runners follow `requires.platforms`:
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.entry-options`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences`, `ui.typed-values` and `ui.date-styles` ([language & region](#language--region)), `ui.segmented-field`, `ui.section-button-label` and `ui.card-icon` ([collapsible cards](#collapsible-cards)), `ui.options-columns`, `ui.card-color`, `ui.form-row`, `ui.tag-placeholder` and `ui.tag-select` ([option lists](#option-lists)) and `ui.history`
+`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.entry-options`, `agent.guide`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences`, `ui.typed-values` and `ui.date-styles` ([language & region](#language--region)), `ui.segmented-field`, `ui.section-button-label` and `ui.card-icon` ([collapsible cards](#collapsible-cards)), `ui.options-columns`, `ui.card-color`, `ui.form-row`, `ui.tag-placeholder` and `ui.tag-select` ([option lists](#option-lists)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -2916,6 +2932,9 @@ definePlugin({
   entryFrom }`, a fact declared `{ vocabulary }`), with fixed choices beside them (`also`):
   [choices that follow a fact](#choices-that-follow-a-fact). Older hosts refuse the renders: require
   the capability.
+- `agent.guide` (ToolBelt 0.55.0 or newer): the declaration's `guide`, how to work in the plugin,
+  which the map gives agents after its own rules ([declaring the interaction map](#declaring-the-interaction-map)).
+  Older hosts refuse a declaration that has it: require the capability.
 - `agent.summary-choices` (ToolBelt 0.40.0 or newer): an approval preview's summary may carry
   `choices` (at most 4): what was picked in the dialog that decides how far the change reaches,
   each `{ question, answer, description?, tone?, items?, more? }`. ToolBelt draws each under the

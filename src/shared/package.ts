@@ -105,6 +105,7 @@ export const CAPABILITIES = [
   "ui.tag-select",
   "agent.entry-options",
   "ui.page-sidebar",
+  "agent.guide",
 ] as const;
 export const LIMITS = {
   archiveBytes: 64 * 1024 * 1024,
@@ -115,6 +116,12 @@ export const LIMITS = {
   nodes: 50000,
   logs: 64 * 1024,
   messagesPerSecond: 120,
+  /**
+   * Messages a plugin may send beyond `messagesPerSecond` for each message the host sent it in
+   * this second or the one before: an event is answered by a result and renders of every open
+   * copy of the screen, so a burst of the host's own (an agent's batch) isn't a runaway plugin.
+   */
+  messagesPerHostMessage: 8,
   messageBytesPerSecond: 16 * 1024 * 1024,
   rendersPerSecond: 30,
   handshakeMs: 10000,

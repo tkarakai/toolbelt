@@ -45,7 +45,15 @@ export type WorldSetup = {
 	answer?: Answer;
 	/** OnTrack with Find by meaning: its release that uses Retrieval, and Retrieval allowed for it. */
 	meaning?: boolean;
+	/**
+	 * World runs beside OnTrack, from the plugin folder EVAL_WORLD_DIR names (an extracted package of
+	 * toolbelt-world): empty as a new person finds it, or with `seedWorld`'s changes made first.
+	 */
+	world?: "empty" | "household";
 };
+
+/** The World plugin folder a `world` setup runs. */
+export const WORLD_DIR = process.env.EVAL_WORLD_DIR;
 
 /** A search OnTrack answers by meaning once Retrieval has indexed the seeded tasks ("Book the offsite venue"). */
 const MEANING_PROBE = "where the team retreat happens";
@@ -77,6 +85,11 @@ async function meaningReady(world: World, ms = 120_000) {
 	}
 }
 
+function worldDir(): string {
+	if (!WORLD_DIR || !existsSync(join(WORLD_DIR, "toolbelt.json"))) throw new Error("A world case needs EVAL_WORLD_DIR: the folder of an extracted toolbelt-world package.");
+	return WORLD_DIR;
+}
+
 export async function openWorld(setupOpts: WorldSetup = {}, client = "agent-model-eval"): Promise<EvalWorld> {
 	await setup();
 	let seeded: Seeded | undefined;
@@ -84,7 +97,7 @@ export async function openWorld(setupOpts: WorldSetup = {}, client = "agent-mode
 	const world = await createWorld(
 		{ agents: true, access: { ontrack: "read", ...setupOpts.access } },
 		{
-			dirs: [...(meaning ? [pluginDir("ontrack-meaning"), pluginDir("retrieval")] : [pluginDir("ontrack")]), join(FIXTURES, "kit"), join(FIXTURES, "vault")],
+			dirs: [...(meaning ? [pluginDir("ontrack-meaning"), pluginDir("retrieval")] : [pluginDir("ontrack")]), ...(setupOpts.world ? [worldDir()] : []), join(FIXTURES, "kit"), join(FIXTURES, "vault")],
 			now: () => Date.now(),
 			hostVersion: hostPackage.version,
 			prepare: async (data) => {

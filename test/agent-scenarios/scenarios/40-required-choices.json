@@ -30,13 +30,14 @@
 				"action": "Retire…",
 				"row": "mirror",
 				"values": {
-					"notes": "keep"
+					"notes": "keep",
+					"Reason": "worn out"
 				}
 			},
 			"expect": {
 				"refused": true,
 				"contains": [
-					"\"notes\" isn't asked in dialog \"Retire Clean the bathroom mirror?\" now: it shows only when the chore has notes. Leave it out; values {} presses the dialog's button with nothing filled."
+					"\"notes\" isn't asked in dialog \"Retire Clean the bathroom mirror?\" now: it shows only when the chore has notes. Leave it out."
 				]
 			}
 		},
@@ -48,13 +49,13 @@
 				"action": "Retire…",
 				"row": "mirror",
 				"values": {
-					"confirm": true
+					"Reason": "worn out"
 				}
 			},
 			"expect": {
 				"refused": true,
 				"contains": [
-					"Dialog \"Retire Clean the bathroom mirror?\" asks nothing now, so \"confirm\" isn't a field of it. Pass values {} to press its button with nothing filled."
+					"Dialog \"Retire Clean the bathroom mirror?\" asks nothing now, so \"Reason\" isn't a field of it. Pass values {} to press its button with nothing filled."
 				]
 			}
 		},
@@ -168,6 +169,74 @@
 				"screen": "list",
 				"action": "Retire…",
 				"row": "kitchen floor",
+				"values": {
+					"notes": "keep"
+				}
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"filled and ran \"Retire\"",
+					"Values read as: \"notes\" isn't asked now (it shows only when the chore has notes): it was left out."
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Finish",
+				"row": "Rake the leaves"
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"Done: ran \"Finish\""
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Retire…",
+				"row": "Rake the leaves",
+				"values": {
+					"confirm": true
+				}
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"filled and ran \"Retire\"",
+					"Values read as: \"confirm\" isn't a field (the dialog asks nothing): its button was pressed."
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Finish",
+				"row": "Water the tomatoes"
+			},
+			"approve": "once",
+			"expect": {
+				"contains": [
+					"Done: ran \"Finish\""
+				]
+			}
+		},
+		{
+			"call": "change",
+			"args": {
+				"plugin": "chores",
+				"screen": "list",
+				"action": "Retire…",
+				"row": "Water the tomatoes",
 				"values": {}
 			},
 			"approve": "once",
@@ -191,10 +260,9 @@
 			"expect": {
 				"absent": [
 					"Clean the bathroom mirror",
-					"Mop the kitchen floor"
-				],
-				"contains": [
-					"Rake the leaves"
+					"Mop the kitchen floor",
+					"Rake the leaves",
+					"Water the tomatoes"
 				]
 			}
 		}
