@@ -2,6 +2,8 @@
 
 ## Unreleased
 - **Plugins can give a page its own sidebar.** A plugin can list its items in a column at the left of a screen, such as the charts of accounts in Money's settings, and show the chosen one beside it. It looks and works like the sidebar of ToolBelt's Settings: drag it narrower or collapse it to a rail of colored two-letter tiles, drag items to reorder them (or press ⌘↑ and ⌘↓), right-click an item for its actions, and add one with the + under the list. ToolBelt remembers the chosen item, the width and whether it's collapsed. On a phone the items are a list that opens each as a page with a back button. Assistants can read the items, pick one to read and act on them. Plugins need an update to use it (`ui.page-sidebar`).
+- **ToolBelt has a new logo:** five blades opening from one hub, like a pocket knife, gold to copper on brown. It's in the Dock, the menu bar, About, and on the home screen of a phone or tablet. When an update is available, the hub of the menu bar icon turns into the "!", so the icon keeps its shape and position. A phone that already has ToolBelt on its home screen may keep the old icon until you remove it and add it again.
+- ToolBelt Dev and plugin development mode are now green instead of amber: the app icon, the menu bar icon and the development labels. Amber is now the official app's color.
 
 ## 0.54.0 — 2026-12-22
 - A card no longer shows the text "// Clipped, not hidden: a table's sticky details drawer scrolls with the page, not the card." above it. 0.53.0 put this code comment on screen above every card, such as those in Money's settings.

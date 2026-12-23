@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Export Running's official/dev Dock and menu bar artwork (see artwork/README.md).
+// Draw the official/dev app, home-screen and menu bar icons (see artwork/README.md).
 // Swift is only needed to regenerate the checked-in PNGs, not to build Toolbelt.
 import { $ } from "bun";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -12,7 +12,7 @@ try {
     const bin = join(stage, "render-icons");
     await $`swiftc -swift-version 5 scripts/artwork/AppArt.swift scripts/artwork/main.swift -o ${bin}`;
     await $`${bin}`;
-    console.log("Rendered official/dev app icons and menu bar icons from Running artwork");
+    console.log("Rendered official/dev app icons and menu bar icons");
 } finally {
     rmSync(stage, { recursive: true, force: true });
 }

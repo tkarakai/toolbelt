@@ -131,8 +131,8 @@ const sandbox = resolveSandbox({
   profileSandbox: !!developmentProfile && profileSandbox(configRoot, developmentProfile),
   log: (line) => console.error(line),
 });
-/** The amber menu-bar glyph marks ToolBelt Dev builds and development mode. */
-const amberTray = channel === "dev" || !!developmentProfile;
+/** The green menu-bar glyph marks ToolBelt Dev builds and development mode. */
+const devTray = channel === "dev" || !!developmentProfile;
 const devServer =
   channel === "dev" &&
   (await fetch("http://localhost:5173", { method: "HEAD" }).then(
@@ -785,10 +785,10 @@ const popRPC = makeRPC();
 const { tray, popover } = createNativePopover({
   title: variant.name,
   url: viewUrl("#popover"),
-  image: amberTray
+  image: devTray
     ? "views://assets/tray-icon-dev@2x.png"
     : "views://assets/tray-icon@2x.png",
-  template: !amberTray,
+  template: !devTray,
   rpc: popRPC,
 });
 let popoverShownAt = 0;
@@ -841,7 +841,7 @@ const togglePopover = () =>
       ? undefined
       : showPopover();
 
-setTimeout(() => setTrayTemplate(!trayAlert && !amberTray), 500);
+setTimeout(() => setTrayTemplate(!trayAlert && !devTray), 500);
 tray.on("tray-clicked", () => togglePopover());
 // Clicking anywhere else dismisses it (ignore the blur that the click on the icon itself causes).
 popover.on("blur", () => {
@@ -861,7 +861,7 @@ setInterval(showTrayCount, 30_000);
 
 // ── updates (official builds only; src/bun/updater.ts) ───────────────────
 // Available updates use a neutral badge drawn for the menu bar’s current shade.
-const TRAY_IMAGE = amberTray
+const TRAY_IMAGE = devTray
   ? "views://assets/tray-icon-dev@2x.png"
   : "views://assets/tray-icon@2x.png";
 let trayAlert: null | "light" | "dark" = null;
@@ -870,12 +870,12 @@ function showTrayAlert(on: boolean) {
   if (want === trayAlert) return;
   trayAlert = want;
   tray.setImage(
-    // Dev builds keep their orange glyph under the update badge.
-    want ? `views://assets/tray-icon${amberTray ? "-dev" : ""}-update-${want}@2x.png` : TRAY_IMAGE,
+    // Dev builds keep their green glyph with the update badge.
+    want ? `views://assets/tray-icon${devTray ? "-dev" : ""}-update-${want}@2x.png` : TRAY_IMAGE,
   );
   // Electrobun keeps the template flag it was created with; fix it once the image is in.
   for (const ms of [50, 400])
-    setTimeout(() => setTrayTemplate(!trayAlert && !amberTray), ms);
+    setTimeout(() => setTrayTemplate(!trayAlert && !devTray), ms);
 }
 
 // App updates and mode switches stop this process: every running plugin must prepare first.

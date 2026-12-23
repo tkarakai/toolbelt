@@ -1,136 +1,151 @@
 import AppKit
 import SwiftUI
 
-/// The app's artwork, drawn in code: the menu bar glyph at runtime, and the app icon, which the
-/// build renders into AppIcon.icns (`Running --render-icon <dir>`).
+/// ToolBelt's artwork, drawn in code: the Fan, blades opening around a hub at the top right. The
+/// app icon and the menu bar glyph share the shape; an alert turns the glyph's hub into a "!".
+/// All drawing uses a top-left origin.
 enum AppArt {
+    // ── shape ─────────────────────────────────────────────────────────────
+    // The mark's one geometry, in the app icon's 1024 space. Every size draws it at the same
+    // proportions: five blades a quarter turn around the hub.
+    static let hub = CGPoint(x: 716, y: 306)
+    static let hubRadius: CGFloat = 88
+    static let bladeCount = 5
+    /// The direction of blade `i`, from left of the hub (180°) round to below it (90°).
+    static func angle(_ i: Int) -> CGFloat { (180 - 90 * CGFloat(i) / CGFloat(bladeCount - 1)) * .pi / 180 }
+    static func fromHub(_ i: Int, _ distance: CGFloat) -> CGPoint {
+        CGPoint(x: hub.x + cos(angle(i)) * distance, y: hub.y + sin(angle(i)) * distance)
+    }
+    /// Blade `i`: a capsule that widens outwards.
+    static func blade(_ i: Int) -> CGPath {
+        let from: CGFloat = 176, to: CGFloat = 442, inner: CGFloat = 26, outer: CGFloat = 66
+        let t = angle(i), s = acos((inner - outer) / (to - from))
+        let path = CGMutablePath()
+        path.addArc(center: fromHub(i, from), radius: inner, startAngle: t + s, endAngle: t - s, clockwise: false)
+        path.addArc(center: fromHub(i, to), radius: outer, startAngle: t - s, endAngle: t + s, clockwise: false)
+        path.closeSubpath()
+        return path
+    }
+
+    static func disc(_ c: CGPoint, _ r: CGFloat) -> CGPath {
+        CGPath(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r), transform: nil)
+    }
+
     // ── menu bar ──────────────────────────────────────────────────────────
-    /// Three process rows, the first one live: a dot and a bar. A template image, so it follows
-    /// the menu bar's appearance (and tint).
-    /// `alert` adds a neutral badge with "!" in the top-right corner, cut out of the glyph (an
-    /// update is available). `tint` colours the glyph (the dev app's amber); without either it's
-    /// a template image, so it follows the menu bar's appearance exactly.
-    static func menuBarImage(alert: Bool = false, tint: NSColor? = nil) -> NSImage {
-        let width: CGFloat = alert ? 21 : 18
-        let img = NSImage(size: NSSize(width: width, height: 16), flipped: true) { _ in
-            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
-            // Drawn at display time, in the status item's appearance.
-            let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            (tint ?? (alert ? (dark ? .white : .black) : .black)).set()
-            let rows: [(y: CGFloat, w: CGFloat, dot: Bool)] = [(2.5, 9.5, true), (7, 7.5, true), (11.5, 5, false)]
-            for r in rows {
-                let dot = NSBezierPath(ovalIn: NSRect(x: 1.5, y: r.y, width: 3, height: 3))
-                if r.dot { dot.fill() } else { dot.lineWidth = 1; NSBezierPath(ovalIn: NSRect(x: 2, y: r.y + 0.5, width: 2, height: 2)).stroke() }
-                NSBezierPath(roundedRect: NSRect(x: 6.5, y: r.y + 0.25, width: r.w, height: 2.5), xRadius: 1.25, yRadius: 1.25).fill()
-            }
-            if alert {
-                let d: CGFloat = 10
-                let badge = NSRect(x: width - d - 0.25, y: 0.25, width: d, height: d)
-                ctx.setBlendMode(.clear) // a gap around the badge
-                NSBezierPath(ovalIn: badge.insetBy(dx: -1.5, dy: -1.5)).fill()
-                ctx.setBlendMode(.normal)
-                (dark ? NSColor.white : NSColor.black).setFill()
-                NSBezierPath(ovalIn: badge).fill()
-                (dark ? NSColor.black : NSColor.white).setFill()
-                NSBezierPath(roundedRect: NSRect(x: badge.midX - 0.85, y: badge.minY + 2, width: 1.7, height: 4), xRadius: 0.85, yRadius: 0.85).fill()
-                NSBezierPath(ovalIn: NSRect(x: badge.midX - 0.9, y: badge.maxY - 3, width: 1.8, height: 1.8)).fill()
-            }
-            return true
-        }
-        img.isTemplate = !alert && tint == nil
-        return img
+    /// The one-colour glyph in an 18-pt square. `alert` replaces the hub with a larger disc that
+    /// has "!" cut out of it; the blades stay where they are and are trimmed to clear it.
+    static func drawMenuBarGlyph(_ ctx: CGContext, alert: Bool, color: NSColor) {
+        // The marker's centre: as near the corner as its radius allows.
+        let c = CGPoint(x: 14, y: 4), r: CGFloat = 4, scale: CGFloat = 0.0274
+        ctx.setFillColor(color.cgColor)
+        ctx.saveGState()
+        ctx.translateBy(x: c.x, y: c.y); ctx.scaleBy(x: scale, y: scale); ctx.translateBy(x: -hub.x, y: -hub.y)
+        for i in 0..<bladeCount { ctx.addPath(blade(i)); ctx.fillPath() }
+        if !alert { ctx.addPath(disc(hub, hubRadius)); ctx.fillPath() }
+        ctx.restoreGState()
+        guard alert else { return }
+        ctx.setBlendMode(.clear)
+        ctx.addPath(disc(c, r + 1)); ctx.fillPath()
+        ctx.setBlendMode(.normal)
+        ctx.addPath(disc(c, r)); ctx.fillPath()
+        ctx.setBlendMode(.clear)
+        ctx.addPath(CGPath(roundedRect: CGRect(x: c.x - 0.75, y: c.y - 2.5, width: 1.5, height: 3), cornerWidth: 0.75, cornerHeight: 0.75, transform: nil))
+        ctx.addPath(disc(CGPoint(x: c.x, y: c.y + 1.85), 0.85))
+        ctx.fillPath()
+        ctx.setBlendMode(.normal)
     }
 
     // ── app icon ──────────────────────────────────────────────────────────
-    struct IconView: View {
-        var dev = false
-        /// Phone home-screen icons: the background fills the square (the system applies its own
-        /// mask) and the artwork scales up to match; no shadow or edge highlight.
-        var fullBleed = false
-        // Official: midnight blue. Dev: warm amber-brown, so the two never look alike.
-        var top: Color { dev ? Color(red: 0.42, green: 0.22, blue: 0.05) : Color(red: 0.13, green: 0.16, blue: 0.30) }
-        var bottom: Color { dev ? Color(red: 0.16, green: 0.08, blue: 0.02) : Color(red: 0.05, green: 0.06, blue: 0.12) }
-        var glow: Color { dev ? Color(red: 1.0, green: 0.62, blue: 0.15) : Color(red: 0.35, green: 0.45, blue: 1.0) }
-        var body: some View {
-            GeometryReader { g in
-                let s = g.size.width / (fullBleed ? 824 : 1024)
-                ZStack {
-                    if fullBleed {
-                        Rectangle()
-                            .fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
-                            .overlay(
-                                Rectangle().fill(RadialGradient(colors: [glow.opacity(dev ? 0.55 : 0.45), .clear], center: UnitPoint(x: 0.3, y: 0.15), startRadius: 0, endRadius: 620 * s))
-                            )
-                    } else {
-                        // The macOS icon grid: an 824-pt continuous-corner square, centered.
-                        let shape = RoundedRectangle(cornerRadius: 185 * s, style: .continuous)
-                        shape
-                            .fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
-                            .overlay(
-                                shape.fill(RadialGradient(colors: [glow.opacity(dev ? 0.55 : 0.45), .clear], center: UnitPoint(x: 0.3, y: 0.15), startRadius: 0, endRadius: 620 * s))
-                            )
-                            .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom), lineWidth: 5 * s))
-                            .frame(width: 824 * s, height: 824 * s)
-                            .shadow(color: .black.opacity(0.35), radius: 14 * s, y: 10 * s)
-                    }
+    struct Colors {
+        /// Background, top and bottom.
+        let top, bottom: UInt32
+        /// From the blade left of the hub round to the one below it.
+        let blades: [UInt32]
+        let hub: UInt32
+        /// What every blade's colour starts from beside the hub.
+        let root: UInt32
+    }
+    /// Amber: gold to copper on brown.
+    static let official = Colors(top: 0x70390B, bottom: 0x221003, blades: [0xFFE07A, 0xFFC043, 0xFF9E2C, 0xEE7A22, 0xC9581C], hub: 0xFFF1D6, root: 0xFFF1D6)
+    /// Forest: lime to teal on deep green, so the dev app never looks like the official one.
+    static let dev = Colors(top: 0x11604A, bottom: 0x04261C, blades: [0xE6FF6B, 0xABF06A, 0x62DF86, 0x2CC5A0, 0x1C9FB0], hub: 0xFFF8E1, root: 0xF8FFD9)
+    /// The dev menu bar glyph: one green that reads on light and dark menu bars.
+    static let devGlyph = NSColor(cgColor: color(0x16A06A))!
 
-                    VStack(alignment: .leading, spacing: 74 * s) {
-                        row(s, dot: Color(red: 0.24, green: 0.92, blue: 0.55), glow: true, width: 400, opacity: 0.95)
-                        row(s, dot: Color(red: 0.24, green: 0.92, blue: 0.55), glow: true, width: 310, opacity: 0.72)
-                        row(s, dot: nil, glow: false, width: 210, opacity: 0.38)
-                    }
-                    .offset(x: -6 * s, y: 4 * s)
-                }
-                .frame(width: g.size.width, height: g.size.height)
-            }
+    static let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    static func color(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
+        CGColor(colorSpace: space, components: [CGFloat(hex >> 16 & 255) / 255, CGFloat(hex >> 8 & 255) / 255, CGFloat(hex & 255) / 255, alpha])!
+    }
+    static func gradient(_ stops: [(CGFloat, CGColor)]) -> CGGradient {
+        CGGradient(colorsSpace: space, colors: stops.map(\.1) as CFArray, locations: stops.map(\.0))!
+    }
+    static let beyond: CGGradientDrawingOptions = [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+
+    /// The icon in a 1024 square. `fullBleed` is for phone home screens: the background fills the
+    /// square (the system applies its own mask) and there is no shadow or edge highlight.
+    /// `small` is for 16 and 32 px: the same mark, larger in its tile.
+    static func drawIcon(_ ctx: CGContext, _ c: Colors, fullBleed: Bool, small: Bool) {
+        let tile = fullBleed ? CGRect(x: 0, y: 0, width: 1024, height: 1024) : CGRect(x: 100, y: 100, width: 824, height: 824)
+        // The macOS icon grid: an 824-pt continuous-corner square, centred.
+        let shape = fullBleed ? CGPath(rect: tile, transform: nil) : RoundedRectangle(cornerRadius: 185, style: .continuous).path(in: tile).cgPath
+        if !fullBleed {
+            ctx.saveGState()
+            // Shadows ignore the transform: scale by hand (y is up in the base space).
+            let s = ctx.ctm.a
+            ctx.setShadow(offset: CGSize(width: 0, height: -10 * s), blur: 28 * s, color: color(0x000000, 0.35))
+            ctx.addPath(shape); ctx.setFillColor(color(c.bottom)); ctx.fillPath()
+            ctx.restoreGState()
         }
+        ctx.saveGState()
+        ctx.addPath(shape); ctx.clip()
+        ctx.drawLinearGradient(gradient([(0, color(c.top)), (1, color(c.bottom))]), start: CGPoint(x: 512, y: tile.minY), end: CGPoint(x: 512, y: tile.maxY), options: beyond)
+        if !fullBleed && !small {
+            ctx.addPath(shape); ctx.setLineWidth(10); ctx.replacePathWithStrokedPath(); ctx.clip()
+            ctx.drawLinearGradient(gradient([(0, color(0xFFFFFF, 0.32)), (1, color(0xFFFFFF, 0.04))]), start: CGPoint(x: 512, y: tile.minY), end: CGPoint(x: 512, y: tile.maxY), options: beyond)
+        }
+        ctx.restoreGState()
 
-        func row(_ s: CGFloat, dot: Color?, glow: Bool, width: CGFloat, opacity: Double) -> some View {
-            HStack(spacing: 46 * s) {
-                ZStack {
-                    if let dot {
-                        Circle().fill(dot).frame(width: 74 * s, height: 74 * s)
-                            .shadow(color: dot.opacity(glow ? 0.9 : 0), radius: 26 * s)
-                        Circle().fill(.white.opacity(0.55)).frame(width: 22 * s, height: 22 * s).offset(x: -12 * s, y: -12 * s).blur(radius: 6 * s)
-                    } else {
-                        Circle().strokeBorder(.white.opacity(0.4), lineWidth: 12 * s).frame(width: 74 * s, height: 74 * s)
-                    }
+        ctx.saveGState()
+        let k = tile.width / 1024 * (small ? 1.2 : 1)
+        ctx.translateBy(x: 512, y: 512); ctx.scaleBy(x: k, y: k); ctx.translateBy(x: -506, y: -516)
+        for (i, fill) in c.blades.enumerated() {
+            ctx.saveGState()
+            ctx.addPath(blade(i)); ctx.clip()
+            ctx.drawLinearGradient(gradient([(0, color(c.root)), (0.45, color(fill)), (1, color(fill))]), start: fromHub(i, 150), end: fromHub(i, 520), options: beyond)
+            ctx.restoreGState()
+        }
+        ctx.addPath(disc(hub, hubRadius)); ctx.setFillColor(color(c.hub)); ctx.fillPath()
+        ctx.restoreGState()
+    }
+
+    // ── files ─────────────────────────────────────────────────────────────
+    /// Write a square PNG, drawing in a `units`-wide space with a top-left origin.
+    static func write(_ url: URL, px: Int, units: CGFloat, _ draw: (CGContext) -> Void) throws {
+        guard let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw CocoaError(.fileWriteUnknown) }
+        ctx.interpolationQuality = .high
+        let s = CGFloat(px) / units
+        ctx.translateBy(x: 0, y: CGFloat(px)); ctx.scaleBy(x: s, y: -s)
+        draw(ctx)
+        guard let image = ctx.makeImage(), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        try png.write(to: url)
+    }
+
+    static func writeIconset(_ dir: String, _ colors: Colors) throws {
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        for pt in [16, 32, 128, 256, 512] {
+            for scale in [1, 2] {
+                let px = pt * scale
+                try write(URL(fileURLWithPath: "\(dir)/icon_\(pt)x\(pt)\(scale == 2 ? "@2x" : "").png"), px: px, units: 1024) {
+                    drawIcon($0, colors, fullBleed: false, small: px <= 32)
                 }
-                Capsule()
-                    .fill(LinearGradient(colors: [.white.opacity(opacity), .white.opacity(opacity * 0.78)], startPoint: .leading, endPoint: .trailing))
-                    .frame(width: width * s, height: 60 * s)
             }
         }
     }
 
-    /// Write the remote-access web app's home-screen icons (docs/remote-access.md).
-    @MainActor
-    static func renderWebAppIcons(prefix: String, dev: Bool) throws {
+    /// The remote-access web app's home-screen icons (docs/remote-access.md).
+    static func writeWebAppIcons(_ prefix: String, _ colors: Colors) throws {
         for px in [180, 192, 512] {
-            let r = ImageRenderer(content: IconView(dev: dev, fullBleed: true).frame(width: CGFloat(px), height: CGFloat(px)))
-            r.scale = 1
-            guard let cg = r.cgImage else { throw NSError(domain: "icon", code: 1) }
-            guard let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { throw NSError(domain: "icon", code: 2) }
-            try png.write(to: URL(fileURLWithPath: "\(prefix)-\(px).png"))
-        }
-    }
-
-    /// Write AppIcon.iconset/*.png (then `iconutil -c icns`).
-    @MainActor
-    static func renderIconset(to dir: URL, dev: Bool) throws {
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let sizes: [(String, Int)] = [
-            ("icon_16x16", 16), ("icon_16x16@2x", 32), ("icon_32x32", 32), ("icon_32x32@2x", 64),
-            ("icon_128x128", 128), ("icon_128x128@2x", 256), ("icon_256x256", 256), ("icon_256x256@2x", 512),
-            ("icon_512x512", 512), ("icon_512x512@2x", 1024),
-        ]
-        for (name, px) in sizes {
-            let r = ImageRenderer(content: IconView(dev: dev).frame(width: CGFloat(px), height: CGFloat(px)))
-            r.scale = 1
-            guard let cg = r.cgImage else { throw NSError(domain: "icon", code: 1) }
-            let rep = NSBitmapImageRep(cgImage: cg)
-            guard let png = rep.representation(using: .png, properties: [:]) else { throw NSError(domain: "icon", code: 2) }
-            try png.write(to: dir.appendingPathComponent("\(name).png"))
+            try write(URL(fileURLWithPath: "\(prefix)-\(px).png"), px: px, units: 1024) { drawIcon($0, colors, fullBleed: true, small: false) }
         }
     }
 }

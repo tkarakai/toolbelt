@@ -17,7 +17,7 @@ bun test
 bun run views
 ```
 
-`bun run dev` starts ToolBelt Dev with its own identity, profile, amber icon and shortcut
+`bun run dev` starts ToolBelt Dev with its own identity, profile, green icon and shortcut
 ⌃⌥⇧⌘T. The official shortcut defaults to ⌃⌥⇧T. `TOOLBELT_CONFIG_DIR` overrides the profile.
 `bun run preview` builds the seed/UI and serves the real host/manager at localhost:5174;
 `PORT` selects another port. It uses an independent preview profile and runs plugins in sandbox
