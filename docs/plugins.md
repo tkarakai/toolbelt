@@ -1579,7 +1579,7 @@ On the app's own profile (`~/Library/Application Support/Toolbelt`, or ToolBelt 
 ignores `TOOLBELT_SANDBOX` and logs `sandbox: TOOLBELT_SANDBOX=1 ignored on ToolBelt's own profile`,
 so the plugins people use never pretend over their real data. Plugins never inherit the variable
 from ToolBelt's environment: the host sets it from its own decision, fixed for the process, and
-changing it relaunches. A sandboxed profile shows "sandbox" next to its name in the sidebar header,
+changing it relaunches. A sandboxed profile shows "sandbox" next to its name in the sidebar's footer,
 the popover header and the window title; the agent interface's status says so too.
 
 When `TOOLBELT_SANDBOX` is `1`:

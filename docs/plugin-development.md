@@ -43,8 +43,8 @@ profile directory.
 
 **Settings → Plugins → Development** relaunches into a named profile; existing profiles
 are offered by name. In development mode that tab holds the workspace with
-**Return to normal mode**, which the app menu also offers. A chip in the sidebar header (an icon in the
-collapsed sidebar's footer), the popover header and a green menu-bar glyph show the active profile, and the window title names it, each with
+**Return to normal mode**, which the app menu also offers. A row in the sidebar's footer (an icon when it's
+collapsed, a chip in the tools sheet's header on a narrow screen), the popover header and a green menu-bar glyph show the active profile, and the window title names it, each with
 "sandbox" when the profile is sandboxed.
 
 A switch is a relaunch of the same app bundle (`open -n` once the current process exits), so

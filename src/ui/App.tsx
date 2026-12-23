@@ -9,6 +9,7 @@ import { LinesSheet, useSheet } from "@/components/lines-sheet";
 import { resetLines } from "@/lib/lines";
 import { lineTransport } from "@/lib/line-transport";
 import { POPOVER_DEFAULTS } from "../shared/lines";
+import { WINDOW_BUTTONS } from "../shared/window-buttons";
 import { PopoverSettingsTab } from "./PopoverSettings";
 import { LanguageRegionSettings } from "./LanguageRegion";
 import { usePluginDrag } from "./lib/use-plugin-drag";
@@ -84,12 +85,14 @@ const HISTORY = "_history";
 const FOR_YOU = "_foryou";
 /** ToolBelt's own pages: they go back to where you were. */
 const HOST_PAGES = [TOOLBELT, HISTORY];
-/** Where the traffic lights end, plus breathing room (window x, px). With the window's
- *  `trafficLightOffset` of 6 they sit at x 15…69, y 15…29 (measured via the debug channel). */
+/** Where the traffic lights end, plus breathing room (window x, px): they sit at x 15…69
+ *  (`WINDOW_BUTTONS`), centered in the title bar (`WindowButtons`). */
 const TRAFFIC_LIGHTS_END = 80;
-const RAIL = 48; // --sidebar-width-icon
 /** The real window buttons exist only in the app; the preview draws stand-ins on desktop. */
 const windowButtons = !remoteClient && !touchPrimary;
+/** Where the title bar's controls start (window x), sidebar open or collapsed. In px beside the window
+ *  buttons, which don't scale with the app's zoom; without them, centered on the collapsed rail. */
+const CONTROLS_START = windowButtons ? `${TRAFFIC_LIGHTS_END}px` : "0.625rem";
 /** The active sidebar item uses the selection colors. */
 const ACTIVE = "data-[active=true]:bg-selected data-[active=true]:text-selected-foreground data-[active=true]:hover:bg-selected data-[active=true]:hover:text-selected-foreground";
 
@@ -321,9 +324,9 @@ export default function App() {
 	// A page with a section focus (`ui.section-focus`) puts the sidebar away until the person leaves it.
 	const focusChrome = useFocusChrome();
 	return (
-		<SidebarProvider open={open && !focusChrome} onOpenChange={setOpen} style={{ "--sidebar-width": `${width}px` } as CSSProperties}>
+		<SidebarProvider open={open && !focusChrome} onOpenChange={setOpen} style={{ "--title-controls-start": CONTROLS_START, "--title-controls-size": pageHistoryOn ? "5.5rem" : "1.75rem", /* never narrower than its header's buttons, at any zoom */ "--sidebar-width": `max(${width}px, calc(var(--title-controls-start) + var(--title-controls-size) + 0.25rem))` } as CSSProperties}>
 			<FloatingProvider plugins={all}>
-			{!inApp && windowButtons && <FakeTrafficLights />}
+			{windowButtons && <WindowButtons />}
 			<MobileGestures />
 			<FocusRegions />
 			<FocusRescue />
@@ -333,8 +336,8 @@ export default function App() {
 			<ViewApprovalDialog />
 			<ZoomKeys />
 			<WindowZoom />
-			<AppSidebar plugins={plugins} current={forYou ? FOR_YOU : route.plugin && HOST_PAGES.includes(route.plugin) ? route.plugin : pluginId} go={go} all={all} width={width} onResize={setWidth} />
 			<PageNavContext.Provider value={nav}>
+			<AppSidebar plugins={plugins} current={forYou ? FOR_YOU : route.plugin && HOST_PAGES.includes(route.plugin) ? route.plugin : pluginId} go={go} all={all} width={width} onResize={setWidth} />
 			<SidebarInset className="min-w-0" onPointerDownCapture={() => setHandoff(null)} onKeyDownCapture={() => setHandoff(null)}>
 				{route.plugin === TOOLBELT ? (
 					<ToolbeltPage plugins={plugins} onClose={back} section={route.screen} />
@@ -370,13 +373,22 @@ function MobileGestures() {
 	return null;
 }
 
-/** In the browser preview, stand-ins for the window buttons, to judge the layout around them. */
-function FakeTrafficLights() {
+/** Keeps the macOS window buttons centered in the title bar, whose height follows the app's zoom
+ *  (they don't scale with it): this box is as tall as the bar, and the app hears its height. In the
+ *  browser preview it draws stand-ins, to judge the layout around them. */
+function WindowButtons() {
+	const { isMobile } = useSidebar();
+	const bar = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const el = bar.current;
+		if (!el || !inApp) return;
+		const observer = new ResizeObserver(() => rpc.send.titleBarHeight({ height: el.getBoundingClientRect().height }));
+		observer.observe(el);
+		return () => observer.disconnect();
+	}, []);
 	return (
-		<div className="pointer-events-none fixed top-[15px] left-[15px] z-50 flex gap-1.5">
-			{["#ff5f57", "#febc2e", "#28c840"].map((c) => (
-				<span key={c} className="size-3.5 rounded-full" style={{ background: c }} />
-			))}
+		<div ref={bar} aria-hidden className={cn("pointer-events-none fixed top-0 z-50 flex items-center", isMobile ? "h-13" : "h-12")} style={{ left: WINDOW_BUTTONS.left, gap: WINDOW_BUTTONS.gap }}>
+			{!inApp && ["#ff5f57", "#febc2e", "#28c840"].map((c) => <span key={c} className="rounded-full" style={{ background: c, width: WINDOW_BUTTONS.size, height: WINDOW_BUTTONS.size }} />)}
 		</div>
 	);
 }
@@ -406,7 +418,8 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 		<Sidebar collapsible={focusChrome ? "offcanvas" : "icon"} inert={focusChrome || undefined} className="group-data-[side=left]:border-r-0" data-focus-region="sidebar" role="navigation" aria-label="Tools">
 			<SidebarCommands />
 			{/* Room for the traffic lights; the strip drags the window. Collapsed, it joins the pane
-			    header so the buttons sit on one continuous bar. */}
+			    header's plate, and its buttons reach over it: they are the same elements open or
+			    collapsed, so the sidebar button never moves. */}
 			{isMobile ? (
 				<SidebarHeader className="h-14 shrink-0 flex-row items-center gap-2.5 border-b px-4 pt-[env(safe-area-inset-top)]">
 					<img src="./pwa/icon-180.png" alt="" className="size-7 rounded-[7px]" />
@@ -414,11 +427,17 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 					<ProfileChip className="ml-auto" onClick={() => go(TOOLBELT, "plugin-development")} />
 				</SidebarHeader>
 			) : (
-				<SidebarHeader onDoubleClick={zoomOnDoubleClick} className="electrobun-webkit-app-region-drag h-12 shrink-0 flex-row items-center justify-end px-3 group-data-[collapsible=icon]:border-b group-data-[collapsible=icon]:bg-background">
-					{state === "expanded" && <>
-						<ProfileChip className="mr-1" onClick={() => go(TOOLBELT, "plugin-development")} />
+				<SidebarHeader onDoubleClick={zoomOnDoubleClick} className={cn("electrobun-webkit-app-region-drag relative h-12 shrink-0 p-0", state === "collapsed" && "pane-plate border-r-0!")}>
+					<div className="title-controls absolute inset-y-0 flex items-center" data-collapsed={state === "collapsed" || undefined}>
 						<CollapseButton />
-					</>}
+						<div className="title-app-icon">
+							<img src="./pwa/icon-180.png" alt="" draggable={false} className="ml-2 size-5 max-w-none rounded-[5px]" />
+						</div>
+						<div className="title-app-name" aria-hidden={state === "collapsed" || undefined}>
+							<span className="block pl-1.5 text-sm font-semibold whitespace-nowrap">ToolBelt</span>
+						</div>
+						<PageNavButtons className="ml-auto" />
+					</div>
 				</SidebarHeader>
 			)}
 			<SidebarContent>
@@ -468,13 +487,13 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 			</SidebarContent>
 			<SidebarFooter className={cn(isMobile && "pb-[max(env(safe-area-inset-bottom),0.5rem)]")}>
 				<SidebarMenu>
-					{/* Expanded, the header's chip shows the profile; the collapsed rail has no room for it. */}
-					{development?.active ? <SidebarMenuItem className="hidden group-data-[collapsible=icon]:block">
+					{/* The narrow screen's sheet shows the profile in its header instead. */}
+					{isMobile ? null : development?.active ? <SidebarMenuItem>
 						<SidebarMenuButton tooltip={`Plugin development: ${development.profile}${development.sandbox ? " (sandbox)" : ""}`} onClick={() => go(TOOLBELT, "plugin-development")} className={cn(row, pillClass("emerald"), "hover:bg-emerald-500/25")}>
 							<FlaskConical />
 							<span className="truncate">Development · <span className="font-mono">{development.profile}</span>{development.sandbox && " · sandbox"}</span>
 						</SidebarMenuButton>
-					</SidebarMenuItem> : development?.sandbox && <SidebarMenuItem className="hidden group-data-[collapsible=icon]:block">
+					</SidebarMenuItem> : development?.sandbox && <SidebarMenuItem>
 						<SidebarMenuButton tooltip="Sandbox: plugins use fakes, not real software or services" onClick={() => go(TOOLBELT, "plugin-development")} className={cn(row, pillClass("warning"), "hover:bg-amber-500/25")}>
 							<Box />
 							<span className="truncate">Sandbox</span>
@@ -507,28 +526,27 @@ function AppSidebar({ plugins, all, current, go: navigate, width, onResize }: { 
 	);
 }
 
-/** The development profile or sandbox this ToolBelt runs in, as a chip in the sidebar's header:
- *  plugins there use fakes or a profile of their own, so it stays in sight. Opens Plugin development. */
+/** The development profile or sandbox this ToolBelt runs in, as a chip in the header of the narrow
+ *  screen's tools sheet (the sidebar has a row for it in its footer): plugins there use fakes or a
+ *  profile of their own, so it stays in sight. Opens Plugin development. */
 function ProfileChip({ className, onClick }: { className?: string; onClick: () => void }) {
 	const development = useDevelopment();
-	const { isMobile } = useSidebar();
 	if (!development?.active && !development?.sandbox) return null;
 	const label = development.active
 		? `Plugin development: ${development.profile}${development.sandbox ? " (sandbox)" : ""}`
 		: "Sandbox: plugins use fakes, not real software or services";
-	const chip = (
+	// No tooltip: the open sheet focuses the chip first, so it would pop up every time.
+	return (
 			<button
 				type="button"
 				onClick={onClick}
 				aria-label={label}
-				className={cn("electrobun-webkit-app-region-no-drag inline-flex min-w-0 items-center gap-1 truncate rounded-full px-2 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", development.active ? cn(pillClass("emerald"), "hover:bg-emerald-500/25") : cn(pillClass("warning"), "hover:bg-amber-500/25"), isMobile ? "h-7 text-[13px]" : "h-5 text-[11px]", className)}
+				className={cn("electrobun-webkit-app-region-no-drag inline-flex min-w-0 items-center gap-1 truncate rounded-full px-2 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", development.active ? cn(pillClass("emerald"), "hover:bg-emerald-500/25") : cn(pillClass("warning"), "hover:bg-amber-500/25"), "h-7 text-[13px]", className)}
 			>
 				{development.active ? <FlaskConical className="size-3 shrink-0" /> : <Box className="size-3 shrink-0" />}
 				<span className="truncate">{development.active ? <span className="font-mono">{development.profile}</span> : "Sandbox"}{development.active && development.sandbox && " · sandbox"}</span>
 			</button>
 	);
-	// On a phone the open sheet focuses the chip first: a tooltip would pop up every time.
-	return isMobile ? chip : <ShortcutTooltip label={label} align="end">{chip}</ShortcutTooltip>;
 }
 
 function CollapseButton() {
@@ -598,25 +616,21 @@ function PaneHeader({ manifest, plugin, back, children }: { manifest: Pick<Manif
 	const { state, isMobile } = useSidebar();
 	// Narrow screens show the sidebar as a sheet, opened from here; without window buttons
 	// (remote and touch devices) nothing needs their room.
-	const collapsed = state === "collapsed" || isMobile;
+	// Elsewhere the sidebar's header holds the controls, and reaches over this one when collapsed.
 	// A section focus hides the sidebar whole, and the button that would bring it back.
 	const focusChrome = useFocusChrome();
-	const left = isMobile ? (windowButtons ? TRAFFIC_LIGHTS_END : focusChrome ? 16 : 8) : focusChrome ? (windowButtons ? TRAFFIC_LIGHTS_END : 24) : collapsed ? TRAFFIC_LIGHTS_END - RAIL : 24;
+	const left = isMobile ? (windowButtons ? TRAFFIC_LIGHTS_END : focusChrome ? 16 : 8) : focusChrome ? (windowButtons ? TRAFFIC_LIGHTS_END : 24) : undefined;
 	return (
 		<header data-focus-region="header" onDoubleClick={zoomOnDoubleClick} className={cn("electrobun-webkit-app-region-drag flex min-w-0 shrink-0 items-center overflow-hidden", isMobile ? "box-content h-13 gap-2 border-b pt-[env(safe-area-inset-top)] pr-[max(env(safe-area-inset-right),0.5rem)]" : "pane-header h-12 gap-1 pr-6")} style={isMobile ? { paddingLeft: windowButtons ? left : `max(env(safe-area-inset-left), ${left}px)` } : undefined}>
 			{/* On the desktop the name sits on its own plate at the header's start, apart from the screen tabs. */}
-			<div className={isMobile ? "contents" : "pane-plate flex max-w-[45%] min-w-0 shrink-0 items-center gap-3 self-stretch pr-4"} style={isMobile ? undefined : { paddingLeft: left }}>
+			<div className={isMobile ? "contents" : cn("pane-plate flex max-w-[45%] min-w-0 shrink-0 items-center gap-3 self-stretch pr-4", left === undefined && (state === "collapsed" ? "pane-plate-beside-controls" : "pl-6"))} style={isMobile || left === undefined ? undefined : { paddingLeft: left }}>
 			{back && isMobile ? (
 				<Button variant="ghost" size="icon" className="electrobun-webkit-app-region-no-drag -mr-1 text-muted-foreground" onClick={back.onBack} aria-label={`Back to ${back.label}`}>
 					<ChevronLeft />
 				</Button>
-			) : collapsed && !focusChrome && (
-				<div className={isMobile ? "" : "-ml-1"}>
-					<CollapseButton />
-				</div>
-			)}
+			) : isMobile && !focusChrome && <CollapseButton />}
 			{/* A narrow window on a Mac keeps them; a phone has its own back. */}
-			{!(isMobile && back) && <PageNavButtons className={isMobile ? "-ml-2" : collapsed && !focusChrome ? "-ml-2" : "-ml-1"} />}
+			{(isMobile ? !back : focusChrome) && <PageNavButtons className={isMobile ? "-ml-2" : "-ml-1"} />}
 			{/* On a narrow screen the tabs move to the bottom bar: the name may take the room. */}
 			<div className={cn("flex min-w-0 items-center gap-2.5", isMobile ? "max-w-[60%] shrink" : "shrink")}>
 				<PluginTile plugin={plugin} icon={manifest.icon} plain="border-transparent bg-primary text-primary-foreground" className="size-7 rounded-lg" iconClassName="size-4" />
@@ -628,7 +642,7 @@ function PaneHeader({ manifest, plugin, back, children }: { manifest: Pick<Manif
 	);
 }
 
-/** Back and Forward at the start of the header: each says where it goes, and is off with nowhere to go. */
+/** Back and Forward beside the sidebar button: each says where it goes, and is off with nowhere to go. */
 function PageNavButtons({ className }: { className?: string }) {
 	const nav = useContext(PageNavContext);
 	if (!nav) return null;
