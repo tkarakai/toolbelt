@@ -227,7 +227,7 @@ export default function Popover() {
 					<span className="shrink-0 pl-1 text-sm font-semibold whitespace-nowrap">For you</span>
 					{total > 0 && <Count n={total} hot={sheet.live.some((l) => pressing(l.urgency))} />}
 					{development && <span className="rounded-full bg-muted px-1.5 py-px text-[11px] font-medium text-muted-foreground">Dev</span>}
-					{pluginDevelopment?.active ? <span title={`Plugin development profile ${pluginDevelopment.profile}${pluginDevelopment.sandbox ? " (sandbox)" : ""}`} className={cn("inline-flex min-w-0 max-w-20 items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium", pillClass("warning"))}><FlaskConical className="size-3 shrink-0" /><span className="truncate font-mono">{pluginDevelopment.profile}</span></span>
+					{pluginDevelopment?.active ? <span title={`Plugin development profile ${pluginDevelopment.profile}${pluginDevelopment.sandbox ? " (sandbox)" : ""}`} className={cn("inline-flex min-w-0 max-w-20 items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium", pillClass("emerald"))}><FlaskConical className="size-3 shrink-0" /><span className="truncate font-mono">{pluginDevelopment.profile}</span></span>
 						: pluginDevelopment?.sandbox && <span title="Sandbox: plugins use fakes, not real software or services" aria-label="Sandbox" className={cn("inline-flex shrink-0 items-center rounded-full p-1", pillClass("warning"))}><Box className="size-3" /></span>}
 					<span className="flex-1" />
 					<PopoverUpdateRow onPanelChange={setOverlay} compact />
