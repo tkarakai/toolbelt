@@ -423,6 +423,10 @@ describe("run_batch: a step that names what an earlier step makes", () => {
 		expect(namesWhatEarlierStepsMake('World › Arrangements has no row "Harbor Mutual", by id or by title.', earlier)).toBe(false);
 		expect(namesWhatEarlierStepsMake('Limit [creditLimit] is required and empty, so "Save" wasn\'t pressed.', earlier)).toBe(false);
 		expect(namesWhatEarlierStepsMake('World › Arrangements has no row "Summit Bank".', [{ action: "Start", row: "c1" }])).toBe(false);
+		// The title the plugin will give what a step makes: its words as passed, one in another form.
+		const policy = [{ action: "New arrangement", values: { Kind: "Insurance", role1: "Northgate Insurance", role2: "Gray Subaru Outback", role3: "Me" } }];
+		expect(namesWhatEarlierStepsMake('World › Arrangements has no row "Northgate Insurance insures Gray Subaru Outback", by id or by title.', policy)).toBe(true);
+		expect(namesWhatEarlierStepsMake('World › Arrangements has no row "Northgate Insurance covers Gray Subaru Outback", by id or by title.', policy)).toBe(false);
 	});
 });
 

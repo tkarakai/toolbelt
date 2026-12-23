@@ -225,7 +225,8 @@ export const ACTIONS_PER_MINUTE = 60;
  * Whether a step's refusal is one an earlier step of its batch may cure: it names a row, a tag or
  * a choice that isn't there, and the steps before it pass that name in their values (a bank that
  * step 1 adds and step 2 puts in a role). A name no earlier step passes is simply wrong, and the
- * batch is refused whole, as before anything ran.
+ * batch is refused whole, as before anything ran. Every word of the name has to be passed, or, for
+ * a word of six letters or more, one that starts with its first five (insures, for Insurance).
  */
 export function namesWhatEarlierStepsMake(refusal: string, earlier: unknown[]): boolean {
 	const QUOTED = /"((?:[^"\\]|\\.)*)"/g;
@@ -242,9 +243,13 @@ export function namesWhatEarlierStepsMake(refusal: string, earlier: unknown[]): 
 	for (const step of earlier) collect((step as { values?: unknown } | null)?.values);
 	const text = passed.join("\n");
 	const words = (name: string) => name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+	// A row an earlier step makes may be named by the title the plugin will give it (step 2 adds an
+	// Insurance with "Northgate Insurance" and the car, step 3 names "Northgate Insurance insures
+	// Gray Subaru Outback"): a longer word counts when the steps pass one that starts like it.
+	const passes = (x: string) => text.includes(x) || (x.length >= 6 && text.includes(x.slice(0, 5)));
 	return names.some((name) => {
 		const w = words(name);
-		return w.length > 0 && w.every((x) => text.includes(x));
+		return w.length > 0 && w.every(passes);
 	});
 }
 /** A search result's size limit in characters: enough for a dozen hits, small enough to read in a second or two. */
