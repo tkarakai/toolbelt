@@ -6,14 +6,23 @@ import SwiftUI
 /// All drawing uses a top-left origin.
 enum AppArt {
     // ── shape ─────────────────────────────────────────────────────────────
-    /// A capsule from `from` to `to` (distances from the hub) at `degrees`, widening outwards.
-    static func blade(hub: CGPoint, degrees: CGFloat, from: CGFloat, to: CGFloat, inner: CGFloat, outer: CGFloat) -> CGPath {
-        let t = degrees * .pi / 180
-        func at(_ d: CGFloat) -> CGPoint { CGPoint(x: hub.x + cos(t) * d, y: hub.y + sin(t) * d) }
-        let a = at(from), b = at(to), s = acos((inner - outer) / (to - from))
+    // The mark's one geometry, in the app icon's 1024 space. Every size draws it at the same
+    // proportions: five blades a quarter turn around the hub.
+    static let hub = CGPoint(x: 716, y: 306)
+    static let hubRadius: CGFloat = 88
+    static let bladeCount = 5
+    /// The direction of blade `i`, from left of the hub (180°) round to below it (90°).
+    static func angle(_ i: Int) -> CGFloat { (180 - 90 * CGFloat(i) / CGFloat(bladeCount - 1)) * .pi / 180 }
+    static func fromHub(_ i: Int, _ distance: CGFloat) -> CGPoint {
+        CGPoint(x: hub.x + cos(angle(i)) * distance, y: hub.y + sin(angle(i)) * distance)
+    }
+    /// Blade `i`: a capsule that widens outwards.
+    static func blade(_ i: Int) -> CGPath {
+        let from: CGFloat = 176, to: CGFloat = 442, inner: CGFloat = 26, outer: CGFloat = 66
+        let t = angle(i), s = acos((inner - outer) / (to - from))
         let path = CGMutablePath()
-        path.addArc(center: a, radius: inner, startAngle: t + s, endAngle: t - s, clockwise: false)
-        path.addArc(center: b, radius: outer, startAngle: t - s, endAngle: t + s, clockwise: false)
+        path.addArc(center: fromHub(i, from), radius: inner, startAngle: t + s, endAngle: t - s, clockwise: false)
+        path.addArc(center: fromHub(i, to), radius: outer, startAngle: t - s, endAngle: t + s, clockwise: false)
         path.closeSubpath()
         return path
     }
@@ -23,21 +32,25 @@ enum AppArt {
     }
 
     // ── menu bar ──────────────────────────────────────────────────────────
-    /// The one-colour glyph in an 18-pt square. `alert` replaces the hub with a disc that has "!"
-    /// cut out of it, so the blades stay where they are when it appears.
+    /// The one-colour glyph in an 18-pt square. `alert` replaces the hub with a larger disc that
+    /// has "!" cut out of it; the blades stay where they are and are trimmed to clear it.
     static func drawMenuBarGlyph(_ ctx: CGContext, alert: Bool, color: NSColor) {
-        let hub = CGPoint(x: 13.4, y: 4.6)
+        // The marker's centre: as near the corner as its radius allows.
+        let c = CGPoint(x: 14, y: 4), r: CGFloat = 4, scale: CGFloat = 0.0274
         ctx.setFillColor(color.cgColor)
-        for i in 0..<4 {
-            ctx.addPath(blade(hub: hub, degrees: 180 - CGFloat(i) * 30, from: 6.8, to: 11.5, inner: 1.0, outer: 1.75))
-            ctx.fillPath()
-        }
-        ctx.addPath(disc(hub, alert ? 4.35 : 3.2))
-        ctx.fillPath()
+        ctx.saveGState()
+        ctx.translateBy(x: c.x, y: c.y); ctx.scaleBy(x: scale, y: scale); ctx.translateBy(x: -hub.x, y: -hub.y)
+        for i in 0..<bladeCount { ctx.addPath(blade(i)); ctx.fillPath() }
+        if !alert { ctx.addPath(disc(hub, hubRadius)); ctx.fillPath() }
+        ctx.restoreGState()
         guard alert else { return }
         ctx.setBlendMode(.clear)
-        ctx.addPath(CGPath(roundedRect: CGRect(x: hub.x - 0.8, y: hub.y - 2.7, width: 1.6, height: 3.3), cornerWidth: 0.8, cornerHeight: 0.8, transform: nil))
-        ctx.addPath(disc(CGPoint(x: hub.x, y: hub.y + 2.05), 0.9))
+        ctx.addPath(disc(c, r + 1)); ctx.fillPath()
+        ctx.setBlendMode(.normal)
+        ctx.addPath(disc(c, r)); ctx.fillPath()
+        ctx.setBlendMode(.clear)
+        ctx.addPath(CGPath(roundedRect: CGRect(x: c.x - 0.75, y: c.y - 2.5, width: 1.5, height: 3), cornerWidth: 0.75, cornerHeight: 0.75, transform: nil))
+        ctx.addPath(disc(CGPoint(x: c.x, y: c.y + 1.85), 0.85))
         ctx.fillPath()
         ctx.setBlendMode(.normal)
     }
@@ -70,7 +83,7 @@ enum AppArt {
 
     /// The icon in a 1024 square. `fullBleed` is for phone home screens: the background fills the
     /// square (the system applies its own mask) and there is no shadow or edge highlight.
-    /// `small` is for 16 and 32 px: a larger mark with four stouter blades that stay apart.
+    /// `small` is for 16 and 32 px: the same mark, larger in its tile.
     static func drawIcon(_ ctx: CGContext, _ c: Colors, fullBleed: Bool, small: Bool) {
         let tile = fullBleed ? CGRect(x: 0, y: 0, width: 1024, height: 1024) : CGRect(x: 100, y: 100, width: 824, height: 824)
         // The macOS icon grid: an 824-pt continuous-corner square, centred.
@@ -93,19 +106,15 @@ enum AppArt {
         ctx.restoreGState()
 
         ctx.saveGState()
-        let k = tile.width / 1024 * (small ? 1.14 : 1)
+        let k = tile.width / 1024 * (small ? 1.2 : 1)
         ctx.translateBy(x: 512, y: 512); ctx.scaleBy(x: k, y: k); ctx.translateBy(x: -506, y: -516)
-        let hub = CGPoint(x: 716, y: 306)
-        let fills = small ? [c.blades[0], c.blades[1], c.blades[2], c.blades[4]] : c.blades
-        for (i, fill) in fills.enumerated() {
-            let degrees = 180 - 90 * CGFloat(i) / CGFloat(fills.count - 1), t = degrees * .pi / 180
+        for (i, fill) in c.blades.enumerated() {
             ctx.saveGState()
-            ctx.addPath(blade(hub: hub, degrees: degrees, from: small ? 206 : 176, to: small ? 432 : 442, inner: small ? 42 : 26, outer: small ? 76 : 66)); ctx.clip()
-            ctx.drawLinearGradient(gradient([(0, color(c.root)), (0.45, color(fill)), (1, color(fill))]),
-                                   start: CGPoint(x: hub.x + cos(t) * 150, y: hub.y + sin(t) * 150), end: CGPoint(x: hub.x + cos(t) * 520, y: hub.y + sin(t) * 520), options: beyond)
+            ctx.addPath(blade(i)); ctx.clip()
+            ctx.drawLinearGradient(gradient([(0, color(c.root)), (0.45, color(fill)), (1, color(fill))]), start: fromHub(i, 150), end: fromHub(i, 520), options: beyond)
             ctx.restoreGState()
         }
-        ctx.addPath(disc(hub, small ? 104 : 88)); ctx.setFillColor(color(c.hub)); ctx.fillPath()
+        ctx.addPath(disc(hub, hubRadius)); ctx.setFillColor(color(c.hub)); ctx.fillPath()
         ctx.restoreGState()
     }
 
