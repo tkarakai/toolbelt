@@ -36,17 +36,18 @@ const uriOf = (plugin: string, screen: string) => `toolbelt://screens/${plugin}/
 /** read_screen arguments from a resource URI's query; malformed values are refused. */
 function pagingOf(query: string | undefined): Record<string, unknown> {
 	const args: Record<string, unknown> = {};
-	const view: { search?: string; filters?: Record<string, string[]>; sort?: Record<string, string>; controls?: Record<string, string> } = {};
+	const view: { search?: string; filters?: Record<string, string[]>; sort?: Record<string, string>; controls?: Record<string, string>; sidebar?: Record<string, string> } = {};
 	let person = false;
 	for (const [key, value] of new URLSearchParams(query ?? "")) {
 		const [kind, id] = key.split(/\.(.*)/s);
 		if (key === "view") {
-			if (value !== "person") throw new RpcError(-32602, "view must be person; give view controls as search, filter.<id>, sort.<table> and control.<id>");
+			if (value !== "person") throw new RpcError(-32602, "view must be person; give view controls as search, filter.<id>, sort.<table>, control.<id> and sidebar.<id>");
 			person = true;
 		} else if (key === "search") view.search = value;
 		else if (kind === "filter" && id) (view.filters ??= {})[id] = value ? value.split(",") : [];
 		else if (kind === "sort" && id) (view.sort ??= {})[id] = value;
 		else if (kind === "control" && id) (view.controls ??= {})[id] = value;
+		else if (kind === "sidebar" && id) (view.sidebar ??= {})[id] = value;
 		else if (key === "table" || key === "parent") args[key] = value;
 		else if (key === "offset" || key === "max_rows") {
 			if (!/^\d+$/.test(value)) throw new RpcError(-32602, `${key} must be a whole number`);
@@ -54,7 +55,7 @@ function pagingOf(query: string | undefined): Record<string, unknown> {
 		} else if (key === "details") {
 			if (value !== "true" && value !== "false") throw new RpcError(-32602, "details must be true or false");
 			args.details = value === "true";
-		} else throw new RpcError(-32602, `Unknown resource parameter ${key}. Use ${TEMPLATE}, with filter.<id>, sort.<table> and control.<id> for view controls.`);
+		} else throw new RpcError(-32602, `Unknown resource parameter ${key}. Use ${TEMPLATE}, with filter.<id>, sort.<table>, control.<id> and sidebar.<id> for view controls.`);
 	}
 	if (person && Object.keys(view).length) throw new RpcError(-32602, "view=person can't be combined with view controls");
 	if (person) args.view = "person";

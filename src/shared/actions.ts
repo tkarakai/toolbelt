@@ -6,7 +6,7 @@
 // and `undeclared` finds action and form ids a tree uses without the plugin declaring them.
 import { isRecurrence } from "./recurrence";
 import { isTyped, plainText } from "./formats";
-import { HUES, type Action, type Cell, type Dialog, type EventPayloads, type Facts, type Field, type Node, type Row, type TagValue, type TimelineEntry, type ViewDeclaration } from "./protocol";
+import { HUES, type Action, type PageSidebar, type Cell, type Dialog, type EventPayloads, type Facts, type Field, type Node, type Row, type TagValue, type TimelineEntry, type ViewDeclaration } from "./protocol";
 import { flatSections, rowSection, tableGroups } from "./sections";
 import { viewChange } from "./views";
 
@@ -37,6 +37,8 @@ export type ActionAddress = {
 	field?: string;
 	tag?: TagValue;
 	text?: string;
+	/** A page sidebar's (`ui.page-sidebar`): with `item`, that item's menu action; alone, its `add`. */
+	sidebar?: string;
 };
 
 /** Where an action or field event points in a tree. */
@@ -49,7 +51,9 @@ export type Address =
 	| { kind: "field"; form: string; field: string; row?: string; value: FieldValue; secret?: string; currency?: string }
 	| { kind: "dialog-close"; dialog: string }
 	| { kind: "reorder"; table: string; row: string; section: string; before: string | null; onto?: string }
-	| { kind: "select"; table: string; row: string | null };
+	| { kind: "select"; table: string; row: string | null }
+	| { kind: "sidebar-select"; sidebar: string; item: string }
+	| { kind: "sidebar-reorder"; sidebar: string; item: string; before: string | null };
 
 /** What an address or event resolved to in the tree. */
 export type Resolved = {
@@ -104,12 +108,18 @@ export function payloadFor(address: Address): Record<string, unknown> {
 			return { dialog: address.dialog };
 		case "select":
 			return { table: address.table, rowId: address.row };
+		case "sidebar-select":
+			return { sidebar: address.sidebar, item: address.item };
+		case "sidebar-reorder":
+			return { sidebar: address.sidebar, item: address.item, before: address.before };
 		case "reorder":
 			return address.onto !== undefined
 				? { table: address.table, rowId: address.row, section: address.section, before: null, onto: address.onto }
 				: { table: address.table, rowId: address.row, section: address.section, before: address.before };
 	}
 	const a = address;
+	// A page sidebar's item action, or its `add`: `{ sidebar, item }` / `{ sidebar }`.
+	if (a.sidebar !== undefined) return { sidebar: a.sidebar, ...(a.item !== undefined ? { item: a.item } : {}), ...(a.text !== undefined ? { text: a.text } : {}) };
 	const tail = a.timeline !== undefined || a.composer !== undefined || a.item !== undefined || a.form !== undefined;
 	const rowId = a.row ?? a.card;
 	const p: Record<string, unknown> = {};
@@ -132,7 +142,7 @@ type Table = Extract<Node, { type: "table" }>;
 type Control = Extract<Node, { type: "segmented" | "choice" }>;
 
 /** Where in a tree an action is offered. */
-export type OfferKind = "toolbar" | "dialog" | "row" | "detail" | "bulk" | "card" | "section" | "item" | "open" | "tag" | "entry" | "composer" | "floating" | "suggestion";
+export type OfferKind = "toolbar" | "dialog" | "row" | "detail" | "bulk" | "card" | "section" | "item" | "open" | "tag" | "entry" | "composer" | "floating" | "suggestion" | "sidebar";
 
 /** A place the renderer sends an action event from, with the payload it sends. */
 type Offer = {
@@ -156,6 +166,8 @@ type Offer = {
 	/** An item's own action: the item, and the declared list its node names (`of`). */
 	item?: ListedItem;
 	of?: string;
+	/** A page sidebar's item action or `add` (kind `sidebar`): the sidebar's id. */
+	sidebar?: string;
 };
 
 /** An item of a list in a row's drawer (a `list` node's item, a `timeline`'s entry) as agents name it: its id and its words. */
@@ -171,7 +183,7 @@ export const entryText = (e: TimelineEntry) => `${e.title ? `${e.title}: ` : ""}
  * What holds an action or a form: the page itself, a row (its drawer, or its own actions) of a
  * table, or the open dialog. With the holder's facts as rendered (declared mode).
  */
-export type Holder = { kind: "page"; facts?: Facts } | { kind: "row"; table: string; row: string; facts?: Facts } | { kind: "dialog"; dialog: string; facts?: Facts };
+export type Holder = { kind: "page"; facts?: Facts } | { kind: "row"; table: string; row: string; facts?: Facts } | { kind: "dialog"; dialog: string; facts?: Facts } | { kind: "sidebar"; sidebar: string; item: string; facts?: Facts };
 
 type FieldSpot = { form: string; field: Field | Control; row?: string; place: string; dialog?: string; /** A `form` node's title; absent for page controls. */ title?: string; control: boolean; holder: Holder };
 
@@ -180,6 +192,8 @@ type Offered = {
 	fields: FieldSpot[];
 	tables: { node: Table; pane?: string; titles: Map<string, string> }[];
 	pages: Extract<Node, { type: "page" }>[];
+	/** Every page sidebar (`ui.page-sidebar`). */
+	sidebars: PageSidebar[];
 	/** Every action id the tree uses, offered now or not (a table's actions without rows), with a place. */
 	actionIds: Map<string, string>;
 	/** Every form id (`form` nodes), and every control (`segmented`, `choice`) id, with a place. */
@@ -199,7 +213,7 @@ const quote = (s: string) => JSON.stringify(s.length > 64 ? `${s.slice(0, 63)}â€
 
 /** Everything a tree offers the person: actions, fields, tables and pages. */
 function offered(tree: Node): Offered {
-	const out: Offered = { offers: [], fields: [], tables: [], pages: [], actionIds: new Map(), formIds: new Map(), controlIds: new Map(), forms: [], panes: [], lists: [] };
+	const out: Offered = { offers: [], fields: [], tables: [], pages: [], sidebars: [], actionIds: new Map(), formIds: new Map(), controlIds: new Map(), forms: [], panes: [], lists: [] };
 	const uses = (ids: Map<string, string>, id: string, place: string) => void (ids.has(id) || ids.set(id, place));
 	const usesActions = (actions: Action[] | undefined, place: string) => withAlternatives(actions ?? []).forEach((a) => uses(out.actionIds, a.id, place));
 	type Ctx = { pane?: { row: string; title: string; table: string; facts?: Facts }; dialog?: Dialog; page?: Facts };
@@ -276,6 +290,19 @@ function offered(tree: Node): Offered {
 			offer(ctx, { name: a.id, kind: "bulk", action: a, place: `bulk actions of table ${quote(node.id)}`, base: {}, bulk: titles, rows: [], table: node.id });
 	};
 
+	// A page sidebar (`ui.page-sidebar`): each item's menu, sent with the sidebar and the item, and its `add`.
+	const sidebar = (node: PageSidebar, ctx: Ctx) => {
+		out.sidebars.push(node);
+		const all = node.actions ?? [];
+		usesActions(all, `sidebar ${quote(node.id)}`);
+		for (const it of node.items) {
+			const acts = it.actions ? all.filter((a) => it.actions!.includes(a.id)) : all;
+			for (const a of withAlternatives(acts))
+				offer(ctx, { name: a.id, kind: "sidebar", action: a, place: `item ${quote(it.title)} in sidebar ${quote(node.id)}`, base: { sidebar: node.id, item: it.id }, rows: [{ id: it.id, title: it.title }], sidebar: node.id, holder: { kind: "sidebar", sidebar: node.id, item: it.id, ...(it.facts ? { facts: it.facts } : {}) } });
+		}
+		if (node.add) offer(ctx, { name: node.add.id, kind: "sidebar", action: node.add, place: `the add button of sidebar ${quote(node.id)}`, base: { sidebar: node.id }, rows: [], sidebar: node.id });
+	};
+
 	const walk = (node: Node, ctx: Ctx): void => {
 		switch (node.type) {
 			case "page":
@@ -283,6 +310,7 @@ function offered(tree: Node): Offered {
 				if (node.facts) ctx = { ...ctx, page: node.facts };
 				for (const a of withAlternatives(node.actions ?? [])) offer(ctx, { name: a.id, kind: "toolbar", action: a, place: "toolbar", base: {} });
 				node.controls?.forEach((c) => control(c, ctx));
+				if (node.sidebar) sidebar(node.sidebar, ctx);
 				node.children.forEach((c) => walk(c, ctx));
 				if (node.dialog) {
 					const d = node.dialog;
@@ -415,6 +443,10 @@ function matchAction(found: Offered, name: string, p: Record<string, unknown>, a
 	if (typeof p.rowId === "string" && !named.some((o) => o.base.rowId === p.rowId)) {
 		const known = found.offers.some((o) => o.base.rowId === p.rowId) || found.tables.some((t) => t.titles.has(p.rowId as string));
 		return refuse(known ? `${quote(name)} isn't offered for row ${quote(p.rowId)}` : `row ${quote(p.rowId)} isn't on the screen`);
+	}
+	if (typeof p.sidebar === "string" && typeof p.item === "string" && !named.some((o) => o.base.sidebar === p.sidebar && o.base.item === p.item)) {
+		const sb = found.sidebars.find((x) => x.id === p.sidebar);
+		return refuse(!sb ? `sidebar ${quote(p.sidebar)} isn't on the screen` : sb.items.some((it) => it.id === p.item) ? `${quote(name)} isn't offered for item ${quote(p.item)} of sidebar ${quote(sb.id)}` : `item ${quote(p.item)} isn't in sidebar ${quote(sb.id)}`);
 	}
 	if (named.some((o) => o.bulk) && "rowIds" in p) {
 		const missing = strings(p.rowIds) ? p.rowIds.find((id) => !named.some((o) => o.bulk?.has(id))) : undefined;
@@ -566,6 +598,24 @@ function checkBuiltIn(found: Offered, name: string, p: Record<string, unknown>, 
 			const missing = p.sections.find((id) => !known.has(id));
 			return missing === undefined ? ok(`table ${quote(t.node.id)}`) : refuse(`section ${quote(missing)} isn't in table ${quote(t.node.id)}`);
 		}
+		case "sidebar-select": {
+			const bad = onlyKeys(p, ["sidebar", "item"]);
+			if (bad) return refuse(bad);
+			const s = found.sidebars.find((x) => x.id === p.sidebar);
+			if (!s) return refuse(`sidebar ${quote(String(p.sidebar))} isn't on the screen`);
+			const it = s.items.find((x) => x.id === p.item);
+			return it ? ok(`sidebar ${quote(s.id)}`, [{ id: it.id, title: it.title }]) : refuse(`item ${quote(String(p.item))} isn't in sidebar ${quote(s.id)}`);
+		}
+		case "sidebar-reorder": {
+			const bad = onlyKeys(p, ["sidebar", "item", "before"]);
+			if (bad) return refuse(bad);
+			const s = found.sidebars.find((x) => x.id === p.sidebar);
+			if (!s?.reorder) return refuse(`sidebar ${quote(String(p.sidebar))} can't be reordered`);
+			const it = s.items.find((x) => x.id === p.item);
+			if (!it) return refuse(`item ${quote(String(p.item))} isn't in sidebar ${quote(s.id)}`);
+			if (p.before !== null && (p.before === p.item || !s.items.some((x) => x.id === p.before))) return refuse(`item ${quote(String(p.before))} isn't another item of sidebar ${quote(s.id)}`);
+			return ok(`sidebar ${quote(s.id)}`, [{ id: it.id, title: it.title }]);
+		}
 		case "sort": {
 			const bad = onlyKeys(p, ["table", "key", "desc"]);
 			if (bad) return refuse(bad);
@@ -602,7 +652,8 @@ function check(tree: Node, name: string, payload: unknown, declared?: ViewDeclar
 /**
  * Whether a person's event matches what the tree offers: an action event (named by the action id)
  * offered at that place and not disabled, or a built-in event (`field`, `select`, `reorder`,
- * `dialog-close`, `search`, `filter`, `filter-arrange`, `sort`) naming things the tree has. View
+ * `dialog-close`, `search`, `filter`, `filter-arrange`, `sort`, `section-focus`,
+ * `sidebar-select`, `sidebar-reorder`) naming things the tree has. View
  * events the SDK applies itself pass when the view declaration covers them.
  */
 export function checkEvent(tree: Node, name: string, payload: unknown, declared?: ViewDeclaration): Resolved | Refused {
@@ -645,6 +696,8 @@ export type Offering = {
 	dialog?: string;
 	/** An item's own action in a row's drawer: the row, the item, and the declared list it is of. */
 	item?: ListedItem & { of: string; row: string };
+	/** A page sidebar's item action or `add` (kind `sidebar`): the sidebar's id. */
+	sidebar?: string;
 };
 
 /** A field as a tree offers it: its form, where it is (a row's drawer, a dialog) and its definition. */
@@ -668,6 +721,7 @@ export function offerings(tree: Node): { actions: Offering[]; fields: FieldOffer
 			...(o.list !== undefined ? { list: o.list } : {}),
 			...(o.dialog !== undefined ? { dialog: o.dialog } : {}),
 			...(o.item && o.of !== undefined && o.holder.kind === "row" ? { item: { ...o.item, of: o.of, row: o.holder.row } } : {}),
+			...(o.sidebar !== undefined ? { sidebar: o.sidebar } : {}),
 		})),
 		fields: found.fields.map((f) => ({ ...f })),
 	};
@@ -686,6 +740,7 @@ export function screenNames(tree: Node, into: ScreenNames = { actions: new Map()
 		for (const [id, title] of o.bulk ?? []) add(into.rows, id, title);
 	}
 	for (const t of found.tables) for (const [id, title] of t.titles) add(into.rows, id, title);
+	for (const sb of found.sidebars) for (const it of sb.items) add(into.rows, it.id, it.title);
 	for (const f of found.fields) if (!f.control) add(into.fields, `${f.form}.${f.field.id}`, f.field.label);
 	return into;
 }

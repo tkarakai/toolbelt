@@ -19,7 +19,7 @@ import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { declaredMap, mapRules } from "./map";
 import { screenMap } from "./generated-map";
 import { isDeclared } from "../../shared/declared";
-import { changes, ruledOutRowAction, ruleRefusal, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, missingRequired, requiredText, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type MissingValue, type Picked, type PickedForm, type Refusal } from "./act";
+import { actionEffect, changes, ruledOutRowAction, ruleRefusal, FILLER_WORDS, detailsDigest, dialogFields, dialogValues, DIALOG_MARKS, missingRequired, requiredText, fillMarks, forAgents, hasWord, keepDetails, nameFits, openDialog, placeMarks, rowIds as rowIdSet, rowName, rowTitles, withOccurrences, targetFinder, tellingWords, pickAction, pickForm, sameFill, type KeptDetails, type MissingRow, type MissingValue, type Picked, type PickedForm, type Refusal } from "./act";
 import {
 	agentSettings,
 	atLeast,
@@ -122,7 +122,7 @@ export type PersonScreens = {
 };
 
 /** What an agent asks to see: the person's own view, or its own (declared defaults overlaid). */
-export type ViewInput = "person" | { search?: string; filters?: Record<string, string[]>; sort?: Record<string, string | null>; controls?: Record<string, string> };
+export type ViewInput = "person" | { search?: string; filters?: Record<string, string[]>; sort?: Record<string, string | null>; controls?: Record<string, string>; /** Page sidebar id → the item to show (`ui.page-sidebar`). */ sidebar?: Record<string, string> };
 
 export type InstalledSummary = {
 	id: string;
@@ -515,6 +515,8 @@ export type ViewSchema = {
 	filters: { id: string; label: string; default: string[]; options: { value: string; label: string }[] | null }[];
 	sort: { table: string; default: string | null; keys: string[] | null }[];
 	controls: { id: string; label: string; default: string; options: string[] | null }[];
+	/** Page sidebars (`ui.page-sidebar`): the item each starts on (null: its first) and its items, from a rendered tree. */
+	sidebars?: { id: string; label: string; default: string | null; items: { id: string; title: string }[] | null }[];
 };
 
 /** A table node by id, anywhere in a tree. */
@@ -644,6 +646,7 @@ function viewInput(state: ViewState): Exclude<ViewInput, "person"> {
 		...(state.filters && Object.keys(state.filters).length ? { filters: state.filters } : {}),
 		...(state.sort && Object.keys(state.sort).length ? { sort: Object.fromEntries(Object.entries(state.sort).map(([t, s]) => [t, sortText(s)])) } : {}),
 		...(state.controls && Object.keys(state.controls).length ? { controls: state.controls } : {}),
+		...(state.sidebar && Object.keys(state.sidebar).length ? { sidebar: state.sidebar } : {}),
 	};
 }
 
@@ -682,6 +685,7 @@ function schemaText(v: ViewSchema) {
 		...v.filters.map((f) => `filter "${f.id}"${f.options ? ` [${f.options.map((o) => o.value).join(", ")}]` : ""}${f.default.length ? ` (default ${f.default.join(", ")})` : ""}`),
 		...v.sort.map((t) => `sort "${t.table}"${t.keys ? ` by ${t.keys.join(", ")}` : ""}${t.default ? ` (default ${t.default})` : ""}`),
 		...v.controls.map((c) => `control "${c.id}"${c.options ? ` [${c.options.join(", ")}]` : ""} (default ${c.default})`),
+		...(v.sidebars ?? []).map((s) => `sidebar "${s.id}"${s.items ? ` [${s.items.map((i) => i.id).join(", ")}]` : ""} (default ${s.default ?? "its first item"})`),
 	];
 	return parts.length ? `\n    view: ${parts.join("; ")}` : "";
 }
@@ -920,6 +924,15 @@ export class AgentCore {
 				const c = page?.controls?.find((x) => x.id === id);
 				return { id, label: c?.label ?? id, default: def, options: c ? c.options.map((o) => o.value) : null };
 			}),
+			// Only screens with one: other screens' schemas stay as they were.
+			...(Object.keys(declared.sidebar ?? {}).length
+				? {
+						sidebars: Object.entries(declared.sidebar ?? {}).map(([id, def]) => {
+							const s = page?.sidebar?.id === id ? page.sidebar : undefined;
+							return { id, label: s?.title ?? id, default: def, items: s ? s.items.map((i) => ({ id: i.id, title: i.title })) : null };
+						}),
+					}
+				: {}),
 		};
 	}
 
@@ -969,13 +982,17 @@ export class AgentCore {
 				const t = tableNode(tree, id);
 				return { id, columns: t ? t.columns.filter((c) => c.sortable).map((c) => ({ key: c.key, title: c.title || c.key })) : null };
 			}),
+			sidebars: Object.keys(declared.sidebar ?? {}).map((id) => {
+				const s = page?.sidebar?.id === id ? page.sidebar : undefined;
+				return { id, label: s?.title ?? id, options: s ? s.items.map((i) => ({ value: i.id, label: i.title })) : null };
+			}),
 		};
 	}
 
 	/** Renders the screen's default agent instance first when a view may name controls by label and no tree has their labels yet. */
 	private async namesReady(plugin: string, surface: string, input: ViewInput | undefined) {
 		if (!input || input === "person" || typeof input !== "object" || this.schemaTree(plugin, surface)) return;
-		if (![input.filters, input.sort, input.controls].some((part) => part && typeof part === "object" && Object.keys(part).length)) return;
+		if (![input.filters, input.sort, input.controls, input.sidebar].some((part) => part && typeof part === "object" && Object.keys(part).length)) return;
 		await this.fresh(plugin, surface, "agent:default", {});
 	}
 
@@ -1001,7 +1018,7 @@ export class AgentCore {
 	 */
 	private checkedView(plugin: string, surface: string, raw: ViewInput | undefined): { state: ViewState; notes: string[] } {
 		if (raw === undefined || raw === "person") return { state: {}, notes: [] };
-		if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ViewRefusal('view must be "person" or an object with search, filters, sort and controls.');
+		if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ViewRefusal('view must be "person" or an object with search, filters, sort, controls and sidebar.');
 		const names = this.viewNames(plugin, surface);
 		let resolved: { view: NamedView; notes: string[] };
 		try {
@@ -1015,8 +1032,8 @@ export class AgentCore {
 		const schema = this.viewSchema(plugin, surface);
 		const has = (o: object | undefined, id: string) => !!o && Object.hasOwn(o, id);
 		const list = (ids: string[]) => (ids.length ? ids.join(", ") : "none");
-		const unknown = Object.keys(input).filter((k) => !["search", "filters", "sort", "controls"].includes(k));
-		if (unknown.length) throw new ViewRefusal(`Unknown view field ${unknown.join(", ")}: use search, filters, sort and controls.`);
+		const unknown = Object.keys(input).filter((k) => !["search", "filters", "sort", "controls", "sidebar"].includes(k));
+		if (unknown.length) throw new ViewRefusal(`Unknown view field ${unknown.join(", ")}: use search, filters, sort, controls and sidebar.`);
 		if (input.search !== undefined && (typeof input.search !== "string" || !declared.search)) throw new ViewRefusal(declared.search ? "view.search must be text." : "This screen has no search.");
 		for (const [id, values] of Object.entries(input.filters ?? {})) {
 			if (!has(declared.filters, id)) throw new ViewRefusal(`This screen has no filter "${id}". Its filters: ${list(names.filters.map((f) => labelled(f.label, f.id)))}.`);
@@ -1037,6 +1054,10 @@ export class AgentCore {
 			if (!has(declared.controls, id)) throw new ViewRefusal(`This screen has no control "${id}". Its controls: ${list(names.controls.map((c) => labelled(c.label, c.id)))}.`);
 			if (typeof value !== "string") throw new ViewRefusal(`view.controls.${id} must be one of its option values.`);
 		}
+		for (const [id, value] of Object.entries(input.sidebar ?? {})) {
+			if (!has(declared.sidebar, id)) throw new ViewRefusal(`This screen has no sidebar "${id}"${Object.keys(declared.sidebar ?? {}).length ? `. Its sidebars: ${list(names.sidebars!.map((s) => labelled(s.label, s.id)))}` : ""}.`);
+			if (typeof value !== "string" || !value) throw new ViewRefusal(`view.sidebar.${id} must be one of its items, by id or title.`);
+		}
 		// Values outside the declared options would be dropped by cleanView, reading the defaults
 		// instead: refuse them, with the values allowed.
 		const problem = viewProblem(declared, { filters: input.filters, controls: input.controls });
@@ -1045,7 +1066,7 @@ export class AgentCore {
 			const allowed = kind === "filter" ? declared.options?.filters?.[id] : declared.options?.controls?.[id];
 			throw new ViewRefusal(`This screen's ${problem}.${allowed ? ` Its options: ${list(allowed)}.` : ""}`);
 		}
-		return { state: cleanView(declared, { search: input.search, filters: input.filters, sort, controls: input.controls }), notes: resolved.notes };
+		return { state: cleanView(declared, { search: input.search, filters: input.filters, sort, controls: input.controls, sidebar: input.sidebar }), notes: resolved.notes };
 	}
 
 	/** Refuses option values the rendered instance doesn't offer, with the ones it does. */
@@ -1059,6 +1080,10 @@ export class AgentCore {
 		for (const [id, value] of Object.entries(state.controls ?? {})) {
 			const c = page?.controls?.find((x) => x.id === id);
 			if (c && !c.options.some((o) => o.value === value)) throw new ViewRefusal(`Control "${id}" has no option "${value}". Its options: ${c.options.map((o) => o.value).join(", ")}.`);
+		}
+		for (const [id, item] of Object.entries(state.sidebar ?? {})) {
+			const s = page?.sidebar?.id === id ? page.sidebar : undefined;
+			if (s && !s.items.some((i) => i.id === item)) throw new ViewRefusal(`Sidebar "${id}" has no item "${item}". Its items: ${s.items.map((i) => labelled(i.title, i.id)).join(", ") || "none"}.`);
 		}
 		for (const [table, s] of Object.entries(state.sort ?? {})) {
 			if (s === null) continue;
@@ -1079,6 +1104,10 @@ export class AgentCore {
 		}
 		for (const [table, s] of Object.entries(state.sort ?? {})) parts.push(s ? `${table} sorted by ${sortText(s)}` : `${table} unsorted`);
 		for (const [id, value] of Object.entries(state.controls ?? {})) parts.push(`${schema?.controls.find((c) => c.id === id)?.label ?? id}: ${value}`);
+		for (const [id, item] of Object.entries(state.sidebar ?? {})) {
+			const s = schema?.sidebars?.find((x) => x.id === id);
+			parts.push(`${s?.label ?? id}: ${s?.items?.find((i) => i.id === item)?.title ?? item}`);
+		}
 		return parts.join("; ");
 	}
 
@@ -2495,7 +2524,7 @@ export class AgentCore {
 			const one0 = all?.[0];
 			let together: "once" | "grant" | undefined;
 			if (all && one0 && all.every((e) => e.offering.name === one0.offering.name && (batch || e.offering.action.confirm === undefined)) && (batch || input.text === undefined)) {
-				const effect: ActionEffect = declared.actions[one0.offering.name]?.effect ?? "view";
+				const effect: ActionEffect = actionEffect(declared, one0.offering.name);
 				if (batch ? effect !== "view" : effect === "write" && !this.writeGrant(session, p.id)) {
 					const rows = all.flatMap((e) => e.rows);
 					const table = one0.offering.table ?? one0.offering.list;
@@ -2537,7 +2566,7 @@ export class AgentCore {
 		const later = "refused" in pick && pick.reason === "not offered for that row" ? this.laterStep(screen, a.tree, declared, input, values) : null;
 		let picked = later ? later.picked : await this.picked<Picked>(p, screen, a, pick, "run_action");
 		const name = picked.offering.name;
-		const effect: ActionEffect = declared.actions[name]?.effect ?? "view";
+		const effect: ActionEffect = actionEffect(declared, name);
 		const confirm = picked.offering.action.confirm;
 		// Values are for an action that opens a dialog: one that changes things at once has nothing to fill.
 		if (values !== undefined && effect !== "view")

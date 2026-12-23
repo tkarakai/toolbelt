@@ -17,6 +17,11 @@ export type View = {
   readonly arrange: { order: string[]; grouped: string[] } | null;
   /** Table id → the section ids the person focuses on (`ui.section-focus`; empty: no focus). */
   readonly focus: Readonly<Record<string, string[]>>;
+  /**
+   * Page sidebar id → the id of the item chosen (`ui.page-sidebar`), or null: none chosen yet, so
+   * the first. It may name an item that is gone: render the first then (`selectedOf`).
+   */
+  readonly sidebar: Readonly<Record<string, string | null>>;
 };
 
 const MAX_TEXT = 1000;
@@ -64,6 +69,8 @@ export function cleanView(declared: ViewDeclaration | undefined, view: unknown):
       // An empty focus is only worth keeping when the table starts focused.
       if (kept.length || (key === "focus" && declared.focus![id]!.length)) (out[key] ??= {})[id] = kept;
     }
+  for (const [id] of Object.entries(declared.sidebar ?? {}))
+    if (str(v.sidebar?.[id]) && v.sidebar[id]) (out.sidebar ??= {})[id] = v.sidebar[id];
   return out;
 }
 
@@ -96,7 +103,16 @@ export function resolveView(declared: ViewDeclaration | undefined, state: ViewSt
     controls: { ...(declared?.controls ?? {}), ...(state.controls ?? {}) },
     arrange: state.arrange ?? declared?.arrange ?? null,
     focus: { ...(declared?.focus ?? {}), ...(state.focus ?? {}) },
+    sidebar: { ...(declared?.sidebar ?? {}), ...(state.sidebar ?? {}) },
   };
+}
+
+/**
+ * The item a page sidebar shows (`ui.page-sidebar`): the one `chosen` names (`view.sidebar[id]`),
+ * else the first, as the host draws it. Undefined only for a sidebar without items.
+ */
+export function selectedOf<T extends { id: string }>(items: readonly T[], chosen: string | null | undefined): T | undefined {
+  return items.find((it) => it.id === chosen) ?? items[0];
 }
 
 /** A view without its section focus: what an agent's instance keeps, and hosts without the capability get. */
@@ -142,6 +158,12 @@ export function applyView(tree: Node, view: View, declared: ViewDeclaration | un
     });
   page.children = sortTables(page.children);
   if (page.dialog) page.dialog = { ...page.dialog, children: sortTables(page.dialog.children) };
+  // A declared sidebar (`ui.page-sidebar`) shows the view's item, else its first.
+  if (page.sidebar && declared.sidebar && Object.hasOwn(declared.sidebar, page.sidebar.id)) {
+    const { selected: _old, ...rest } = page.sidebar;
+    const item = selectedOf(rest.items, view.sidebar[rest.id]);
+    page.sidebar = item ? { ...rest, selected: item.id } : rest;
+  }
   return page;
 }
 
@@ -164,6 +186,8 @@ export function viewChange(declared: ViewDeclaration | undefined, state: ViewSta
     const focus = Object.fromEntries(Object.keys(declared.focus).map((id) => [id, id === p.table ? sections : []]));
     return { ...state, focus, ...(sections.length ? { lastFocus: { ...state.lastFocus, [p.table]: sections } } : {}) };
   }
+  if (name === "sidebar-select" && declared.sidebar && typeof p.sidebar === "string" && Object.hasOwn(declared.sidebar, p.sidebar) && typeof p.item === "string" && p.item && p.item.length <= MAX_TEXT)
+    return { ...state, sidebar: { ...state.sidebar, [p.sidebar]: p.item } };
   if (name === "sort" && declared.sort && Object.hasOwn(declared.sort, p.table))
     return { ...state, sort: { ...state.sort, [p.table]: p.key === null ? null : { key: String(p.key), desc: p.desc === true } } };
   if (name === "field" && declared.controls && p.form === p.field && Object.hasOwn(declared.controls, p.field))

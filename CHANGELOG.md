@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Plugins can give a page its own sidebar.** A plugin can list its items in a column at the left of a screen, such as the charts of accounts in Money's settings, and show the chosen one beside it. It looks and works like the sidebar of ToolBelt's Settings: drag it narrower or collapse it to a rail of colored two-letter tiles, drag items to reorder them (or press ⌘↑ and ⌘↓), right-click an item for its actions, and add one with the + under the list. ToolBelt remembers the chosen item, the width and whether it's collapsed. On a phone the items are a list that opens each as a page with a back button. Assistants can read the items, pick one to read and act on them. Plugins need an update to use it (`ui.page-sidebar`).
 
 ## 0.54.0 — 2026-12-22
 - A card no longer shows the text "// Clipped, not hidden: a table's sticky details drawer scrolls with the page, not the card." above it. 0.53.0 put this code comment on screen above every card, such as those in Money's settings.

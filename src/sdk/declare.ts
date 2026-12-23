@@ -9,6 +9,7 @@
 //   ui.row("tasks", { id, cells, facts })             a row offering what its facts call for
 //   ui.form("task", { values, facts })                a form's fields, in declared order
 //   ui.dialog("snooze", { values: { task }, children }) a dialog with its title and submit button
+//   ui.sidebarActions("books"), ui.sidebarItem("books", { id, title, facts })  a page sidebar's menu and items
 //
 // ToolBelt computes the plugin's map for agents from the declaration alone and refuses a render
 // that doesn't match it, so the map can't say something the screens don't do.
@@ -30,6 +31,8 @@ import type {
   FormFieldDeclaration,
   Node,
   Row,
+  SidebarDeclaration,
+  SidebarItem,
   SurfaceDeclaration,
   TableDeclaration,
   TagKey,
@@ -65,7 +68,9 @@ export type ActionDefinition = Omit<ActionDeclaration, "on" | "when" | "confirm"
 export type FieldDefinition = Omit<FormFieldDeclaration, "when"> & { when?: WhenDefinition };
 export type FormDefinition = Omit<FormDeclaration, "fields" | "when"> & { fields?: Record<string, FieldDefinition>; when?: WhenDefinition };
 export type TableDefinition = Omit<TableDeclaration, "facts"> & { facts?: Record<string, FactDefinition> };
-export type SurfaceDefinition = Omit<SurfaceDeclaration, "facts" | "tables"> & { facts?: Record<string, FactDefinition>; tables?: Record<string, TableDefinition> };
+/** A page sidebar as an author declares it (capability `ui.page-sidebar`): its items' facts by id, or with labels. */
+export type SidebarDefinition = Omit<SidebarDeclaration, "facts"> & { facts?: Record<string, FactDefinition> };
+export type SurfaceDefinition = Omit<SurfaceDeclaration, "facts" | "tables" | "sidebar"> & { facts?: Record<string, FactDefinition>; tables?: Record<string, TableDefinition>; sidebar?: SidebarDefinition };
 /** A dialog as an author declares it; `submit` is the action that finishes it, or several that each have a rule over its facts. */
 export type DialogDefinition = Omit<DialogDeclaration, "facts" | "submit"> & { facts?: Record<string, FactDefinition>; submit?: string | readonly string[] };
 /** A vocabulary: what it is, and how to read it from the plugin's data now. */
@@ -137,6 +142,10 @@ export type DeclaredPlugin = {
   offers(table: string, facts?: Facts): string[];
   /** A row with its facts, offering exactly the actions whose rule they pass. */
   row(table: string, row: Omit<Row, "actions">): Row;
+  /** A page sidebar's `actions`: every action declared on its items (`on: "sidebar:<id>"`; capability `ui.page-sidebar`). */
+  sidebarActions(sidebar: string, values?: Record<string, string | number>): Action[];
+  /** A page sidebar's item with its facts, offering exactly the actions whose rule they pass. */
+  sidebarItem(sidebar: string, item: Omit<SidebarItem, "actions">): SidebarItem;
   /** A form node: its declared fields in order, those whose rule the facts pass. */
   form(id: string, options?: FormOptions): Extract<Node, { type: "form" }>;
   /** A dialog node: its title, facts and submit button. */
@@ -183,8 +192,8 @@ export function declarePlugin(declaration: PluginDeclaration): DeclaredPlugin {
   );
   const surfaces: Record<string, SurfaceDeclaration> = Object.fromEntries(
     Object.entries(declaration.surfaces).map(([id, s]) => {
-      const { facts, tables, ...rest } = s;
-      return [id, { ...rest, ...wireFacts(facts), ...(tables ? { tables: Object.fromEntries(Object.entries(tables).map(([tid, t]) => [tid, (({ facts: f, ...r }) => ({ ...r, ...wireFacts(f) }))(t)])) } : {}) }];
+      const { facts, tables, sidebar, ...rest } = s;
+      return [id, { ...rest, ...wireFacts(facts), ...(tables ? { tables: Object.fromEntries(Object.entries(tables).map(([tid, t]) => [tid, (({ facts: f, ...r }) => ({ ...r, ...wireFacts(f) }))(t)])) } : {}), ...(sidebar ? { sidebar: (({ facts: f, ...r }) => ({ ...r, ...wireFacts(f) }))(sidebar) } : {}) }];
     }),
   );
   const dialogs: Record<string, DialogDeclaration> = Object.fromEntries(
@@ -230,6 +239,10 @@ export function declarePlugin(declaration: PluginDeclaration): DeclaredPlugin {
   const table = (id: string): TableDefinition => {
     for (const s of Object.values(declaration.surfaces)) if (s.tables && Object.hasOwn(s.tables, id)) return s.tables[id];
     throw new Error(`table ${JSON.stringify(id)} isn't declared`);
+  };
+  const sidebarDef = (id: string): SidebarDefinition => {
+    for (const s of Object.values(declaration.surfaces)) if (s.sidebar?.id === id) return s.sidebar;
+    throw new Error(`sidebar ${JSON.stringify(id)} isn't declared`);
   };
   const offers: DeclaredPlugin["offers"] = (id, facts) => placed(`rows:${id}`).filter((a) => passes(actions[a].when, facts));
 
@@ -316,6 +329,12 @@ export function declarePlugin(declaration: PluginDeclaration): DeclaredPlugin {
       const facts = (row as Row).facts;
       if (t.facts && Object.keys(t.facts).length && !facts) throw new Error(`a row of table ${JSON.stringify(id)} needs its facts: ${Object.keys(t.facts).join(", ")}`);
       return { ...row, actions: offers(id, facts) };
+    },
+    sidebarActions: (id, values) => (sidebarDef(id), placed(`sidebar:${id}`).map((a) => action(a, values))),
+    sidebarItem: (id, item) => {
+      const sb = sidebarDef(id);
+      if (sb.facts && Object.keys(sb.facts).length && !item.facts) throw new Error(`an item of sidebar ${JSON.stringify(id)} needs its facts: ${Object.keys(sb.facts).join(", ")}`);
+      return { ...item, actions: placed(`sidebar:${id}`).filter((a) => passes(actions[a].when, item.facts)) };
     },
     form: (id, options = {}) => {
       const f = declaration.forms?.[id];

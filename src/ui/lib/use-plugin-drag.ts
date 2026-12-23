@@ -3,10 +3,23 @@ import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react
 import { setPluginOrder } from "./plugin-order";
 import { watchHold } from "./touch";
 
+export type SortOptions = {
+  /** The data attribute marking each sortable row (`data-<attr>`). Default `plugin-sort`. */
+  attr?: string;
+  /** The new order after a drop that moved a row. Default: the tools sidebar's order. */
+  onReorder?: (next: string[], moved: { id: string; from: number; to: number }) => void;
+  /** A touch long press released where it lifted: the row at `index` (a page sidebar opens its menu). */
+  onStill?: (index: number, at: { x: number; y: number }) => void;
+};
+
 /** Pointer-driven sorting keeps native clicks until the pointer passes a small threshold.
  * Rows retain their DOM positions until drop; transforms animate the insertion gap. On a touch
- * screen a row lifts after a long press instead, so a swipe still scrolls the list. */
-export function usePluginDrag(ids: string[]) {
+ * screen a row lifts after a long press instead, so a swipe still scrolls the list. The tools
+ * sidebar sorts plugins with it; a page sidebar (`ui.page-sidebar`) passes its own `onReorder`. */
+export function usePluginDrag(ids: string[], options: SortOptions = {}) {
+  const opts = useRef(options);
+  opts.current = options;
+  const attr = options.attr ?? "plugin-sort";
   const ref = useRef<HTMLElement | null>(null);
   const cancel = useRef<(() => void) | null>(null);
   const suppressClick = useRef(false);
@@ -24,10 +37,10 @@ export function usePluginDrag(ids: string[]) {
   /** `lifted`: a touch long press, which lifts the row at once. */
   const begin = (event: ReactPointerEvent<HTMLElement>, lifted: boolean) => {
     const root = ref.current;
-    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-plugin-sort]");
+    const target = (event.target as HTMLElement).closest<HTMLElement>(`[data-${attr}]`);
     if (!root || !target) return;
     cancel.current?.();
-    const rows = [...root.querySelectorAll<HTMLElement>("[data-plugin-sort]")];
+    const rows = [...root.querySelectorAll<HTMLElement>(`[data-${attr}]`)];
     const from = rows.indexOf(target);
     if (from < 0) return;
     let scroller = root;
@@ -41,7 +54,7 @@ export function usePluginDrag(ids: string[]) {
     let angle = 0, angularVelocity = 0, horizontalVelocity = 0;
     let lastFrame = 0, previousX = startX;
     const rects = rows.map(row => row.getBoundingClientRect());
-    let x = startX, y = start, to = from, dragging = false, frame = 0;
+    let x = startX, y = start, to = from, dragging = false, frame = 0, moved = false;
     const button = target.querySelector("button");
     const originalButtonBackground = button?.style.backgroundColor ?? "";
     const originalButtonColor = button?.style.color ?? "";
@@ -96,6 +109,7 @@ export function usePluginDrag(ids: string[]) {
       x = e.clientX;
       y = e.clientY;
       if (!dragging && Math.hypot(x - startX, y - start) < 5) return;
+      if (Math.hypot(x - startX, y - start) >= 5) moved = true;
       e.preventDefault();
       lift();
       paint();
@@ -150,8 +164,9 @@ export function usePluginDrag(ids: string[]) {
       target.style.zIndex = ""; target.style.boxShadow = ""; target.style.backgroundColor = ""; target.style.color = "";
       if (dragging && commit && from !== to) {
         const next = [...ids]; next.splice(to, 0, next.splice(from, 1)[0]!);
-        flushSync(() => setPluginOrder(next));
-      }
+        const onReorder = opts.current.onReorder;
+        flushSync(() => (onReorder ? onReorder(next, { id: ids[from]!, from, to }) : setPluginOrder(next)));
+      } else if (lifted && commit && !moved) opts.current.onStill?.(from, { x: startX, y: start });
       if (dragging && !reduced) rows.forEach((row, i) => {
         const offset = positions[i]! - row.getBoundingClientRect().top;
         if (offset || row === target) row.animate([

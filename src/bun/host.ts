@@ -1681,7 +1681,7 @@ export class PluginProcess implements ServiceEndpoint {
    */
   private changeOf(name: string, payload: unknown, rows: string[]): Omit<EventChange, "at"> | undefined {
     const capped = rows.slice(0, CHANGE_ROWS);
-    if (name === "reorder") return { name, effect: "write", rows: capped };
+    if (name === "reorder" || name === "sidebar-reorder") return { name, effect: "write", rows: capped };
     if (name === "field") {
       const p = payload as { form?: unknown; field?: unknown } | null;
       if (!p || typeof p.form !== "string" || typeof p.field !== "string" || !Object.hasOwn(this.declaredForms, p.form)) return undefined;
@@ -1790,7 +1790,8 @@ export class PluginProcess implements ServiceEndpoint {
 
   /**
    * An agent's event on one of its own instances of a screen (never the person's), delivered only
-   * when that instance's current tree offers it. Agents never send `select` or `reorder`, actions
+   * when that instance's current tree offers it. Agents never send `select`, `reorder` or
+   * `sidebar-select` (an agent picks a sidebar's item with its view, `view.sidebar`), actions
    * or forms declared `agent: false`, or secret fields. `approval` says how the change was allowed
    * (the change journal records it). `expect` (a `field` event): what the change was made from;
    * refused when the instance's tree no longer shows it, and sent on for the plugin to check again
@@ -1804,6 +1805,7 @@ export class PluginProcess implements ServiceEndpoint {
     const tree = this.renderErrors.has(key) ? undefined : this.trees.get(key);
     if (!tree) return { refused: "nothing is shown there yet" };
     if (name === "select" || name === "reorder") return { refused: `${name} isn't offered to agents` };
+    if (name === "sidebar-select") return { refused: "agents choose a sidebar's item with their view (view.sidebar)" };
     if (name !== "field" && Object.hasOwn(this.declaredActions, name) && this.declaredActions[name].agent === false) return { refused: `${JSON.stringify(name)} isn't offered to agents` };
     const resolved = checkEvent(tree, name, payload, this.declaredViews[surface]);
     if (isRefused(resolved)) return resolved;

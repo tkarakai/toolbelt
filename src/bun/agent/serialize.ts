@@ -2,7 +2,7 @@
 // with sensitive values masked and long tables paged. Pure: no host state.
 import { describeRecurrence } from "../../shared/recurrence";
 import { currencyOf, isTyped, plainTyped, type TextValue } from "../../shared/formats";
-import type { Action, ActionDeclaration, Cell, Declarations, Dot, Field, FilledHistory, FormDeclaration, GroupLabel, HistoryNodeActor, Node, RecurrenceChoice, Row, Section, Tag } from "../../shared/protocol";
+import type { Action, ActionDeclaration, Cell, Declarations, Dot, Field, FilledHistory, FormDeclaration, GroupLabel, HistoryNodeActor, Node, PageSidebar, RecurrenceChoice, Row, Section, Tag } from "../../shared/protocol";
 import { entryText, listItemText } from "../../shared/actions";
 import { labelled } from "./names";
 
@@ -437,6 +437,28 @@ function sizeOf(out: Out) {
 	return out.size;
 }
 
+/**
+ * A page's sidebar (`ui.page-sidebar`): its items with ids and counts, the one the screen shows
+ * (chosen with view.sidebar), the actions each item's menu offers (run with row = the item), the
+ * add action, and Move when it can be reordered.
+ */
+function sidebarLines(sb: PageSidebar, opts: WalkOptions, out: Out) {
+	const selected = sb.items.find((it) => it.id === sb.selected) ?? sb.items[0];
+	const title = sb.title ? txt(sb.title) : "";
+	out.lines.push(`Sidebar ${labelled(title || sb.id, sb.id)}: ${sb.items.length} item${sb.items.length === 1 ? "" : "s"}${selected ? `, showing ${JSON.stringify(oneLine(selected.title))}` : ""}. Pick the item the screen shows with view {"sidebar": {${JSON.stringify(sb.id)}: "<item>"}}.`);
+	for (const it of sb.items) {
+		const count = it.count === undefined ? "" : ` (${typeof it.count === "number" ? it.count : txt(it.count)})`;
+		const mine = (sb.actions ?? []).filter((a) => !it.actions || it.actions.includes(a.id));
+		const acts = opts.acting ? actionLabels(mine, opts.mapped ? { declared: opts.declared } : opts) : [];
+		out.lines.push(`- ${labelled(oneLine(it.title), it.id)}${count}${it === selected ? " (shown)" : ""}${acts.length ? ` — actions: ${acts.join(", ")}` : ""}`);
+	}
+	if (opts.acting) {
+		const add = sb.add && !opts.mapped ? actionLabels([sb.add], opts) : [];
+		if (add.length) out.lines.push(`Sidebar add: ${add.join(", ")}`);
+		if (sb.reorder) out.lines.push(`Sidebar items move with action "Move" (row: the item, target: the item it goes before, or "end").`);
+	}
+}
+
 type WalkOptions = Required<Omit<ReadOptions, "table" | "parent" | "resource" | "chosen" | "declared" | "acting" | "mapped">> & {
 	mapped?: boolean;
 	chosen?: string[];
@@ -632,6 +654,7 @@ function walk(node: Node, opts: WalkOptions, out: Out) {
 			}
 			const toolbar = actionLabels(node.actions, opts);
 			if (toolbar.length && !(opts.acting && opts.mapped)) out.lines.push(`Toolbar actions: ${toolbar.join(", ")}`);
+			if (node.sidebar) sidebarLines(node.sidebar, opts, out);
 			for (const child of node.children) walk(child, opts, out);
 			if (node.dialog) {
 				out.lines.push("", `## Dialog open: ${node.dialog.title}${node.dialog.description ? ` — ${node.dialog.description}` : ""}`);

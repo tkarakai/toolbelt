@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { fieldValueFits, offerings, type FieldOffering, type Offering } from "../../shared/actions";
 import { sameFieldValue, type FieldExpect } from "../../shared/expect";
 import { factsNamed, isDeclared, listsOf, passes, whenText } from "../../shared/declared";
-import { HUES, PREVIEW_LIMITS, type ActionDeclaration, type Cell, type Column, type Declarations, type Facts, type Field, type Node, type PreviewMark, type Row, type Section, type When } from "../../shared/protocol";
+import { HUES, PREVIEW_LIMITS, type ActionDeclaration, type Cell, type Column, type Declarations, type Effect, type Facts, type Field, type Node, type PageSidebar, type PreviewMark, type Row, type Section, type When } from "../../shared/protocol";
 import { LIMITS } from "../../shared/package";
 import type { ApprovalDetails, ChangeTarget, MarkPlace, PlacedMark, TargetSuffix } from "../../shared/agents";
 import { labelled, unbracket } from "./names";
@@ -125,6 +125,32 @@ export function pickNamed(names: string[], wanted: string, forms = true): string
 	return [];
 }
 
+/**
+ * The built-in event that moves an item of a page sidebar (`ui.page-sidebar`). Agents run it as
+ * an action, "Move", on a sidebar with `reorder`: `row` the item, `target` the item it goes
+ * before (by id or title) or "end".
+ */
+export const SIDEBAR_MOVE = "sidebar-reorder";
+/** What running an action does, for approvals: its declared effect; moving a sidebar's item writes. */
+export const actionEffect = (declared: Declared, name: string): Effect => (name === SIDEBAR_MOVE ? "write" : (Object.hasOwn(declared.actions, name) ? declared.actions[name].effect : undefined) ?? "view");
+
+/** Moving each item of a page's `reorder` sidebar, as offerings agents pick from (`SIDEBAR_MOVE`). */
+export function sidebarMoves(tree: Node): Offering[] {
+	const sb = tree.type === "page" ? tree.sidebar : undefined;
+	if (!sb?.reorder) return [];
+	return sb.items.map((it) => ({
+		name: SIDEBAR_MOVE,
+		kind: "sidebar" as const,
+		action: { id: SIDEBAR_MOVE, label: "Move" },
+		place: `item ${quote(it.title)} in sidebar ${quote(sb.id)}`,
+		payload: { sidebar: sb.id, item: it.id },
+		rows: [{ id: it.id, title: it.title }],
+		targets: [...sb.items.filter((x) => x.id !== it.id).map((x) => x.id), "end"],
+		text: false,
+		sidebar: sb.id,
+	}));
+}
+
 /** Offer kinds agents act through: screens only (no floating window or suggestions). */
 const ON_SCREENS = (o: Offering) => o.kind !== "floating" && o.kind !== "suggestion";
 /** Whether agents may run an action id: not declared `agent: false`. */
@@ -132,7 +158,7 @@ export const forAgents = (declared: Declared, id: string) => !Object.hasOwn(decl
 /** Whether agents may fill a form: declared, and not `agent: false`. */
 export const formForAgents = (declared: Declared, id: string) => Object.hasOwn(declared.forms, id) && declared.forms[id].agent !== false;
 
-/** Every row and list item id in a tree. */
+/** Every row, list item and page sidebar item id in a tree. */
 export function rowIds(tree: unknown, ids = new Set<string>()): Set<string> {
 	if (Array.isArray(tree)) for (const v of tree) rowIds(v, ids);
 	else if (tree && typeof tree === "object") {
@@ -140,6 +166,8 @@ export function rowIds(tree: unknown, ids = new Set<string>()): Set<string> {
 		const rows = (list: Row[]) => list.forEach((r) => (ids.add(r.id), r.children && rows(r.children)));
 		if (o.type === "table" && Array.isArray(o.rows)) rows(o.rows as Row[]);
 		if (o.type === "list" && Array.isArray(o.items)) for (const i of o.items as { id: string }[]) ids.add(i.id);
+		// A page sidebar's items (`ui.page-sidebar`) are named as rows are.
+		if (o.type === "page" && o.sidebar && typeof o.sidebar === "object") for (const i of (o.sidebar as PageSidebar).items) ids.add(i.id);
 		for (const v of Object.values(o)) if (v && typeof v === "object") rowIds(v, ids);
 	}
 	return ids;
@@ -381,7 +409,7 @@ function pickItemAction(tree: Node, declared: Declared, input: ActionInput & { i
  * first, then the page and its cards. An action offered in several places is refused with them.
  */
 export function pickAction(tree: Node, declared: Declared, input: ActionInput): Picked | Refusal | MissingRow {
-	const all = offerings(tree).actions.filter(ON_SCREENS);
+	const all = [...offerings(tree).actions, ...sidebarMoves(tree)].filter(ON_SCREENS);
 	const hidden = all.filter((o) => !forAgents(declared, o.name));
 	const usable = all.filter((o) => forAgents(declared, o.name));
 	if (input.item !== undefined) return pickItemAction(tree, declared, { ...input, item: input.item }, usable);
@@ -535,6 +563,16 @@ export function pickAction(tree: Node, declared: Declared, input: ActionInput): 
 			reason: "offered in several places",
 		};
 	const o = places[0];
+	// Moving a sidebar's item: the item it goes before, by id or title, or "end".
+	if (o.name === SIDEBAR_MOVE) {
+		const sb = tree.type === "page" ? tree.sidebar : undefined;
+		const items = (sb?.items ?? []).filter((it) => it.id !== o.rows[0]?.id);
+		const said = input.target?.trim();
+		const before = said === undefined ? undefined : norm(said) === "end" ? null : (items.find((it) => it.id === said) ?? (items.filter((it) => norm(it.title) === norm(said)).length === 1 ? items.find((it) => norm(it.title) === norm(said)) : undefined))?.id;
+		if (before === undefined)
+			return { refused: `${what} needs target: the item it goes before (${items.map((it) => labelled(it.title, it.id)).join(", ") || "none"}), or "end".${said !== undefined ? ` ${quote(said)} is none of them.` : ""} Nothing was done.`, reason: said === undefined ? "needs a target" : "unknown target" };
+		return { offering: o, payload: { ...o.payload, before }, rows: o.rows, notes: [...notes, ...(before !== null && before !== said ? [`target {item: ${before}} for ${quote(said!)}`] : [])] };
+	}
 	if (input.target !== undefined && !o.targets.includes(input.target))
 		return { refused: `${what} has no target ${quote(input.target)}.${o.targets.length ? ` Its targets: ${o.targets.join(", ")}.` : " It takes none."} Nothing was done.`, reason: "unknown target" };
 	if (o.text && !(typeof input.text === "string" && input.text.trim())) return { refused: `${what} needs text: pass text. Nothing was done.`, reason: "needs text" };
@@ -1402,8 +1440,10 @@ export function rowTitles(tree: Node): { id: string; title: string; ref?: string
 			rows(o.rows as Row[]);
 			return;
 		}
+		// A page sidebar's items (`ui.page-sidebar`): an agent names one as it names a row.
+		if (o.type === "page" && o.sidebar && typeof o.sidebar === "object") for (const i of (o.sidebar as PageSidebar).items) out.push({ id: i.id, title: oneLine(i.title) });
 		// A row's drawer isn't searched: its tables are the row's own.
-		for (const [k, v] of Object.entries(o)) if (k !== "pane" && v && typeof v === "object") walk(v);
+		for (const [k, v] of Object.entries(o)) if (k !== "pane" && k !== "sidebar" && v && typeof v === "object") walk(v);
 	};
 	walk(tree);
 	return out;
