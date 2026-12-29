@@ -131,6 +131,10 @@ paired device's connection. Unknown methods fail closed. Of the web view message
 connections may send `selectionChanged`, `quit`, `inView`, `viewHidden` and the voice messages;
 window commands (close, zoom, show, hide) are the Mac's.
 
+A sleeping Mac can't be reached. **Keep the Mac awake** in Settings → Remote Control, also from a
+paired device, stops it from going to sleep by itself while ToolBelt runs
+([architecture.md](architecture.md#keep-awake)).
+
 ## Pairing
 
 Every browser connection must present a paired device's token, or pair, before anything else

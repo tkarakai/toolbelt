@@ -12,7 +12,7 @@ import { Checkbox } from "./components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./components/ui/dropdown-menu";
 import { SettingsGroup, SettingsRow } from "./components/settings-layout";
-import { remoteAccessRequest, thisDevice, treeOf, usePlugins, useRemoteAccess, useTreesChanged, openUrl } from "./lib/store";
+import { remoteAccessRequest, thisDevice, treeOf, usePlugins, useRemoteAccess, useSettings, useTreesChanged, openUrl, rpc } from "./lib/store";
 import { inApp, remoteClient } from "./lib/device";
 import { badgePermission, badgeSupported, CopyAddressButton, InstallSteps, StepText, useInstall } from "./remote-client";
 import { pillClass, textClass } from "./renderer/colors";
@@ -69,6 +69,7 @@ export function RemoteAccessSettings() {
 
 function AccessGroup({ state, confirm }: { state: RemoteAccessState; confirm: (c: Confirmation) => void }) {
 	const { enabled } = state.settings;
+	const [settings] = useSettings();
 	const toggle = (next: boolean) => {
 		if (!next && remoteClient)
 			return confirm({
@@ -95,6 +96,9 @@ function AccessGroup({ state, confirm }: { state: RemoteAccessState; confirm: (c
 				}
 			>
 				<Switch checked={enabled} onCheckedChange={toggle} aria-label="Remote control" disabled={state.busy !== null} />
+			</SettingsRow>
+			<SettingsRow title="Keep the Mac awake" description="Your devices can’t reach a sleeping Mac. While ToolBelt runs, the Mac doesn’t go to sleep by itself, with remote control on or off. The display can still turn off, and closing the lid still puts it to sleep. Also in the menu bar popover.">
+				<Switch checked={settings?.keepAwake ?? false} disabled={!settings} onCheckedChange={(on) => void rpc.request.setKeepAwake({ on })} aria-label="Keep the Mac awake" />
 			</SettingsRow>
 			{enabled && state.url && state.rule.state === "ours" && <AddressRow url={state.url} reachable={state.reachable} />}
 			{enabled && state.url && state.rule.state === "ours" && <VoiceAddressRow url={state.url} />}

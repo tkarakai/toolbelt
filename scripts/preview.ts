@@ -608,6 +608,12 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
     broadcast("settingsChanged", {});
     return true;
   },
+  // Only the switch: the preview never keeps the Mac awake.
+  setKeepAwake: ({ on }) => {
+    settings = { ...settings, keepAwake: on === true };
+    broadcast("settingsChanged", {});
+    return true;
+  },
   setShortcut: (p) => {
     settings = { ...settings, shortcut: p.accelerator };
     broadcast("settingsChanged", {});

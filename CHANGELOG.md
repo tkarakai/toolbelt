@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **ToolBelt can keep your Mac awake.** Turn on Keep awake at the bottom of the menu bar popover, or in Settings → Remote Control (from a paired phone too), and the Mac doesn't go to sleep by itself while ToolBelt runs. The display can still turn off, and closing the lid still puts the Mac to sleep. It's off until you turn it on, and ToolBelt remembers it.
 
 ## 0.55.1 — 2026-12-23
 - **A plugin's dialog no longer jumps the first time its size changes.** Picking another type in a dialog that shows other fields for it (World's Add term) eases the dialog to its new height. Before, that worked from the second change on. A dialog you've resized also keeps the size you gave it when its content changes.
