@@ -10,7 +10,7 @@
 // list. In the tool row ←/→ move; a tool's letter (or 1–9) goes to that tool. ⌘G regroups, ⌘O opens
 // the window, ⌘Z undoes the last line handled, Escape closes an open line, then the popover.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, Box, Coffee, FlaskConical, Keyboard, ListTree, Power, Settings, SlidersHorizontal } from "lucide-react";
+import { ArrowUpRight, Box, FlaskConical, Keyboard, ListTree, Power, Settings, SlidersHorizontal } from "lucide-react";
 import { pillClass } from "@/renderer/colors";
 import { defaultScreen, inToolsList } from "../shared/protocol";
 import { POPOVER_DEFAULTS, pressing, type PopoverSettings, type SheetLine } from "../shared/lines";
@@ -30,7 +30,6 @@ import { Count, LinesSheet, useSheet, type LinesSheetHandle } from "@/components
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
-import { Switch } from "@/components/ui/switch";
 import { KeyHint } from "@/components/key-hint";
 import { ShortcutTooltip } from "@/components/shortcut-tooltip";
 import { cn } from "@/lib/utils";
@@ -310,20 +309,13 @@ export default function Popover() {
 						)}
 					</div>
 				)}
-				<div className="flex min-h-8 shrink-0 items-center gap-3 border-t whitespace-nowrap px-3 py-1 text-[11px] text-muted-foreground">
+				<div className="flex min-h-8 shrink-0 items-center gap-3 border-t px-3 py-1 text-[11px] text-muted-foreground">
 					{enterHint !== null && <>
 						<span className="inline-flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> Move</span>
 						<span className="inline-flex min-w-0 items-center gap-1"><Kbd>↵</Kbd> <span className="truncate">{enterHint}</span></span>
 					</>}
-					{settings && (
-						<label title="Keep this Mac from going to sleep while ToolBelt runs. The display can still turn off." className="ml-auto inline-flex shrink-0 items-center gap-1.5">
-							<Coffee aria-hidden="true" className={cn("size-3 transition-colors duration-200", settings.keepAwake && "text-foreground")} />
-							Keep awake
-							<Switch size="sm" checked={settings.keepAwake} onCheckedChange={(on) => void rpc.request.setKeepAwake({ on })} aria-label="Keep this Mac awake" />
-						</label>
-					)}
 					<button type="button" onClick={() => askQuit()} aria-label="Quit ToolBelt" aria-keyshortcuts="Meta+Q"
-						className={cn("-mr-1.5 inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-transparent px-1.5 transition-colors duration-200 hover:bg-accent hover:text-accent-foreground", FOCUS_RING)}>
+						className={cn("-mr-1.5 ml-auto inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-transparent px-1.5 transition-colors duration-200 hover:bg-accent hover:text-accent-foreground", FOCUS_RING)}>
 						Quit <KeyHint keys="⌘Q" />
 					</button>
 				</div>

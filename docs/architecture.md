@@ -520,7 +520,7 @@ clock, first day of the week, measurement system, time zone, default currency an
 
 ## Keep awake
 
-The switch in the popover's footer and in Settings → Remote Control (`setKeepAwake`, saved as
+The switch in Settings → Remote Control (`setKeepAwake`, saved as
 `settings.json` `keepAwake`, off by default) runs one `/usr/bin/caffeinate -i -s -w <ToolBelt's
 pid>` while it's on (`src/bun/keep-awake.ts`): no idle sleep, and on power no system sleep. The
 display may still turn off, and a closed lid still sleeps the Mac. `-w` ends the child with

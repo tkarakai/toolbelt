@@ -1,4 +1,4 @@
-// Keeps the Mac from sleeping while the person's "Keep awake" switch is on (docs/architecture.md,
+// Keeps the Mac from sleeping while the person's "Keep the Mac awake" switch is on (docs/architecture.md,
 // "Keep awake"): one `caffeinate` child that macOS's own power settings honor. The display may
 // still turn off, and closing the lid still sleeps the Mac.
 
