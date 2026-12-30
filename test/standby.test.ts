@@ -6,7 +6,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginHost } from "../src/bun/host";
-import { Standby } from "../src/bun/standby";
+import { Standby, STANDBY_ABSENT_MS, STANDBY_AWAY_MS } from "../src/bun/standby";
 import type { StandbyMicEvents } from "../src/bun/standby-mic";
 import type { Node as Shown } from "../src/shared/formatted";
 import type { Node } from "../src/shared/protocol";
@@ -70,16 +70,19 @@ describe("Standby", () => {
 	const all: Standby[] = [];
 	afterEach(() => all.splice(0).forEach((s) => s.stop()));
 
+	const phone = { phone: 1 };
+	const tablet = { tablet: 1 };
 	function setup(saved: Partial<StandbySettings> = {}, over: { silentMs?: number; helper?: boolean } = {}) {
 		let settings: StandbySettings = { ...STANDBY_DEFAULTS, ...saved };
 		const did: string[] = [];
 		const told: string[] = [];
 		const heard: string[] = [];
 		const views: StandbyView[] = [];
+		const ended: string[] = [];
 		let mic!: StandbyMicEvents;
 		let now = 1_000_000;
 		const standby = new Standby({
-			host: { standbyState: (p, s) => void told.push(`${p} ${s}`), standbyAudio: (p, pcm) => void heard.push(`${p} ${pcm}`) },
+			host: { standbyState: (p, s) => void told.push(`${p} ${s}`), standbyAudio: (p, pcm, device) => void heard.push(`${p} ${pcm}${device ? ` from ${device}` : ""}`) },
 			settings: () => settings,
 			save: (s) => void (settings = s),
 			start: (on) => {
@@ -89,11 +92,12 @@ describe("Standby", () => {
 				return { open: (uid) => void did.push(`open ${uid}`), close: () => void did.push("close"), stop: () => void did.push("stop") };
 			},
 			changed: (v) => void views.push(v),
+			ended: (view, why) => void ended.push(`${view === phone ? "phone" : "tablet"}: ${why}`),
 			now: () => now,
 			...over,
 		});
 		all.push(standby);
-		return { standby, did, told, heard, views, mic: () => mic, settings: () => settings, pass: (ms: number) => (now += ms) };
+		return { standby, did, told, heard, views, ended, mic: () => mic, settings: () => settings, pass: (ms: number) => (now += ms) };
 	}
 	const ask = { surface: "floating", composer: "ask", label: "hey you" };
 
@@ -175,6 +179,90 @@ describe("Standby", () => {
 		s.standby.request("agent", ask);
 		expect(s.told).toEqual(["agent no-microphone"]);
 	});
+
+	test("a paired device listens in the Mac's place, whatever the Mac's own rules say, and then the Mac does again", () => {
+		const s = setup({ allowed: ["agent"] });
+		for (const none of [[], [4], undefined]) expect(s.standby.listen(phone, "iPhone", none)).toEqual({ refused: "no plugin waits for a call" });
+		s.standby.request("agent", ask);
+		s.mic().facts(facts());
+		expect(s.standby.listening()).toBeNull();
+		s.standby.message(phone, "standbyAudio", { pcm: "AQA=" }); // not listening
+		expect(s.standby.listen(phone, "iPhone", ["agent"])).toEqual({ ok: true });
+		expect(s.did).toEqual(["start", "open mac", "stop"]);
+		expect(s.views.at(-1)).toMatchObject({ state: "listening", device: "iPhone", away: true });
+		s.standby.message(phone, "standbyAudio", { pcm: "AQA=" });
+		s.standby.message(tablet, "standbyAudio", { pcm: "AgA=" });
+		s.standby.message(phone, "standbyAudio", { pcm: "no!" });
+		s.standby.message(phone, "standbyAudio", null);
+		expect(s.heard).toEqual(["agent AQA= from iPhone"]);
+		expect(s.standby.listening()).toBe(phone);
+
+		// A conversation, there or on the Mac: it waits, and listens again after.
+		s.standby.conversation("agent", true);
+		expect(s.views.at(-1)).toMatchObject({ state: "talking", device: "iPhone" });
+		s.standby.message(phone, "standbyAudio", { pcm: "AQA=" });
+		expect(s.heard).toHaveLength(1);
+		s.standby.conversation("agent", false);
+		expect(s.views.at(-1)?.state).toBe("listening");
+
+		s.standby.message(tablet, "standbyStop", {});
+		expect(s.standby.listening()).toBe(phone);
+		s.standby.message(phone, "standbyStop", {});
+		expect(s.did.at(-1)).toBe("start");
+		expect(s.views.at(-1)?.device).toBeUndefined();
+		expect(s.ended).toEqual([]);
+	});
+
+	test("the tap on the device allows the plugins it named, there only; a pause on the Mac ends it", () => {
+		const s = setup({ pausedUntil: null });
+		s.standby.request("agent", ask);
+		s.standby.listen(phone, "iPhone", ["agent"]);
+		expect(s.told.at(-1)).toBe("agent listening");
+		s.standby.request("other", { ...ask, label: "hey there" });
+		s.standby.message(phone, "standbyAudio", { pcm: "AQA=" });
+		expect(s.heard).toEqual(["agent AQA= from iPhone"]);
+		expect(s.told.at(-1)).toBe("other asking");
+		expect(s.settings().allowed).toEqual([]);
+
+		s.standby.handle({ operation: "pause", until: null });
+		expect(s.ended).toEqual(["phone: Paused on the Mac"]);
+		expect(s.told.at(-1)).toBe("agent asking");
+		expect(s.did).toEqual([]);
+	});
+
+	test("one device at a time, until its page is gone, silent, or nothing asks any more", async () => {
+		const s = setup({ allowed: ["agent"] });
+		s.standby.request("agent", ask);
+		s.standby.listen(phone, "iPhone", ["agent"]);
+		s.standby.listen(tablet, "iPad", ["agent"]);
+		expect(s.ended).toEqual(["phone: Listening moved to iPad"]);
+		s.standby.unlisten(phone);
+		expect(s.standby.listening()).toBe(tablet);
+		s.standby.unlisten(tablet);
+		expect(s.standby.listening()).toBeNull();
+
+		s.standby.listen(phone, "iPhone", ["agent"]);
+		s.pass(STANDBY_AWAY_MS + 1);
+		await until(() => s.ended.length === 2);
+		expect(s.ended[1]).toBe("phone: No sound came from it");
+		expect(s.standby.view().state).toBe("starting");
+
+		s.standby.listen(phone, "iPhone", ["agent"]);
+		// The plugin, or ToolBelt, restarts: it may ask again.
+		s.standby.request("agent", null);
+		expect(s.standby.view()).toMatchObject({ state: "starting", away: true });
+		s.standby.request("agent", ask);
+		expect(s.told.at(-1)).toBe("agent listening");
+		s.standby.handle({ operation: "allow", plugin: "agent", on: false });
+		expect(s.ended[2]).toBe("phone: Turned off on the Mac");
+		s.standby.listen(phone, "iPhone", ["agent"]);
+		for (let i = 0; i < 5; i++) {
+			s.pass(STANDBY_ABSENT_MS / 4);
+			s.standby.message(phone, "standbyAudio", { pcm: "AQA=" });
+		}
+		await until(() => s.ended.length === 4);
+		expect(s.ended[3]).toBe("phone: Nothing waits for a call any more");
+	});
 });
 
 describe("the host's standby sessions", () => {
@@ -224,6 +312,32 @@ describe("the host's standby sessions", () => {
 		await until(() => toasts.includes("start talk"));
 		host.stop();
 		expect(did).toContain("sleeper stops");
+	});
+
+	test("a call heard by a paired device is that device's; another microphone opens another session", async () => {
+		const toasts: string[] = [];
+		const did: string[] = [];
+		let tree: Node | undefined;
+		host = new PluginHost({ dirs: [join(import.meta.dir, "voice-fixtures/sleeper")], bun: process.execPath, host: { name: "test", version: "0" }, data: mkdtempSync(join(tmpdir(), "toolbelt-standby-")) });
+		host.subscribe({ plugins: () => {}, tree: (_p, _s, t) => (tree = t), toast: (_p, t) => toasts.push(t), standby: () => did.push("asked"), called: () => did.push("called") });
+		host.start();
+		await until(() => did.includes("asked"));
+		host.open("sleeper", "floating");
+		await until(() => tree);
+		host.standbyAudio("sleeper", b64(3, 0));
+		host.standbyAudio("sleeper", b64(5, 0), "iPhone");
+		await until(() => toasts.includes("standby 5"));
+		expect(toasts).toEqual(["start standby", "standby 3", "stopped standby lost", "start standby", "standby 5"]);
+
+		const phone = { kind: "person", via: "remote", device: "iPhone" } as const;
+		for (const [actor, kind] of [[phone, "call"], [{ ...phone, device: "iPad" }, "talk"], [undefined, "talk"]] as const) {
+			did.length = toasts.length = 0;
+			host.standbyAudio("sleeper", b64(9, 0), "iPhone");
+			await until(() => did.includes("called"));
+			const { session } = host.voiceStart("sleeper", "floating", "ask", actor) as { session: string };
+			await until(() => toasts.includes(`start ${kind}`));
+			host.voiceOwner(session)!.voiceStop(session, "person");
+		}
 	});
 
 	test("a lock ends the standby session; the next audio opens another", async () => {

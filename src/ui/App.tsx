@@ -30,6 +30,7 @@ import { FloatingLayer, FloatingProvider, FloatingSidebarItems } from "./Floatin
 import { VoiceLink } from "./VoiceLink";
 import { CallHere } from "./Call";
 import { StandbyDialog, StandbySettings } from "./Standby";
+import { StandbyHere } from "./StandbyHere";
 import type { PluginInfo } from "../shared/rpc";
 import { Icon } from "@/lib/icon";
 import { PluginGlyph, PluginTile } from "@/lib/plugin-icon";
@@ -359,6 +360,7 @@ export default function App() {
 			<VoiceLink />
 			<CallHere />
 			<StandbyDialog />
+			{remoteClient && <StandbyHere />}
 			</FloatingProvider>
 		</SidebarProvider>
 	);
@@ -975,7 +977,7 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
     // A tab that isn't (or is no longer) there shows Appearance; a plugin's may just not have loaded yet.
     // Listening is there on the Mac once a plugin asks to stand by for a call word.
     const standby = useStandby();
-    const own = SETTINGS_TABS.filter(t => t.id !== "listening" || !!standby?.plugins.length);
+    const own = SETTINGS_TABS.filter(t => t.id !== "listening" || (!remoteClient && !!standby?.plugins.length));
     const shown = openPlugin || own.some(t => t.id === tab) ? tab : "appearance";
     useEffect(() => { if (shown === tab) remember(tab); }, [tab, shown]);
     // Each plugin's settings page last shown, when it has several.

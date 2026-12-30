@@ -126,9 +126,11 @@ Agents (turning agents on or off and each plugin's access) and the Remote Contro
 `popoverLayout` (the native popover's geometry) and `development`: plugin development mode
 approves execution of local archives and stays on the Mac. `setShortcut` and `pauseShortcut`
 also stay: the global shortcut is the Mac's, and a connection lost while recording would leave
-it paused, so the Keyboard tab hides the shortcut recorder remotely. `push` works only for a
+it paused, so the Keyboard tab hides the shortcut recorder remotely. `standby` only reads: the Mac's
+microphone is allowed and paused on the Mac, while `standbyListen` lets a paired device use its own
+([architecture.md](architecture.md), "Standby microphone"). `push` works only for a
 paired device's connection. Unknown methods fail closed. Of the web view messages, remote
-connections may send `selectionChanged`, `quit`, `inView`, `viewHidden` and the voice messages;
+connections may send `selectionChanged`, `quit`, `inView`, `viewHidden`, the voice messages, `standbyAudio` and `standbyStop`;
 window commands (close, zoom, show, hide) are the Mac's.
 
 A sleeping Mac can't be reached. **Keep the Mac awake** in Settings → Remote Control, also from a

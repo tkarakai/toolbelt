@@ -194,12 +194,24 @@ only zeros for 6 s (macOS withholds it that way) is `no-sound` and tried again a
 person can start talking anywhere meanwhile. `voice-call` is taken only from the session listening
 now with no conversation on. `openCall` (`src/bun/index.ts`) then picks the view: the main window when
 ToolBelt is the front application, else the call panel, a non-activating window at `#call`
-(`src/ui/Call.tsx`) made as soon as a plugin may listen. A conversation on the Mac within 15 s is
-`called`. Its first audio ends the standby session, and standby waits until it's over. Standby audio is
+(`src/ui/Call.tsx`) made as soon as a plugin may listen. A conversation within 15 s, on the Mac or
+the device that heard the call, is `called`. Its first audio ends the standby session, and standby waits until it's over. Standby audio is
 neither logged nor in the diagnostic log.
 
 The menu bar's dot (`showTrayTitle`), the popover's row and Settings → Listening are ToolBelt's own
-(`src/ui/Standby.tsx`), so a plugin can't listen unseen. Paired devices can't stand by, pause or allow.
+(`src/ui/Standby.tsx`), so a plugin can't listen unseen. Paired devices can't pause or allow the Mac's
+microphone.
+
+A paired device can stand by in the Mac's place (`standbyListen`, `standbyAudio`, `standbyStop`,
+`standbyEnded`; one device at a time). The person's tap there allows the plugins it named for as long
+as it listens, in memory only, and the Mac's microphone and helper close meanwhile. The Mac's lock,
+power and pause don't hold it back, but pausing or disallowing on the Mac ends it. So do 10 s without
+audio, and 20 s in which none of its plugins asks (they, or ToolBelt, may have restarted). On the
+device (`src/ui/lib/voice.ts`, `src/ui/StandbyHere.tsx`) one microphone serves standing by and
+conversations: a call opens the conversation on that page, and the same stream becomes its audio, so
+it needs no tap and loses nothing. A browser hears only while its page is in front and the screen is
+on, so the page holds a wake lock, goes dark after a minute untouched, and stops when it's hidden,
+with **Listen again**; it can't resume by itself. After a lost connection it asks again.
 
 **The screen in view** (`in-view`, [plugins.md](plugins.md#the-screen-in-view)). The main window
 and each paired device send `inView` (`reportInView` in `src/ui/lib/store.ts`, from `App.tsx`)

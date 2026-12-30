@@ -326,7 +326,7 @@ type Listener = {
   voice?(plugin: string, message: VoiceOut): void;
   /** Capability `ui.voice-standby`: the plugin asks to stand by for its call word, or stops (null, also when its process ends). */
   standby?(plugin: string, asked: { surface: string; composer: string; label: string } | null): void;
-  /** Its call word was heard: open the conversation on the Mac. */
+  /** Its call word was heard: open the conversation where it was heard. */
   called?(plugin: string, surface: string, composer: string): void;
   /** A conversation's microphone audio began, or the conversation ended. */
   conversing?(plugin: string, on: boolean): void;
@@ -351,7 +351,7 @@ export const VOICE_RATE = 16000;
 export const VOICE_SILENT_MS = 30_000;
 /** How long a session stays muted before it ends as `lost`: a forgotten Mute shouldn't hold the microphone for hours. */
 export const VOICE_MUTED_MS = 10 * 60_000;
-/** A conversation that starts on the Mac this soon after a call word was heard is that call's. */
+/** A conversation that starts this soon after a call word was heard, on the Mac or the device that heard it, is that call's. */
 const CALL_MS = 15_000;
 /** Where a person acts from, as the voice messages name it. */
 export const voiceDevice = (actor: PersonActor) => actor.device ?? (actor.via === "remote" ? "another device" : "the Mac");
@@ -549,6 +549,8 @@ export class PluginProcess implements ServiceEndpoint {
   /** What the plugin asked to stand by for (`ui.voice-standby`), and the session listening for it. */
   private standby?: { surface: string; composer: string; label: string };
   private standbySession?: string;
+  /** The paired device that session's audio comes from; undefined: the Mac's microphone. */
+  private standbyDevice?: string;
   /** When its call word was last heard: the conversation that follows is `called`. */
   private calledAt = 0;
   private voiceWindow = 0;
@@ -1784,7 +1786,7 @@ export class PluginProcess implements ServiceEndpoint {
     const muted = this.opts.voiceMutedMs ?? VOICE_MUTED_MS;
     this.voiceTimer = setInterval(() => this.checkVoiceHeard(), Math.max(10, Math.min(5000, limit / 4, muted / 4)));
     (this.voiceTimer as { unref?: () => void }).unref?.();
-    this.send({ type: "voice-start", session, surface, instance: PERSON, composer, rate: VOICE_RATE, via: actor.via, ...(actor.device ? { device: actor.device } : {}), ...(actor.via !== "remote" && Date.now() - this.calledAt < CALL_MS ? { called: true as const } : {}) });
+    this.send({ type: "voice-start", session, surface, instance: PERSON, composer, rate: VOICE_RATE, via: actor.via, ...(actor.device ? { device: actor.device } : {}), ...((actor.via === "remote" ? voiceDevice(actor) : undefined) === this.standbyDevice && Date.now() - this.calledAt < CALL_MS ? { called: true as const } : {}) });
     this.calledAt = 0;
     return { session };
   }
@@ -1797,12 +1799,15 @@ export class PluginProcess implements ServiceEndpoint {
     this.send({ type: "voice-standby-state", state, ...(until !== undefined ? { until } : {}) });
   }
 
-  /** Audio from the standby microphone; the first of it opens the plugin's standby session. */
-  standbyAudio(pcm: string) {
+  /** Audio from the standby microphone, or from the paired device listening; the first of it opens the plugin's standby session. */
+  standbyAudio(pcm: string, device?: string) {
     if (this.state !== "running" || !this.standby) return;
+    // Another microphone: what a detector learnt from the last one doesn't carry over.
+    if (this.standbyDevice !== device) this.endStandby("lost");
     if (!this.standbySession) {
+      this.standbyDevice = device;
       this.standbySession = `v${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
-      this.send({ type: "voice-start", session: this.standbySession, surface: this.standby.surface, instance: PERSON, composer: this.standby.composer, rate: VOICE_RATE, via: "window", standby: true });
+      this.send({ type: "voice-start", session: this.standbySession, surface: this.standby.surface, instance: PERSON, composer: this.standby.composer, rate: VOICE_RATE, ...(device !== undefined ? { via: "remote", device } : { via: "window" }), standby: true });
     }
     this.send({ type: "voice-audio", session: this.standbySession, pcm }, true);
   }
@@ -2415,8 +2420,8 @@ export class PluginHost {
   standbyState(plugin: string, state: VoiceStandbyState, until?: number) {
     this.plugins.get(plugin)?.standbyState(state, until);
   }
-  standbyAudio(plugin: string, pcm: string) {
-    this.plugins.get(plugin)?.standbyAudio(pcm);
+  standbyAudio(plugin: string, pcm: string, device?: string) {
+    this.plugins.get(plugin)?.standbyAudio(pcm, device);
   }
 
   /** The plugin whose voice session this is, if one is on. */

@@ -6,7 +6,7 @@ import { localControlRequest } from "../src/bun/loopback";
 // UI without the app. Run: bun scripts/preview.ts  →  http://localhost:5174 (#popover too)
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { PluginHost, configDir } from "../src/bun/host";
+import { PluginHost, configDir, voiceDevice } from "../src/bun/host";
 import { ServiceGrants } from "../src/bun/service-grants";
 import { ChangeJournal } from "../src/bun/journal";
 import { History, MAINTENANCE_MS, historyRoute } from "../src/bun/history";
@@ -37,7 +37,7 @@ import { cleanView, withoutFocus } from "../src/shared/views";
 import { actorFilters } from "../src/shared/history";
 import { PERSON } from "../src/shared/protocol";
 import { popoverSettings } from "../src/shared/lines";
-import { previewActor } from "../src/bun/preview-actor";
+import { isDevice, previewActor } from "../src/bun/preview-actor";
 import type { EventSettled, PersonActor } from "../src/bun/host";
 import {
   DEVELOPMENT_ENV,
@@ -549,9 +549,10 @@ const standby = new Standby({
   save: (next) => void (settings = { ...settings, standby: next }),
   start: pretendMic.start,
   changed: (state) => broadcast("standbyState", state),
+  ended: (client, why) => (client as RemoteClient).send("standbyEnded", { why }),
   log: (line) => console.log(line),
 });
-const openCall = (plugin: string, surface: string, composer: string) => [...clients()].at(-1)?.send("openCall", { plugin, surface, composer });
+const openCall = (plugin: string, surface: string, composer: string) => ((standby.listening() as RemoteClient | null) ?? [...clients()].at(-1))?.send("openCall", { plugin, surface, composer });
 host.subscribe({
   standby: (plugin, asked) => standby.request(plugin, asked),
   conversing: (plugin, on) => standby.conversation(plugin, on),
@@ -602,7 +603,11 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout" | "callLayout">]
     eventClients.record(event, client);
     return { event };
   },
-  standby: (p) => standby.handle(p),
+  standby: (p, client) => {
+    if (isDevice(client) && p.operation !== "read") throw new Error("Only on the Mac");
+    return standby.handle(p);
+  },
+  standbyListen: (p, client) => (isDevice(client) ? standby.listen(client, voiceDevice(previewActor(client)), p.plugins) : { refused: "only a paired device listens this way" }),
   voiceStart: (p, client) => (inView.used(client), voice.start(client, previewActor(client), p)),
   restartPlugin: async (p) => (await host.restart(p.plugin), true),
   settings: () => ({
@@ -716,12 +721,14 @@ const server = startRemoteServer({
   message: (client, name, payload) => {
     if (name === "selectionChanged") broadcast("selectionChanged", payload);
     else if (name === "voiceAudio" || name === "voicePlayed" || name === "voiceMute" || name === "voiceStop") voice.message(client, name, payload);
+    else if (name === "standbyAudio" || name === "standbyStop") standby.message(client, name, payload);
     else if (name === "inView") inView.report(client, payload);
     else if (name === "viewHidden") void ((payload as { hidden?: unknown } | null)?.hidden === true ? hiddenClients.add(client.id) : hiddenClients.delete(client.id));
   },
   closed: (client) => {
     hiddenClients.delete(client.id);
     voice.viewClosed(client);
+    standby.unlisten(client);
     inView.viewClosed(client);
     for (const k of client.opened) {
       const [plugin, surface] = k.split("\n") as [string, string];

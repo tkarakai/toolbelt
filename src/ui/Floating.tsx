@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { sendEvent, treeOf, useNavigate, useSurface } from "@/lib/store";
 import { startVoice, stopVoice, talkingTo, useVoiceOn } from "@/lib/voice";
 import { BackToTalking, MicButton, VOICE_TYPING_PLACEHOLDER, VoiceStrip, useComposerVoice, voiceComposerOf } from "@/renderer/voice";
+import { ListenButton, StandbyLine } from "./StandbyHere";
 import { SurfaceContext, usePersisted, useUIState } from "@/lib/uistate";
 import { overlayOpen, ownsKey } from "@/lib/keyboard";
 import { buttonSpot, DRAG_SLOP, useSheetDrag, type ButtonSpot } from "@/lib/touch";
@@ -614,6 +615,7 @@ function PanelBody({ node, emit }: { node: FloatingNode; emit: (name: string, pa
 				// pointer through to the content, the tray takes it.
 				<div ref={tray} className="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-popover from-55% to-transparent px-2.5 pt-4 pb-[calc(var(--floating-safe-bottom,0px)+0.625rem)]">
 					<div className="pointer-events-auto">
+						{composer.voice && <StandbyLine className="mb-1.5" />}
 						<Render node={composer} emit={emit} />
 					</div>
 				</div>
@@ -710,6 +712,7 @@ function AskBar({ info, node, emit, focused, onDrag, onMinimize, mobile }: { inf
 					))}
 				</div>
 			)}
+			{composer?.voice && !talking && <StandbyLine className="mx-2.5 mt-2.5" />}
 			{talking && composer && voice ? (
 				// The window's buttons stay beside the strip.
 				<div onPointerDown={onDrag} className={cn("flex shrink-0 items-end gap-1", mobile ? "p-2.5" : "cursor-grab p-1.5 active:cursor-grabbing")}>
@@ -755,7 +758,7 @@ function AskBar({ info, node, emit, focused, onDrag, onMinimize, mobile }: { inf
 				)}
 				{/* The shortcut that brings the window up, while it isn't in front. */}
 				{!mobile && !focused && keys && <Kbd className="shrink-0">{keys}</Kbd>}
-				{composer?.voice && (voice?.mine ? <BackToTalking onClick={() => setTyping(false)} /> : <MicButton node={composer} keys={mobile ? undefined : voiceKeysOf(info)} />)}
+				{composer?.voice && (voice?.mine ? <BackToTalking onClick={() => setTyping(false)} /> : <><ListenButton /><MicButton node={composer} keys={mobile ? undefined : voiceKeysOf(info)} /></>)}
 				{/* A phone gets the panel composer's send button. */}
 				{mobile && composer && (
 					<Button size="icon-sm" aria-label={composer.action.label} disabled={!draft.trim() || composer.action.disabled} onMouseDown={(e) => e.preventDefault()} onClick={() => send(draft)} className="shrink-0 rounded-full">
