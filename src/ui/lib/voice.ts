@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import type { VoiceToView } from "../../shared/rpc";
 import { toast } from "sonner";
 import { inApp } from "./device";
+import { audio, type Mic, MicWatch, NeedsTap, openMic } from "./microphone";
 import { onVoice, rpc } from "./store";
 
 /** Where a plugin's microphone is: held by this view, or another (named), per composer. */
@@ -56,72 +57,6 @@ export function useVoiceLevel(): number {
 		(l) => (levelListeners.add(l), () => void levelListeners.delete(l)),
 		() => Math.round(Math.min(1, Math.max(micLevel, outLevel)) * 20) / 20,
 	);
-}
-
-// ── audio ──
-let ctx: AudioContext | null = null;
-function audio(): AudioContext {
-	if (!ctx || ctx.state === "closed") ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)({ latencyHint: "interactive" });
-	return ctx;
-}
-
-// Low-pass, resample to 16 kHz and post 20 ms frames of Float32 with their RMS (from the lab).
-const WORKLET = `class Capture16k extends AudioWorkletProcessor{constructor(){super();this.ratio=sampleRate/16000;const taps=31,fc=7200/sampleRate;this.fir=new Float32Array(taps);let sum=0;for(let i=0;i<taps;i++){const n=i-(taps-1)/2;const s=n===0?2*fc:Math.sin(2*Math.PI*fc*n)/(Math.PI*n);this.fir[i]=s*(0.54-0.46*Math.cos((2*Math.PI*i)/(taps-1)));sum+=this.fir[i]}for(let i=0;i<taps;i++)this.fir[i]/=sum;this.hist=new Float32Array(taps);this.hi=0;this.filtered=[];this.pos=0;this.out=new Float32Array(320);this.oi=0}process(inputs){const ch=inputs[0]&&inputs[0][0];if(!ch)return true;const taps=this.fir.length;for(let i=0;i<ch.length;i++){this.hist[this.hi]=ch[i];this.hi=(this.hi+1)%taps;let a=0;for(let k=0;k<taps;k++)a+=this.fir[k]*this.hist[(this.hi+k)%taps];this.filtered.push(a)}while(this.pos+1<this.filtered.length){const i=Math.floor(this.pos),f=this.pos-i;this.out[this.oi++]=this.filtered[i]*(1-f)+this.filtered[i+1]*f;this.pos+=this.ratio;if(this.oi===this.out.length){let e=0;for(let j=0;j<this.out.length;j++)e+=this.out[j]*this.out[j];this.port.postMessage({frame:this.out.slice(0),rms:Math.sqrt(e/this.out.length)});this.oi=0}}const d=Math.floor(this.pos);if(d>0){this.filtered.splice(0,d);this.pos-=d}return true}}registerProcessor("capture-16k",Capture16k);`;
-let workletUrl: string | null = null;
-
-type Mic = { close(): void; mute(on: boolean): void };
-/** An unprompted start (the voice link) that the browser lets go only after a tap. */
-class NeedsTap extends Error {}
-/** Waits for a promise to settle, at most `ms`. */
-const settles = (p: Promise<unknown>, ms: number) => Promise.race([p.catch(() => {}), new Promise<void>((r) => setTimeout(r, ms))]);
-async function openMic(onFrame: (frame: Float32Array, rms: number) => void, onEnded: () => void, unprompted: boolean): Promise<Mic> {
-	const c = audio();
-	// Called before anything awaits, so a tap's gesture reaches it. Without a tap a browser leaves
-	// the promise pending, so an unprompted start doesn't wait for it here.
-	const resumed = c.resume();
-	if (unprompted) resumed.catch(() => {});
-	else await resumed;
-	const supported = navigator.mediaDevices?.getSupportedConstraints?.() as (MediaTrackSupportedConstraints & { voiceIsolation?: boolean }) | undefined;
-	if (!navigator.mediaDevices?.getUserMedia) throw new Error("unavailable");
-	const stream = await navigator.mediaDevices.getUserMedia({
-		audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, ...(supported?.voiceIsolation ? { voiceIsolation: true } : {}) } as MediaTrackConstraints,
-	});
-	// WebKit lets Web Audio start once the page captures the microphone (webkit.org/b/180680), so
-	// the answer can play without a tap; where it can't, the person taps once.
-	if (unprompted && c.state !== "running") {
-		await settles(c.resume(), 1500);
-		if ((c.state as AudioContextState) !== "running") {
-			stream.getTracks().forEach((t) => t.stop());
-			throw new NeedsTap();
-		}
-	}
-	workletUrl ??= URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
-	await c.audioWorklet.addModule(workletUrl);
-	const src = c.createMediaStreamSource(stream);
-	const node = new AudioWorkletNode(c, "capture-16k");
-	node.port.onmessage = (e: MessageEvent<{ frame: Float32Array; rms: number }>) => onFrame(e.data.frame, e.data.rms);
-	src.connect(node);
-	// Keep the graph pulling without making a sound.
-	const mute = c.createGain();
-	mute.gain.value = 0;
-	node.connect(mute).connect(c.destination);
-	const track = stream.getAudioTracks()[0];
-	track?.addEventListener("ended", onEnded);
-	return {
-		// A disabled track delivers silence and lets the system's microphone indicator go out.
-		mute(on) {
-			if (track) track.enabled = !on;
-		},
-		close() {
-			track?.removeEventListener("ended", onEnded);
-			try {
-				src.disconnect();
-				node.disconnect();
-				mute.disconnect();
-			} catch {}
-			stream.getTracks().forEach((t) => t.stop());
-		},
-	};
 }
 
 const toBase64 = (pcm: Int16Array) => {
@@ -245,6 +180,8 @@ function earcon(kind: "open" | "close") {
 // ── the session this view holds ──
 const CHUNK = 960; // 60 ms at 16 kHz
 let mic: Mic | null = null;
+let watch: MicWatch | null = null;
+let reopening = false;
 let player: Player | null = null;
 let pending: Int16Array[] = []; // captured before the host answered with a session
 let chunk = new Int16Array(CHUNK);
@@ -271,6 +208,7 @@ function sendChunk(pcm: Int16Array) {
 	rpc.send.voiceAudio({ session: s, pcm: toBase64(pcm) });
 }
 function onFrame(frame: Float32Array, rms: number) {
+	watch?.frame();
 	if (state.mine?.muted) return;
 	micLevel = Math.min(1, rms * 8);
 	for (let i = 0; i < frame.length; i++) {
@@ -286,6 +224,8 @@ function onFrame(frame: Float32Array, rms: number) {
 function teardown(tone: boolean) {
 	mic?.close();
 	mic = null;
+	watch = null;
+	reopening = false;
 	player?.flush();
 	player = null;
 	pending = [];
@@ -297,6 +237,38 @@ function teardown(tone: boolean) {
 	letSleep();
 	if (tone) earcon("close");
 	set({ mine: null });
+}
+
+/**
+ * The microphone is open but no audio comes from it (an iPhone can do this after the page was put
+ * away): open it again on a new audio context, once; if that doesn't help, end and say so.
+ */
+async function checkMic(session: string) {
+	const current = () => state.mine?.session === session;
+	const todo = watch?.check(reopening || !!state.mine?.muted);
+	if (!todo) return;
+	const giveUp = () => {
+		stopVoice("lost");
+		toast.error("No sound is coming from the microphone. Close ToolBelt and open it again, then try once more.");
+	};
+	if (todo === "give-up") return giveUp();
+	reopening = true;
+	// What's queued plays on the context that's going away.
+	player?.flush();
+	mic?.close();
+	mic = null;
+	try {
+		const next = await openMic(onFrame, () => stopVoice("lost"), true);
+		if (!current()) return next.close();
+		mic = next;
+		if (state.mine?.muted) mic.mute(true);
+	} catch {
+		if (current()) giveUp();
+		return;
+	}
+	reopening = false;
+	filled = 0;
+	watch?.restart();
 }
 
 /** Why the microphone couldn't open, for the person. */
@@ -367,7 +339,9 @@ export async function startVoice(plugin: string, surface: string, composer: stri
 		outLevel = player?.level() ?? 0;
 		micLevel *= 0.85;
 		levelListeners.forEach((l) => l());
+		void checkMic(session);
 	}, 66);
+	watch = new MicWatch();
 	holdAwake(session);
 	return "on";
 }
@@ -377,6 +351,7 @@ export function muteVoice(on: boolean) {
 	const m = state.mine;
 	if (!m?.session || !!m.muted === on) return;
 	mic?.mute(on);
+	watch?.restart();
 	filled = 0; // a partial chunk from before muting isn't sent after it
 	micLevel = 0;
 	set({ mine: { ...m, muted: on } });

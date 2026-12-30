@@ -164,7 +164,10 @@ when a plugin's microphone is taken or released, and a remote view or preview ta
 later hears where each is held (`VoiceRoutes.replay`). A view that closes or disconnects stops its
 sessions (`lost`); a plugin that stops, fails or exits ends its session for the view. The renderer
 (`src/ui/lib/voice.ts`) captures 16 kHz PCM16 through an AudioWorklet in 60 ms chunks and plays
-the plugin's clips through Web Audio; `src/ui/renderer/voice.tsx` draws the microphone button and
+the plugin's clips through Web Audio. `src/ui/lib/microphone.ts` opens the microphone, always on a
+new `AudioContext`: an iPhone that locked can leave the old one saying it runs while it processes
+nothing. `MicWatch` notices an unmuted microphone with no frames for 2 s (`STALLED_MS`); it's
+opened again once, and then the session ends as `lost` with a toast. `src/ui/renderer/voice.tsx` draws the microphone button and
 the voice strip. Microphone audio is never logged; the diagnostic log shows a chunk's length.
 The voice link (`?voice`, `src/ui/VoiceLink.tsx` with the rules in `src/ui/lib/voice-link.ts`)
 starts a browser's conversation without a tap where the browser allows it, and otherwise asks for
