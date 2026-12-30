@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { LIMITS, SECRET_NAME } from "../shared/package";
 import type { EnvironmentEntry, Field, Node } from "../shared/protocol";
 import type { KeychainRequest, KeychainResponse } from "./keychain-worker";
-// @ts-expect-error: the worker's own source, as text (Bun `type: "text"`), started as a blob worker.
+// The worker's own source, as text (Bun `type: "text"`), started as a blob worker.
 import keychainWorker from "./keychain-worker.ts" with { type: "text" };
 
 /** Where secrets are stored. The host uses the Keychain; tests and the browser preview, memory. */
@@ -55,7 +55,7 @@ export class KeychainBackend implements SecretBackend {
 
 	private call(request: KeychainRequest extends infer R ? (R extends unknown ? Omit<R, "id"> : never) : never): Promise<KeychainResponse & { ok: true }> {
 		if (!this.worker) {
-			const url = URL.createObjectURL(new Blob([keychainWorker as unknown as string], { type: "application/typescript" }));
+			const url = URL.createObjectURL(new Blob([keychainWorker], { type: "application/typescript" }));
 			const worker = new Worker(url);
 			// It mustn't keep ToolBelt (or a test) running.
 			(worker as unknown as { unref(): void }).unref();

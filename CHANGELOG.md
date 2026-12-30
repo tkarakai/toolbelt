@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Updated the libraries ToolBelt's interface is built with: its controls (Radix UI 1.9) and icons (Lucide 1.94), so plugins can name Lucide's newer icons too.
 
 ## 0.55.2 — 2026-12-30
 - **ToolBelt can keep your Mac awake.** Turn on Keep the Mac awake in Settings → Remote Control (from a paired phone too), and the Mac doesn't go to sleep by itself while ToolBelt runs. The display can still turn off, and closing the lid still puts the Mac to sleep. It's off until you turn it on, and ToolBelt remembers it.
