@@ -1,7 +1,8 @@
 # SDK changelog
 
 ## Unreleased
-- **Standing by for a call word** (capability `ui.voice-standby`, needs `ui.voice`; docs/plugins.md, "A call word"). `ctx.voice.standby({ surface, composer, label })` asks ToolBelt to listen on the Mac while no conversation is on, `null` stops; the person allows each plugin once. `voice.standby(state, until, ctx)` hears whether it listens, or why not (`VoiceStandbyState`). Standby audio comes as a session of its own (`voice.start` with `standby: true`), and `ctx.voice.call(session)` opens the conversation: a `voice.start` with `called: true`. The standby session goes on until the conversation's own audio begins, so what follows the call word isn't lost. The fake host adds `voiceStandby(state, until?)`, `standby` and `calls`, and `voiceStart` takes `standby` and `called`.
+- `HOST_VERSION` is 0.56.0, the ToolBelt release that will ship `ui.voice-standby`.
+- **Standing by for a call word** (capability `ui.voice-standby`, ToolBelt 0.56.0, needs `ui.voice`; docs/plugins.md, "A call word"). `ctx.voice.standby({ surface, composer, label })` asks ToolBelt to listen on the Mac while no conversation is on, `null` stops; the person allows each plugin once. `voice.standby(state, until, ctx)` hears whether it listens, or why not (`VoiceStandbyState`). Standby audio comes as a session of its own (`voice.start` with `standby: true`), and `ctx.voice.call(session)` opens the conversation: a `voice.start` with `called: true`. The standby session goes on until the conversation's own audio begins, so what follows the call word isn't lost. The fake host adds `voiceStandby(state, until?)`, `standby` and `calls`, and `voiceStart` takes `standby` and `called`.
 
 ## 0.43.0 — 2026-12-23
 - `HOST_VERSION` is 0.55.0, the ToolBelt release that will ship `ui.page-sidebar` and `agent.guide`.
