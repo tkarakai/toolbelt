@@ -53,7 +53,7 @@ export type ToolbeltRPC = {
 			 */
 			voiceStart: { params: Surface & { composer: string }; response: { session: string; rate: number } | { refused: string } };
 			restartPlugin: { params: { plugin: string }; response: true };
-			settings: { params: {}; response: { shortcut: string; shortcutLabel: string; shortcutError: string | null; theme: string; mode: "system" | "light" | "dark"; badgePlugins: string[]; popover: import("./lines").PopoverSettings; pluginColors: Record<string, import("./protocol").Hue>; preferences: import("./preferences").PreferencesState } };
+			settings: { params: {}; response: { shortcut: string; shortcutLabel: string; shortcutError: string | null; theme: string; mode: "system" | "light" | "dark"; keepAwake: boolean; badgePlugins: string[]; popover: import("./lines").PopoverSettings; pluginColors: Record<string, import("./protocol").Hue>; preferences: import("./preferences").PreferencesState } };
 			/**
 			 * Settings → Language & region: picks preferences (null: follow the Mac again) and returns
 			 * the new state; every view hears `settingsChanged`. `{}` only reads the Mac again.
@@ -85,6 +85,8 @@ export type ToolbeltRPC = {
 			push: { params: { operation: "key" } | { operation: "subscribe"; subscription: unknown } | { operation: "unsubscribe" }; response: { key: string; subscribed: boolean } };
 			/** The UI build the server is serving (remote connections), null inside the app. */
 			buildId: { params: {}; response: string | null };
+			/** Whether the Mac is kept from sleeping while ToolBelt runs (src/bun/keep-awake.ts). Every person's screen. */
+			setKeepAwake: { params: { on: boolean }; response: true };
 			setAppearance: { params: { theme?: string; mode?: string }; response: true };
 			/** Open a link in the default browser (http, https, mailto). */
 			openUrl: { params: { url: string }; response: boolean };

@@ -10,6 +10,7 @@ JSON-lines and do not inject browser JavaScript, HTML or React components.
 | Area | Implementation |
 | --- | --- |
 | App windows, menu, tray, shortcut, RPC and app updater | `src/bun/index.ts`, `native-popover.ts`, `hotkey.ts`, `updater.ts` |
+| Keep awake: the `caffeinate` child behind the switch | `src/bun/keep-awake.ts` |
 | Which view sent each plugin event, for its navigation | `src/bun/event-routes.ts` (the app and the browser preview) |
 | Which plugin screen the person has open, for plugins that declare `in-view` | `src/bun/in-view.ts` (the app and the browser preview), `PluginHost.setInView` |
 | Language & region: the Mac's values, the person's picks, formats, typed values, Settings → Language & region (capabilities `preferences`, `ui.typed-values`, `ui.date-styles`) | `src/bun/preferences.ts`, `src/shared/preferences.ts`, `formats.ts` (with `currencies.ts`, `regions.ts`), `src/ui/lib/preferences.ts`, `src/ui/LanguageRegion.tsx`, `src/ui/renderer/NumberFields.tsx` |
@@ -72,7 +73,7 @@ A development profile's `profile.json` records whether it is sandboxed.
 
 | Relative path | Purpose |
 | --- | --- |
-| `settings.json` | Host appearance, shortcut, remote access and agent access preferences, each plugin's icon color (`pluginColors`), and language and region (`preferences`: the person's picks and the effective values) |
+| `settings.json` | Host appearance, shortcut, whether the Mac is kept awake (`keepAwake`), remote access and agent access preferences, each plugin's icon color (`pluginColors`), and language and region (`preferences`: the person's picks and the effective values) |
 | `agent.sock` | The agent interface's Unix socket while it is on (config folder, not the development profile) |
 | `agent-audit.jsonl` | Every agent operation, append-only ([agent-interface.md](agent-interface.md)) |
 | `journal/changes-<YYYY-MM>.jsonl` | Every change made through a plugin's screens, one file per month, append-only and hash-chained across files; `journal/changes.jsonl`, from before monthly files, is the first file (see "Change journal") |
@@ -516,6 +517,15 @@ clock, first day of the week, measurement system, time zone, default currency an
 - **Fields.** `money` and `number` fields (`renderer/NumberFields.tsx`) parse on blur or ↵ by
   the region; `actions.ts` `valueFits` checks agents' values (exact keys, allowed currency,
   range) before the plugin hears them.
+
+## Keep awake
+
+The switch in Settings → Remote Control (`setKeepAwake`, saved as
+`settings.json` `keepAwake`, off by default) runs one `/usr/bin/caffeinate -i -s -w <ToolBelt's
+pid>` while it's on (`src/bun/keep-awake.ts`): no idle sleep, and on power no system sleep. The
+display may still turn off, and a closed lid still sleeps the Mac. `-w` ends the child with
+ToolBelt even after a crash; quitting stops it, and one that ends by itself is started again after
+30 seconds. The browser preview only keeps the switch, without `caffeinate`.
 
 ## Lines
 
