@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.55.3 — 2026-12-30
 - **Talking works again after your iPhone was locked or ToolBelt was in the background.** Starting a voice conversation could look normal while ToolBelt heard nothing: the bars didn't move and nothing you said arrived, until you restarted the app. Each conversation now starts with fresh audio. If the microphone still delivers nothing for 2 seconds, also in the middle of a conversation, ToolBelt opens it again by itself, and if that doesn't help it ends the conversation and tells you.
 - Updated the libraries ToolBelt's interface is built with: its controls (Radix UI 1.9) and icons (Lucide 1.94), so plugins can name Lucide's newer icons too.
 
