@@ -37,6 +37,15 @@ export function captureFrontApplication(): (() => void) | undefined {
 }
 
 
+/** Whether ToolBelt is the application in front now. */
+export function isFrontApplication(): boolean {
+    try {
+        const carbon = popoverCarbon ??= openPopoverCarbon();
+        const front = new Uint32Array(2), own = new Uint32Array(2);
+        return carbon.symbols.GetFrontProcess(ptr(front)) === 0 && carbon.symbols.GetCurrentProcess(ptr(own)) === 0 && front[0] === own[0] && front[1] === own[1];
+    } catch (error) { console.error("front application:", error); return false; }
+}
+
 // Electrobun's BrowserView pointer is an AbstractView, not the native WKWebView.
 // Find the WKWebView inside the target NSWindow instead; only pass actual NSViews
 // to AppKit, and perform the responder change synchronously on its main thread.

@@ -4,6 +4,7 @@ import "./index.css";
 import "./lib/scroll-activity";
 import App from "./App";
 import Popover from "./Popover";
+import { CallPanel } from "./Call";
 import { Toaster } from "@/components/ui/sonner";
 import { UpdatedToast } from "./Updates";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -25,8 +26,10 @@ function ThemeSync() {
 }
 
 // Remote and touch devices always get the main window (docs/remote-access.md).
-if (location.hash === "#popover" && !popoverAllowed) history.replaceState(null, "", location.pathname + location.search);
-const isPopover = location.hash === "#popover";
+if ((location.hash === "#popover" || location.hash === "#call") && !popoverAllowed) history.replaceState(null, "", location.pathname + location.search);
+const isCall = location.hash === "#call";
+/** A small window of the menu bar, not the main one: its sheet of lines, or the call panel. */
+const isPopover = location.hash === "#popover" || isCall;
 document.documentElement.dataset.surface = isPopover ? "popover" : "window";
 if (remoteClient) document.documentElement.dataset.remote = "";
 if (!isPopover) installToastKeys();
@@ -50,7 +53,7 @@ createRoot(document.getElementById("root")!).render(
 		    open on the way to a neighbouring trigger and blocks that trigger's own tooltip. */}
 		<TooltipProvider delayDuration={400} disableHoverableContent>
 			<ThemeSync />
-			{isPopover ? <Popover /> : <App />}
+			{isCall ? <CallPanel /> : isPopover ? <Popover /> : <App />}
 			{/* On a phone, toasts span the width just above the bottom tab bar. */}
 			{!isPopover && <Toaster position="bottom-right" mobileOffset={{ bottom: "calc(var(--mobile-tab-bar, env(safe-area-inset-bottom)) + 12px)", left: 12, right: 12 }} />}
 			{!remoteClient && !isPopover && <UpdatedToast />}

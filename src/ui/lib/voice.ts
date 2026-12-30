@@ -291,9 +291,10 @@ export type VoiceStart = "on" | "off" | "tap";
 /**
  * The person tapped a composer's microphone: open it here and start a session. `unprompted`
  * starts without a tap (the voice link): where the browser wants one first, nothing is said and
- * it answers `tap`, for the caller to ask for one.
+ * it answers `tap`, for the caller to ask for one. `called`: the call word started it, so its tone
+ * is left out while the person is already saying what they want.
  */
-export async function startVoice(plugin: string, surface: string, composer: string, { unprompted = false } = {}): Promise<VoiceStart> {
+export async function startVoice(plugin: string, surface: string, composer: string, { unprompted = false, called = false } = {}): Promise<VoiceStart> {
 	if (state.mine) {
 		if (state.mine.plugin === plugin && state.mine.surface === surface && state.mine.composer === composer) return "on";
 		stopVoice();
@@ -334,7 +335,7 @@ export async function startVoice(plugin: string, surface: string, composer: stri
 	set({ mine: { ...mine, session, phase: "on" } });
 	for (const p of pending) sendChunk(p);
 	pending = [];
-	earcon("open");
+	if (!called || micLevel < 0.1) earcon("open");
 	levelTimer = setInterval(() => {
 		outLevel = player?.level() ?? 0;
 		micLevel *= 0.85;

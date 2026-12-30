@@ -39,8 +39,10 @@ export default {
 			"build-seed": "seed",
 			// The toolbelt CLI and stdio MCP shim (docs/agent-interface.md), run with the bundled Bun.
 			"build-cli/toolbelt.js": "cli/toolbelt.js",
+			// The standby microphone's helper (scripts/build-native.ts, docs/architecture.md).
+			"build-native/standby-mic": "native/standby-mic",
 		},
-		watchIgnore: ["dist/**", "build-seed/**", "build-cli/**"],
+		watchIgnore: ["dist/**", "build-seed/**", "build-cli/**", "build-native/**"],
 		mac: {
 			bundleCEF: false,
 			// bun run icons (scripts/artwork)

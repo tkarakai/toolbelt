@@ -49,6 +49,7 @@ import {
   type ToastAction,
   type ViewDeclaration,
   type ViewState,
+  type VoiceStandbyState,
   type VoiceStopReason,
   TAG_SEARCH_LIMITS,
 } from "../shared/protocol";
@@ -137,6 +138,7 @@ export type {
   Origin,
   ComposerVoice,
   VoiceState,
+  VoiceStandbyState,
   VoiceStopReason,
   InView,
   Line,
@@ -468,6 +470,19 @@ export type Voice = {
   flush(session: string): void;
   /** End the conversation: the host closes the microphone and plays its closing tone. */
   end(session: string): void;
+  /**
+   * Listen for the plugin's call word while no conversation is on (capability
+   * `ui.voice-standby`), or stop (null). The person allows it once; `voice.standby` says whether
+   * ToolBelt listens, and each time it does, `voice.start` comes with `standby`. Ask again after
+   * every start of the plugin. `composer` is the one a call talks to, `label` what it listens for.
+   */
+  standby(on: { surface: string; composer: string; label: string } | null): void;
+  /**
+   * The call word was heard in this standby session: ToolBelt opens the conversation on the Mac
+   * (`voice.start` with `called`). The standby session's audio goes on until the conversation's
+   * own begins (`voice.stop`), so what's said right after the call word isn't lost.
+   */
+  call(session: string): void;
 };
 
 export type Context = {
@@ -740,7 +755,9 @@ export type PluginDefinition = {
    * microphone (no audio meanwhile) or unmuted it; `stop`: the session ended on the
    * host's side (the person ended it, or their device went away). Voice messages are handled in
    * order among themselves, apart from events, so a slow event doesn't hold up the audio (and
-   * the other way round): keep `audio` quick and do heavy work off it.
+   * the other way round): keep `audio` quick and do heavy work off it. With `ui.voice-standby`,
+   * `start` also comes for a session that only listens for the call word (`start.standby`), and
+   * `standby` says whether ToolBelt listens now, or why not (`until`: while paused, till when).
    */
   voice?: {
     start?: (start: VoiceStart, ctx: Context) => void | Promise<void>;
@@ -748,6 +765,7 @@ export type PluginDefinition = {
     played?: (played: VoicePlayed, ctx: Context) => void | Promise<void>;
     mute?: (session: string, on: boolean, ctx: Context) => void | Promise<void>;
     stop?: (session: string, reason: VoiceStopReason, ctx: Context) => void | Promise<void>;
+    standby?: (state: VoiceStandbyState, until: number | undefined, ctx: Context) => void | Promise<void>;
   };
   /**
    * Services it provides, by id (capability `services`, each listed in the manifest's
@@ -1278,6 +1296,8 @@ export function definePlugin(
       duck: (session, on) => void (quiet("voice") || !capabilities.has("ui.voice") || send({ type: "voice-duck", session, on })),
       flush: (session) => void (quiet("voice") || !capabilities.has("ui.voice") || send({ type: "voice-flush", session })),
       end: (session) => void (quiet("voice") || !capabilities.has("ui.voice") || send({ type: "voice-end", session })),
+      standby: (on) => void (quiet("voice") || !capabilities.has("ui.voice-standby") || send(on ? { type: "voice-standby", on: true, surface: on.surface, composer: on.composer, label: on.label.slice(0, 60) } : { type: "voice-standby", on: false })),
+      call: (session) => void (quiet("voice") || !capabilities.has("ui.voice-standby") || send({ type: "voice-call", session })),
     },
     declare() {
       if (quiet("declare")) return;
@@ -1696,6 +1716,9 @@ export function definePlugin(
         break;
       case "voice-stop":
         await def.voice?.stop?.(msg.session, msg.reason, ctx);
+        break;
+      case "voice-standby-state":
+        await def.voice?.standby?.(msg.state, msg.until, ctx);
         break;
     }
   };

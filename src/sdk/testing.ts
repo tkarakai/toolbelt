@@ -33,7 +33,7 @@
 //   await host.preferences({ region: "DE", currency: "EUR" });
 //   expect(JSON.stringify(host.shown("screen:main"))).toContain("2.000,00 €");
 import { definePlugin, ServiceCallError, type Context, type PluginDefinition } from "./index";
-import { isRevertible, PERSON, PROTOCOL_VERSION, TAG_SEARCH_LIMITS, type TagCatalog, type TagSearchAnswer, type Declarations, type HostMessage, type InView, type Line, type Node, type Origin, type PageSidebar, type PluginMessage, type RecordChange, type RevertRecord, type ViewState, type Vocabularies } from "../shared/protocol";
+import { isRevertible, PERSON, PROTOCOL_VERSION, TAG_SEARCH_LIMITS, type TagCatalog, type TagSearchAnswer, type Declarations, type HostMessage, type InView, type Line, type Node, type Origin, type PageSidebar, type PluginMessage, type RecordChange, type RevertRecord, type ViewState, type Vocabularies, type VoiceStandbyState } from "../shared/protocol";
 import { CAPABILITIES } from "../shared/package";
 import { checkLines, checkRecords, offeredLines, serviceChangeProblem, validateMessage } from "../shared/validation";
 import { checkEvent, payloadFor, undeclared } from "../shared/actions";
@@ -501,9 +501,9 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 		 * Starts a voice session on a composer (`ui.voice`), as the host does when the person taps its
 		 * microphone, and returns its id. The plugin's voice messages are in `voice(session)`.
 		 */
-		async voiceStart(surface: string, composer: string, options: { instance?: string; via?: "window" | "popover" | "remote"; device?: string; rate?: number } = {}): Promise<string> {
+		async voiceStart(surface: string, composer: string, options: { instance?: string; via?: "window" | "popover" | "remote"; device?: string; rate?: number; standby?: true; called?: true } = {}): Promise<string> {
 			const session = `v${++ids}`;
-			send({ type: "voice-start", session, surface, instance: options.instance ?? PERSON, composer, rate: options.rate ?? 16000, via: options.via ?? "window", ...(options.device ? { device: options.device } : {}) });
+			send({ type: "voice-start", session, surface, instance: options.instance ?? PERSON, composer, rate: options.rate ?? 16000, via: options.via ?? "window", ...(options.device ? { device: options.device } : {}), ...(options.standby ? { standby: true } : {}), ...(options.called ? { called: true } : {}) });
 			await host.idle();
 			return session;
 		},
@@ -524,6 +524,20 @@ export function fakeHost(def: PluginDefinition, options: { sandbox?: boolean; se
 		async voiceStop(session: string, reason: "person" | "lost" = "person") {
 			send({ type: "voice-stop", session, reason });
 			await host.idle();
+		},
+		/** Says whether ToolBelt listens for the plugin's call word (`ui.voice-standby`), or why not. */
+		async voiceStandby(state: VoiceStandbyState, until?: number) {
+			send({ type: "voice-standby-state", state, ...(until !== undefined ? { until } : {}) });
+			await host.idle();
+		},
+		/** What the plugin asked to stand by for last; null: nothing, or it stopped. */
+		get standby(): { surface: string; composer: string; label: string } | null {
+			const last = messages.filter((m) => m.type === "voice-standby").at(-1);
+			return last?.type === "voice-standby" && last.on ? { surface: last.surface, composer: last.composer, label: last.label } : null;
+		},
+		/** The standby sessions the plugin said its call word was heard in. */
+		get calls(): string[] {
+			return messages.flatMap((m) => (m.type === "voice-call" ? [m.session] : []));
 		},
 		/** What the plugin sent a voice session: audio (decoded), ducking, flushes and its end. */
 		voice(session: string): FakeVoice[] {

@@ -2,7 +2,9 @@ import type { NavigationSelection, WindowNavigation } from "../shared/navigation
 import { localControlRequest } from "./loopback";
 import { materializeSeed } from "./seed";
 import { EDIT_MENU } from "./edit-menu";
-import { createNativePopover, layoutNativePopover } from "./native-popover";
+import { createCallPanel, createNativePopover, layoutNativePopover } from "./native-popover";
+import { Standby } from "./standby";
+import { standbyMicPath, startStandbyMic } from "./standby-mic";
 import { DEFAULT_WINDOW_SIZE, placeFrame, WindowFrameStore } from "./window-frame";
 // ToolBelt's main process: the menu bar icon and its popover, the main window, the global
 // shortcut, and the plugin host that feeds both web views.
@@ -70,7 +72,7 @@ import {
   type UpdateState,
 } from "./updater";
 import type { ToolbeltRPC } from "../shared/rpc";
-import { captureFrontApplication, focusWindowContent, prepareAppHandoff } from "./activation";
+import { captureFrontApplication, focusWindowContent, isFrontApplication, prepareAppHandoff } from "./activation";
 import { appVariant } from "../shared/variant";
 import { RemoteAccess } from "./remote-access";
 import { buildIdOf, remoteSender } from "./remote-server";
@@ -391,6 +393,26 @@ const voice = new VoiceRoutes<View>(host, {
   send: (view, message) => views.has(view) && view.send.voice(message),
   broadcast: (message) => views.forEach((v) => v.send.voice(message)),
 });
+/** Standing by for plugins' call words (`ui.voice-standby`), on this Mac's microphone. */
+const standby = new Standby({
+  host,
+  settings: () => settings.standby,
+  save: (next) => {
+    settings = { ...settings, standby: next };
+    saveSettings(settings);
+  },
+  start: (on) => {
+    const helper = standbyMicPath(PATHS.RESOURCES_FOLDER);
+    return helper ? startStandbyMic([helper], on) : null;
+  },
+  // Only the Mac's own views: paired devices neither stand by nor switch it.
+  changed: (state) => {
+    views.forEach((v) => !remoteViews.has(v) && v.send.standbyState(state));
+    if (state.plugins.some((p) => p.allowed)) prepareCallPanel();
+    showTrayTitle();
+  },
+  log: (line) => console.log(line),
+});
 /** The plugin screen each view's main area shows (`in-view`): plugins hear the one used last. */
 const inView = new InViewRoutes<View>(host);
 /** Registers ToolBelt as the foreground application before a plugin's action hands focus to another app (`handoffActions`). */
@@ -480,6 +502,11 @@ function requestHandlers(view: () => View): RequestHandlers {
           const event = host.event(plugin, "lines", action, { rowId: line }, actorOf(view()));
           eventViews.record(event, view());
           return { event };
+        },
+        standby: (request) => standby.handle(request),
+        callLayout: ({ height }) => {
+          if (callPanel && view() === callRPC && Number.isFinite(height)) layoutNativePopover(tray, callPanel, height);
+          return true;
         },
         voiceStart: (params) => (inView.used(view()), voice.start(view(), actorOf(view()), params)),
         openUrl: ({ url }) =>
@@ -593,6 +620,13 @@ function makeRPC() {
           showWindow(plugin, screen, selection);
         },
         hidePopover: () => hidePopover(false, true),
+        hideCall: () => void (rpc === callRPC && callPanel?.hide()),
+        callReady: () => {
+          if (rpc !== callRPC) return;
+          callReady = true;
+          if (waitingCall) rpc.send.openCall(waitingCall);
+          waitingCall = null;
+        },
         viewHidden: ({ hidden }) => void (hidden ? hiddenViews.add(rpc) : hiddenViews.delete(rpc)),
         inView: (payload) => inView.report(rpc, payload),
         closeWindow: () => win?.close(),
@@ -671,13 +705,16 @@ host.subscribe({
   },
   // Voice goes only to the view holding the session.
   voice: (_plugin, message) => voice.fromPlugin(message),
+  standby: (plugin, asked) => standby.request(plugin, asked),
+  conversing: (plugin, on) => standby.conversation(plugin, on),
+  called: (plugin, surface, composer) => openCall({ plugin, surface, composer }),
 });
 
 // ── remote access (docs/remote-access.md) ───────────────────────────────
 // Remote connections get the same request handlers as a web view, minus the ones that only
 // make sense on the Mac: the popover's geometry, plugin development mode's control plane, the
 // global shortcut (a dropped connection while recording would leave it paused).
-const REMOTE_EXCLUDED = new Set<string>(["popoverLayout", "development", "setShortcut", "pauseShortcut"]);
+const REMOTE_EXCLUDED = new Set<string>(["popoverLayout", "callLayout", "standby", "development", "setShortcut", "pauseShortcut"]);
 const remoteRoot = join(PATHS.VIEWS_FOLDER, "ui");
 const remoteClients = new Map<number, { view: View; handlers: RequestHandlers }>();
 const remoteAccess = new RemoteAccess({
@@ -808,6 +845,31 @@ function showWindow(plugin?: string, screen?: string, selection?: NavigationSele
   });
 }
 
+// ── the call panel (docs/architecture.md, "Standby microphone") ─────────
+// Made once a plugin may listen, so it's there the moment its call word is heard.
+let callPanel: BrowserWindow | null = null;
+let callRPC: ViewRPC | null = null;
+let callReady = false;
+/** A call its page isn't there for yet. */
+let waitingCall: { plugin: string; surface: string; composer: string } | null = null;
+function prepareCallPanel() {
+  if (callPanel) return;
+  callRPC = makeRPC();
+  callPanel = createCallPanel({ title: variant.name, url: viewUrl("#call"), rpc: callRPC });
+}
+/** Opens a called plugin's conversation where the person is: in the window while it's in front, else in the panel. */
+function openCall(call: { plugin: string; surface: string; composer: string }) {
+  // The display may be off; the person is talking to the Mac.
+  Bun.spawn(["/usr/bin/caffeinate", "-u", "-t", "2"], { stdio: ["ignore", "ignore", "ignore"] }).unref();
+  if (win && winRPC && !win.isMinimized() && isFrontApplication() && !popover.isVisible()) return winRPC.send.openCall(call);
+  prepareCallPanel();
+  hidePopover(true);
+  layoutNativePopover(tray, callPanel!, 120);
+  callPanel!.showInactive();
+  if (callReady) callRPC!.send.openCall(call);
+  else waitingCall = call;
+}
+
 // ── menu bar icon + popover ──────────────────────────────────────────────
 // No native menu: a click sends `tray-clicked`, and we show our own (shadcn) popover under it.
 const popRPC = makeRPC();
@@ -880,10 +942,14 @@ popover.on("blur", () => {
 // The number beside the menu bar icon: lines waiting on the person (Settings → Popover).
 let trayCount = 0;
 function showTrayCount() {
-  const count = menuBarCount(host.list(), settings.popover, Date.now());
-  if (count === trayCount) return;
-  trayCount = count;
-  tray.setTitle(count ? String(count) : "");
+  trayCount = menuBarCount(host.list(), settings.popover, Date.now());
+  showTrayTitle();
+}
+// Before it, a dot while the standby microphone listens.
+let trayTitle = "";
+function showTrayTitle() {
+  const title = [standby.view().state === "listening" ? "•" : "", trayCount ? String(trayCount) : ""].filter(Boolean).join(" ");
+  if (title !== trayTitle) tray.setTitle((trayTitle = title));
 }
 // A coming line turns late by the clock, with no message from its plugin.
 setInterval(showTrayCount, 30_000);
@@ -1142,6 +1208,7 @@ function requestQuit() {
 Electrobun.events.on("reopen", () => showWindow());
 Electrobun.events.on("before-quit", () => {
   keepAwake.set(false);
+  standby.stop();
   localArchives?.closeWatches();
   void remoteAccess.stop();
   agents.stop();
@@ -1155,8 +1222,8 @@ Electrobun.events.on("before-quit", () => {
 // evaluate JavaScript in a web view (the value comes back through RPC).
 const reports = new Map<number, (v: unknown) => void>();
 let reportId = 1;
-function evalIn(target: "popover" | "window", js: string): Promise<unknown> {
-  const view = target === "popover" ? popover.webview : win?.webview;
+function evalIn(target: "popover" | "window" | "call", js: string): Promise<unknown> {
+  const view = target === "popover" ? popover.webview : target === "call" ? callPanel?.webview : win?.webview;
   if (!view) return Promise.resolve({ error: `no ${target}` });
   const id = reportId++;
   view.executeJavascript(
@@ -1205,6 +1272,10 @@ if (
         case "/popover":
           showPopover();
           break;
+        // As when a call word is heard (docs/architecture.md, "Standby microphone").
+        case "/call":
+          openCall({ plugin: q.get("plugin") ?? "", surface: q.get("surface") ?? "floating", composer: q.get("composer") ?? "ask" });
+          break;
         case "/hide":
           hidePopover();
           break;
@@ -1227,7 +1298,7 @@ if (
         case "/eval":
           return Response.json(
             await evalIn(
-              q.get("target") === "window" ? "window" : "popover",
+              q.get("target") === "window" ? "window" : q.get("target") === "call" ? "call" : "popover",
               await req.text(),
             ),
           );
@@ -1247,6 +1318,10 @@ if (
         trayTemplate: trayTemplate(),
         trayAlert,
         trayCount,
+        trayTitle,
+        standby: standby.view(),
+        call: callPanel ? { visible: callPanel.isVisible(), frame: callPanel.getFrame() } : null,
+        front: isFrontApplication(),
         update: updater.state(),
         development: development.state(),
         remote: remoteAccess.state(),

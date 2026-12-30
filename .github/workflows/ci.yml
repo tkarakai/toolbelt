@@ -53,9 +53,9 @@ jobs:
       - name: Standalone SDK typecheck
         if: steps.scope.outputs.sdk != 'true'
         run: bun run sdk:typecheck
-      - name: Tests (the Carbon hotkey test runs on macOS)
+      - name: Tests (the Carbon hotkey and standby helper tests run on macOS)
         if: steps.scope.outputs.sdk != 'true'
-        run: bun test --path-ignore-patterns='test/hotkey.test.ts'
+        run: bun test --path-ignore-patterns='test/hotkey.test.ts' --path-ignore-patterns='test/standby-mic.test.ts'
       - name: Build SDK artifact
         run: bun run sdk:package
 
@@ -81,15 +81,15 @@ jobs:
         run: bunx electrobun prepare
       - name: Typecheck
         run: bun run typecheck
-      - name: Carbon hotkey tests
-        run: bun test test/hotkey.test.ts
+      - name: Carbon hotkey and standby helper tests
+        run: bun test test/hotkey.test.ts test/standby-mic.test.ts
       - name: Build the app (dmg + update bundle)
         run: |
           bun run build
           ls -la artifacts
           # The update bundle has the UI, the built-in plugins and the Bun runtime.
           tar -tf artifacts/stable-macos-arm64-Toolbelt.app.tar.zst > "$RUNNER_TEMP/bundle.txt"
-          for f in app/views/ui/index.html app/seed/demo.tar.gz app/seed/seed.json MacOS/bun; do
+          for f in app/views/ui/index.html app/seed/demo.tar.gz app/seed/seed.json MacOS/bun app/native/standby-mic; do
             grep -q "Contents/.*$f$" "$RUNNER_TEMP/bundle.txt" || { echo "::error::missing $f in the update bundle"; exit 1; }
           done
           grep -q '"identifier":"io.github.tkarakai.toolbelt"' artifacts/stable-macos-arm64-update.json

@@ -52,6 +52,10 @@ export type ToolbeltRPC = {
 			 * it sends `voiceStop` or gets `voice` `end`. Its audio goes as `voiceAudio`.
 			 */
 			voiceStart: { params: Surface & { composer: string }; response: { session: string; rate: number } | { refused: string } };
+			/** The standby microphone (`ui.voice-standby`): what it does, and the person's switches. Only on the Mac. */
+			standby: { params: import("./standby").StandbyRequest; response: import("./standby").StandbyView };
+			/** The call panel's content is this tall. */
+			callLayout: { params: { height: number }; response: true };
 			restartPlugin: { params: { plugin: string }; response: true };
 			settings: { params: {}; response: { shortcut: string; shortcutLabel: string; shortcutError: string | null; theme: string; mode: "system" | "light" | "dark"; keepAwake: boolean; badgePlugins: string[]; popover: import("./lines").PopoverSettings; pluginColors: Record<string, import("./protocol").Hue>; preferences: import("./preferences").PreferencesState } };
 			/**
@@ -138,6 +142,10 @@ export type ToolbeltRPC = {
 			voiceMute: { session: string; on: boolean };
 			/** The person ended the session (End, Esc), or this view lost the microphone. */
 			voiceStop: { session: string; reason: import("./protocol").VoiceStopReason };
+			/** The call panel is done: hide it. */
+			hideCall: {};
+			/** The call panel's page is there to take a call. */
+			callReady: {};
 		};
 	}>;
 	webview: RPCSchema<{
@@ -179,6 +187,10 @@ export type ToolbeltRPC = {
 			command: { name: string };
 			/** Voice (`ui.voice`): for the view holding a session, or (`held`) for every view. */
 			voice: VoiceToView;
+			/** A plugin's call word was heard (`ui.voice-standby`): open its conversation here. */
+			openCall: Surface & { composer: string };
+			/** The standby microphone's state changed. */
+			standbyState: import("./standby").StandbyView;
 		};
 	}>;
 };

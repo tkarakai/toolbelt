@@ -100,6 +100,7 @@ or restarts an app. The browser preview also has its existing simulated update f
 | Record facets (`src/sdk/facets.ts`) | `test/facets.test.ts`: every facet's checks and limits, unknown properties ignored, policies and memories, repeating dates, and `reconcile` over every status-to-status move with and without mirror, changes by hand (by comparison and `manual`), missed and repeated signals, random sequences reconciled twice, existence, phase, conditions and due dates before and after the person's edit; docs/plugins.md, "Record facets", and SDK Explorer's coverage with them |
 | Plugin secrets | `test/secrets.test.ts` (memory backend, host write path, SDK); `TOOLBELT_TEST_KEYCHAIN=1 bun test test/secrets.test.ts` also round-trips the real login Keychain under a throwaway service it deletes. Preview keeps secrets in memory (`PREVIEW_KEYCHAIN=1` uses the preview profile's own Keychain services) |
 | Voice (`ui.voice`) | `test/voice.test.ts` (validation, host sessions against `test/voice-fixtures`, `VoiceRoutes`, SDK over the fake host); the browser preview with a fake microphone (Chrome `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`) and a source plugin (`PREVIEW_PLUGIN_DIRS=/path/to/plugin`, which runs those folders instead of the installed packages); a real microphone on the Mac app and a paired phone. The voice link (`test/voice-link.test.ts`): open `/?voice` in the phone emulation (with `--use-file-for-fake-audio-capture=<silent WAV>`, since the `talker` fixture reads samples as commands); Chrome counts DevTools navigation as a tap, so leave out `--use-fake-ui-for-media-stream` to see the **Start talking** dialog |
+| Call word standby (`ui.voice-standby`) | `test/standby.test.ts` (rules, `Standby` with a pretend helper, host sessions against `test/voice-fixtures/sleeper`, SDK over the fake host); `test/standby-mic.test.ts` (the helper, macOS only; opens no microphone); the browser preview with `PREVIEW_PLUGIN_DIRS=$PWD/test/voice-fixtures/sleeper`: `GET /standby?locked=1` changes what its pretend microphone sees, and POSTing raw 16 kHz PCM16 to `/standby` whose first sample is 9 calls the fixture, in the newest tab (`/#call` is the panel). Headless Chrome needs `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream --disable-audio-output`. In the app, the debug channel's `/call?plugin=<id>` opens a call and `/state` has `standby`, `call` and `trayTitle` |
 | Screen in view (`in-view`) | `test/host.test.ts` (the `floater` fixture declares it: told when ready, on changes and after a restart; plugins that don't declare it told nothing; `InViewRoutes`' screen used last) and `test/sdk.test.ts` (`ctx.inView`, `onInView`, the fake host's `inView`); in the preview, a source plugin that declares it (`PREVIEW_PLUGIN_DIRS`) while switching plugins and opening Settings, read from the development diagnostics' `host-message` entries |
 | Change journal | `test/journal.test.ts`: entries per actor from a real fixture process, what isn't journaled, coalescing, outcomes, no values, the chain's checks, an unwritable journal, plugin removal, monthly files (headers, the chain across files, the old `changes.jsonl` as the first file, retention, a clock going back) |
 | History (snapshots) | `test/history.test.ts`: cutting stability and sizes, SQLite page cutting, dedup across snapshots, byte-for-byte rebuilds, exclusions, retention tiers and the cap, crash leftovers and failed snapshots, clones during write-then-rename, and with the notes fixture: change, start and upgrade snapshots, coalescing, holds, an unwritable history and the debug routes. Exercise real snapshots through the preview's `/history` routes on its own profile |
@@ -150,7 +151,7 @@ curl http://127.0.0.1:47811/state
 curl -X POST 'http://127.0.0.1:47811/eval?target=window' -d 'document.title'
 ```
 
-App controls include `/popover`, `/hide`, `/window?plugin=<id>&screen=<id>`, `/window-frame?x=&y=&width=&height=` (moves and sizes the open window, as dragging it would) and `/close`.
+App controls include `/popover`, `/hide`, `/window?plugin=<id>&screen=<id>`, `/window-frame?x=&y=&width=&height=` (moves and sizes the open window, as dragging it would), `/call?plugin=<id>&surface=&composer=` (as when a call word is heard) and `/close`.
 The debug channel is local and enabled for development, or stable runs with an explicit
 update feed/debug setting. `window.__tbEvent(plugin, surface, name, payload)` sends plugin
 events; `window.__tbPerf` records render timing. Hidden windows are throttled by WebKit.
@@ -242,8 +243,8 @@ allowlist keep full app CI. See [releases.md](releases.md#product-specific-valid
 
 CI runs on Linux except where macOS is required. The Linux `Test` job validates the release
 request, selects the scope, runs the SDK checks or the SDK typecheck and every test but
-`test/hotkey.test.ts`, and packages the SDK. The `macOS app` job runs only the macOS-bound
-work: the Electrobun devkit and app typecheck, the Carbon hotkey tests, the app build with its
+`test/hotkey.test.ts` and `test/standby-mic.test.ts`, and packages the SDK. The `macOS app` job runs only the macOS-bound
+work: the Electrobun devkit and app typecheck, the Carbon hotkey and standby helper tests, the app build with its
 signature check and the disk image; it is skipped for SDK release-only diffs. Keep new tests
 platform-neutral (fake `hdiutil`, injected executables) so they run on Linux; tests that load
 macOS frameworks belong in the macOS job's explicit list.
