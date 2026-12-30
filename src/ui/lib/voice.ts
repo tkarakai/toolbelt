@@ -2,18 +2,25 @@
 // speaker for one plugin's voice session at a time. The microphone streams 16 kHz PCM16 to the
 // host in 60 ms chunks; the plugin's audio plays through Web Audio (echo cancellation removes Web
 // Audio playback from the microphone, not an <audio> element's), quieter while ducked.
+//
+// A paired device can also stand by for a call word (docs/architecture.md, "Standby microphone"):
+// its microphone stays open between conversations, and its audio goes to the host as `standbyAudio`
+// until a conversation has a session. One microphone serves both, so a call needs no tap and
+// nothing said right after the call word is lost.
 import { useSyncExternalStore } from "react";
 import type { VoiceToView } from "../../shared/rpc";
 import { toast } from "sonner";
 import { inApp } from "./device";
 import { audio, type Mic, MicWatch, NeedsTap, openMic } from "./microphone";
-import { onVoice, rpc } from "./store";
+import { onReconnected, onStandbyEnded, onVoice, rpc } from "./store";
 
 /** Where a plugin's microphone is: held by this view, or another (named), per composer. */
 type Held = { surface: string; composer: string; session: string; device: string | null };
 type Mine = { plugin: string; surface: string; composer: string; session: string | null; phase: "starting" | "on"; muted?: boolean };
-type State = { mine: Mine | null; held: Record<string, Held> };
-let state: State = { mine: null, held: {} };
+/** Whether this device stands by for a call word; `stopped`: why it doesn't any more, unasked. */
+export type StandbyHere = { phase: "off" | "starting" | "on"; stopped?: string };
+type State = { mine: Mine | null; held: Record<string, Held>; standby: StandbyHere };
+let state: State = { mine: null, held: {}, standby: { phase: "off" } };
 const listeners = new Set<() => void>();
 const set = (next: Partial<State>) => {
 	state = { ...state, ...next };
@@ -43,6 +50,10 @@ export function useVoice(plugin: string, surface: string, composer: string): Voi
 export function useVoiceOn(plugin: string): boolean {
 	return useSyncExternalStore(subscribe, () => state.mine?.plugin === plugin || !!state.held[plugin]);
 }
+/** Whether this device stands by for a call word. */
+export const useStandbyHere = () => useSyncExternalStore(subscribe, () => state.standby);
+/** Whether this view is talking to any plugin. */
+export const useTalking = () => useSyncExternalStore(subscribe, () => !!state.mine);
 /** Whether this view is talking to a plugin right now (Esc ends it first). */
 export const talkingTo = (plugin: string) => state.mine?.plugin === plugin;
 
@@ -146,6 +157,11 @@ class Player {
 		if (this.gain) this.gain.gain.value = 1;
 		for (const clip of [...this.clips.keys()]) this.finish(clip, "stopped");
 	}
+	close() {
+		this.flush();
+		this.gain?.disconnect();
+		this.analyser?.disconnect();
+	}
 	level() {
 		if (!this.analyser || !this.sources.size) return 0;
 		const data = new Uint8Array(this.analyser.fftSize);
@@ -177,7 +193,7 @@ function earcon(kind: "open" | "close") {
 	} catch {}
 }
 
-// ── the session this view holds ──
+// ── the microphone, for the session this view holds and for standing by ──
 const CHUNK = 960; // 60 ms at 16 kHz
 let mic: Mic | null = null;
 let watch: MicWatch | null = null;
@@ -187,21 +203,26 @@ let pending: Int16Array[] = []; // captured before the host answered with a sess
 let chunk = new Int16Array(CHUNK);
 let filled = 0;
 let wake: { release(): Promise<void> } | null = null;
-/** The screen stays on while talking (a phone's would lock), but not while muted. */
-function holdAwake(session: string) {
+/** The screen stays on while talking (a phone's would lock), but not while muted, and while standing by: a locked phone's page hears nothing. */
+const staysAwake = () => (!!state.mine?.session && !state.mine.muted) || state.standby.phase === "on";
+function syncAwake() {
+	if (!staysAwake()) {
+		void wake?.release().catch(() => {});
+		wake = null;
+		return;
+	}
+	if (wake) return;
 	void (navigator as Navigator & { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } }).wakeLock
 		?.request("screen")
-		.then((w) => (state.mine?.session === session && !state.mine.muted && !wake ? (wake = w) : void w.release()))
+		.then((w) => (staysAwake() && !wake ? (wake = w) : void w.release()))
 		.catch(() => {});
-}
-function letSleep() {
-	void wake?.release().catch(() => {});
-	wake = null;
 }
 
 function sendChunk(pcm: Int16Array) {
 	const s = state.mine?.session;
 	if (!s) {
+		// Until the conversation has its session, the plugin still hears this as standing by.
+		if (state.standby.phase === "on") return rpc.send.standbyAudio({ pcm: toBase64(pcm) });
 		if (pending.length < 100) pending.push(pcm); // about 6 s
 		return;
 	}
@@ -221,34 +242,63 @@ function onFrame(frame: Float32Array, rms: number) {
 	}
 }
 
-function teardown(tone: boolean) {
+/** Runs while the microphone is open: the levels, and whether sound still comes from it. */
+function watchMic() {
+	watch = new MicWatch();
+	levelTimer ??= setInterval(() => {
+		outLevel = player?.level() ?? 0;
+		micLevel *= 0.85;
+		levelListeners.forEach((l) => l());
+		void checkMic();
+	}, 66);
+}
+function closeMic() {
+	turn++;
 	mic?.close();
 	mic = null;
 	watch = null;
 	reopening = false;
-	player?.flush();
-	player = null;
 	pending = [];
 	filled = 0;
 	micLevel = outLevel = 0;
 	if (levelTimer) clearInterval(levelTimer);
 	levelTimer = null;
 	levelListeners.forEach((l) => l());
-	letSleep();
-	if (tone) earcon("close");
-	set({ mine: null });
 }
 
+/** The conversation is over here. Standing by, the microphone stays open for the next call. */
+function teardown(tone: boolean) {
+	const muted = !!state.mine?.muted;
+	player?.close();
+	player = null;
+	if (state.standby.phase !== "on") closeMic();
+	else if (muted) {
+		mic?.mute(false);
+		watch?.restart();
+	}
+	if (tone) earcon("close");
+	set({ mine: null });
+	syncAwake();
+}
+
+/** The microphone went away: nothing here can go on. */
+function micLost(why = "The microphone stopped") {
+	stopStandby(why);
+	stopVoice("lost");
+}
+
+/** Changes whenever the microphone closes, so what was still opening it finds out. */
+let turn = 0;
 /**
  * The microphone is open but no audio comes from it (an iPhone can do this after the page was put
  * away): open it again on a new audio context, once; if that doesn't help, end and say so.
  */
-async function checkMic(session: string) {
-	const current = () => state.mine?.session === session;
+async function checkMic() {
+	const mine = turn;
 	const todo = watch?.check(reopening || !!state.mine?.muted);
 	if (!todo) return;
 	const giveUp = () => {
-		stopVoice("lost");
+		micLost("No sound came from the microphone");
 		toast.error("No sound is coming from the microphone. Close ToolBelt and open it again, then try once more.");
 	};
 	if (todo === "give-up") return giveUp();
@@ -258,12 +308,12 @@ async function checkMic(session: string) {
 	mic?.close();
 	mic = null;
 	try {
-		const next = await openMic(onFrame, () => stopVoice("lost"), true);
-		if (!current()) return next.close();
+		const next = await openMic(onFrame, () => micLost(), true);
+		if (turn !== mine) return next.close();
 		mic = next;
 		if (state.mine?.muted) mic.mute(true);
 	} catch {
-		if (current()) giveUp();
+		if (turn === mine) giveUp();
 		return;
 	}
 	reopening = false;
@@ -299,10 +349,18 @@ export async function startVoice(plugin: string, surface: string, composer: stri
 		if (state.mine.plugin === plugin && state.mine.surface === surface && state.mine.composer === composer) return "on";
 		stopVoice();
 	}
+	// Still opening the microphone to stand by: talking comes first.
+	if (state.standby.phase === "starting") stopStandby();
 	const mine: Mine = { plugin, surface, composer, session: null, phase: "starting" };
 	set({ mine });
+	let opened: Mic | null = null;
 	try {
-		mic = await openMic(onFrame, () => stopVoice("lost"), unprompted);
+		// Standing by, it's open already.
+		if (!mic) {
+			turn++; // one being opened again to stand by isn't needed any more
+			reopening = false;
+			opened = await openMic(onFrame, () => micLost(), unprompted);
+		}
 	} catch (error) {
 		if (state.mine === mine) set({ mine: null });
 		// Without a tap, a refusal is usually the browser wanting one; a tap asks again and says why.
@@ -312,9 +370,10 @@ export async function startVoice(plugin: string, surface: string, composer: stri
 		return "off";
 	}
 	if (state.mine !== mine) {
-		mic?.close();
+		opened?.close();
 		return "off";
 	}
+	if (opened) mic = opened;
 	let started: Awaited<ReturnType<typeof rpc.request.voiceStart>>;
 	try {
 		started = await rpc.request.voiceStart({ plugin, surface, composer });
@@ -336,15 +395,65 @@ export async function startVoice(plugin: string, surface: string, composer: stri
 	for (const p of pending) sendChunk(p);
 	pending = [];
 	if (!called || micLevel < 0.1) earcon("open");
-	levelTimer = setInterval(() => {
-		outLevel = player?.level() ?? 0;
-		micLevel *= 0.85;
-		levelListeners.forEach((l) => l());
-		void checkMic(session);
-	}, 66);
-	watch = new MicWatch();
-	holdAwake(session);
+	if (!watch) watchMic();
+	syncAwake();
 	return "on";
+}
+
+/** The plugins the person saw named when they tapped Listen. */
+let standbyFor: string[] = [];
+/**
+ * The person tapped Listen on a paired device: it stands by for the plugins' call words in the
+ * Mac's place, until they stop it or the page goes to the background.
+ */
+export async function startStandby(plugins: string[]): Promise<void> {
+	if (state.standby.phase !== "off" || state.mine?.phase === "starting") return;
+	standbyFor = plugins;
+	const standby: StandbyHere = { phase: "starting" };
+	set({ standby });
+	const mineStill = () => state.standby === standby;
+	if (!mic) {
+		let opened: Mic;
+		try {
+			opened = await openMic(onFrame, () => micLost(), false);
+		} catch (error) {
+			if (!mineStill()) return;
+			set({ standby: { phase: "off" } });
+			toast.error(micProblem(error));
+			return;
+		}
+		if (!mineStill() || mic) return opened.close();
+		mic = opened;
+	}
+	const answer = await rpc.request.standbyListen({ plugins: standbyFor }).catch(() => ({ refused: "ToolBelt couldn't start listening" }));
+	if (!mineStill()) {
+		// Stopped meanwhile (which closed the microphone): the host doesn't wait for this device.
+		if ("ok" in answer && state.standby.phase === "off") rpc.send.standbyStop({});
+		return;
+	}
+	if ("refused" in answer) {
+		set({ standby: { phase: "off" } });
+		if (!state.mine) closeMic();
+		toast.error(`Can't listen: ${answer.refused}.`);
+		return;
+	}
+	pending = [];
+	set({ standby: { phase: "on" } });
+	if (!watch) watchMic();
+	syncAwake();
+}
+
+/** Stop standing by. `why`: it wasn't the person who stopped it, so they're told. */
+export function stopStandby(why?: string) {
+	const was = state.standby.phase;
+	if (was === "off") {
+		if (!why && state.standby.stopped) set({ standby: { phase: "off" } });
+		return;
+	}
+	if (was === "on") rpc.send.standbyStop({});
+	set({ standby: { phase: "off", ...(why ? { stopped: why } : {}) } });
+	if (!state.mine) closeMic();
+	syncAwake();
 }
 
 /** Mute or unmute this view's microphone; the conversation stays on. */
@@ -356,8 +465,7 @@ export function muteVoice(on: boolean) {
 	filled = 0; // a partial chunk from before muting isn't sent after it
 	micLevel = 0;
 	set({ mine: { ...m, muted: on } });
-	if (on) letSleep();
-	else holdAwake(m.session);
+	syncAwake();
 	rpc.send.voiceMute({ session: m.session, on });
 }
 
@@ -392,6 +500,19 @@ function onVoiceMessage(m: VoiceToView) {
 // A page that's hidden (a phone locking) loses its microphone: say so rather than go quiet.
 if (typeof document !== "undefined")
 	document.addEventListener("visibilitychange", () => {
-		if (document.visibilityState === "hidden" && state.mine && !inApp) stopVoice("lost");
+		if (document.visibilityState !== "hidden" || inApp) return;
+		stopStandby("ToolBelt was in the background");
+		stopVoice("lost");
 	});
 onVoice(onVoiceMessage);
+onStandbyEnded((why) => stopStandby(why));
+// The host ended this view's session and standby when the connection dropped. With the microphone
+// still open, standing by goes on without a tap.
+onReconnected(() => {
+	if (state.mine?.session) teardown(true);
+	if (state.standby.phase !== "on") return;
+	void rpc.request
+		.standbyListen({ plugins: standbyFor })
+		.then((answer) => "refused" in answer && stopStandby("The Mac didn't take it up again"))
+		.catch(() => {}); // lost again: the next connection asks again
+});

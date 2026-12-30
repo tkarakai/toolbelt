@@ -1167,7 +1167,7 @@ plain composer. Test with `fakeHost`: `voiceStart(surface, composer, options?)` 
 With capability `ui.voice-standby` (it needs `ui.voice`), a plugin can hear the Mac's microphone
 while no conversation is on, to know when the person calls it. ToolBelt opens the microphone, asks
 the person once per plugin, shows that it listens and lets them pause it; the plugin decides what a
-call is.
+call is. The person can also let a paired phone listen in the Mac's place while ToolBelt is open on it.
 
 ```ts
 start: (ctx) => ctx.voice.standby({ surface: "floating", composer: "ask", label: "hey buddy" }),
@@ -1188,12 +1188,13 @@ voice: {
   `in-use` (another app uses a microphone), `lid-closed`, `no-microphone`, `no-sound` and
   `not-allowed` (macOS). It changes by itself; there's nothing to retry.
 - **Standby sessions.** Each time ToolBelt listens, `voice.start` comes with `standby: true`, then
-  `voice.audio` as in a conversation, except that it's the plain microphone: no echo cancellation,
-  noise suppression or gain. Nothing plays on it. It ends with `voice.stop` whenever ToolBelt stops
+  `voice.audio` as in a conversation, except that the Mac's is the plain microphone: no echo
+  cancellation, noise suppression or gain. A paired device's (`via: "remote"`, `device`) is processed
+  as in a conversation. Moving between them ends one session and starts another. It ends with `voice.stop` whenever ToolBelt stops
   listening. It runs for hours: keep it cheap, on the Mac, and keep none of it.
 - **The call.** `ctx.voice.call(session)` opens the conversation on `composer`: in the plugin's
   floating window when ToolBelt is in front, else in a small panel under the menu bar icon that shows
-  the conversation from the person's last message on. The plugin gets `voice.start` with
+  the conversation from the person's last message on; on the paired device, if that heard the call. The plugin gets `voice.start` with
   `called: true`. The standby session's audio goes on until the conversation's own begins (then
   `voice.stop`, `person`), so join the two and what's said right after the call word isn't lost. The
   surface must show the composer with `voice` when it's called, whatever view it was on.

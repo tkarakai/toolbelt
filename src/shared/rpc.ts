@@ -52,8 +52,13 @@ export type ToolbeltRPC = {
 			 * it sends `voiceStop` or gets `voice` `end`. Its audio goes as `voiceAudio`.
 			 */
 			voiceStart: { params: Surface & { composer: string }; response: { session: string; rate: number } | { refused: string } };
-			/** The standby microphone (`ui.voice-standby`): what it does, and the person's switches. Only on the Mac. */
+			/** The standby microphone (`ui.voice-standby`): what it does, and the person's switches. A paired device only reads. */
 			standby: { params: import("./standby").StandbyRequest; response: import("./standby").StandbyView };
+			/**
+			 * A paired device listens for these plugins' call words in the Mac's place, from the person's
+			 * tap on (and again once it's connected again): its audio goes as `standbyAudio` until it sends `standbyStop` or gets `standbyEnded`.
+			 */
+			standbyListen: { params: { plugins: string[] }; response: { ok: true } | { refused: string } };
 			/** The call panel's content is this tall. */
 			callLayout: { params: { height: number }; response: true };
 			restartPlugin: { params: { plugin: string }; response: true };
@@ -140,6 +145,10 @@ export type ToolbeltRPC = {
 			voicePlayed: { session: string; clip: string; outcome: "played" | "stopped"; startedAt?: number; endedAt: number; at: number };
 			/** The person muted this view's microphone, or unmuted it. */
 			voiceMute: { session: string; on: boolean };
+			/** Microphone audio of the paired device that stands by: base64 PCM16 at 16 kHz. */
+			standbyAudio: { pcm: string };
+			/** This device doesn't stand by any more. */
+			standbyStop: {};
 			/** The person ended the session (End, Esc), or this view lost the microphone. */
 			voiceStop: { session: string; reason: import("./protocol").VoiceStopReason };
 			/** The call panel is done: hide it. */
@@ -191,6 +200,8 @@ export type ToolbeltRPC = {
 			openCall: Surface & { composer: string };
 			/** The standby microphone's state changed. */
 			standbyState: import("./standby").StandbyView;
+			/** This device doesn't stand by any more, and why. */
+			standbyEnded: { why: string };
 		};
 	}>;
 };

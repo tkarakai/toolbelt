@@ -33,7 +33,7 @@ import type { DevelopmentRequest } from "../shared/development";
 import { approvalChimes } from "./approval-chime";
 import { ApprovalNotifier, pushRequest } from "./approval-notify";
 import { loadVapid, sendPush } from "./web-push";
-import { PluginHost, configDir, type PersonActor } from "./host";
+import { PluginHost, configDir, voiceDevice, type PersonActor } from "./host";
 import { ServiceGrants } from "./service-grants";
 import { VoiceRoutes } from "./voice-routes";
 import { ChangeJournal } from "./journal";
@@ -393,7 +393,7 @@ const voice = new VoiceRoutes<View>(host, {
   send: (view, message) => views.has(view) && view.send.voice(message),
   broadcast: (message) => views.forEach((v) => v.send.voice(message)),
 });
-/** Standing by for plugins' call words (`ui.voice-standby`), on this Mac's microphone. */
+/** Standing by for plugins' call words (`ui.voice-standby`), on this Mac's microphone or a paired device's. */
 const standby = new Standby({
   host,
   settings: () => settings.standby,
@@ -405,9 +405,9 @@ const standby = new Standby({
     const helper = standbyMicPath(PATHS.RESOURCES_FOLDER);
     return helper ? startStandbyMic([helper], on) : null;
   },
-  // Only the Mac's own views: paired devices neither stand by nor switch it.
+  ended: (view, why) => views.has(view as View) && (view as View).send.standbyEnded({ why }),
   changed: (state) => {
-    views.forEach((v) => !remoteViews.has(v) && v.send.standbyState(state));
+    views.forEach((v) => v.send.standbyState(state));
     if (state.plugins.some((p) => p.allowed)) prepareCallPanel();
     showTrayTitle();
   },
@@ -503,7 +503,12 @@ function requestHandlers(view: () => View): RequestHandlers {
           eventViews.record(event, view());
           return { event };
         },
-        standby: (request) => standby.handle(request),
+        standby: (request) => {
+          // The Mac's microphone is the Mac's: a paired device sees what it does, and stands by itself.
+          if (remoteViews.has(view()) && request.operation !== "read") throw new Error("Only on the Mac");
+          return standby.handle(request);
+        },
+        standbyListen: ({ plugins }) => (remoteViews.has(view()) ? standby.listen(view(), voiceDevice(actorOf(view())), plugins) : { refused: "only a paired device listens this way" }),
         callLayout: ({ height }) => {
           if (callPanel && view() === callRPC && Number.isFinite(height)) layoutNativePopover(tray, callPanel, height);
           return true;
@@ -657,6 +662,7 @@ function makeRPC() {
 function releaseView(rpc: View) {
   // A closed window or a dropped connection lets go of its microphone.
   voice.viewClosed(rpc);
+  standby.unlisten(rpc);
   inView.viewClosed(rpc);
   for (const key of opened.get(rpc) ?? []) {
     const [plugin, surface] = key.split("\n");
@@ -714,7 +720,7 @@ host.subscribe({
 // Remote connections get the same request handlers as a web view, minus the ones that only
 // make sense on the Mac: the popover's geometry, plugin development mode's control plane, the
 // global shortcut (a dropped connection while recording would leave it paused).
-const REMOTE_EXCLUDED = new Set<string>(["popoverLayout", "callLayout", "standby", "development", "setShortcut", "pauseShortcut"]);
+const REMOTE_EXCLUDED = new Set<string>(["popoverLayout", "callLayout", "development", "setShortcut", "pauseShortcut"]);
 const remoteRoot = join(PATHS.VIEWS_FOLDER, "ui");
 const remoteClients = new Map<number, { view: View; handlers: RequestHandlers }>();
 const remoteAccess = new RemoteAccess({
@@ -765,6 +771,9 @@ const remoteAccess = new RemoteAccess({
       else if (name === "voiceAudio" || name === "voicePlayed" || name === "voiceMute" || name === "voiceStop") {
         const entry = remoteClients.get(client.id);
         if (entry) voice.message(entry.view, name, payload);
+      } else if (name === "standbyAudio" || name === "standbyStop") {
+        const entry = remoteClients.get(client.id);
+        if (entry) standby.message(entry.view, name, payload);
       } else if (name === "inView") {
         const entry = remoteClients.get(client.id);
         if (entry) inView.report(entry.view, payload);
@@ -857,8 +866,10 @@ function prepareCallPanel() {
   callRPC = makeRPC();
   callPanel = createCallPanel({ title: variant.name, url: viewUrl("#call"), rpc: callRPC });
 }
-/** Opens a called plugin's conversation where the person is: in the window while it's in front, else in the panel. */
+/** Opens a called plugin's conversation where the person is: on the device that heard it, in the window while it's in front, else in the panel. */
 function openCall(call: { plugin: string; surface: string; composer: string }) {
+  const device = standby.listening() as View | null;
+  if (device) return device.send.openCall(call);
   // The display may be off; the person is talking to the Mac.
   Bun.spawn(["/usr/bin/caffeinate", "-u", "-t", "2"], { stdio: ["ignore", "ignore", "ignore"] }).unref();
   if (win && winRPC && !win.isMinimized() && isFrontApplication() && !popover.isVisible()) return winRPC.send.openCall(call);

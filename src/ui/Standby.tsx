@@ -1,11 +1,13 @@
 // What the person sees of the standby microphone (docs/architecture.md): ToolBelt says itself that
 // it listens, whatever the plugin shows. The menu bar popover's strip with Pause, the question the
-// first time a plugin asks to listen, and Settings → Listening.
+// first time a plugin asks to listen, and Settings → Listening. On a paired device, which can listen
+// in the Mac's place: src/ui/StandbyHere.tsx.
 import { useEffect, useState } from "react";
 import { ChevronDown, Ear, EarOff, Play } from "lucide-react";
 import { formatDateTime } from "../shared/formats";
 import { standbyWords, tomorrow, type StandbyView } from "../shared/standby";
 import { openUrl, standbyRequest, usePlugins, useStandby } from "@/lib/store";
+import { remoteClient } from "@/lib/device";
 import { preferences } from "@/lib/preferences";
 import { timeOfDay } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -21,7 +23,7 @@ const MICROPHONE_SETTINGS = "x-apple.systempreferences:com.apple.preference.secu
 /** The state as two short lines: what it does, and for what or why. */
 function words(v: StandbyView): { title: string; detail?: string } {
 	const w = standbyWords(v);
-	if (v.state === "listening") return { title: `Listening for ${v.plugins.filter((p) => p.allowed).map((p) => `“${p.label}”`).join(", ")}`, detail: w.detail };
+	if (v.state === "listening") return { title: `${v.away ? `Listening on ${v.device}` : "Listening"} for ${v.plugins.filter((p) => p.allowed || v.away).map((p) => `“${p.label}”`).join(", ")}`, detail: v.away ? undefined : w.detail };
 	if (v.state === "paused") return { title: w.title, detail: v.until ? `Until ${v.until - Date.now() < 12 * HOUR ? timeOfDay(v.until) : formatDateTime(v.until, preferences())}` : "Until you resume it" };
 	return w;
 }
@@ -75,7 +77,7 @@ export function StandbyStrip({ onOverlay }: { onOverlay: (open: boolean) => void
 export function StandbyDialog() {
 	const v = useStandby();
 	const plugins = usePlugins();
-	const asking = v?.plugins.find((p) => !p.allowed);
+	const asking = remoteClient ? undefined : v?.plugins.find((p) => !p.allowed);
 	// Kept while it closes, so its words don't change on the way out.
 	const [last, setLast] = useState(asking);
 	useEffect(() => {

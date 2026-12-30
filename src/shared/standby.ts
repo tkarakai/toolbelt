@@ -45,8 +45,10 @@ export type StandbyView = {
 	state: VoiceStandbyState;
 	/** While paused: until when (null: until resumed). */
 	until?: number | null;
-	/** The microphone it listens with. */
+	/** The microphone it listens with, or the paired device (`away`). */
 	device?: string;
+	/** A paired device listens in the Mac's place. */
+	away?: true;
 	/** While another app uses a microphone: which. */
 	app?: string;
 	battery: boolean;

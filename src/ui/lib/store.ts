@@ -7,7 +7,7 @@ import { Electroview } from "electrobun/view";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { showPluginToast } from "./plugin-toast";
 import { claimLineToast } from "./lines";
-import { inApp, remoteClient } from "./device";
+import { inApp } from "./device";
 import type { StandbyRequest, StandbyView } from "../../shared/standby";
 import { createSocketTransport, type ConnectionStatus } from "./connection";
 import { deviceLabel, installContext } from "./install";
@@ -77,6 +77,12 @@ export function useCommand(fn: (name: string) => void) {
 let voiceListener: ((m: Messages["voice"]) => void) | null = null;
 export const onVoice = (fn: (m: Messages["voice"]) => void) => void (voiceListener = fn);
 
+/** This device doesn't stand by any more, and the connection to the Mac came back (voice.ts too). */
+let standbyEndedListener: ((why: string) => void) | null = null;
+export const onStandbyEnded = (fn: (why: string) => void) => void (standbyEndedListener = fn);
+let reconnectedListener: (() => void) | null = null;
+export const onReconnected = (fn: () => void) => void (reconnectedListener = fn);
+
 /** A call word was heard: this view opens the conversation (src/ui/Call.tsx). */
 let callListener: ((m: Messages["openCall"]) => void) | null = null;
 export const onCall = (fn: ((m: Messages["openCall"]) => void) | null) => void (callListener = fn);
@@ -141,6 +147,7 @@ const handlers: { [K in keyof Messages]: (p: Messages[K]) => void } = {
   voice: (m) => voiceListener?.(m),
   openCall: (m) => callListener?.(m),
   standbyState: (s) => setStandby(s),
+  standbyEnded: ({ why }) => standbyEndedListener?.(why),
   confirmQuit: () => commandListeners.forEach((l) => l("confirmQuit")),
 };
 
@@ -189,6 +196,10 @@ function connect(): Transport {
       void syncPush();
       // The first connection resyncs too if the plugin list hasn't arrived yet.
       if (again || !state.pluginsKnown) resync();
+      if (again) {
+        if (standby) void standbyRequest({ operation: "read" }).catch(() => {});
+        reconnectedListener?.();
+      }
     },
     suspended: (hidden) => {
       socket!.send("viewHidden", { hidden });
@@ -623,10 +634,10 @@ function setStandby(next: StandbyView) {
 export async function standbyRequest(request: StandbyRequest) {
   setStandby(await rpc.request.standby(request));
 }
-/** Null until the host answers, and on other devices: only the Mac stands by. */
+/** Null until the host answers. */
 export function useStandby(): StandbyView | null {
   useEffect(() => {
-    if (!remoteClient && !standby) void standbyRequest({ operation: "read" }).catch(() => {});
+    if (!standby) void standbyRequest({ operation: "read" }).catch(() => {});
   }, []);
   return useSyncExternalStore(
     (l) => {
