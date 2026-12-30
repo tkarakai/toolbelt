@@ -16,6 +16,8 @@ export type Settings = {
 	/** Color theme id (src/ui/themes.ts). */
 	theme: string;
 	mode: "system" | "light" | "dark";
+	/** The Mac doesn't go to sleep by itself while ToolBelt runs (src/bun/keep-awake.ts). */
+	keepAwake: boolean;
 	/** Remote access (docs/remote-access.md). */
 	remote: RemoteSettings;
 	/** The agent interface (docs/agent-interface.md). */
@@ -42,6 +44,7 @@ export const DEFAULTS: Settings = {
 	shortcut: "Control+Option+Shift+T",
 	theme: "graphite",
 	mode: "system",
+	keepAwake: false,
 	remote: { enabled: false, port: REMOTE_DEFAULT_PORT, badgePlugins: [] },
 	agents: AGENT_DEFAULTS,
 	history: { capBytes: 1024 ** 3 },
@@ -88,7 +91,7 @@ export function remoteSettings(saved: unknown, defaults: RemoteSettings): Remote
 export function loadSettings(defaults: Settings = DEFAULTS): Settings {
 	try {
 		const saved = JSON.parse(readFileSync(file(), "utf8"));
-		return { ...defaults, ...saved, remote: remoteSettings(saved.remote, defaults.remote), agents: agentSettings(saved.agents), history: historySettings(saved.history, defaults.history), popover: popoverSettings(saved.popover, defaults.popover), pluginColors: pluginColors(saved.pluginColors), preferences: savedPreferences(saved.preferences) };
+		return { ...defaults, ...saved, keepAwake: saved.keepAwake === true, remote: remoteSettings(saved.remote, defaults.remote), agents: agentSettings(saved.agents), history: historySettings(saved.history, defaults.history), popover: popoverSettings(saved.popover, defaults.popover), pluginColors: pluginColors(saved.pluginColors), preferences: savedPreferences(saved.preferences) };
 	} catch {
 		return { ...defaults };
 	}

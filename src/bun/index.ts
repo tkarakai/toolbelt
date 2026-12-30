@@ -55,6 +55,7 @@ import {
   type Settings,
 } from "./settings";
 import { PreferencesService } from "./preferences";
+import { KeepAwake } from "./keep-awake";
 import {
   setTrayHighlighted,
   setTrayTemplate,
@@ -152,6 +153,9 @@ const viewUrl = (hash = "") =>
   (devServer ? "http://localhost:5173/" : "views://ui/index.html") +
   profileQuery +
   hash;
+
+const keepAwake = new KeepAwake();
+keepAwake.set(settings.keepAwake);
 
 // ── plugins ──────────────────────────────────────────────────────────────
 const developmentLog = new DiagnosticLog();
@@ -497,6 +501,7 @@ function requestHandlers(view: () => View): RequestHandlers {
           shortcutError,
           theme: settings.theme,
           mode: settings.mode,
+          keepAwake: settings.keepAwake,
           badgePlugins: settings.remote.badgePlugins,
           popover: settings.popover,
           pluginColors: settings.pluginColors,
@@ -537,6 +542,13 @@ function requestHandlers(view: () => View): RequestHandlers {
             ...(mode ? { mode: mode as Settings["mode"] } : {}),
           };
           saveSettings(settings);
+          views.forEach((v) => v.send.settingsChanged({}));
+          return true;
+        },
+        setKeepAwake: ({ on }) => {
+          settings = { ...settings, keepAwake: on === true };
+          saveSettings(settings);
+          keepAwake.set(settings.keepAwake);
           views.forEach((v) => v.send.settingsChanged({}));
           return true;
         },
@@ -1129,6 +1141,7 @@ function requestQuit() {
 // Clicking the Dock icon while the window is closed (shouldn't happen, but be kind).
 Electrobun.events.on("reopen", () => showWindow());
 Electrobun.events.on("before-quit", () => {
+  keepAwake.set(false);
   localArchives?.closeWatches();
   void remoteAccess.stop();
   agents.stop();
