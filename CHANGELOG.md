@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.55.2 — 2026-12-30
 - **ToolBelt can keep your Mac awake.** Turn on Keep the Mac awake in Settings → Remote Control (from a paired phone too), and the Mac doesn't go to sleep by itself while ToolBelt runs. The display can still turn off, and closing the lid still puts the Mac to sleep. It's off until you turn it on, and ToolBelt remembers it.
 
 ## 0.55.1 — 2026-12-23
