@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.55.3 — 2026-12-30
 - Updated the libraries ToolBelt's interface is built with: its controls (Radix UI 1.9) and icons (Lucide 1.94), so plugins can name Lucide's newer icons too.
 
 ## 0.55.2 — 2026-12-30
