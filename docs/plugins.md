@@ -1162,6 +1162,47 @@ plain composer. Test with `fakeHost`: `voiceStart(surface, composer, options?)` 
 `voiceAudio(session, pcm)`, `voicePlayed(session, clip, outcome?)`, `voiceMute(session, on)`, `voiceStop(session, reason?)`, and
 `voice(session)` lists what the plugin sent (decoded audio, ducking, flushes, its end).
 
+#### A call word
+
+With capability `ui.voice-standby` (it needs `ui.voice`), a plugin can hear the Mac's microphone
+while no conversation is on, to know when the person calls it. ToolBelt opens the microphone, asks
+the person once per plugin, shows that it listens and lets them pause it; the plugin decides what a
+call is.
+
+```ts
+start: (ctx) => ctx.voice.standby({ surface: "floating", composer: "ask", label: "hey buddy" }),
+voice: {
+  standby(state, until, ctx) { /* "listening", or why not: show it in your settings */ },
+  start(s) { if (s.standby) detector.begin(s.session); else talk.begin(s.session, { called: !!s.called }); },
+  audio(session, pcm, ctx) { if (detector.hears(session, pcm)) ctx.voice.call(session); /* … */ },
+}
+```
+
+- **Asking.** `ctx.voice.standby(...)` in every start of the plugin while the person has it on in
+  the plugin's settings, `ctx.voice.standby(null)` when they turn it off. `label` (at most 60
+  characters) is what ToolBelt says it listens for. The first time, ToolBelt asks the person;
+  "Not now", or turning it off in Settings → Listening, gives `off`: say so in your settings and
+  ask again only when they turn it on again.
+- **States** (`VoiceStandbyState`): `listening`, `asking`, `off`, `paused` (`until`, or until
+  resumed), `talking` (a conversation is on, on any device), `starting`, `battery`, `locked`,
+  `in-use` (another app uses a microphone), `lid-closed`, `no-microphone`, `no-sound` and
+  `not-allowed` (macOS). It changes by itself; there's nothing to retry.
+- **Standby sessions.** Each time ToolBelt listens, `voice.start` comes with `standby: true`, then
+  `voice.audio` as in a conversation, except that it's the plain microphone: no echo cancellation,
+  noise suppression or gain. Nothing plays on it. It ends with `voice.stop` whenever ToolBelt stops
+  listening. It runs for hours: keep it cheap, on the Mac, and keep none of it.
+- **The call.** `ctx.voice.call(session)` opens the conversation on `composer`: in the plugin's
+  floating window when ToolBelt is in front, else in a small panel under the menu bar icon that shows
+  the conversation from the person's last message on. The plugin gets `voice.start` with
+  `called: true`. The standby session's audio goes on until the conversation's own begins (then
+  `voice.stop`, `person`), so join the two and what's said right after the call word isn't lost. The
+  surface must show the composer with `voice` when it's called, whatever view it was on.
+- End a called conversation with `ctx.voice.end` after a quiet spell; ToolBelt listens again.
+
+Older hosts have no standby: check `ctx.capabilities.has("ui.voice-standby")`. Test with `fakeHost`:
+`voiceStart(surface, composer, { standby: true })`, `voiceStandby(state, until?)`, `standby` (what the
+plugin asked for) and `calls`.
+
 ## Manifest
 
 Place `toolbelt.json` at the archive root beside the bundled entrypoint:
@@ -1262,7 +1303,7 @@ newer", can review it, and can install it once ToolBelt is updated.
 Capabilities are `ui.core`, `ui.action-key`, `ui.terminal`, `ui.conversation`, `assets`,
 `lifecycle`, `native.handoff`, `ui.split-action`, `navigate`, `ui.rich-fields`, `ui.row-select`,
 `ui.row-reorder`, `ui.modifier-keys`, `ui.timeline`, `ui.row-pane`, `ui.composer`, `ui.sub-sections`, `ui.toast-key`, `ui.options-field`, `ui.floating` ([floating plugins](#floating-plugins)),
-`ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.entry-options`, `agent.guide`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences`, `ui.typed-values` and `ui.date-styles` ([language & region](#language--region)), `ui.segmented-field`, `ui.section-button-label` and `ui.card-icon` ([collapsible cards](#collapsible-cards)), `ui.options-columns`, `ui.card-color`, `ui.form-row`, `ui.tag-placeholder` and `ui.tag-select` ([option lists](#option-lists)) and `ui.history`
+`ui.voice-standby` ([a call word](#a-call-word)), `ui.collapsible-cards`, `ui.card-segments`, `ui.card-description-at` and `ui.card-pinned` ([collapsible cards](#collapsible-cards)), `ui.list-rail-dot`, `ui.tag-add-only`, `ui.focus-tag-key`, `ui.tag-add-button`, `ui.rich-tag-picker`, `move-on` ([moving on from a row](#moving-on-from-a-row)), `ui.lines` ([lines](#lines)), `ui.lazy-panes` ([drawers sent when asked](#drawers-sent-when-asked-uilazy-panes)), `ui.catalog-values` (a `tags` key's values from its catalog), `ui.history-created` ([the history element](#the-history-element)), `secrets` ([secrets](#secrets)), `ui.voice` ([voice](#voice)), `ui.conversation-more` (a conversation's `more`, [floating plugins](#floating-plugins)), `ui.floating-meter` (a floating window's `meter`, [floating plugins](#floating-plugins)), `ui.conversation-steps` (a conversation's `working`, `thought` messages and a tool's `status`, [floating plugins](#floating-plugins)), `in-view` ([the screen in view](#the-screen-in-view)), `agent.lists` ([lists on a row](#lists-on-a-row)), `event.unchanged` ([events and results](#events-and-results)), `ui.list-subject`, `ui.choice-cards`, `ui.card-boxed`, `ui.recurrence-choices`, `ui.select-unpicked`, `agent.required-fields`, `agent.entry-options`, `agent.guide`, `agent.summary-choices`, `ui.row-swipe` ([swipe actions](#swipe-actions)), `services` ([services](#services)), `ui.composer-lines` ([composers](#composers-and-writing-in-place)), `ui.tag-search` (a catalog the plugin searches, [rich tag pickers](#a-catalog-the-plugin-searches-uitag-search)), `navigate.plugins` ([another plugin's screen](#navigating-to-a-screen)), `services.changes` ([when a provider's data changes](#when-a-providers-data-changes)), `preferences`, `ui.typed-values` and `ui.date-styles` ([language & region](#language--region)), `ui.segmented-field`, `ui.section-button-label` and `ui.card-icon` ([collapsible cards](#collapsible-cards)), `ui.options-columns`, `ui.card-color`, `ui.form-row`, `ui.tag-placeholder` and `ui.tag-select` ([option lists](#option-lists)) and `ui.history`
 ([the history element](#the-history-element)). Require what cannot be omitted. For optional features, test
 `context.capabilities.has(name)` and render a working fallback. Unknown required features
 prevent activation; declaring a feature optional does not implement its fallback.
@@ -1638,7 +1679,7 @@ the host's checks: `hello()`, `open(surface, instance?, view?)`, `closeInstance`
 toasts, clipboard text and navigation tagged with it), `tree(surface, instance?)`,
 `declarations`, `rejected` (renders the host would reject, with why), `refusals` (refused view
 changes), `invalid` (messages that fail validation), `voiceStart`, `voiceAudio`, `voicePlayed`,
-`voiceStop` and `voice` ([voice](#voice)), and the raw `messages`, `send` and `close`.
+`voiceStop`, `voice`, `voiceStandby`, `standby` and `calls` ([voice](#voice)), and the raw `messages`, `send` and `close`.
 `close()` stops the plugin as ToolBelt does: once it was said hello to, it's sent `shutdown`
 after the events already sent, so its `stop` runs (clearing its timers and reads) before the
 reader is released. It resolves when `stop` has finished, or after 2 s if it doesn't, and calling

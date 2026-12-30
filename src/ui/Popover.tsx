@@ -34,6 +34,7 @@ import { KeyHint } from "@/components/key-hint";
 import { ShortcutTooltip } from "@/components/shortcut-tooltip";
 import { cn } from "@/lib/utils";
 import { QuitDialog, askQuit } from "./QuitDialog";
+import { StandbyStrip } from "./Standby";
 import { PopoverUpdateRow, UpdateIndicator, useAnyUpdateAvailable, useUpdateState } from "./Updates";
 
 const native = (window as { __electrobunWebviewId?: number }).__electrobunWebviewId !== undefined && location.hash === "#popover";
@@ -276,6 +277,7 @@ export default function Popover() {
 						</DropdownMenuContent>
 					</DropdownMenu>
 				</div>
+				<StandbyStrip onOverlay={setOverlay} />
 				<div data-lines-scroll className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
 					<LinesSheet plugins={all} sheet={sheet} group={group} perGroup={popover.perGroup} transport={lineTransport} onOpen={openTool}
 						openFirst={popover.openFirst} epoch={shown.n} handle={lines} onEnterHint={setEnterHint} keyboard />

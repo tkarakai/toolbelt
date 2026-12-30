@@ -49,6 +49,8 @@ import {
   profileSandbox,
 } from "../src/bun/development";
 import { previewSandbox, previewSandboxNotice } from "../src/bun/sandbox";
+import { Standby } from "../src/bun/standby";
+import { fakeStandbyMic } from "./standby-fake";
 import { approvalChimes } from "../src/bun/approval-chime";
 import { ApprovalNotifier, pushRequest } from "../src/bun/approval-notify";
 import { loadVapid, sendPush } from "../src/bun/web-push";
@@ -536,10 +538,37 @@ function updateRoute(url: URL): Response {
   return Response.json(update);
 }
 
-// Request handlers, as the app's main process has them (minus the native popover's geometry);
+// Standing by for call words (docs/architecture.md, "Standby microphone"), with a pretend microphone:
+// GET /standby?battery=1&locked=1&lid=1&app=Zoom&permission=denied changes what it sees, and a POST
+// of raw 16 kHz mono PCM16 is heard as speech. A call opens in the newest tab (the panel: /#call);
+// GET /standby?call=<plugin>/<surface>/<composer> opens one without a call word.
+const pretendMic = fakeStandbyMic();
+const standby = new Standby({
+  host,
+  settings: () => settings.standby,
+  save: (next) => void (settings = { ...settings, standby: next }),
+  start: pretendMic.start,
+  changed: (state) => broadcast("standbyState", state),
+  log: (line) => console.log(line),
+});
+const openCall = (plugin: string, surface: string, composer: string) => [...clients()].at(-1)?.send("openCall", { plugin, surface, composer });
+host.subscribe({
+  standby: (plugin, asked) => standby.request(plugin, asked),
+  conversing: (plugin, on) => standby.conversation(plugin, on),
+  called: openCall,
+});
+async function standbyRoute(req: Request, url: URL): Promise<Response> {
+  if (req.method === "POST") return Response.json({ heard: await pretendMic.hear(Buffer.from(await req.arrayBuffer())) });
+  const call = url.searchParams.get("call")?.split("/");
+  if (call?.length === 3) openCall(...(call as [string, string, string]));
+  pretendMic.see(url.searchParams);
+  return Response.json(standby.view());
+}
+
+// Request handlers, as the app's main process has them (minus the native windows' geometry);
 // the type makes a method the RPC gains fail typecheck here. Unknown methods fail closed.
 type Requests = ToolbeltRPC["bun"]["requests"];
-const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[K]["params"], client: RemoteClient) => unknown } = {
+const handlers: { [K in Exclude<keyof Requests, "popoverLayout" | "callLayout">]: (p: Requests[K]["params"], client: RemoteClient) => unknown } = {
   pluginAsset: (p) => pluginAsset(packages, p.reference),
   pluginManager: (p) => manager.handle(p),
   initialNavigation: () => null,
@@ -573,7 +602,8 @@ const handlers: { [K in Exclude<keyof Requests, "popoverLayout">]: (p: Requests[
     eventClients.record(event, client);
     return { event };
   },
-  voiceStart: (p, client) => (inView.used(client), voice.start(client, actorOf(client), p)),
+  standby: (p) => standby.handle(p),
+  voiceStart: (p, client) => (inView.used(client), voice.start(client, previewActor(client), p)),
   restartPlugin: async (p) => (await host.restart(p.plugin), true),
   settings: () => ({
     ...settings,
@@ -670,6 +700,7 @@ const server = startRemoteServer({
     if (url.pathname === "/update") return updateRoute(url);
     if (url.pathname === "/remote") return remoteRoute(url);
     if (url.pathname === "/development" && req.method === "POST") return req.json().then((body) => development.request(body)).then((r) => Response.json(r), (e) => Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 409 }));
+    if (url.pathname === "/standby") return standbyRoute(req, url);
     if (url.pathname === "/event") return eventRoute(req, url);
     // The app bundle copies the home-screen icons; the preview serves them from assets/.
     const icon = url.pathname.match(/^\/pwa\/icon-(180|192|512)\.png$/)?.[1];
@@ -708,7 +739,7 @@ setInterval(() => {
   void history.pruneAll();
 }, MAINTENANCE_MS).unref?.();
 console.log(
-  `Toolbelt preview: http://localhost:${port}  (popover: http://localhost:${port}/#popover)`,
+  `Toolbelt preview: http://localhost:${port}  (popover: http://localhost:${port}/#popover, call panel: /#call)`,
 );
 console.log(previewSandboxNotice(sandbox));
 process.on("SIGINT", () => (agents.stop(), host.stop(), process.exit(0)));

@@ -52,6 +52,7 @@ export const CAPABILITIES = [
   "secrets",
   "ui.history",
   "ui.voice",
+  "ui.voice-standby",
   "ui.conversation-more",
   "ui.floating-meter",
   "ui.conversation-steps",

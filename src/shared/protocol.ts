@@ -1911,6 +1911,14 @@ export type ComposerVoice = {
 };
 /** Why a voice session stopped on the host's side: the person ended it, or its device went away. */
 export type VoiceStopReason = "person" | "lost";
+/**
+ * Capability `ui.voice-standby`: whether ToolBelt listens for a plugin's call word now
+ * (`listening`), or why not: the person hasn't allowed it yet (`asking`), said no or took it back
+ * (`off`), or paused it; a conversation is on (`talking`), the Mac is on `battery` or `locked`,
+ * another app uses a microphone (`in-use`), the lid is closed, there's no microphone or no sound
+ * from it, macOS doesn't allow it (`not-allowed`), or it's `starting`.
+ */
+export type VoiceStandbyState = "listening" | "asking" | "off" | "paused" | "talking" | "starting" | "battery" | "locked" | "in-use" | "lid-closed" | "no-microphone" | "no-sound" | "not-allowed";
 
 /**
  * The screen the person has open in ToolBelt's main window (capability `in-view`): the plugin and
@@ -1974,9 +1982,13 @@ export type HostMessage =
 	/**
 	 * Capability `ui.voice`: the person tapped a composer's microphone on one device (`via`,
 	 * `device`). Its audio follows as `voice-audio`, mono PCM16 at `rate` Hz, until `voice-stop` or
-	 * the plugin's `voice-end`.
+	 * the plugin's `voice-end`. With `ui.voice-standby`: `standby` marks a session that only listens
+	 * for the call word (nothing plays on it), and `called` a conversation the plugin's `voice-call`
+	 * opened. The standby session's audio goes on until the conversation's own begins.
 	 */
-	| { type: "voice-start"; session: string; surface: string; instance: string; composer: string; rate: number; via: "window" | "popover" | "remote"; device?: string }
+	| { type: "voice-start"; session: string; surface: string; instance: string; composer: string; rate: number; via: "window" | "popover" | "remote"; device?: string; standby?: true; called?: true }
+	/** Capability `ui.voice-standby`: whether ToolBelt listens for the plugin now, or why not. */
+	| { type: "voice-standby-state"; state: VoiceStandbyState; /** While paused: until when (ms since the epoch); absent: until resumed. */ until?: number }
 	/** Microphone audio: base64 of little-endian PCM16 samples at the session's rate. */
 	| { type: "voice-audio"; session: string; pcm: string }
 	/**
@@ -2118,6 +2130,16 @@ export type PluginMessage =
 	| { type: "voice-flush"; session: string }
 	/** End the conversation: the host closes the microphone and plays its closing tone. */
 	| { type: "voice-end"; session: string }
+	/**
+	 * Capability `ui.voice-standby`: listen for the plugin's call word while no conversation is on
+	 * (`on`), or stop. The person allows each plugin once. `composer` is the one a call talks to,
+	 * `label` what it listens for, in the person's words. Answered by `voice-standby-state`, and by
+	 * a `voice-start` with `standby` each time the microphone opens.
+	 */
+	| { type: "voice-standby"; on: true; surface: string; composer: string; label: string }
+	| { type: "voice-standby"; on: false }
+	/** The call word was heard in this standby session: open the conversation on the Mac. */
+	| { type: "voice-call"; session: string }
 	/**
 	 * Capability `services`: call `method` of a service the manifest `uses` (params JSON within
 	 * `LIMITS.serviceBytes`). `id` is the plugin's own, unique among its calls waiting; answered by

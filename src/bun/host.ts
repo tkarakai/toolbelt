@@ -28,6 +28,7 @@ import {
   type ToastAction,
   type ViewDeclaration,
   type ViewState,
+  type VoiceStandbyState,
   type VoiceStopReason,
   type Line,
   type TagCatalog,
@@ -81,7 +82,8 @@ export const declares = (manifest: Manifest, capability: string) => {
 };
 
 /** A message for the diagnostic log, without secret values. */
-function redacted(msg: { type?: unknown; value?: unknown }) {
+function redacted(msg: { type?: unknown; value?: unknown; pcm?: unknown }) {
+  if (msg.type === "voice-audio" && typeof msg.pcm === "string") return { ...msg, pcm: `[${msg.pcm.length} characters]` };
   return msg.type === "secret" && msg.value !== undefined && msg.value !== null ? { ...msg, value: "[secret]" } : msg;
 }
 
@@ -322,6 +324,12 @@ type Listener = {
    * `voice-end` too.
    */
   voice?(plugin: string, message: VoiceOut): void;
+  /** Capability `ui.voice-standby`: the plugin asks to stand by for its call word, or stops (null, also when its process ends). */
+  standby?(plugin: string, asked: { surface: string; composer: string; label: string } | null): void;
+  /** Its call word was heard: open the conversation on the Mac. */
+  called?(plugin: string, surface: string, composer: string): void;
+  /** A conversation's microphone audio began, or the conversation ended. */
+  conversing?(plugin: string, on: boolean): void;
   /** The plugin became ready in active mode (not a probe). */
   started?(plugin: string): void;
 };
@@ -332,7 +340,7 @@ type Listener = {
  */
 export type VoiceOut = Extract<PluginMessage, { type: "voice-audio" | "voice-duck" | "voice-flush" }> | { type: "voice-end"; session: string; why?: string };
 /** A voice session the host opened for a plugin. */
-export type VoiceSession = { session: string; surface: string; instance: string; composer: string; actor: PersonActor; muted?: boolean };
+export type VoiceSession = { session: string; surface: string; instance: string; composer: string; actor: PersonActor; muted?: boolean; /** Its microphone audio began. */ heard?: boolean };
 /** Microphone audio's sample rate (`voice-start`). */
 export const VOICE_RATE = 16000;
 /**
@@ -343,6 +351,8 @@ export const VOICE_RATE = 16000;
 export const VOICE_SILENT_MS = 30_000;
 /** How long a session stays muted before it ends as `lost`: a forgotten Mute shouldn't hold the microphone for hours. */
 export const VOICE_MUTED_MS = 10 * 60_000;
+/** A conversation that starts on the Mac this soon after a call word was heard is that call's. */
+const CALL_MS = 15_000;
 /** Where a person acts from, as the voice messages name it. */
 export const voiceDevice = (actor: PersonActor) => actor.device ?? (actor.via === "remote" ? "another device" : "the Mac");
 
@@ -536,6 +546,11 @@ export class PluginProcess implements ServiceEndpoint {
   /** When the session was muted (while it is). */
   private voiceMutedAt = 0;
   private voiceTimer?: ReturnType<typeof setInterval>;
+  /** What the plugin asked to stand by for (`ui.voice-standby`), and the session listening for it. */
+  private standby?: { surface: string; composer: string; label: string };
+  private standbySession?: string;
+  /** When its call word was last heard: the conversation that follows is `called`. */
+  private calledAt = 0;
   private voiceWindow = 0;
   private voiceCount = 0;
   private proc?: ReturnType<typeof Bun.spawn>;
@@ -718,6 +733,11 @@ export class PluginProcess implements ServiceEndpoint {
 
   /** The process is gone or going: its voice session ends for the device holding it. */
   private loseVoice() {
+    this.standbySession = undefined;
+    if (this.standby) {
+      this.standby = undefined;
+      this.listener.standby?.(this.manifest.id, null);
+    }
     const v = this.voiceSession;
     if (!v) return;
     this.clearVoice();
@@ -729,6 +749,7 @@ export class PluginProcess implements ServiceEndpoint {
     this.voiceSession = undefined;
     clearInterval(this.voiceTimer);
     this.voiceTimer = undefined;
+    this.listener.conversing?.(this.manifest.id, false);
   }
 
   /**
@@ -784,11 +805,12 @@ export class PluginProcess implements ServiceEndpoint {
     await this.waitReady();
   }
 
-  send(msg: HostMessage) {
+  /** `quiet`: not in the development diagnostics, which standby's stream of audio would fill. */
+  send(msg: HostMessage, quiet = false) {
     const stdin = this.proc?.stdin as import("bun").FileSink | undefined;
     if (!stdin || this.state === "crashed") return;
     try {
-      this.opts.diagnostic?.(this.manifest.id, "host-message", redacted(msg));
+      if (!quiet) this.opts.diagnostic?.(this.manifest.id, "host-message", redacted(msg));
       stdin.write(JSON.stringify(msg) + "\n");
       stdin.flush();
       this.sentCount = this.sentNow() + 1;
@@ -1195,6 +1217,27 @@ export class PluginProcess implements ServiceEndpoint {
           ok: false,
           error: { code: "unavailable", message: "Services aren't available while ToolBelt checks an update" },
         });
+      return;
+    }
+    if (msg.type === "voice-standby" || msg.type === "voice-call") {
+      if (!declares(this.manifest, "ui.voice-standby") || !declares(this.manifest, "ui.voice")) {
+        this.fail("Voice standby message without the ui.voice and ui.voice-standby capabilities");
+        return;
+      }
+      // Asked for in the plugin's start(): kept until it's ready.
+      if (this.state === "starting" && this.greeted && this.startupMessages.length < 32) this.startupMessages.push(msg);
+      if (this.state !== "running" || this.opts.mode === "probe") return;
+      if (msg.type === "voice-call") {
+        // Late, or a conversation is on already: there's nothing to open.
+        if (!this.standby || this.standbySession !== msg.session || this.voiceSession) return;
+        this.calledAt = Date.now();
+        this.log("voice: called from standby");
+        this.listener.called?.(this.manifest.id, this.standby.surface, this.standby.composer);
+        return;
+      }
+      if (!msg.on) this.endStandby("person");
+      this.standby = msg.on ? { surface: msg.surface, composer: msg.composer, label: msg.label } : undefined;
+      this.listener.standby?.(this.manifest.id, this.standby ?? null);
       return;
     }
     if (msg.type === "voice-audio" || msg.type === "voice-duck" || msg.type === "voice-flush" || msg.type === "voice-end") {
@@ -1741,8 +1784,33 @@ export class PluginProcess implements ServiceEndpoint {
     const muted = this.opts.voiceMutedMs ?? VOICE_MUTED_MS;
     this.voiceTimer = setInterval(() => this.checkVoiceHeard(), Math.max(10, Math.min(5000, limit / 4, muted / 4)));
     (this.voiceTimer as { unref?: () => void }).unref?.();
-    this.send({ type: "voice-start", session, surface, instance: PERSON, composer, rate: VOICE_RATE, via: actor.via, ...(actor.device ? { device: actor.device } : {}) });
+    this.send({ type: "voice-start", session, surface, instance: PERSON, composer, rate: VOICE_RATE, via: actor.via, ...(actor.device ? { device: actor.device } : {}), ...(actor.via !== "remote" && Date.now() - this.calledAt < CALL_MS ? { called: true as const } : {}) });
+    this.calledAt = 0;
     return { session };
+  }
+
+  /** Whether ToolBelt listens for this plugin now (`voice-standby-state`). */
+  standbyState(state: VoiceStandbyState, until?: number) {
+    if (this.state !== "running") return;
+    // While a conversation starts, standby goes on until that conversation's own audio is here.
+    if (state !== "listening") this.endStandby(state === "talking" ? "person" : "lost");
+    this.send({ type: "voice-standby-state", state, ...(until !== undefined ? { until } : {}) });
+  }
+
+  /** Audio from the standby microphone; the first of it opens the plugin's standby session. */
+  standbyAudio(pcm: string) {
+    if (this.state !== "running" || !this.standby) return;
+    if (!this.standbySession) {
+      this.standbySession = `v${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+      this.send({ type: "voice-start", session: this.standbySession, surface: this.standby.surface, instance: PERSON, composer: this.standby.composer, rate: VOICE_RATE, via: "window", standby: true });
+    }
+    this.send({ type: "voice-audio", session: this.standbySession, pcm }, true);
+  }
+
+  private endStandby(reason: VoiceStopReason) {
+    if (!this.standbySession) return;
+    this.send({ type: "voice-stop", session: this.standbySession, reason });
+    this.standbySession = undefined;
   }
 
   /** Microphone audio for the session on (dropped for any other). */
@@ -1750,6 +1818,11 @@ export class PluginProcess implements ServiceEndpoint {
     if (this.voiceSession?.session !== session) return;
     validateVoicePcm(pcm);
     this.voiceHeard = Date.now();
+    if (!this.voiceSession.heard) {
+      this.voiceSession.heard = true;
+      this.endStandby("person");
+      this.listener.conversing?.(this.manifest.id, true);
+    }
     this.send({ type: "voice-audio", session, pcm });
   }
 
@@ -2338,6 +2411,14 @@ export class PluginHost {
     return this.get(plugin).voiceStart(surface, composer, actor);
   }
 
+  /** Standby for a plugin's call word (`PluginProcess.standbyState`, `standbyAudio`); a plugin that's gone hears nothing. */
+  standbyState(plugin: string, state: VoiceStandbyState, until?: number) {
+    this.plugins.get(plugin)?.standbyState(state, until);
+  }
+  standbyAudio(plugin: string, pcm: string) {
+    this.plugins.get(plugin)?.standbyAudio(pcm);
+  }
+
   /** The plugin whose voice session this is, if one is on. */
   voiceOwner(session: string): PluginProcess | undefined {
     for (const p of this.plugins.values()) if (p.voiceSession?.session === session) return p;
@@ -2594,6 +2675,24 @@ export class PluginHost {
           this.listeners.forEach((l) => {
             try {
               l.voice?.(plugin, message);
+            } catch {}
+          }),
+        standby: (plugin, asked) =>
+          this.listeners.forEach((l) => {
+            try {
+              l.standby?.(plugin, asked);
+            } catch {}
+          }),
+        called: (plugin, surface, composer) =>
+          this.listeners.forEach((l) => {
+            try {
+              l.called?.(plugin, surface, composer);
+            } catch {}
+          }),
+        conversing: (plugin, on) =>
+          this.listeners.forEach((l) => {
+            try {
+              l.conversing?.(plugin, on);
             } catch {}
           }),
         started: (plugin) => this.opts.history?.started(plugin),

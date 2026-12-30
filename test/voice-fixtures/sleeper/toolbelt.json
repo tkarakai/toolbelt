@@ -1,0 +1,3 @@
+{ "id": "sleeper", "name": "Sleeper", "icon": "ear", "version": "1.0.0", "protocol": 3, "agent": { "access": "none" }, "entry": "index.ts",
+  "screens": [], "floating": { "shortcut": "j" },
+  "capabilities": { "required": ["ui.core", "ui.composer", "ui.floating", "ui.conversation", "ui.voice"], "optional": ["ui.voice-standby"] } }

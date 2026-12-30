@@ -28,12 +28,14 @@ import { contentScreens, defaultScreen, floatingOnly, inToolsList, PROTOCOL_VERS
 import { parsePluginSettingsSection, pluginSettingsSection, settingsRedirect, withSettings } from "./lib/plugin-settings";
 import { FloatingLayer, FloatingProvider, FloatingSidebarItems } from "./Floating";
 import { VoiceLink } from "./VoiceLink";
+import { CallHere } from "./Call";
+import { StandbyDialog, StandbySettings } from "./Standby";
 import type { PluginInfo } from "../shared/rpc";
 import { Icon } from "@/lib/icon";
 import { PluginGlyph, PluginTile } from "@/lib/plugin-icon";
 import { pillClass } from "@/renderer/colors";
 import { cn } from "@/lib/utils";
-import { askPanes, committed, reportInView, rpc, sendEvent, useCommand, useDevelopment, useNavigate, usePlugins, usePluginsKnown, useSettings, useSurface } from "@/lib/store";
+import { askPanes, committed, reportInView, rpc, sendEvent, useCommand, useDevelopment, useNavigate, usePlugins, usePluginsKnown, useSettings, useStandby, useSurface } from "@/lib/store";
 import { THEMES, tokens } from "./themes";
 import { QuitDialog } from "./QuitDialog";
 import { ShownNotice, ViewApprovalDialog } from "./AgentPrompts";
@@ -355,6 +357,8 @@ export default function App() {
 			</PageNavContext.Provider>
 			<FloatingLayer />
 			<VoiceLink />
+			<CallHere />
+			<StandbyDialog />
 			</FloatingProvider>
 		</SidebarProvider>
 	);
@@ -904,6 +908,7 @@ const SETTINGS_TABS: { id: string; label: string; shortcut: string; icon: string
     {id: "popover", label: "For You", shortcut: "l", icon: "list-checks"},
     {id: "keyboard", label: "Keyboard", shortcut: "k", icon: "keyboard"},
     {id: "plugins", label: "Plugins", shortcut: "p", icon: "puzzle"},
+    {id: "listening", label: "Listening", shortcut: "s", icon: "ear"},
     {id: "remote", label: "Remote Control", shortcut: "r", icon: "smartphone"},
     {id: "agents", label: "Agent Access", shortcut: "g", icon: "bot"},
     {id: "about", label: "About", shortcut: "i", icon: "info"},
@@ -968,7 +973,10 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
     useEffect(() => { if (section) setTab(settingsTabOf(section, remembered)); }, [section]);
     const openPlugin = configurable.find(p => pluginSettingsSection(p.manifest.id) === tab);
     // A tab that isn't (or is no longer) there shows Appearance; a plugin's may just not have loaded yet.
-    const shown = openPlugin || SETTINGS_TABS.some(t => t.id === tab) ? tab : "appearance";
+    // Listening is there on the Mac once a plugin asks to stand by for a call word.
+    const standby = useStandby();
+    const own = SETTINGS_TABS.filter(t => t.id !== "listening" || !!standby?.plugins.length);
+    const shown = openPlugin || own.some(t => t.id === tab) ? tab : "appearance";
     useEffect(() => { if (shown === tab) remember(tab); }, [tab, shown]);
     // Each plugin's settings page last shown, when it has several.
     const [pluginPages, setPluginPages] = usePersisted<Record<string, string>>("toolbelt.plugin-settings-pages", {});
@@ -982,7 +990,7 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
     const listing = isMobile && !section;
     const paged = isMobile && !!section;
     const tabs: SidebarTab[] = [
-        ...SETTINGS_TABS.map(t => ({ id: t.id, label: t.label, icon: t.icon, keys: `⌘${t.shortcut.toUpperCase()}`, indicator: ((t.id === "plugins" && pluginUpdates) || (t.id === "about" && appUpdate)) ? <UpdateIndicator className="ring-0"/> : undefined })),
+        ...own.map(t => ({ id: t.id, label: t.label, icon: t.icon, keys: `⌘${t.shortcut.toUpperCase()}`, indicator: ((t.id === "plugins" && pluginUpdates) || (t.id === "about" && appUpdate)) ? <UpdateIndicator className="ring-0"/> : undefined })),
         ...configurable.map((p): SidebarTab => ({
             id: pluginSettingsSection(p.manifest.id),
             label: p.manifest.name,
@@ -1007,7 +1015,7 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
             if (e.defaultPrevented || document.querySelector('[role="dialog"]')) return;
             const n = Number(e.code.replace("Digit", ""));
             let next: string | undefined;
-            if (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && !isTyping(e)) next = SETTINGS_TABS.find(t => t.shortcut === e.key.toLowerCase())?.id;
+            if (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && !isTyping(e)) next = own.find(t => t.shortcut === e.key.toLowerCase())?.id;
             if (e.metaKey && e.altKey && n >= 1 && n <= Math.min(9, ids.length)) next = ids[n - 1];
             else if (e.ctrlKey && e.key === "Tab") next = ids[(ids.indexOf(shown) + (e.shiftKey ? -1 : 1) + ids.length) % ids.length];
             if (next) { e.preventDefault(); choose(next); }
@@ -1043,6 +1051,7 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
                     {shown === "language" && <LanguageRegionSettings />}
                     {shown === "popover" && <PopoverSettingsTab />}
                     {shown === "about" && <AboutSettings />}
+                    {shown === "listening" && <StandbySettings />}
                     {shown === "remote" && <RemoteAccessSettings />}
                     {shown === "agents" && <AgentsSettings />}
                     {shown === "keyboard" && <>

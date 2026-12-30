@@ -1602,6 +1602,16 @@ export function validateMessage(
     "voice-duck": object({ type: literal("voice-duck"), session: voiceSession, on: bool }),
     "voice-flush": object({ type: literal("voice-flush"), session: voiceSession }),
     "voice-end": object({ type: literal("voice-end"), session: voiceSession }),
+    "voice-standby": (v, p) => {
+      const m = v as { on?: unknown; surface?: unknown; composer?: unknown; label?: unknown };
+      if (m?.on !== true) return object({ type: literal("voice-standby"), on: literal(false) })(v, p);
+      object({ type: literal("voice-standby"), on: literal(true), surface: text, composer: text, label: text })(v, p);
+      for (const key of ["surface", "composer", "label"] as const) {
+        const s = m[key] as string;
+        if (!s || s.length > (key === "label" ? 60 : 256)) fail(`${p}.${key}`);
+      }
+    },
+    "voice-call": object({ type: literal("voice-call"), session: voiceSession }),
     "service-call": object({ type: literal("service-call"), id: serviceCallId, service: serviceId, method: serviceMethod, params: optional(serviceData("params")) }),
     "service-result": (v, p) => {
       const m = v as { ok?: unknown };

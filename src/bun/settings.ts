@@ -8,6 +8,7 @@ import { AGENT_DEFAULTS, agentSettings, type AgentSettings } from "../shared/age
 import { POPOVER_DEFAULTS, popoverSettings, type PopoverSettings } from "../shared/lines";
 import { HUES, type Hue } from "../shared/protocol";
 import { preferenceSettings, type PreferenceSettings } from "../shared/preferences";
+import { STANDBY_DEFAULTS, standbySettings, type StandbySettings } from "../shared/standby";
 import { DEFAULT_PREFERENCES } from "../shared/formats";
 
 export type Settings = {
@@ -18,6 +19,8 @@ export type Settings = {
 	mode: "system" | "light" | "dark";
 	/** The Mac doesn't go to sleep by itself while ToolBelt runs (src/bun/keep-awake.ts). */
 	keepAwake: boolean;
+	/** The standby microphone (docs/architecture.md, "Standby microphone"). */
+	standby: StandbySettings;
 	/** Remote access (docs/remote-access.md). */
 	remote: RemoteSettings;
 	/** The agent interface (docs/agent-interface.md). */
@@ -45,6 +48,7 @@ export const DEFAULTS: Settings = {
 	theme: "graphite",
 	mode: "system",
 	keepAwake: false,
+	standby: STANDBY_DEFAULTS,
 	remote: { enabled: false, port: REMOTE_DEFAULT_PORT, badgePlugins: [] },
 	agents: AGENT_DEFAULTS,
 	history: { capBytes: 1024 ** 3 },
@@ -91,7 +95,7 @@ export function remoteSettings(saved: unknown, defaults: RemoteSettings): Remote
 export function loadSettings(defaults: Settings = DEFAULTS): Settings {
 	try {
 		const saved = JSON.parse(readFileSync(file(), "utf8"));
-		return { ...defaults, ...saved, keepAwake: saved.keepAwake === true, remote: remoteSettings(saved.remote, defaults.remote), agents: agentSettings(saved.agents), history: historySettings(saved.history, defaults.history), popover: popoverSettings(saved.popover, defaults.popover), pluginColors: pluginColors(saved.pluginColors), preferences: savedPreferences(saved.preferences) };
+		return { ...defaults, ...saved, keepAwake: saved.keepAwake === true, standby: standbySettings(saved.standby), remote: remoteSettings(saved.remote, defaults.remote), agents: agentSettings(saved.agents), history: historySettings(saved.history, defaults.history), popover: popoverSettings(saved.popover, defaults.popover), pluginColors: pluginColors(saved.pluginColors), preferences: savedPreferences(saved.preferences) };
 	} catch {
 		return { ...defaults };
 	}

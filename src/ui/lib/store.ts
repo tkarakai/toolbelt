@@ -7,7 +7,8 @@ import { Electroview } from "electrobun/view";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { showPluginToast } from "./plugin-toast";
 import { claimLineToast } from "./lines";
-import { inApp } from "./device";
+import { inApp, remoteClient } from "./device";
+import type { StandbyRequest, StandbyView } from "../../shared/standby";
 import { createSocketTransport, type ConnectionStatus } from "./connection";
 import { deviceLabel, installContext } from "./install";
 import type { RemoteAccessRequest, RemoteAccessState } from "../../shared/remote";
@@ -76,6 +77,10 @@ export function useCommand(fn: (name: string) => void) {
 let voiceListener: ((m: Messages["voice"]) => void) | null = null;
 export const onVoice = (fn: (m: Messages["voice"]) => void) => void (voiceListener = fn);
 
+/** A call word was heard: this view opens the conversation (src/ui/Call.tsx). */
+let callListener: ((m: Messages["openCall"]) => void) | null = null;
+export const onCall = (fn: ((m: Messages["openCall"]) => void) | null) => void (callListener = fn);
+
 export const pluginManagerListeners = new Set<
   (state: Messages["pluginManagerState"]) => void
 >();
@@ -134,6 +139,8 @@ const handlers: { [K in keyof Messages]: (p: Messages[K]) => void } = {
   historyChanged: () => historyListeners.forEach((l) => l()),
   command: ({ name }) => commandListeners.forEach((l) => l(name)),
   voice: (m) => voiceListener?.(m),
+  openCall: (m) => callListener?.(m),
+  standbyState: (s) => setStandby(s),
   confirmQuit: () => commandListeners.forEach((l) => l("confirmQuit")),
 };
 
@@ -163,7 +170,7 @@ function connect(): Transport {
     // WebKit holds a hidden page's work, so they'd pile up and play back when it's shown. Shown,
     // it opens its surfaces again for current trees. The popover keeps getting them, to show
     // current lines the moment it opens.
-    if (location.hash !== "#popover")
+    if (location.hash !== "#popover" && location.hash !== "#call")
       document.addEventListener("visibilitychange", () => {
         const hidden = document.visibilityState === "hidden";
         r.send.viewHidden({ hidden });
@@ -603,6 +610,30 @@ export function useRemoteAccess(): RemoteAccessState | null {
       return () => void remoteAccessListeners.delete(l);
     },
     () => remoteAccess,
+  );
+}
+
+// ── the standby microphone (docs/architecture.md, "Standby microphone") ────────────────
+let standby: StandbyView | null = null;
+const standbyListeners = new Set<() => void>();
+function setStandby(next: StandbyView) {
+  standby = next;
+  standbyListeners.forEach((l) => l());
+}
+export async function standbyRequest(request: StandbyRequest) {
+  setStandby(await rpc.request.standby(request));
+}
+/** Null until the host answers, and on other devices: only the Mac stands by. */
+export function useStandby(): StandbyView | null {
+  useEffect(() => {
+    if (!remoteClient && !standby) void standbyRequest({ operation: "read" }).catch(() => {});
+  }, []);
+  return useSyncExternalStore(
+    (l) => {
+      standbyListeners.add(l);
+      return () => void standbyListeners.delete(l);
+    },
+    () => standby,
   );
 }
 

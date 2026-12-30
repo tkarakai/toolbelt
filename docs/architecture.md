@@ -73,7 +73,7 @@ A development profile's `profile.json` records whether it is sandboxed.
 
 | Relative path | Purpose |
 | --- | --- |
-| `settings.json` | Host appearance, shortcut, whether the Mac is kept awake (`keepAwake`), remote access and agent access preferences, each plugin's icon color (`pluginColors`), and language and region (`preferences`: the person's picks and the effective values) |
+| `settings.json` | Host appearance, shortcut, whether the Mac is kept awake (`keepAwake`), the standby microphone (`standby`: plugins allowed, on battery too, a pause), remote access and agent access preferences, each plugin's icon color (`pluginColors`), and language and region (`preferences`: the person's picks and the effective values) |
 | `agent.sock` | The agent interface's Unix socket while it is on (config folder, not the development profile) |
 | `agent-audit.jsonl` | Every agent operation, append-only ([agent-interface.md](agent-interface.md)) |
 | `journal/changes-<YYYY-MM>.jsonl` | Every change made through a plugin's screens, one file per month, append-only and hash-chained across files; `journal/changes.jsonl`, from before monthly files, is the first file (see "Change journal") |
@@ -172,6 +172,34 @@ the voice strip. Microphone audio is never logged; the diagnostic log shows a ch
 The voice link (`?voice`, `src/ui/VoiceLink.tsx` with the rules in `src/ui/lib/voice-link.ts`)
 starts a browser's conversation without a tap where the browser allows it, and otherwise asks for
 one (remote-access.md, "Talking from the Lock Screen").
+
+**Standby microphone** (`ui.voice-standby`, [plugins.md](plugins.md#a-call-word)). Listening for a
+call word needs no window.
+`native/standby-mic.m` is a small helper process that opens the microphone. It isn't done in ToolBelt's
+own process because `bun` is signed with the hardened runtime and without the microphone entitlement,
+which macOS can refuse. `scripts/build-native.ts` compiles it (`bun run native`, part of every app
+build), and it ships as `Contents/Resources/app/native/standby-mic`. It writes JSON lines: `facts`
+(lid, power, lock, permission, inputs, other apps with a microphone open) whenever they change, and
+60 ms chunks of 16 kHz PCM16; it takes `open <uid>` and `close`, decides nothing, and ends when its
+input closes, so it never outlives ToolBelt. `standby-mic facts` prints them once and opens nothing.
+
+`Standby` (`src/bun/standby.ts`) keeps what plugins asked for and what the person allowed (`standby`
+in `settings.json`: `allowed`, `battery`, `pausedUntil`), and applies the rules in
+`src/shared/standby.ts`. The helper runs only while an allowed plugin asks and nothing is paused, and
+its microphone is open only in the state `listening`. It uses the Mac's own microphone with the lid
+open, else a wired one, never Bluetooth, virtual, aggregate or iPhone ones. A microphone that gives
+only zeros for 6 s (macOS withholds it that way) is `no-sound` and tried again after 30 s.
+
+`PluginProcess` turns the audio into standby sessions, which aren't the plugin's voice session: a
+person can start talking anywhere meanwhile. `voice-call` is taken only from the session listening
+now with no conversation on. `openCall` (`src/bun/index.ts`) then picks the view: the main window when
+ToolBelt is the front application, else the call panel, a non-activating window at `#call`
+(`src/ui/Call.tsx`) made as soon as a plugin may listen. A conversation on the Mac within 15 s is
+`called`. Its first audio ends the standby session, and standby waits until it's over. Standby audio is
+neither logged nor in the diagnostic log.
+
+The menu bar's dot (`showTrayTitle`), the popover's row and Settings → Listening are ToolBelt's own
+(`src/ui/Standby.tsx`), so a plugin can't listen unseen. Paired devices can't stand by, pause or allow.
 
 **The screen in view** (`in-view`, [plugins.md](plugins.md#the-screen-in-view)). The main window
 and each paired device send `inView` (`reportInView` in `src/ui/lib/store.ts`, from `App.tsx`)
