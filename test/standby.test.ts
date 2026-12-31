@@ -6,11 +6,11 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginHost } from "../src/bun/host";
-import { Standby, STANDBY_ABSENT_MS, STANDBY_AWAY_MS } from "../src/bun/standby";
+import { pcmLevel, Standby, STANDBY_ABSENT_MS, STANDBY_AWAY_MS } from "../src/bun/standby";
 import type { StandbyMicEvents } from "../src/bun/standby-mic";
 import type { Node as Shown } from "../src/shared/formatted";
 import type { Node } from "../src/shared/protocol";
-import { STANDBY_DEFAULTS, standbyInput, standbySettings, standbyState, tomorrow, type StandbyFacts, type StandbySettings, type StandbyView } from "../src/shared/standby";
+import { STANDBY_DEFAULTS, standbyEar, standbyInput, standbySettings, standbyState, tomorrow, type StandbyFacts, type StandbySettings, type StandbyView } from "../src/shared/standby";
 import { validateMessage } from "../src/shared/validation";
 import type { PluginDefinition } from "../src/sdk";
 import { fakeHost } from "../src/sdk/testing";
@@ -58,6 +58,18 @@ describe("the rules", () => {
 		expect(state(facts(), { settings: { ...STANDBY_DEFAULTS, pausedUntil: 999 } })).toBe("listening");
 	});
 
+	test("the ear says the same on the Mac and on a paired device: this one listens, another does, or why not", () => {
+		expect((["listening", "talking", "paused", "battery", "in-use", "locked", "no-sound", "starting"] as const).map((state) => standbyEar({ state }))).toEqual(["on", "waits", "idle", "blocked", "blocked", "blocked", "blocked", "starting"]);
+		expect(standbyEar({ state: "listening", away: true })).toBe("elsewhere");
+		expect(standbyEar({ state: "talking", away: true })).toBe("elsewhere");
+		// What holds the Mac back doesn't hold a paired device.
+		expect((["listening", "paused", "battery", "talking"] as const).map((state) => standbyEar({ state }, "off"))).toEqual(["elsewhere", "idle", "idle", "idle"]);
+		expect(standbyEar({ state: "listening", away: true }, "off")).toBe("elsewhere");
+		expect(standbyEar({ state: "listening", away: true }, "on")).toBe("on");
+		expect(standbyEar({ state: "talking", away: true }, "on")).toBe("waits");
+		expect(standbyEar({ state: "listening" }, "starting")).toBe("starting");
+	});
+
 	test("settings are checked when read, and tomorrow is at 8", () => {
 		expect(standbySettings(undefined)).toEqual({ allowed: [], battery: false });
 		expect(standbySettings({ allowed: ["a", 4, "a"], battery: "yes", pausedUntil: "soon" })).toEqual({ allowed: ["a"], battery: false });
@@ -79,6 +91,7 @@ describe("Standby", () => {
 		const heard: string[] = [];
 		const views: StandbyView[] = [];
 		const ended: string[] = [];
+		const levels: number[] = [];
 		let mic!: StandbyMicEvents;
 		let now = 1_000_000;
 		const standby = new Standby({
@@ -93,11 +106,12 @@ describe("Standby", () => {
 			},
 			changed: (v) => void views.push(v),
 			ended: (view, why) => void ended.push(`${view === phone ? "phone" : "tablet"}: ${why}`),
+			level: (n) => void levels.push(n),
 			now: () => now,
 			...over,
 		});
 		all.push(standby);
-		return { standby, did, told, heard, views, ended, mic: () => mic, settings: () => settings, pass: (ms: number) => (now += ms) };
+		return { standby, did, told, heard, views, ended, levels, mic: () => mic, settings: () => settings, pass: (ms: number) => (now += ms) };
 	}
 	const ask = { surface: "floating", composer: "ask", label: "hey you" };
 
@@ -230,12 +244,38 @@ describe("Standby", () => {
 		expect(s.did).toEqual([]);
 	});
 
+	test("Listen on the Mac takes it back from the device, also after a pause", () => {
+		const s = setup({ allowed: ["agent"], pausedUntil: null });
+		s.standby.request("agent", ask);
+		s.standby.listen(phone, "iPhone", ["agent"]);
+		s.standby.handle({ operation: "resume" });
+		expect(s.ended).toEqual(["phone: Moved to the Mac"]);
+		s.mic().facts(facts());
+		expect(s.views.at(-1)).toMatchObject({ state: "listening", device: "MacBook Pro Microphone" });
+		expect(s.settings().pausedUntil).toBeUndefined();
+		s.standby.handle({ operation: "resume" });
+		expect(s.ended).toHaveLength(1);
+	});
+
+	test("the Mac's level is told when it changes, and falls to nothing when the microphone closes", () => {
+		const s = setup({ allowed: ["agent"] });
+		s.standby.request("agent", ask);
+		s.mic().facts(facts());
+		const loud = b64(...Array(960).fill(2048));
+		for (const pcm of [b64(1, -1), loud, loud, b64(1, -1), loud]) s.mic().audio(pcm);
+		s.mic().facts(facts({ locked: true }));
+		s.mic().audio(loud);
+		expect(s.levels).toEqual([0.5, 0, 0.5, 0]);
+		expect(pcmLevel("")).toBe(0);
+		expect(pcmLevel(b64(-32768, 32767))).toBe(1);
+	});
+
 	test("one device at a time, until its page is gone, silent, or nothing asks any more", async () => {
 		const s = setup({ allowed: ["agent"] });
 		s.standby.request("agent", ask);
 		s.standby.listen(phone, "iPhone", ["agent"]);
 		s.standby.listen(tablet, "iPad", ["agent"]);
-		expect(s.ended).toEqual(["phone: Listening moved to iPad"]);
+		expect(s.ended).toEqual(["phone: Moved to iPad"]);
 		s.standby.unlisten(phone);
 		expect(s.standby.listening()).toBe(tablet);
 		s.standby.unlisten(tablet);

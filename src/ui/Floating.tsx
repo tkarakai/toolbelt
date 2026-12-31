@@ -7,7 +7,7 @@
 // remembered per profile. On a phone, one floating plugin at a time shows as a bottom sheet. The
 // menu-bar popover doesn't list floating plugins: they belong with the screens they float over.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, ChevronsUpDown, GripVertical, Loader2, Mic, Minus, Sparkles, X } from "lucide-react";
+import { ArrowUp, ChevronsUpDown, Ear, GripVertical, Loader2, Mic, Minus, Sparkles, X } from "lucide-react";
 import type { Meter, Suggestion } from "../shared/protocol";
 import type { Node } from "../shared/formatted";
 import type { PluginInfo } from "../shared/rpc";
@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { sendEvent, treeOf, useNavigate, useSurface } from "@/lib/store";
 import { startVoice, stopVoice, talkingTo, useVoiceOn } from "@/lib/voice";
 import { BackToTalking, MicButton, VOICE_TYPING_PLACEHOLDER, VoiceStrip, useComposerVoice, voiceComposerOf } from "@/renderer/voice";
-import { ListenButton, StandbyLine } from "./StandbyHere";
+import { EarButton, StandbyLine, useListensFor } from "./StandbyHere";
 import { SurfaceContext, usePersisted, useUIState } from "@/lib/uistate";
 import { overlayOpen, ownsKey } from "@/lib/keyboard";
 import { buttonSpot, DRAG_SLOP, useSheetDrag, type ButtonSpot } from "@/lib/touch";
@@ -288,12 +288,14 @@ function FloatingItem({ info, row, active, hints }: { info: PluginInfo; row: str
 	const front = open && !isMobile && f.order[f.order.length - 1] === id && f.focus === id;
 	const keys = keysOf(info);
 	const talking = useVoiceOn(id);
+	const listens = useListensFor(id);
 	let right: ReactNode = null;
 	if (hints && keys) right = <Kbd>{keys}</Kbd>;
 	else if (talking) right = <span className="flex size-5 items-center justify-center rounded-full bg-violet-500/15 text-violet-600 motion-safe:animate-pulse dark:text-violet-300" aria-label="Listening"><Mic className="size-3" /></span>;
 	else if (busy && !open) right = <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label="Working" />;
 	else if (f.unread[id]) right = <span className="size-2 rounded-full bg-violet-500" aria-label="New reply" />;
 	else if (info.badge !== null && info.badge !== undefined) right = <span className="tabular-nums">{info.badge}</span>;
+	else if (listens) right = <Ear className="size-3.5 text-violet-600 dark:text-violet-300" aria-label={listens} />;
 	else if (keys && !isMobile) right = <Kbd className="opacity-0 transition-opacity group-hover/menu-item:opacity-100">{keys}</Kbd>;
 	return (
 		<SidebarMenuItem>
@@ -614,8 +616,8 @@ function PanelBody({ node, emit }: { node: FloatingNode; emit: (name: string, pa
 				// The fade lets what scrolls under the tray disappear into the window; it passes the
 				// pointer through to the content, the tray takes it.
 				<div ref={tray} className="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-popover from-55% to-transparent px-2.5 pt-4 pb-[calc(var(--floating-safe-bottom,0px)+0.625rem)]">
-					<div className="pointer-events-auto">
-						{composer.voice && <StandbyLine className="mb-1.5" />}
+					<div className="pointer-events-auto relative">
+						{composer.voice && <StandbyLine className="mb-1.5" over="absolute inset-x-0 bottom-full shadow-md" />}
 						<Render node={composer} emit={emit} />
 					</div>
 				</div>
@@ -758,7 +760,7 @@ function AskBar({ info, node, emit, focused, onDrag, onMinimize, mobile }: { inf
 				)}
 				{/* The shortcut that brings the window up, while it isn't in front. */}
 				{!mobile && !focused && keys && <Kbd className="shrink-0">{keys}</Kbd>}
-				{composer?.voice && (voice?.mine ? <BackToTalking onClick={() => setTyping(false)} /> : <><ListenButton /><MicButton node={composer} keys={mobile ? undefined : voiceKeysOf(info)} /></>)}
+				{composer?.voice && (voice?.mine ? <BackToTalking onClick={() => setTyping(false)} /> : <><EarButton /><MicButton node={composer} keys={mobile ? undefined : voiceKeysOf(info)} /></>)}
 				{/* A phone gets the panel composer's send button. */}
 				{mobile && composer && (
 					<Button size="icon-sm" aria-label={composer.action.label} disabled={!draft.trim() || composer.action.disabled} onMouseDown={(e) => e.preventDefault()} onClick={() => send(draft)} className="shrink-0 rounded-full">
@@ -896,6 +898,7 @@ const BUTTON = "3.25rem";
  * anywhere; let go, it settles at the nearer side at that height, and the spot is remembered.
  */
 function SheetButton({ info, unread, onOpen }: { info: PluginInfo; unread: boolean; onOpen: () => void }) {
+	const listens = useListensFor(info.manifest.id);
 	const [spot, setSpot] = usePersisted<ButtonSpot | null>("toolbelt.floatingButton", null);
 	// While it shows, pages and Settings end with room for it (`data-floating-button` in index.css):
 	// its height and distance from the bottom, less the tab bar's height when one is there.
@@ -933,7 +936,7 @@ function SheetButton({ info, unread, onOpen }: { info: PluginInfo; unread: boole
 			<div ref={track} aria-hidden className="pointer-events-none invisible fixed inset-x-0" style={{ top: `calc(${TRACK_TOP})`, bottom: `calc(${TRACK_BOTTOM})` }} />
 			<button
 				type="button"
-				aria-label={`Open ${info.manifest.name}`}
+				aria-label={[`Open ${info.manifest.name}`, listens].filter(Boolean).join(". ")}
 				onPointerDown={(e) => {
 					if (e.button !== 0) return;
 					press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
@@ -968,6 +971,7 @@ function SheetButton({ info, unread, onOpen }: { info: PluginInfo; unread: boole
 			>
 				<Icon name={info.manifest.icon} className="size-5.5" />
 				{unread && <span className="absolute top-1 right-1 size-2.5 rounded-full bg-violet-500 ring-2 ring-background" />}
+				{listens && <span aria-hidden="true" className="absolute -right-0.5 -bottom-0.5 grid size-5.5 place-items-center rounded-full bg-violet-500 text-white ring-2 ring-background"><Ear className="size-3.5" /></span>}
 			</button>
 		</>
 	);

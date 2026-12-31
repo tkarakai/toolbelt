@@ -60,6 +60,7 @@ export type StandbyRequest =
 	| { operation: "allow"; plugin: string; on: boolean }
 	/** `until`: ms since the epoch, or null until resumed. */
 	| { operation: "pause"; until: number | null }
+	/** The Mac listens from now on: a pause ends, and so does listening on a paired device. */
 	| { operation: "resume" }
 	| { operation: "setBattery"; on: boolean };
 
@@ -95,6 +96,28 @@ export function standbyState(o: { asked: boolean; allowed: boolean; settings: St
 }
 
 export const pausedNow = (s: StandbySettings, now: number) => s.pausedUntil === null || (s.pausedUntil !== undefined && s.pausedUntil > now);
+
+/**
+ * The ear beside a composer's microphone, as this screen's device sees it. `on`: this device
+ * listens; `elsewhere`: another does; `waits`: it listens again after the conversation; `idle`: a tap
+ * makes it listen; `blocked`: it can't now, and the state says why; `starting`: about to say.
+ */
+export type StandbyEar = "on" | "elsewhere" | "waits" | "idle" | "blocked" | "starting";
+/** `here`: on a paired device, whether its own microphone stands by; absent on the Mac. */
+export function standbyEar(v: Pick<StandbyView, "state" | "away">, here?: "off" | "starting" | "on"): StandbyEar {
+	if (here === "starting") return "starting";
+	if (here === "on") return v.state === "talking" ? "waits" : "on";
+	if (v.away) return "elsewhere";
+	// A paired device can take over whatever holds the Mac back.
+	if (here) return v.state === "listening" ? "elsewhere" : "idle";
+	switch (v.state) {
+		case "listening": return "on";
+		case "talking": return "waits";
+		case "paused": case "off": case "asking": return "idle";
+		case "starting": return "starting";
+		default: return "blocked";
+	}
+}
 
 /** Tomorrow at 8 in the morning, for "until tomorrow". */
 export function tomorrow(now: number): number {

@@ -200,6 +200,8 @@ export type ToolbeltRPC = {
 			openCall: Surface & { composer: string };
 			/** The standby microphone's state changed. */
 			standbyState: import("./standby").StandbyView;
+			/** How loud the Mac's standby microphone is (0–1), when that changes; only to the Mac's own screens. */
+			standbyLevel: number;
 			/** This device doesn't stand by any more, and why. */
 			standbyEnded: { why: string };
 		};

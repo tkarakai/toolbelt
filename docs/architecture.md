@@ -198,9 +198,17 @@ ToolBelt is the front application, else the call panel, a non-activating window 
 the device that heard the call, is `called`. Its first audio ends the standby session, and standby waits until it's over. Standby audio is
 neither logged nor in the diagnostic log.
 
-The menu bar's dot (`showTrayTitle`), the popover's row and Settings → Listening are ToolBelt's own
-(`src/ui/Standby.tsx`), so a plugin can't listen unseen. Paired devices can't pause or allow the Mac's
-microphone.
+ToolBelt shows it itself, so a plugin can't listen unseen: the ear beside the menu bar icon while the
+Mac's own microphone is open (`showTrayImage`; the pictures come from `bun run icons`), the popover's
+row and Settings → Listening (`src/ui/Standby.tsx`), and in the window the ear beside the plugin's
+composer (`src/ui/StandbyHere.tsx`), the same on the Mac and on a paired device. `standbyEar`
+(`src/shared/standby.ts`) decides what it says there: this device listens (filled, swelling with the
+sound), another one does (a tap brings it here), it waits for a conversation, a tap starts it, or it
+can't and says why. A line above the composer says so for a few seconds when that changes or the
+window opens while a device listens, and a closed window's sidebar item, or a phone's round button, has
+an ear too. The Mac's level goes to its own window only, as tenths and only when it changes
+(`standbyLevel`). Paired devices can't pause or allow the Mac's microphone; `resume` on the Mac also
+takes listening back from a device.
 
 A paired device can stand by in the Mac's place (`standbyListen`, `standbyAudio`, `standbyStop`,
 `standbyEnded`; one device at a time). The person's tap there allows the plugins it named for as long

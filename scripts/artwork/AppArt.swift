@@ -55,6 +55,27 @@ enum AppArt {
         ctx.setBlendMode(.normal)
     }
 
+    /// The glyph's width in points with the ear beside it.
+    static let earWidth: CGFloat = 30
+    /// Lucide's ear, right of the 18-pt glyph: the Mac listens for a call word.
+    static func drawEar(_ ctx: CGContext, color: NSColor) {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 6, y: 8.5))
+        path.addArc(center: CGPoint(x: 12.5, y: 8.5), radius: 6.5, startAngle: .pi, endAngle: 2 * .pi, clockwise: false)
+        path.addCurve(to: CGPoint(x: 13, y: 18.5), control1: CGPoint(x: 19, y: 14.5), control2: CGPoint(x: 13, y: 14.5))
+        path.addArc(center: CGPoint(x: 9.5, y: 18.5), radius: 3.5, startAngle: 0, endAngle: .pi, clockwise: false)
+        path.move(to: CGPoint(x: 15, y: 8.5))
+        path.addArc(center: CGPoint(x: 12.5, y: 8.5), radius: 2.5, startAngle: 0, endAngle: -.pi, clockwise: true)
+        path.addLine(to: CGPoint(x: 10, y: 9.5))
+        path.addArc(center: CGPoint(x: 10, y: 11.5), radius: 2, startAngle: -.pi / 2, endAngle: .pi / 2, clockwise: false)
+        ctx.saveGState()
+        ctx.translateBy(x: 17.5, y: 1.8); ctx.scaleBy(x: 0.6, y: 0.6)
+        ctx.addPath(path)
+        ctx.setStrokeColor(color.cgColor); ctx.setLineWidth(2.3); ctx.setLineCap(.round); ctx.setLineJoin(.round)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
     // ── app icon ──────────────────────────────────────────────────────────
     struct Colors {
         /// Background, top and bottom.
@@ -120,8 +141,9 @@ enum AppArt {
 
     // ── files ─────────────────────────────────────────────────────────────
     /// Write a square PNG, drawing in a `units`-wide space with a top-left origin.
-    static func write(_ url: URL, px: Int, units: CGFloat, _ draw: (CGContext) -> Void) throws {
-        guard let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw CocoaError(.fileWriteUnknown) }
+    /// `wide`: the width in units, for a picture that isn't square.
+    static func write(_ url: URL, px: Int, units: CGFloat, wide: CGFloat? = nil, _ draw: (CGContext) -> Void) throws {
+        guard let ctx = CGContext(data: nil, width: Int(CGFloat(px) * (wide ?? units) / units), height: px, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw CocoaError(.fileWriteUnknown) }
         ctx.interpolationQuality = .high
         let s = CGFloat(px) / units
         ctx.translateBy(x: 0, y: CGFloat(px)); ctx.scaleBy(x: s, y: -s)

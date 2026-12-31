@@ -1168,6 +1168,7 @@ With capability `ui.voice-standby` (it needs `ui.voice`), a plugin can hear the 
 while no conversation is on, to know when the person calls it. ToolBelt opens the microphone, asks
 the person once per plugin, shows that it listens and lets them pause it; the plugin decides what a
 call is. The person can also let a paired phone listen in the Mac's place while ToolBelt is open on it.
+ToolBelt draws an ear beside that composer's microphone on every device, so the plugin needs none.
 
 ```ts
 start: (ctx) => ctx.voice.standby({ surface: "floating", composer: "ask", label: "hey buddy" }),
