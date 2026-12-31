@@ -2,7 +2,8 @@ import type { NavigationSelection, WindowNavigation } from "../shared/navigation
 import { localControlRequest } from "./loopback";
 import { materializeSeed } from "./seed";
 import { EDIT_MENU } from "./edit-menu";
-import { createCallPanel, createNativePopover, layoutNativePopover } from "./native-popover";
+import { createCallPanel, createNativePopover, layoutNativePopover, trayIcon } from "./native-popover";
+import { standbyEar } from "../shared/standby";
 import { Standby } from "./standby";
 import { standbyMicPath, startStandbyMic } from "./standby-mic";
 import { DEFAULT_WINDOW_SIZE, placeFrame, WindowFrameStore } from "./window-frame";
@@ -406,10 +407,11 @@ const standby = new Standby({
     return helper ? startStandbyMic([helper], on) : null;
   },
   ended: (view, why) => views.has(view as View) && (view as View).send.standbyEnded({ why }),
+  level: (level) => views.forEach((v) => v !== popRPC && v !== callRPC && !remoteViews.has(v) && !hiddenViews.has(v) && v.send.standbyLevel(level)),
   changed: (state) => {
     views.forEach((v) => v.send.standbyState(state));
     if (state.plugins.some((p) => p.allowed)) prepareCallPanel();
-    showTrayTitle();
+    showTrayImage();
   },
   log: (line) => console.log(line),
 });
@@ -887,9 +889,7 @@ const popRPC = makeRPC();
 const { tray, popover } = createNativePopover({
   title: variant.name,
   url: viewUrl("#popover"),
-  image: devTray
-    ? "views://assets/tray-icon-dev@2x.png"
-    : "views://assets/tray-icon@2x.png",
+  image: trayIcon(devTray, false, null),
   template: !devTray,
   rpc: popRPC,
 });
@@ -956,10 +956,9 @@ function showTrayCount() {
   trayCount = menuBarCount(host.list(), settings.popover, Date.now());
   showTrayTitle();
 }
-// Before it, a dot while the standby microphone listens.
 let trayTitle = "";
 function showTrayTitle() {
-  const title = [standby.view().state === "listening" ? "•" : "", trayCount ? String(trayCount) : ""].filter(Boolean).join(" ");
+  const title = trayCount ? String(trayCount) : "";
   if (title !== trayTitle) tray.setTitle((trayTitle = title));
 }
 // A coming line turns late by the clock, with no message from its plugin.
@@ -967,20 +966,21 @@ setInterval(showTrayCount, 30_000);
 
 // ── updates (official builds only; src/bun/updater.ts) ───────────────────
 // Available updates use a neutral badge drawn for the menu bar’s current shade.
-const TRAY_IMAGE = devTray
-  ? "views://assets/tray-icon-dev@2x.png"
-  : "views://assets/tray-icon@2x.png";
 let trayAlert: null | "light" | "dark" = null;
 function showTrayAlert(on: boolean) {
   const want = on ? (trayDark() ? "dark" : "light") : null;
   if (want === trayAlert) return;
   trayAlert = want;
-  tray.setImage(
-    // Dev builds keep their green glyph with the update badge.
-    want ? `views://assets/tray-icon${devTray ? "-dev" : ""}-update-${want}@2x.png` : TRAY_IMAGE,
-  );
+  showTrayImage();
+}
+/** The icon: with an ear beside it while the Mac's microphone stands by, and the update badge. */
+let trayImage = trayIcon(devTray, false, null);
+function showTrayImage() {
+  const image = trayIcon(devTray, standbyEar(standby.view()) === "on", trayAlert);
+  if (image === trayImage) return;
+  tray.setImage((trayImage = image));
   // Electrobun keeps the template flag it was created with; fix it once the image is in.
-  for (const ms of [50, 400])
+  for (const ms of [10, 50, 400])
     setTimeout(() => setTrayTemplate(!trayAlert && !devTray), ms);
 }
 
@@ -1330,6 +1330,7 @@ if (
         trayAlert,
         trayCount,
         trayTitle,
+        trayImage,
         standby: standby.view(),
         call: callPanel ? { visible: callPanel.isVisible(), frame: callPanel.getFrame() } : null,
         front: isFrontApplication(),

@@ -30,12 +30,18 @@ export default {
 			[`${webAppIcon}-192.png`]: "views/ui/pwa/icon-192.png",
 			[`${webAppIcon}-512.png`]: "views/ui/pwa/icon-512.png",
 			"assets/tray-icon-dev@2x.png": "views/assets/tray-icon-dev@2x.png",
+			"assets/tray-icon-dev-ear@2x.png": "views/assets/tray-icon-dev-ear@2x.png",
 			"assets/tray-icon@2x.png": "views/assets/tray-icon@2x.png",
+			"assets/tray-icon-ear@2x.png": "views/assets/tray-icon-ear@2x.png",
 			// With a neutral badge, when an update is available (scripts/make-icons.ts).
 			"assets/tray-icon-update-light@2x.png": "views/assets/tray-icon-update-light@2x.png",
+			"assets/tray-icon-update-light-ear@2x.png": "views/assets/tray-icon-update-light-ear@2x.png",
 			"assets/tray-icon-update-dark@2x.png": "views/assets/tray-icon-update-dark@2x.png",
+			"assets/tray-icon-update-dark-ear@2x.png": "views/assets/tray-icon-update-dark-ear@2x.png",
 			"assets/tray-icon-dev-update-light@2x.png": "views/assets/tray-icon-dev-update-light@2x.png",
+			"assets/tray-icon-dev-update-light-ear@2x.png": "views/assets/tray-icon-dev-update-light-ear@2x.png",
 			"assets/tray-icon-dev-update-dark@2x.png": "views/assets/tray-icon-dev-update-dark@2x.png",
+			"assets/tray-icon-dev-update-dark-ear@2x.png": "views/assets/tray-icon-dev-update-dark-ear@2x.png",
 			"build-seed": "seed",
 			// The toolbelt CLI and stdio MCP shim (docs/agent-interface.md), run with the bundled Bun.
 			"build-cli/toolbelt.js": "cli/toolbelt.js",

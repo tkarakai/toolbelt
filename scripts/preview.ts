@@ -549,6 +549,7 @@ const standby = new Standby({
   save: (next) => void (settings = { ...settings, standby: next }),
   start: pretendMic.start,
   changed: (state) => broadcast("standbyState", state),
+  level: (level) => clients().forEach((c) => !isDevice(c) && c.send("standbyLevel", level)),
   ended: (client, why) => (client as RemoteClient).send("standbyEnded", { why }),
   log: (line) => console.log(line),
 });

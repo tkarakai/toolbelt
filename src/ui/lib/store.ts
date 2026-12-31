@@ -147,6 +147,7 @@ const handlers: { [K in keyof Messages]: (p: Messages[K]) => void } = {
   voice: (m) => voiceListener?.(m),
   openCall: (m) => callListener?.(m),
   standbyState: (s) => setStandby(s),
+  standbyLevel: (level) => setStandbyLevel(level),
   standbyEnded: ({ why }) => standbyEndedListener?.(why),
   confirmQuit: () => commandListeners.forEach((l) => l("confirmQuit")),
 };
@@ -631,9 +632,20 @@ function setStandby(next: StandbyView) {
   standby = next;
   standbyListeners.forEach((l) => l());
 }
+/** The answer is dropped if a newer state came while it was on its way. */
 export async function standbyRequest(request: StandbyRequest) {
-  setStandby(await rpc.request.standby(request));
+  const before = standby;
+  const answer = await rpc.request.standby(request);
+  if (standby === before) setStandby(answer);
 }
+let standbyLevel = 0;
+const standbyLevelListeners = new Set<() => void>();
+function setStandbyLevel(level: number) {
+  standbyLevel = level;
+  standbyLevelListeners.forEach((l) => l());
+}
+/** How loud the Mac's standby microphone is, 0–1; on the Mac's own window only. */
+export const useStandbyLevel = () => useSyncExternalStore((l) => (standbyLevelListeners.add(l), () => void standbyLevelListeners.delete(l)), () => standbyLevel);
 /** Null until the host answers. */
 export function useStandby(): StandbyView | null {
   useEffect(() => {

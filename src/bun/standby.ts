@@ -20,6 +20,15 @@ export const STANDBY_AWAY_MS = 10_000;
 /** ...and waits this long for its plugins to ask again after they, or ToolBelt, restarted (ms). */
 export const STANDBY_ABSENT_MS = 20_000;
 
+/** How loud a chunk of PCM16 (base64) is, in tenths from 0 to 1: the scale a conversation's level has. */
+export function pcmLevel(pcm: string): number {
+	const bytes = Buffer.from(pcm, "base64");
+	const n = bytes.length >> 1;
+	let sum = 0;
+	for (let i = 0; i < n; i++) sum += (bytes.readInt16LE(i * 2) / 32768) ** 2;
+	return n ? Math.round(Math.min(1, Math.sqrt(sum / n) * 8) * 10) / 10 : 0;
+}
+
 type Asked = { surface: string; composer: string; label: string };
 
 export class Standby {
@@ -34,6 +43,7 @@ export class Standby {
 	private retry: ReturnType<typeof setTimeout> | undefined;
 	private tick: ReturnType<typeof setInterval> | undefined;
 	private shown = "";
+	private level = 0;
 	/** This build has no helper: there's nothing to listen with. */
 	private missing = false;
 	private told = new Map<string, string>();
@@ -55,6 +65,8 @@ export class Standby {
 			changed(view: StandbyView): void;
 			/** A device's page listens no more, without having asked: why, for the person. */
 			ended?(view: object, why: string): void;
+			/** How loud the Mac's microphone is (0–1, in tenths), whenever that changes: the ear moves with it. */
+			level?(level: number): void;
 			log?(line: string): void;
 			now?(): number;
 			silentMs?: number;
@@ -84,7 +96,7 @@ export class Standby {
 	/** The person tapped Listen on a paired device: it listens from now on, and the Mac's microphone closes. */
 	listen(view: object, name: string, plugins: unknown): { ok: true } | { refused: string } {
 		if (!Array.isArray(plugins) || !plugins.length || plugins.length > 100 || !plugins.every((p) => typeof p === "string")) return { refused: "no plugin waits for a call" };
-		if (this.away && this.away.view !== view) this.leave(`Listening moved to ${name}`);
+		if (this.away && this.away.view !== view) this.leave(`Moved to ${name}`);
 		this.away = { view, name, plugins: new Set(plugins as string[]) };
 		this.awayAt = this.wantedAt = this.now();
 		this.update();
@@ -137,7 +149,10 @@ export class Standby {
 			this.o.save({ ...s, pausedUntil: request.until });
 			this.leave("Paused on the Mac");
 		}
-		else if (request.operation === "resume") this.o.save(unpaused);
+		else if (request.operation === "resume") {
+			this.o.save(unpaused);
+			this.leave("Moved to the Mac");
+		}
 		else if (request.operation === "setBattery") this.o.save({ ...s, battery: request.on === true });
 		this.update();
 		return this.view();
@@ -192,6 +207,7 @@ export class Standby {
 			if (uid) this.mic?.open(uid);
 			else this.mic?.close();
 		}
+		if (!this.open) this.setLevel(0);
 		for (const plugin of this.asked.keys()) this.tell(plugin, this.state(plugin));
 		const view = this.view();
 		const shown = JSON.stringify(view);
@@ -216,8 +232,15 @@ export class Standby {
 		this.update();
 	}
 
+	private setLevel(level: number) {
+		if (level === this.level) return;
+		this.level = level;
+		this.o.level?.(level);
+	}
+
 	private audio(pcm: string) {
 		if (!this.open) return;
+		if (this.o.level) this.setLevel(pcmLevel(pcm));
 		// macOS gives exact zeros, not an error, for a microphone it withholds.
 		if (/[^A=]/.test(pcm)) this.soundAt = this.now();
 		for (const plugin of this.listeners()) this.o.host.standbyAudio(plugin, pcm);

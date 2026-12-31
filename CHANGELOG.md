@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **You can see at a glance whether ToolBelt is listening for a call word, the same way on the Mac and on your phone.** An ear beside the plugin's microphone is violet and moves with the sound while this device listens, has a small phone or Mac on it when the other one does, and is crossed out when it can't listen now. A line above the text box says what changed for a few seconds. With the plugin's window closed, its place in the sidebar, or the round button on a phone, shows the ear too, and the menu bar icon has an ear beside it instead of a dot.
+- **Move listening between the Mac and your phone from either one.** Tap the ear on the device that should listen. While it listens, the ear opens a menu to pause it (on the Mac) or stop it (on the phone); when it can't, the menu says why, with **Listen on battery too** where that's the reason.
 
 ## 0.56.0 — 2026-12-30
 - **A plugin can wait for you to call it.** A plugin you talk to can now listen for its call word while nothing else is going on, so you can start a conversation without touching the Mac. ToolBelt asks you first, once per plugin, and always shows it: a dot beside the menu bar icon while it listens, and a row in the menu bar window that says what it listens for, or why it isn't listening, with Pause for an hour, until tomorrow or until you resume it. It listens only while the Mac is unlocked and plugged in (Settings → Listening can add battery), never while another app uses a microphone, and never with a Bluetooth headset or an iPhone's microphone. With a laptop's lid closed the Mac's own microphone is off, so it needs a wired one then. Plugins need an update to use it (`ui.voice-standby`).

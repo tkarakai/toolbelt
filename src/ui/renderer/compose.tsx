@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { KeyHint } from "@/components/key-hint";
 import { ArrowUp, Pencil } from "lucide-react";
 import { FloatingSurface } from "./floating-context";
-import { ListenButton } from "../StandbyHere";
+import { EarButton } from "../StandbyHere";
 import { BackToTalking, MicButton, VOICE_TYPING_PLACEHOLDER, VoiceStrip, useComposerVoice } from "./voice";
 import { touchPrimary } from "@/lib/device";
 import { Markdown, type Emit } from "./Render";
@@ -134,7 +134,7 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
 		else box.current?.focus();
 	}, [inConversation, node.single]);
 	const placeholder = inConversation && !node.action.disabled ? VOICE_TYPING_PLACEHOLDER : (node.placeholder ?? node.action.label);
-	const mic = floating && node.voice ? (voice?.mine ? <BackToTalking onClick={() => setTyping(false)} /> : <><ListenButton /><MicButton node={node} /></>) : null;
+	const mic = floating && node.voice ? (voice?.mine ? <BackToTalking onClick={() => setTyping(false)} /> : <><EarButton /><MicButton node={node} /></>) : null;
 	if (voice && ((voice.mine && !typing) || voice.elsewhere))
 		return (
 			<div ref={root} data-pane-id={node.id} data-floating-composer>
@@ -145,7 +145,7 @@ export function Composer({ node, emit }: { node: Extract<Node, { type: "composer
 		return (
 			<div ref={root} data-pane-id={node.id} data-floating-composer className="flex items-center gap-2 rounded-2xl border bg-muted py-1.5 pr-1.5 pl-3 shadow-[0_6px_20px_-8px_rgb(0_0_0/0.3)]">
 				<span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{node.placeholder ?? node.voice.label ?? "Tap the microphone to start"}</span>
-				<ListenButton />
+				<EarButton />
 				<MicButton node={node} large />
 			</div>
 		);

@@ -1,7 +1,7 @@
 // What the person sees of the standby microphone (docs/architecture.md): ToolBelt says itself that
 // it listens, whatever the plugin shows. The menu bar popover's strip with Pause, the question the
-// first time a plugin asks to listen, and Settings → Listening. On a paired device, which can listen
-// in the Mac's place: src/ui/StandbyHere.tsx.
+// first time a plugin asks to listen, and Settings → Listening. The ear beside a composer's
+// microphone, on the Mac and on a paired device: src/ui/StandbyHere.tsx.
 import { useEffect, useState } from "react";
 import { ChevronDown, Ear, EarOff, Play } from "lucide-react";
 import { formatDateTime } from "../shared/formats";
@@ -18,18 +18,31 @@ import { Switch } from "@/components/ui/switch";
 import { SettingsGroup, SettingsRow } from "./components/settings-layout";
 
 const HOUR = 3_600_000;
-const MICROPHONE_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
+export const MICROPHONE_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
 
 /** The state as two short lines: what it does, and for what or why. */
-function words(v: StandbyView): { title: string; detail?: string } {
+export function words(v: StandbyView): { title: string; detail?: string } {
 	const w = standbyWords(v);
 	if (v.state === "listening") return { title: `${v.away ? `Listening on ${v.device}` : "Listening"} for ${v.plugins.filter((p) => p.allowed || v.away).map((p) => `“${p.label}”`).join(", ")}`, detail: v.away ? undefined : w.detail };
 	if (v.state === "paused") return { title: w.title, detail: v.until ? `Until ${v.until - Date.now() < 12 * HOUR ? timeOfDay(v.until) : formatDateTime(v.until, preferences())}` : "Until you resume it" };
 	return w;
 }
 
+const pause = (until: number | null) => void standbyRequest({ operation: "pause", until });
+/** Pausing, in a menu; while a paired device listens, also bringing it back to the Mac. */
+export function PauseItems() {
+	const away = useStandby()?.away;
+	return (
+		<>
+			{away && <DropdownMenuItem onSelect={() => void standbyRequest({ operation: "resume" })}>Listen on this Mac instead</DropdownMenuItem>}
+			<DropdownMenuItem onSelect={() => pause(Date.now() + HOUR)}>Pause for an hour</DropdownMenuItem>
+			<DropdownMenuItem onSelect={() => pause(tomorrow(Date.now()))}>Pause until tomorrow</DropdownMenuItem>
+			<DropdownMenuItem onSelect={() => pause(null)}>Pause until I resume it</DropdownMenuItem>
+		</>
+	);
+}
+
 function PauseMenu({ onOverlay }: { onOverlay?: (open: boolean) => void }) {
-	const pause = (until: number | null) => void standbyRequest({ operation: "pause", until });
 	return (
 		<DropdownMenu onOpenChange={onOverlay}>
 			<DropdownMenuTrigger asChild>
@@ -38,10 +51,8 @@ function PauseMenu({ onOverlay }: { onOverlay?: (open: boolean) => void }) {
 					<ChevronDown className="size-3" />
 				</Button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="min-w-44">
-				<DropdownMenuItem onSelect={() => pause(Date.now() + HOUR)}>For an hour</DropdownMenuItem>
-				<DropdownMenuItem onSelect={() => pause(tomorrow(Date.now()))}>Until tomorrow</DropdownMenuItem>
-				<DropdownMenuItem onSelect={() => pause(null)}>Until I resume it</DropdownMenuItem>
+			<DropdownMenuContent align="end" className="w-auto min-w-44">
+				<PauseItems />
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
@@ -91,7 +102,7 @@ export function StandbyDialog() {
 				<DialogHeader>
 					<DialogTitle icon={<Ear className="size-5" />}>Let {name} listen for “{last?.label}”?</DialogTitle>
 					<DialogDescription>
-						ToolBelt keeps the Mac’s microphone open and passes what it hears to {name}, so you can call it without touching anything. macOS shows its orange microphone dot meanwhile, and ToolBelt’s menu bar icon a dot of its own.
+						ToolBelt keeps the Mac’s microphone open and passes what it hears to {name}, so you can call it without touching anything. macOS shows its orange microphone dot meanwhile, and ToolBelt an ear beside its menu bar icon.
 					</DialogDescription>
 				</DialogHeader>
 				<ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">

@@ -1,5 +1,10 @@
 import { POPOVER_WIDTH, popoverPosition, popoverLayout } from "../shared/popover";
 import { BrowserWindow, Tray, Screen } from 'electrobun/main';
+/**
+ * The menu bar icon's picture (scripts/artwork): an ear beside it while the Mac listens for a call
+ * word, and the update badge, drawn for a light or dark menu bar. Dev builds keep their green glyph.
+ */
+export const trayIcon=(dev:boolean,ear:boolean,alert:null|'light'|'dark')=>`views://assets/tray-icon${dev?'-dev':''}${alert?`-update-${alert}`:''}${ear?'-ear':''}@2x.png`;
 /** The native shell the menu-bar Popover renders inside. */
 export function createNativePopover(options:{title:string;url:string;image:string;template:boolean;rpc:any}){
  const tray=new Tray({title:'',image:options.image,template:options.template,width:18,height:18});
