@@ -30,7 +30,7 @@ const SETTLE_MS = 400;
 /** This device listens from now on: the person's tap on the ear, or on Listen again. */
 const listenHere = (v: StandbyView | null) => void (remoteClient ? startStandby((v?.plugins ?? []).map((p) => p.id)) : standbyRequest({ operation: "resume" }));
 /** The call words listened for; on the Mac, of the plugins the person allowed. */
-const callWords = (v: StandbyView | null) => (v?.plugins ?? []).filter((p) => remoteClient || p.allowed || v?.away).map((p) => `“${p.label}”`).join(", ");
+const callWords = (v: StandbyView | null) => (v?.plugins ?? []).filter((p) => remoteClient || p.allowed || v?.away).map((p) => p.label).join(", ");
 
 type Here = { v: StandbyView; ear: StandbyEar; title: string; detail?: string };
 /** What this device does for a plugin's call word (any plugin's without one); null: nothing waits for a call. */

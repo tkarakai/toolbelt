@@ -23,7 +23,7 @@ export const MICROPHONE_SETTINGS = "x-apple.systempreferences:com.apple.preferen
 /** The state as two short lines: what it does, and for what or why. */
 export function words(v: StandbyView): { title: string; detail?: string } {
 	const w = standbyWords(v);
-	if (v.state === "listening") return { title: `${v.away ? `Listening on ${v.device}` : "Listening"} for ${v.plugins.filter((p) => p.allowed || v.away).map((p) => `“${p.label}”`).join(", ")}`, detail: v.away ? undefined : w.detail };
+	if (v.state === "listening") return { title: `${v.away ? `Listening on ${v.device}` : "Listening"} for ${v.plugins.filter((p) => p.allowed || v.away).map((p) => p.label).join(", ")}`, detail: v.away ? undefined : w.detail };
 	if (v.state === "paused") return { title: w.title, detail: v.until ? `Until ${v.until - Date.now() < 12 * HOUR ? timeOfDay(v.until) : formatDateTime(v.until, preferences())}` : "Until you resume it" };
 	return w;
 }
@@ -100,7 +100,7 @@ export function StandbyDialog() {
 		<Dialog open={!!asking} onOpenChange={(open) => !open && answer(false)}>
 			<DialogContent showCloseButton={false} className="sm:max-w-md">
 				<DialogHeader>
-					<DialogTitle icon={<Ear className="size-5" />}>Let {name} listen for “{last?.label}”?</DialogTitle>
+					<DialogTitle icon={<Ear className="size-5" />}>Let {name} listen for {last?.label}?</DialogTitle>
 					<DialogDescription>
 						ToolBelt keeps the Mac’s microphone open and passes what it hears to {name}, so you can call it without touching anything. macOS shows its orange microphone dot meanwhile, and ToolBelt an ear beside its menu bar icon.
 					</DialogDescription>
@@ -147,7 +147,7 @@ export function StandbySettings() {
 			{v.plugins.map((p) => {
 				const name = plugins.find((x) => x.manifest.id === p.id)?.manifest.name ?? p.id;
 				return (
-					<SettingsRow key={p.id} title={name} description={`Listens for “${p.label}”`}>
+					<SettingsRow key={p.id} title={name} description={`Listens for ${p.label}`}>
 						<Switch checked={p.allowed} onCheckedChange={(on) => void standbyRequest({ operation: "allow", plugin: p.id, on })} aria-label={`${name} may listen`} />
 					</SettingsRow>
 				);
