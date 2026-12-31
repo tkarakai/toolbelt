@@ -1171,7 +1171,7 @@ call is. The person can also let a paired phone listen in the Mac's place while 
 ToolBelt draws an ear beside that composer's microphone on every device, so the plugin needs none.
 
 ```ts
-start: (ctx) => ctx.voice.standby({ surface: "floating", composer: "ask", label: "hey buddy" }),
+start: (ctx) => ctx.voice.standby({ surface: "floating", composer: "ask", label: "your call word" }),
 voice: {
   standby(state, until, ctx) { /* "listening", or why not: show it in your settings */ },
   start(s) { if (s.standby) detector.begin(s.session); else talk.begin(s.session, { called: !!s.called }); },
@@ -1181,7 +1181,8 @@ voice: {
 
 - **Asking.** `ctx.voice.standby(...)` in every start of the plugin while the person has it on in
   the plugin's settings, `ctx.voice.standby(null)` when they turn it off. `label` (at most 60
-  characters) is what ToolBelt says it listens for. The first time, ToolBelt asks the person;
+  characters) is what ToolBelt says it listens for, as you write it: "your call word" when it was
+  recorded and has no spelling, or “hey buddy” with its quotes. The first time, ToolBelt asks the person;
   "Not now", or turning it off in Settings → Listening, gives `off`: say so in your settings and
   ask again only when they turn it on again.
 - **States** (`VoiceStandbyState`): `listening`, `asking`, `off`, `paused` (`until`, or until
