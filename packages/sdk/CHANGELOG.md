@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+
+## 0.45.0 — 2027-01-01
 - `HOST_VERSION` is 0.58.0, the ToolBelt release that will ship `ui.cell-tag-open`.
 - **Pills in a row that open something** (capability `ui.cell-tag-open`, ToolBelt 0.58.0; docs/plugins.md). A table's `tagOpen` (an `Action`) makes pills in its cells' `tags` that have a `value` links: pressing one selects the row, so Back returns to it, and sends `{ table, rowId, tag }`. `Tag.lead` is a few quiet words before a pill ("also needs"). Older hosts ignore both, so without the capability put the lead's words in the pill's text.
 
