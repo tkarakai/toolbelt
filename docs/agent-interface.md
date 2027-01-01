@@ -13,7 +13,9 @@ agents may do.
 
 The plans for later phases (autonomous agents' approvals, plugin management, an in-app chat) are
 in [plans/agent-interface.md](../plans/agent-interface.md) and
-[plans/agent-actions.md](../plans/agent-actions.md); this document describes what exists.
+[plans/agent-actions.md](../plans/agent-actions.md), and for approving by voice and per-request
+approvals in [plans/voice-approval.md](../plans/voice-approval.md); this document describes what
+exists.
 
 | Part | Implementation |
 | --- | --- |
