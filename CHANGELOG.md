@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+
+## 0.58.0 — 2027-01-01
 - **Plugins can make the pills in a list's rows clickable**, to go from a row to another it names. Such a pill has a small arrow, and a larger touch area on a phone. On a computer, Back returns to the row you were on.
 
 ## 0.57.0 — 2026-12-31
