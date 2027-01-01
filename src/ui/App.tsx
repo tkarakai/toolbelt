@@ -59,6 +59,7 @@ import { KeyboardShortcuts } from "./KeyboardShortcuts";
 import { TabList, TabSidebar, edgeBack, useEdgeBack, type SidebarTab } from "./components/tab-sidebar";
 import { useHideOnScroll } from "@/lib/hide-on-scroll";
 import { useEdgeSwipe } from "@/lib/touch";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { RemoteAccessSettings } from "./RemoteAccess";
 import { AgentsSettings } from "./Agents";
 import { inApp, remoteClient, touchPrimary } from "@/lib/device";
@@ -117,6 +118,7 @@ function SidebarCommands() {
  * Goes to a route. On touch screens it replaces the history entry instead of adding one: tabs in
  * phone apps don't stack up Back steps, and with no ToolBelt history to go back to, iOS's back
  * swipe from the left edge (Safari, and home-screen apps) leaves that edge to the tools sheet.
+ * ToolBelt's own Back and Forward (lib/page-history.ts) don't depend on the browser's history.
  */
 function setHash(hash: string) {
 	if (!touchPrimary) return void (location.hash = hash);
@@ -132,14 +134,20 @@ function parseHash(): { plugin?: string; screen?: string } {
 
 /**
  * Back and Forward through the screens this window showed (lib/page-history.ts): the header's
- * buttons, ⌘[ and ⌘], and the mouse's side buttons. Not on touch screens, where tabs replace
- * their history entry and a page's own back button goes back.
+ * buttons, ⌘[ and ⌘], and the mouse's side buttons. `up` opens the list a phone's page belongs to,
+ * in place of that page's step.
  */
-const pageHistoryOn = !touchPrimary;
-type PageNav = { back?: string; forward?: string; go: (by: -1 | 1) => void };
+type PageNav = { back?: string; forward?: string; go: (by: -1 | 1) => void; up: (hash: string) => void };
 const PageNavContext = createContext<PageNav | null>(null);
 /** A page with a plugin's selection: not Settings, History or For you. */
 const pluginPage = (p: Page) => !HOST_PAGES.includes(p.plugin) && p.plugin !== FOR_YOU;
+/** What is selected on a plugin's page as it's left, and whether its details sheet is open. */
+function selectionLeft(plugin: string): NavigationSelection | null {
+	const was = readSharedSelection(plugin);
+	if (!was) return null;
+	const { details: _, ...selection } = was;
+	return document.querySelector('[data-state="open"] [data-detail-sheet]') ? { ...selection, details: true } : selection;
+}
 
 export default function App() {
 	const all = usePlugins();
@@ -187,8 +195,8 @@ export default function App() {
         if (target && floatingOnly(target.manifest) && !settingsRedirect(target.manifest, screen)) return;
 		// The page being left keeps what was selected there, before the jump selects something else.
 		const from = here.current;
-		if (pageHistoryOn && from && pluginPage(from)) {
-			const was = readSharedSelection(from.plugin) ?? null;
+		if (from && pluginPage(from)) {
+			const was = selectionLeft(from.plugin);
 			// A jump to another item on the same screen changes no route: it's a step of its own.
 			if (selection && from.plugin === plugin && (!screen || screen === from.screen)) pages.push({ ...from, selection }, was);
 			else leaving.current = { plugin: from.plugin, selection: was };
@@ -258,21 +266,37 @@ export default function App() {
 		if (pluginsKnown && !onSettings) reportInView(shownPlugin && screen ? { plugin: shownPlugin, screen } : null);
 	}, [pluginsKnown, shownPlugin, screen, onSettings]);
 
+	// On a phone, a tool with sidebar tabs shows their list until one is chosen: a page of its own.
+	const isMobile = useIsMobile();
+	const tabList = isMobile && !!current && current.manifest.tabs === "sidebar" && contentScreens(current.manifest).length > 1 && !known(route.screen);
 	// Every page the window arrives at is a step in its history, however it got there.
-	const page: Page | null = route.plugin && HOST_PAGES.includes(route.plugin) ? { plugin: route.plugin, ...(route.screen && { screen: route.screen }) } : forYou ? { plugin: FOR_YOU } : current && screen ? { plugin: current.manifest.id, screen } : null;
+	const page: Page | null = route.plugin && HOST_PAGES.includes(route.plugin) ? { plugin: route.plugin, ...(route.screen && { screen: route.screen }) } : forYou ? { plugin: FOR_YOU } : current && screen ? { plugin: current.manifest.id, ...(!tabList && { screen }) } : null;
 	here.current = page;
+	const wasMobile = useRef(isMobile);
+	const goingUp = useRef(false);
+	const up = useCallback((hash: string) => {
+		if (location.hash === hash) return;
+		setHandoff(null);
+		goingUp.current = true;
+		setHash(hash);
+	}, []);
 	useEffect(() => {
-		if (!pageHistoryOn || !page) return;
+		if (!page) return;
 		const left = leaving.current;
 		leaving.current = null;
-		pages.arrive(page, (from) => (!pluginPage(from) ? undefined : left?.plugin === from.plugin ? left.selection : (readSharedSelection(from.plugin) ?? null)));
+		// Going up to a page's list, or a turned phone showing a list as a tab (or back): the same step.
+		const replaces = goingUp.current || (wasMobile.current !== isMobile && pages.current()?.plugin === page.plugin);
+		goingUp.current = false;
+		wasMobile.current = isMobile;
+		if (replaces) return pages.replace(page);
+		pages.arrive(page, (from) => (!pluginPage(from) ? undefined : left?.plugin === from.plugin ? left.selection : selectionLeft(from.plugin)));
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [page?.plugin, page?.screen, pages]);
+	}, [page?.plugin, page?.screen, isMobile, pages]);
 	// A step whose plugin is gone, or no longer has screens of its own, is skipped.
 	const usable = useCallback((p: Page) => !pluginPage(p) || latestAll.current.some((x) => x.manifest.id === p.plugin && inToolsList(x.manifest)), []);
 	const move = useCallback((by: -1 | 1) => {
 		const from = here.current;
-		const to = pages.go(by, from && pluginPage(from) ? (readSharedSelection(from.plugin) ?? null) : undefined, usable);
+		const to = pages.go(by, from && pluginPage(from) ? selectionLeft(from.plugin) : undefined, usable);
 		if (!to) return;
 		setHandoff(null);
 		if (pluginPage(to) && to.selection !== undefined) {
@@ -283,7 +307,6 @@ export default function App() {
 		setHash(`#/${to.plugin}${to.screen ? `/${to.screen}` : ""}`);
 	}, [pages, usable]);
 	useEffect(() => {
-		if (!pageHistoryOn) return;
 		const onKey = (e: KeyboardEvent) => {
 			if (e.defaultPrevented || !e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
 			const by = e.key === "[" || e.code === "BracketLeft" ? -1 : e.key === "]" || e.code === "BracketRight" ? 1 : 0;
@@ -318,9 +341,9 @@ export default function App() {
 	};
 	const backTo = pages.peek(-1, usable);
 	const forwardTo = pages.peek(1, usable);
-	const nav = useMemo<PageNav | null>(() => (pageHistoryOn ? { back: backTo && pageName(backTo), forward: forwardTo && pageName(forwardTo), go: move } : null),
+	const nav = useMemo<PageNav>(() => ({ back: backTo && pageName(backTo), forward: forwardTo && pageName(forwardTo), go: move, up }),
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-		[backTo, forwardTo, move, all]);
+		[backTo, forwardTo, move, up, all]);
 
 	const [width, setWidth] = usePersisted("toolbelt.sidebarWidth", 240);
 	const [open, setOpen] = usePersisted("toolbelt.sidebarOpen", true);
@@ -328,7 +351,7 @@ export default function App() {
 	// A page with a section focus (`ui.section-focus`) puts the sidebar away until the person leaves it.
 	const focusChrome = useFocusChrome();
 	return (
-		<SidebarProvider open={open && !focusChrome} onOpenChange={setOpen} style={{ "--title-controls-start": CONTROLS_START, "--title-controls-size": pageHistoryOn ? "5.5rem" : "1.75rem", /* never narrower than its header's buttons, at any zoom */ "--sidebar-width": `max(${width}px, calc(var(--title-controls-start) + var(--title-controls-size) + 0.25rem))` } as CSSProperties}>
+		<SidebarProvider open={open && !focusChrome} onOpenChange={setOpen} style={{ "--title-controls-start": CONTROLS_START, "--title-controls-size": "5.5rem", /* never narrower than its header's buttons, at any zoom */ "--sidebar-width": `max(${width}px, calc(var(--title-controls-start) + var(--title-controls-size) + 0.25rem))` } as CSSProperties}>
 			<FloatingProvider plugins={all}>
 			{windowButtons && <WindowButtons />}
 			<MobileGestures />
@@ -370,7 +393,7 @@ export default function App() {
 function MobileGestures() {
 	const { isMobile, openMobile, setOpenMobile } = useSidebar();
 	const focusChrome = useFocusChrome();
-	// A tab's page goes back to its list first (`useEdgeBack`); the next swipe brings the sheet.
+	// A tab's page goes back first, as its ‹ does (`useEdgeBack`); the next swipe brings the sheet.
 	useEdgeSwipe(() => {
 		if (overlayOpen()) return;
 		const back = edgeBack();
@@ -620,7 +643,7 @@ function MobileBar({ mobile, edge, hidden, onFocus, children }: { mobile: boolea
 	return mobile ? <SlideAway edge={edge} hidden={hidden} onFocus={onFocus}>{children}</SlideAway> : <>{children}</>;
 }
 /** The pane's top bar. The whole bar drags the window, except its controls. */
-function PaneHeader({ manifest, plugin, back, children }: { manifest: Pick<Manifest, "name" | "icon">; /** whose screen it is: its tile takes the plugin's color */ plugin?: string; /** a tab's page on a phone: back to the tab list (`TabList`) */ back?: { label: string; onBack: () => void }; children?: ReactNode }) {
+function PaneHeader({ manifest, plugin, back, children }: { manifest: Pick<Manifest, "name" | "icon">; /** whose screen it is: its tile takes the plugin's color */ plugin?: string; /** a tab's page on a phone: its ‹ (`usePagedBack`) */ back?: PagedBack | null; children?: ReactNode }) {
 	const { state, isMobile } = useSidebar();
 	// Narrow screens show the sidebar as a sheet, opened from here; without window buttons
 	// (remote and touch devices) nothing needs their room.
@@ -632,13 +655,8 @@ function PaneHeader({ manifest, plugin, back, children }: { manifest: Pick<Manif
 		<header data-focus-region="header" onDoubleClick={zoomOnDoubleClick} className={cn("electrobun-webkit-app-region-drag flex min-w-0 shrink-0 items-center overflow-hidden", isMobile ? "box-content h-13 gap-2 border-b pt-[env(safe-area-inset-top)] pr-[max(env(safe-area-inset-right),0.5rem)]" : "pane-header h-12 gap-1 pr-6")} style={isMobile ? { paddingLeft: windowButtons ? left : `max(env(safe-area-inset-left), ${left}px)` } : undefined}>
 			{/* On the desktop the name sits on its own plate at the header's start, apart from the screen tabs. */}
 			<div className={isMobile ? "contents" : cn("pane-plate flex max-w-[45%] min-w-0 shrink-0 items-center gap-3 self-stretch pr-4", left === undefined && (state === "collapsed" ? "pane-plate-beside-controls" : "pl-6"))} style={isMobile || left === undefined ? undefined : { paddingLeft: left }}>
-			{back && isMobile ? (
-				<Button variant="ghost" size="icon" className="electrobun-webkit-app-region-no-drag -mr-1 text-muted-foreground" onClick={back.onBack} aria-label={`Back to ${back.label}`}>
-					<ChevronLeft />
-				</Button>
-			) : isMobile && !focusChrome && <CollapseButton />}
-			{/* A narrow window on a Mac keeps them; a phone has its own back. */}
-			{(isMobile ? !back : focusChrome) && <PageNavButtons className={isMobile ? "-ml-2" : "-ml-1"} />}
+			{isMobile && !back && !focusChrome && <CollapseButton />}
+			{isMobile ? <NarrowPageNav back={back} className={back ? "-mr-1" : focusChrome ? undefined : "-ml-2"} /> : focusChrome && <PageNavButtons className="-ml-1" />}
 			{/* On a narrow screen the tabs move to the bottom bar: the name may take the room. */}
 			<div className={cn("flex min-w-0 items-center gap-2.5", isMobile ? "max-w-[60%] shrink" : "shrink")}>
 				<PluginTile plugin={plugin} icon={manifest.icon} plain="border-transparent bg-primary text-primary-foreground" className="size-7 rounded-lg" iconClassName="size-4" />
@@ -672,6 +690,39 @@ function PageNavButtons({ className }: { className?: string }) {
 	);
 }
 
+type PagedBack = { label: string; onBack: () => void };
+/** Where ‹ (and the edge swipe) goes from a tab's page on a phone: where the person came from,
+ *  usually the tab list; the list too when the page is the first one (a notification's link). */
+function usePagedBack(paged: boolean, label: string, listHash: string): PagedBack | null {
+	const nav = useContext(PageNavContext);
+	const back = !paged || !nav ? null : nav.back ? { label: nav.back, onBack: () => nav.go(-1) } : { label, onBack: () => nav.up(listHash) };
+	useEdgeBack(back && back.onBack);
+	return back;
+}
+
+/**
+ * Back and Forward in a narrow window's header, which has no room to spare: nothing until there is
+ * somewhere to go, and › only after going back. ‹ keeps its place beside ›, off when nothing is
+ * earlier, so a second tap on Back never lands on Forward.
+ */
+function NarrowPageNav({ back, className }: { back?: PagedBack | null; className?: string }) {
+	const nav = useContext(PageNavContext);
+	if (!nav) return null;
+	const button = (dir: "Back" | "Forward", shown: boolean, to: string | undefined, onClick: () => void) => (
+		<span inert={!shown} className={cn("flex overflow-hidden transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none", shown ? "w-9" : "w-0 opacity-0")}>
+			<Button variant="ghost" size="icon-lg" className="text-muted-foreground" disabled={!to} onClick={onClick} aria-label={to ? `${dir} to ${to}` : dir}>
+				{dir === "Back" ? <ChevronLeft /> : <ChevronRight />}
+			</Button>
+		</span>
+	);
+	return (
+		<div role="group" aria-label="Page history" className={cn("electrobun-webkit-app-region-no-drag flex shrink-0 items-center", className)}>
+			{button("Back", !!(back || nav.back || nav.forward), back?.label ?? nav.back, back?.onBack ?? (() => nav.go(-1)))}
+			{button("Forward", !!nav.forward, nav.forward, () => nav.go(1))}
+		</div>
+	);
+}
+
 /** A screen's ⌘ shortcut: its own letter, else ⌥⌘ and its place. */
 const screenKeys = (s: Manifest["screens"][number], i: number) => (s.shortcut ? `⌘${s.shortcut.toUpperCase()}` : `⌥⌘${i + 1}`);
 
@@ -690,7 +741,7 @@ function PluginPane({ info, screen, chosen, go, handoff, onHandoffApplied }: { i
 	const paged = isMobile && sidebarTabs && chosen;
 	const tabs: SidebarTab[] = screens.map((s, i) => ({ id: s.id, label: s.title, icon: s.icon ?? "circle", keys: screenKeys(s, i) }));
 	const page = screens.find((s) => s.id === screen);
-	useEdgeBack(paged ? () => go(m.id) : null);
+	const pagedBack = usePagedBack(!!paged, m.name, `#/${m.id}`);
 	// On a phone, the header and tab bar slide away while the content scrolls down.
 	const root = useRef<HTMLDivElement>(null);
 	const { hidden: barsHidden, show: showBars } = useHideOnScroll(root, isMobile, `${m.id}/${listing ? "" : screen}`, () => barsHeight(root.current));
@@ -703,7 +754,7 @@ function PluginPane({ info, screen, chosen, go, handoff, onHandoffApplied }: { i
 	return (
 		<div ref={root} className={cn("flex h-dvh min-h-0 flex-col animate-in fade-in-0 duration-200", isMobile && "overflow-hidden")}>
 			<MobileBar edge="top" mobile={isMobile} hidden={barsHidden} onFocus={showBars}>
-			<PaneHeader manifest={paged && page ? { name: page.title, icon: page.icon ?? m.icon } : m} plugin={m.id} back={paged ? { label: m.name, onBack: () => go(m.id) } : undefined}>
+			<PaneHeader manifest={paged && page ? { name: page.title, icon: page.icon ?? m.icon } : m} plugin={m.id} back={pagedBack}>
                 {development && <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300">DEV</Badge>}
 				{screens.length > 1 && !isMobile && !sidebarTabs && !focusChrome && (
 					<Tabs value={screen} onValueChange={(s) => go(m.id, s)} className="electrobun-webkit-app-region-no-drag min-w-0 shrink self-stretch overflow-hidden">
@@ -820,7 +871,7 @@ function HistoryPage({ onClose, section }: { onClose: () => void; section?: stri
 	const paged = isMobile && !!section;
 	const tabs: SidebarTab[] = HISTORY_TABS.map((t, i) => ({ id: t.id, label: t.label, icon: t.icon, keys: `⌥⌘${i + 1}` }));
 	const current = HISTORY_TABS.find((t) => t.id === tab)!;
-	useEdgeBack(paged ? () => setHash(`#/${HISTORY}`) : null);
+	const pagedBack = usePagedBack(paged, "History", `#/${HISTORY}`);
 	const { hidden: barsHidden, show: showBars } = useHideOnScroll(page, isMobile, listing ? "" : `history-${tab}`, () => barsHeight(page.current));
 	const content = useRef<HTMLDivElement>(null);
 	useEffect(() => { if (focusIsIdle(content.current)) content.current?.focus({ preventScroll: true }); }, [tab]);
@@ -845,7 +896,7 @@ function HistoryPage({ onClose, section }: { onClose: () => void; section?: stri
 	return (
 		<div ref={page} className={cn("flex h-dvh min-h-0 flex-col animate-in fade-in-0 slide-in-from-bottom-1 duration-200", isMobile && "overflow-hidden")}>
 			<MobileBar edge="top" mobile={isMobile} hidden={barsHidden} onFocus={showBars}>
-				<PaneHeader manifest={paged ? { name: current.label, icon: current.icon } : { name: "History", icon: "history" }} back={paged ? { label: "History", onBack: () => setHash(`#/${HISTORY}`) } : undefined}>
+				<PaneHeader manifest={paged ? { name: current.label, icon: current.icon } : { name: "History", icon: "history" }} back={pagedBack}>
 					<div data-window-drag-handle aria-hidden="true" className="electrobun-webkit-app-region-drag min-w-8 flex-1 self-stretch" />
 					<Button variant="ghost" size={isMobile ? "icon" : "icon-sm"} className={cn("electrobun-webkit-app-region-no-drag ml-auto text-muted-foreground", !isMobile && "-mr-2")} onClick={onClose} aria-label="Close history" aria-keyshortcuts="Escape" title="Close  esc">
 						<X />
@@ -1004,7 +1055,7 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
         })),
     ];
     const current = tabs.find(t => t.id === shown);
-    useEdgeBack(paged ? () => setHash("#/toolbelt") : null);
+    const pagedBack = usePagedBack(paged, "Settings", `#/${TOOLBELT}`);
     const { hidden: barsHidden, show: showBars } = useHideOnScroll(page, isMobile, listing ? "" : shown, () => barsHeight(page.current));
     const content = useRef<HTMLDivElement>(null);
     useEffect(() => { if (focusIsIdle(content.current)) content.current?.focus({ preventScroll: true }); }, [shown]);
@@ -1034,7 +1085,7 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
 	return (
 		<div ref={page} className={cn("flex h-dvh min-h-0 flex-col animate-in fade-in-0 slide-in-from-bottom-1 duration-200", isMobile && "overflow-hidden")}>
 			<MobileBar edge="top" mobile={isMobile} hidden={barsHidden} onFocus={showBars}>
-			<PaneHeader manifest={paged && current ? { name: current.label, icon: current.icon } : { name: "Settings", icon: "settings" }} plugin={paged ? openPlugin?.manifest.id : undefined} back={paged ? { label: "Settings", onBack: () => setHash("#/toolbelt") } : undefined}>
+			<PaneHeader manifest={paged && current ? { name: current.label, icon: current.icon } : { name: "Settings", icon: "settings" }} plugin={paged ? openPlugin?.manifest.id : undefined} back={pagedBack}>
                 <div data-window-drag-handle aria-hidden="true" className="electrobun-webkit-app-region-drag min-w-8 flex-1 self-stretch" />
 				<Button variant="ghost" size={isMobile ? "icon" : "icon-sm"} className={cn("electrobun-webkit-app-region-no-drag ml-auto text-muted-foreground", !isMobile && "-mr-2")} onClick={onClose} aria-label="Close settings" aria-keyshortcuts="Escape" title="Close  esc">
 					<X />
@@ -1071,7 +1122,7 @@ function ToolbeltPage({ onClose, section }: { plugins: PluginInfo[]; onClose: ()
 /** On a touch screen, the Keyboard tab starts with what fingers do (docs/remote-access.md, "Touch"). */
 function TouchGestures() {
     const gestures: [string, string, string][] = [
-        ["Swipe in from the left edge", "Show your tools", "panel-left-open"],
+        ["Swipe in from the left edge", "Show your tools, or go back from a page that has ‹ in place of ☰", "panel-left-open"],
         ["Swipe a sheet down, or the tools back left", "Close it, or make a full-height sheet smaller. Scrolled content scrolls back to its top first", "move-down"],
         ["Drag a floating tool's sheet up by its handle", "Make it full height", "move-up"],
         ["Swipe a notification left or right", "Dismiss it, or tap its X", "move-horizontal"],

@@ -239,7 +239,7 @@ export function TabList({ label, tabs, onChange }: { label: string; tabs: Sideba
 	);
 }
 
-// The left-edge swipe on a phone goes back from a tab's page to its list; from anywhere else it
+// The left-edge swipe on a phone goes back from a tab's page, usually to its list; from anywhere else it
 // brings in the tools sheet (`MobileGestures` in App.tsx).
 let edgeBackHandler: (() => void) | null = null;
 /** While `back` is given, a swipe in from the left edge calls it instead of opening the tools sheet. */

@@ -3,7 +3,8 @@ import type { NavigationSelection } from "../../shared/navigation";
 /**
  * A step in the window's page history: a screen (a plugin's, Settings, History), with the item
  * that was selected there when the person left it. `selection` is null when nothing was selected,
- * and undefined for pages without a plugin selection (Settings, History).
+ * and undefined for pages without a plugin selection (Settings, History). A page without a screen
+ * is, on a phone, the list of a tool's tabs. `selection.details`: its details sheet was open.
  */
 export type Page = { plugin: string; screen?: string; selection?: NavigationSelection | null };
 
@@ -64,10 +65,21 @@ export function createPageHistory(limit = PAGE_HISTORY_LIMIT) {
 				expected = null;
 				return;
 			}
+			// A tab list exists only on a phone: wider (a turned phone), its step shows a tab.
+			if (expected && expected.plugin === page.plugin && !expected.screen) return history.replace(page);
 			expected = null;
 			const here = pages[index];
 			if (here && samePage(here, page)) return;
 			history.push(page, here ? leaving(here) : undefined);
+		},
+		/** The step shown now is `page` instead: no step is added, and the others stay. */
+		replace(page: Page) {
+			expected = null;
+			if (index < 0) return history.push(page);
+			const here = pages[index];
+			if (samePage(here, page)) return;
+			pages[index] = { ...page, ...(page.selection === undefined && here.plugin === page.plugin && here.selection !== undefined && { selection: here.selection }) };
+			changed();
 		},
 		/**
 		 * Moves `by` steps (-1 Back, 1 Forward), past steps `usable` refuses, and answers the page
