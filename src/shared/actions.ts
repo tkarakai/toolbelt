@@ -246,12 +246,16 @@ function offered(tree: Node): Offered {
 		const as = (id: string) => standFor.get(id) ?? id;
 		out.tables.push({ node, pane: ctx.pane?.row, titles });
 		const all = node.actions ?? [];
+		if (node.tagOpen) uses(out.actionIds, node.tagOpen.id, inDrawer(ctx, `table ${quote(node.id)}`));
 		usesActions(all, inDrawer(ctx, `table ${quote(node.id)}`));
 		const visit = (r: Row) => {
 			const id = as(r.id);
 			const title = titles.get(r.id) ?? "";
 			const rows = [{ id, title }];
 			const acts = r.actions ? all.filter((a) => r.actions!.includes(a.id)) : all;
+			// `tagOpen` (`ui.cell-tag-open`): each pill with a value, sent with its row.
+			if (node.tagOpen)
+				for (const tag of cellTags(r)) offer(ctx, { name: node.tagOpen.id, kind: "tag", action: node.tagOpen, place: `pill ${quote(tag.text)} of row ${quote(title || r.id)} in table ${quote(node.id)}`, base: { table: node.id, rowId: id, tag: tag.value }, rows, table: node.id, text: false });
 			for (const a of acts)
 				for (const x of [a, ...(a.menu ?? [])]) {
 					const targets = [...(r.targets?.[x.id] ?? []), ...(x !== a ? (r.targets?.[a.id] ?? []) : [])].map((t) => t.id);
@@ -628,6 +632,9 @@ function checkBuiltIn(found: Offered, name: string, p: Record<string, unknown>, 
 	}
 	return null;
 }
+
+/** The pills in a row's cells that open something (`Tag.value`). */
+const cellTags = (r: Row) => Object.values(r.cells).flatMap((c) => (c && typeof c === "object" && "tags" in c ? (c.tags ?? []).filter((t) => t.value !== undefined) : []));
 
 /** Ids a table's events can name a row by: its rows', and with `contextSelect`, what context rows stand for. */
 function selectable(node: Table): Set<string> {

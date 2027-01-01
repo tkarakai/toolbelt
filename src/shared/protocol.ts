@@ -644,7 +644,12 @@ export type Dot = DotColor | { color: DotColor; label?: string; pulse?: boolean;
  * intensity (High · Medium · Low as darker to lighter): opaque, in five steps, with text that
  * stays readable in every theme. Without it, the usual tinted pill. Older hosts ignore it.
  */
-export type Tag = { text: string; color?: Tone | Hue; icon?: string; tooltip?: string; shade?: number };
+export type Tag = { text: string; color?: Tone | Hue; icon?: string; tooltip?: string; shade?: number;
+	/** Capability `ui.cell-tag-open`: what the pill stands for (a row's id), sent when it's pressed. In a cell's `tags`, on a table with `tagOpen`. */
+	value?: string;
+	/** Capability `ui.cell-tag-open`: a few quiet words before the pill ("also needs"), said once for the pills after it too. */
+	lead?: string;
+};
 
 /**
  * How a title or a cell's text is drawn: `color` (a tone or hue, kept readable on a selected row
@@ -1599,6 +1604,13 @@ export type Node =
 			 * `add: false` leaves the button off that group and the groups inside it.
 			 */
 			groupAdd?: Action;
+			/**
+			 * Capability `ui.cell-tag-open`: pills in the rows' cells (`Cell.tags`) that have a
+			 * `value` are links. Pressing one sends this action with `{ table, rowId, tag }`: its
+			 * row (selected first, so Back returns to it) and its `value`. For pills that name another row, which
+			 * the plugin then shows (`ctx.navigate`). Pointer only: give the keyboard a row action.
+			 */
+			tagOpen?: Action;
 			/**
 			 * People can drag rows within and between sections (capability `ui.row-reorder`).
 			 * A drop sends `reorder` with `{ table, rowId, section, before }`; Toolbelt keeps the
