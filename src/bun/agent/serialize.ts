@@ -280,7 +280,7 @@ export function when(at: number, now = Date.now()) {
 export const oneLine = (s: string) => s.replace(/\s*[\r\n]+\s*/g, " ⏎ ");
 
 const dotText = (dot?: Dot) => (dot && typeof dot === "object" && dot.label ? dot.label : "");
-const tagsText = (tags?: Tag[]) => (tags?.length ? `[${tags.map((t) => oneLine(t.text)).join(", ")}]` : "");
+const tagsText = (tags?: Tag[]) => (tags?.length ? `[${tags.map((t) => oneLine(t.lead ? `${t.lead} ${t.text}` : t.text)).join(", ")}]` : "");
 
 /** A cell's text. `withDot`: lead with its status dot's label. */
 export function cellText(cell: Cell | undefined, now: number, withDot = true): string {
@@ -986,7 +986,7 @@ function visualHere(key: string, value: unknown, o: Record<string, unknown>, par
 }
 /** Keys holding actions (or a row's action ids) and single actions, where `agent: false` ones are left out. */
 const ACTION_LISTS = new Set(["actions", "bulkActions", "menu", "suggestions"]);
-const ACTION_KEYS = new Set(["action", "open", "edit", "groupAdd"]);
+const ACTION_KEYS = new Set(["action", "open", "edit", "groupAdd", "tagOpen"]);
 const isAction = (v: unknown): v is { id: string; label: string } =>
 	!!v && typeof v === "object" && !Array.isArray(v) && typeof (v as { id?: unknown }).id === "string" && typeof (v as { label?: unknown }).label === "string" && !("type" in v);
 

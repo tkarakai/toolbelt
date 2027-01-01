@@ -211,6 +211,8 @@ const tag = object({
   icon: optional(text),
   tooltip: optional(text),
   shade: optional(shade),
+  value: optional(text),
+  lead: optional(text),
 });
 const tagCatalog = object({
   details: record(
@@ -769,6 +771,7 @@ const node: Schema = (v, p) => {
       layoutVersion: optional(number),
       sections: optional(sections),
       groupAdd: optional(action),
+      tagOpen: optional(action),
       reorder: optional(bool),
       reorderOnto: optional(text),
       contextSelect: optional(bool),

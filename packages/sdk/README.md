@@ -110,6 +110,9 @@ table in `views[surface].focus` (`{ tasks: [] }`), keep rendering every section,
 with `{ table, groups }`, the header keys from the top, so the plugin opens its new-row dialog
 with that group's values filled in. `add: false` on a section or group label leaves it off there
 and in the groups inside. Declare the action `on: "page:<screen>"`.
+`ui.cell-tag-open` adds a table's `tagOpen`: pills in a cell's `tags` that have a `value` become
+links that send the action with `{ table, rowId, tag }`. `Tag.lead` puts a few quiet words before
+a pill. Declare the action `on: "page:<screen>"`.
 `ui.page-sidebar` adds `page.sidebar` (`PageSidebar`): the plugin's items in a column at the
 page's left, each with a menu (`actions`), a "+" (`add`) and drag-to-reorder (`sidebar-reorder`).
 The selection is view state: declare `views[surface].sidebar` (`{ books: null }`), read

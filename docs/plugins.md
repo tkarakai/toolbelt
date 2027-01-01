@@ -2793,6 +2793,16 @@ definePlugin({
   heading, drawn like a cell's `prefix`: an id over the title.
 - `ui.cell-prefix`: `Cell.prefix` (a `Tag`) is a pill before the cell's text, on its line: an
   id in front of a title.
+- `ui.cell-tag-open`: a table's `tagOpen` (an `Action`) makes the pills in its rows' cells
+  (`Cell.tags`) that have a `value` links: pressing one sends the action with `{ table, rowId, tag }`
+  (its row, or the row a `contextSelect` context row stands for, and its `value`). The row is
+  selected first, without opening its details, so Back returns to it (touch screens have no Back
+  through rows). Use it for pills that name another row, which the plugin shows with
+  `ctx.navigate`. A link has a chevron and a larger touch area. It is for the pointer:
+  offer the same on the keyboard as a row action. Declare it `on: "page:<screen>"`, usually
+  `agent: false`. The same capability adds `Tag.lead`: a few quiet words before a pill ("also
+  needs"). Older hosts ignore both, so the pill is plain and the `lead` words are missing:
+  require the capability, or put those words in the pill's text without it.
 - `ui.cell-suffix`: `Cell.suffix` and a list item's `suffix` (a `Tag`) are a pill right after
   the text or title, on its line and before any `marks`: what tells a row apart from others
   named the same (a repeating task's year). It's drawn as an outline, a hairline border with no

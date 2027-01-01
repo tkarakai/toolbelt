@@ -155,26 +155,46 @@ function Strong({ text, strong }: { text: string; strong?: string }) {
  * A small colored pill; its tooltip shows instantly. `plain`: a `suffix` after a title, an outline
  * on whatever is behind it (a hairline border, no fill) unless it has a color.
  */
-export function TagPill({ tag, plain, className }: { tag: Tag; plain?: boolean; className?: string }) {
+export function TagPill({ tag, plain, className, onOpen }: { tag: Tag; plain?: boolean; className?: string; /** It's a link (`Table.tagOpen`): what pressing it does, or `"drawn"` to look like one. */ onOpen?: (() => void) | "drawn" }) {
 	const shaded = shadeStyle(tag.color, tag.shade);
+	const Box = typeof onOpen === "function" ? "button" : "span";
 	const pill = (
-		<span
+		<Box
+			{...(typeof onOpen === "function" && {
+				type: "button" as const,
+				tabIndex: -1,
+				"data-touch-target": "",
+				// The press is the pill's: it doesn't drag or swipe the row, nor open its details.
+				onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
+				onDoubleClick: (e: React.MouseEvent) => e.stopPropagation(),
+				onClick: (e: React.MouseEvent) => (e.stopPropagation(), onOpen()),
+			})}
 			style={shaded}
 			className={cn(
+				onOpen && "cursor-pointer transition-[filter,box-shadow] duration-200 hover:ring-1 hover:ring-current/40 active:brightness-95",
 				"inline-flex h-4 shrink-0 items-center gap-1 rounded px-1.5 text-[10.5px] leading-none font-medium whitespace-nowrap",
 				!shaded && (plain && !tag.color ? "border border-border bg-transparent text-muted-foreground" : pillClass(tag.color)),
 				className,
 			)}>
 			{tag.icon && <Icon name={tag.icon} className="size-2.5" />}
 			<Hl text={tag.text} />
-		</span>
+			{onOpen && <ChevronRight aria-hidden className="-mr-0.5 size-2.5 opacity-60" />}
+		</Box>
 	);
-	if (!tag.tooltip) return pill;
-	return (
+	const shown = tag.tooltip ? (
 		<Tooltip delayDuration={0}>
 			<TooltipTrigger asChild>{pill}</TooltipTrigger>
 			<TooltipContent>{tag.tooltip}</TooltipContent>
 		</Tooltip>
+	) : (
+		pill
+	);
+	if (!tag.lead) return shown;
+	return (
+		<>
+			<span className="shrink-0 whitespace-nowrap">{tag.lead}</span>
+			{shown}
+		</>
 	);
 }
 
@@ -1479,7 +1499,8 @@ const owned=<T,>(record:Record<string,T>|undefined,key:string):T|undefined=>reco
  * (`.tb-cell-extra`, a container query on the cell). `measure` draws the cell at its natural
  * width, everything shown, for sizing `width: "content"` columns.
  */
-export function CellView({ cell, col, measure, folded }: { cell: Cell | undefined; col: Column; measure?: boolean; /** Hidden columns' values for the second line (`Column.fold`). */ folded?: ReactNode }) {
+export function CellView({ cell, col, measure, folded, row }: { cell: Cell | undefined; col: Column; /** The row it's in, whose pills may be links (`Table.tagOpen`). */ row?: string; measure?: boolean; /** Hidden columns' values for the second line (`Column.fold`). */ folded?: ReactNode }) {
+	const openTag = useContext(TagOpen);
 	const foldLine = folded ? <div className="flex min-w-0 items-center gap-1.5 overflow-hidden text-xs text-muted-foreground">{dotted([folded])}</div> : null;
 	if (cell === undefined || cell === null)
 		return foldLine ? <div className="min-w-0"><span className="text-muted-foreground/50 tb-tone-muted">—</span>{foldLine}</div> : <span className="text-muted-foreground/50 tb-tone-muted">—</span>;
@@ -1521,7 +1542,7 @@ export function CellView({ cell, col, measure, folded }: { cell: Cell | undefine
 					))}
 				{(!!cell.sub || !!cell.tags?.length || !!folded) && (
 					<div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-						{cell.tags?.map((t) => <TagPill key={t.text} tag={t} />)}
+						{cell.tags?.map((t) => <TagPill key={t.text} tag={t} onOpen={openTag && t.value !== undefined ? (row === undefined ? "drawn" : () => openTag(row, t.value!)) : undefined} />)}
 						{dotted([cell.sub && <span key="sub" className="min-w-0 truncate"><Hl text={cell.sub} /></span>, folded])}
 					</div>
 				)}
@@ -1942,14 +1963,14 @@ const TableRow = memo(
 									<span className="mr-1 flex size-5 shrink-0 items-center justify-center">{row.unread ? <UnreadDot /> : row.dot && <Dot dot={row.dot} />}</span>
 								)}
 								<div className={cn("min-w-0 flex-1", row.unread && "font-semibold")}>
-									<CellView cell={owned(row.cells,c.key)} col={c} folded={folded.length > 0 ? foldedParts(row, folded) : undefined} />
+									<CellView cell={owned(row.cells,c.key)} col={c} row={row.id} folded={folded.length > 0 ? foldedParts(row, folded) : undefined} />
 									{rowMark && <MarkNote mark={rowMark} />}
 									{cellMark(c.key) && <MarkNote mark={cellMark(c.key)!} />}
 								</div>
 							</div>
 						) : (
 							<>
-								<CellView cell={owned(row.cells,c.key)} col={c} />
+								<CellView cell={owned(row.cells,c.key)} col={c} row={row.id} />
 								{cellMark(c.key) && <MarkNote mark={cellMark(c.key)!} />}
 							</>
 						)}
@@ -2654,6 +2675,11 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 	const shown = motion.rows;
 	landDrop.current = motion.land;
 
+	// `tagOpen` (`ui.cell-tag-open`): a pill that's a link sends its row and its value. Its row is
+	// selected first (without opening its details), so Back returns to it.
+	const tagAction = node.tagOpen?.disabled ? undefined : node.tagOpen?.id;
+	const tagOpen = useMemo(() => (tagAction === undefined ? null : (rowId: string, tag: string) => (select(rowId), emit(tagAction, { table: node.id, rowId: standFor(rowId), tag }))), [tagAction, node.id, emit, standFor, select]);
+
 	// `groupAdd` (`ui.group-add`): adding a row to a group sends the group's path of keys.
 	const groupAdd = useMemo<GroupAddUI | null>(() => {
 		const action = node.groupAdd;
@@ -2992,6 +3018,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 
 	return (
 		<SectionMore.Provider value={sendMore}>
+		<TagOpen.Provider value={tagOpen}>
 		<GroupAdd.Provider value={groupAdd}>
 		<div ref={outer} data-table className="@container flex min-h-0 min-w-0 w-full flex-1">
 			<div className="flex min-w-0 flex-1 flex-col">
@@ -3230,6 +3257,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 			{dialog}
 		</div>
 		</GroupAdd.Provider>
+		</TagOpen.Provider>
 		</SectionMore.Provider>
 	);
 }
@@ -3693,6 +3721,9 @@ const paneMenuClosed = (e: Event) => {
 
 /** A group header's key (`\0` before each level's key) as the group keys from the top. */
 const groupKeys = (key: string) => key.split("\u0000").slice(1);
+
+/** Opens what a row's pill names (`Table.tagOpen`, `ui.cell-tag-open`): set by each table that has it. */
+const TagOpen = createContext<((row: string, value: string) => void) | null>(null);
 
 /** The table's `groupAdd` (`ui.group-add`) and how to send it for a header's key: set by each table. */
 type GroupAddUI = { action: Action; send: (key: string) => void };

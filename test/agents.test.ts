@@ -1640,6 +1640,7 @@ describe("Activity time ranges", () => {
 		expect(rangeLabel(null)).toBeNull();
 		expect(rangeLabel({ preset: "7d" })).toBe("Last 7 days");
 		expect(rangeLabel({ from: "2026-11-20T09:00", to: "2026-11-20T11:00" })).toMatch(/^Nov 20, .*9.*00.* – .*11.*00/);
-		expect(rangeLabel({ from: "2026-11-20", to: "" })).toBe("Since Nov 20");
+		// The year shows once it isn't this one.
+		expect(rangeLabel({ from: `${new Date().getFullYear()}-11-20`, to: "" })).toBe("Since Nov 20");
 	});
 });

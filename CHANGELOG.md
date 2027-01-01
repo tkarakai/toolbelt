@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Plugins can make the pills in a list's rows clickable**, to go from a row to another it names. Such a pill has a small arrow, and a larger touch area on a phone. On a computer, Back returns to the row you were on.
 
 ## 0.57.0 — 2026-12-31
 - **You can see at a glance whether ToolBelt is listening for a call word, the same way on the Mac and on your phone.** An ear beside the plugin's microphone is violet and moves with the sound while this device listens, has a small phone or Mac on it when the other one does, and is crossed out when it can't listen now. A line above the text box says what changed for a few seconds. With the plugin's window closed, its place in the sidebar, or the round button on a phone, shows the ear too, and the menu bar icon has an ear beside it instead of a dot.
