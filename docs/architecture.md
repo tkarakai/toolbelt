@@ -494,7 +494,12 @@ selection back and hands it off, so the screen shows that item again. Moves skip
 plugin no longer has content screens; Settings pages keep their own Esc return (`before`).
 The title bar's Back and Forward buttons (`PageNavButtons`), ⌘[ and ⌘] outside text fields and
 overlays, and the mouse's side buttons move through it. It holds 50 steps in memory for the
-window's life and is off on touch screens, whose tabs replace their history entry.
+window's life, apart from the browser's own history, which touch screens don't add to. In a
+narrow window the buttons are in the page's header and show only when there is somewhere to go
+(`NarrowPageNav`; [remote-access.md](remote-access.md), "Renderer adaptation"). There a tool's tab list is a
+step of its own (a page without a screen), and crossing the narrow width replaces the step
+(`replace`). A step left by a jump from an open details sheet keeps `details`, so Back opens the
+sheet again.
 Each change is timestamped. A relayed copy or storage event older than the view's current
 selection is ignored, so late or out-of-order deliveries can't move the highlight back.
 Only the view that made a change saves it to storage. Hover selects an item only when the

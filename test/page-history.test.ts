@@ -97,3 +97,30 @@ test("samePage compares screens, not selections", () => {
 	expect(samePage({ plugin: "a" }, { plugin: "a", screen: "" })).toBe(true);
 	expect(samePage({ plugin: "a", screen: "s" }, { plugin: "a", screen: "t" })).toBe(false);
 });
+
+test("replacing a step adds none: a page's list takes its place, and the steps around it stay", () => {
+	const h = createPageHistory();
+	h.replace({ plugin: "_history", screen: "changes" });
+	expect(h.current()).toEqual({ plugin: "_history", screen: "changes" });
+	h.replace({ plugin: "_history" });
+	expect(h.current()).toEqual({ plugin: "_history" });
+	expect(h.peek(-1, any)).toBeUndefined();
+	h.arrive({ plugin: "a", screen: "1" }, none);
+	h.go(-1, undefined, any);
+	h.arrive({ plugin: "_history" }, none);
+	h.replace({ plugin: "_history", screen: "changes" });
+	expect(h.peek(1, any)).toMatchObject({ plugin: "a", screen: "1" });
+});
+
+test("a tab list's step shown wider, as one of its tabs, keeps the steps after it", () => {
+	const h = createPageHistory();
+	h.arrive({ plugin: "a" }, none);
+	h.arrive({ plugin: "a", screen: "2" }, none);
+	h.arrive({ plugin: "b" }, none);
+	h.go(-1, undefined, any);
+	h.arrive({ plugin: "a", screen: "2" }, none);
+	h.go(-1, { item: "5" }, any);
+	h.arrive({ plugin: "a", screen: "1" }, none);
+	expect(h.current()).toEqual({ plugin: "a", screen: "1" });
+	expect(h.peek(1, any)).toMatchObject({ plugin: "a", screen: "2", selection: { item: "5" } });
+});

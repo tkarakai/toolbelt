@@ -347,11 +347,16 @@ Plugins don't learn that a client is remote or touch-based, and the protocol doe
    - Sidebar tabs (Settings, and plugins with `"tabs": "sidebar"`) become a list instead
      (`TabList` in `components/tab-sidebar.tsx`), like iOS Settings: the tool's route without a
      screen (`#/toolbelt`, `#/<plugin>`) shows its tabs as rows, and choosing one opens that
-     route with the screen as a page whose header has a back button and the tab's name. A swipe
-     in from the left edge on such a page goes back to the list (`useEdgeBack`); on the list, it
-     brings in the tools sheet as usual.
+     route with the screen as a page whose header has ‹ in place of ☰, and the tab's name. ‹ and a
+     swipe in from the left edge go back to where the person came from, usually the list
+     (`usePagedBack`); on a page with nothing before it (a notification's link) they open the
+     list in its place. On the list, the swipe brings in the tools sheet as usual.
      The bar publishes its height as `--mobile-tab-bar`, which toasts and the install card sit
      above.
+   - Back and Forward (the page history in [architecture.md](architecture.md)) sit after ☰, only
+     when there is somewhere to go: ‹ once a page came before, › after going back. Beside ›, ‹
+     stays in place, off when nothing is earlier. Wider touch screens (tablets) have both in the
+     sidebar's header, as on the Mac. Tabs are steps too.
    - While the content scrolls down (24 px in one go), the header slides up and the tab bar
      down, giving their room to the content; scrolling up 12 px, reaching the top, a new tab or
      focus moving into a bar brings them back (`lib/hide-on-scroll.ts`, `SlideAway`). Content
@@ -361,8 +366,7 @@ Plugins don't learn that a client is remote or touch-based, and the protocol doe
      iOS's bounce at the end scrolls up by itself. The last rows stay in view with no scroll
      correction; scrolling up away from the end brings the bars back.
    - Switching tools and tabs on a touch screen replaces the history entry instead of adding
-     one (`setHash` in `App.tsx`): phone tab bars don't stack up Back steps, and with no
-     ToolBelt history iOS's own back swipe from the left edge (in Safari and in home-screen
+     one (`setHash` in `App.tsx`): with no ToolBelt steps in the browser's history, iOS's own back swipe from the left edge (in Safari and in home-screen
      apps) has nothing to go back to, leaving the edge to the tools sheet. Pages can't block
      that system gesture, so it still wins when the tab came from another page.
    - Page toolbars narrower than 480 px stack: the filter box (taking the free width) and the
