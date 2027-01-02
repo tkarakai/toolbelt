@@ -1,6 +1,8 @@
 # SDK changelog
 
 ## Unreleased
+- `HOST_VERSION` is 0.60.0, the ToolBelt release that will ship `ui.row-tray`.
+- **A box around nested rows** (capability `ui.row-tray`, ToolBelt 0.60.0; docs/plugins.md). `Row.tray` makes a nested row the heading of a soft box with the rows under it, level with its siblings; pressing the heading opens and closes it, and its `sub` and `suffix` show while it's closed. `Tag.whenClosed` shows a pill only while the rows under its row are closed, and `Tag.lead` also works on a cell's `prefix`. Older hosts draw ordinary nested rows.
 
 ## 0.45.0 — 2027-01-01
 - `HOST_VERSION` is 0.58.0, the ToolBelt release that will ship `ui.cell-tag-open`.

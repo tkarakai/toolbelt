@@ -647,8 +647,10 @@ export type Dot = DotColor | { color: DotColor; label?: string; pulse?: boolean;
 export type Tag = { text: string; color?: Tone | Hue; icon?: string; tooltip?: string; shade?: number;
 	/** Capability `ui.cell-tag-open`: what the pill stands for (a row's id), sent when it's pressed. In a cell's `tags`, on a table with `tagOpen`. */
 	value?: string;
-	/** Capability `ui.cell-tag-open`: a few quiet words before the pill ("also needs"), said once for the pills after it too. */
+	/** Capability `ui.cell-tag-open`: a few quiet words before the pill ("also needs"), said once for the pills after it too. In a cell's `prefix` too with `ui.row-tray`. */
 	lead?: string;
+	/** Capability `ui.row-tray`: in a row's `tags`, shown only while the rows under the row are closed: what there is to open. */
+	whenClosed?: boolean;
 };
 
 /**
@@ -950,6 +952,14 @@ export type Row = {
 	 * counted or dragged, and selecting it selects that row when it's shown.
 	 */
 	context?: string;
+	/**
+	 * Capability `ui.row-tray`: this row, nested under another, is the heading of a soft box that
+	 * holds it and every row under it, level with its siblings' text ("Then", and the tasks that
+	 * come next). Pressing it opens and closes the box. Its first cell's `text` names it; that
+	 * cell's `sub` and `suffix` follow on the same line while it's closed. Rows deeper in the box
+	 * always show, a small step in.
+	 */
+	tray?: boolean;
 	/**
 	 * Capability `ui.row-dot`: a status dot in the row's leading slot (the one the unread dot
 	 * uses), so the first column's text lines up whether or not a row has one. With the unread

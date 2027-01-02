@@ -113,6 +113,8 @@ and in the groups inside. Declare the action `on: "page:<screen>"`.
 `ui.cell-tag-open` adds a table's `tagOpen`: pills in a cell's `tags` that have a `value` become
 links that send the action with `{ table, rowId, tag }`. `Tag.lead` puts a few quiet words before
 a pill. Declare the action `on: "page:<screen>"`.
+`ui.row-tray` adds `Row.tray`: a nested row that heads a soft box holding the rows under it, level
+with its siblings, and `Tag.whenClosed`, a pill shown only while its row is closed.
 `ui.page-sidebar` adds `page.sidebar` (`PageSidebar`): the plugin's items in a column at the
 page's left, each with a menu (`actions`), a "+" (`add`) and drag-to-reorder (`sidebar-reorder`).
 The selection is view state: declare `views[surface].sidebar` (`{ books: null }`), read

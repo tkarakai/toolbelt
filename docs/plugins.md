@@ -2803,6 +2803,19 @@ definePlugin({
   `agent: false`. The same capability adds `Tag.lead`: a few quiet words before a pill ("also
   needs"). Older hosts ignore both, so the pill is plain and the `lead` words are missing:
   require the capability, or put those words in the pill's text without it.
+- `ui.row-tray`: `Row.tray` makes a row nested under another the heading of a soft box holding it
+  and every row under it, level with the text of the row's siblings: a task's subtasks, then a box
+  "Then" with the tasks that come next. The heading is a short line across the table with its
+  first cell's `text`; while the box is closed, that cell's `sub` and `suffix` follow on the same
+  line ("Then 2 tasks · 1 overdue"). Other cells aren't drawn, so leave them blank. Pressing the
+  heading, or ↵ on it, opens and closes the box (`open`: open at first); it is selected and acts
+  as any row does (often a context row for the row it's under), but shows no ⋯ button and, on a
+  phone, doesn't open details. Inside, rows have no lines between them nor a chevron: rows nested
+  further always show, a small step in, and a `tray` in a tray is an ordinary row. Their dots
+  (`unread`, `Row.dot`) follow the text, as there is no slot for them. The same
+  capability adds `Tag.whenClosed` (in a cell's `tags`: a pill shown only while the rows under its
+  row are closed, such as "Then 2") and draws `Tag.lead` before a `prefix` pill. Older hosts draw
+  ordinary nested rows, always show the pill and leave out the `lead` of a prefix.
 - `ui.cell-suffix`: `Cell.suffix` and a list item's `suffix` (a `Tag`) are a pill right after
   the text or title, on its line and before any `marks`: what tells a row apart from others
   named the same (a repeating task's year). It's drawn as an outline, a hairline border with no
@@ -2918,7 +2931,8 @@ definePlugin({
   only the pane's `rowId`). Outside a pane it carries the item's id as `rowId`, as always.
 - `ui.list-rail-dot`: a list item's `railDot` (a `Segment`: `{ color?, hollow? }`) draws its dot
   on a drawer section's rail in that color, or with `hollow` as an outline, instead of the plain
-  gray one. Send the same segments as the section's `segments` (`ui.card-segments`), in the
+  gray one. An item on a rail has its `unread` dot after its title, so titles line up; leave
+  `dot` out where `railDot` says the same. Send the same segments as the section's `segments` (`ui.card-segments`), in the
   same order, and each item reads as its place in the bar. `current` and `planned` items keep
   their own dots; a list outside a drawer section has no rail and shows nothing.
 - `ui.duration-field`: forms accept a `duration` field, a length of time in whole minutes:
