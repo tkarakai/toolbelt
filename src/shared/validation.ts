@@ -213,6 +213,7 @@ const tag = object({
   shade: optional(shade),
   value: optional(text),
   lead: optional(text),
+  whenClosed: optional(bool),
 });
 const tagCatalog = object({
   details: record(
@@ -315,6 +316,7 @@ const row: Schema = (v, p) =>
     stats: optional(array(stat)),
     children: optional(array(row)),
     context: optional(text),
+    tray: optional(bool),
     dot: optional(dot),
     targets: optional(record(array(target))),
     unread: optional(bool),

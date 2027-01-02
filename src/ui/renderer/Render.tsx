@@ -192,7 +192,7 @@ export function TagPill({ tag, plain, className, onOpen }: { tag: Tag; plain?: b
 	if (!tag.lead) return shown;
 	return (
 		<>
-			<span className="shrink-0 whitespace-nowrap">{tag.lead}</span>
+			<span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">{tag.lead}</span>
 			{shown}
 		</>
 	);
@@ -1499,7 +1499,7 @@ const owned=<T,>(record:Record<string,T>|undefined,key:string):T|undefined=>reco
  * (`.tb-cell-extra`, a container query on the cell). `measure` draws the cell at its natural
  * width, everything shown, for sizing `width: "content"` columns.
  */
-export function CellView({ cell, col, measure, folded, row }: { cell: Cell | undefined; col: Column; /** The row it's in, whose pills may be links (`Table.tagOpen`). */ row?: string; measure?: boolean; /** Hidden columns' values for the second line (`Column.fold`). */ folded?: ReactNode }) {
+export function CellView({ cell, col, measure, folded, row, open }: { /** The rows under its row show: pills that say what's there (`Tag.whenClosed`) go. */ open?: boolean; cell: Cell | undefined; col: Column; /** The row it's in, whose pills may be links (`Table.tagOpen`). */ row?: string; measure?: boolean; /** Hidden columns' values for the second line (`Column.fold`). */ folded?: ReactNode }) {
 	const openTag = useContext(TagOpen);
 	const foldLine = folded ? <div className="flex min-w-0 items-center gap-1.5 overflow-hidden text-xs text-muted-foreground">{dotted([folded])}</div> : null;
 	if (cell === undefined || cell === null)
@@ -1509,6 +1509,7 @@ export function CellView({ cell, col, measure, folded, row }: { cell: Cell | und
 		// A column that doesn't wrap cuts a long value with …, the whole of it on hover.
 		return foldLine ? <div className="min-w-0"><div className="truncate">{text}</div>{foldLine}</div> : growOf(col) ? text : <div className="truncate" title={String(cell)}>{text}</div>;
 	}
+	const tags = open ? cell.tags?.filter((t) => !t.whenClosed) : cell.tags;
 	const mono = cell.mono ?? col.mono;
 	const spark = cell.spark && cell.spark.length > 1 && <span className={cn("shrink-0", measure ? "inline-flex" : "tb-cell-extra")}><Spark values={cell.spark} tone={cell.tone} /></span>;
 	return (
@@ -1540,9 +1541,9 @@ export function CellView({ cell, col, measure, folded, row }: { cell: Cell | und
 					) : (
 						<div className={cn("truncate", mono && "font-mono text-[0.8rem] tabular-nums", styleClass(cell.style, cell.tone ?? "default"))}><Strong text={cell.text} strong={cell.strong} /></div>
 					))}
-				{(!!cell.sub || !!cell.tags?.length || !!folded) && (
+				{(!!cell.sub || !!tags?.length || !!folded) && (
 					<div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-						{cell.tags?.map((t) => <TagPill key={t.text} tag={t} onOpen={openTag && t.value !== undefined ? (row === undefined ? "drawn" : () => openTag(row, t.value!)) : undefined} />)}
+						{tags?.map((t) => <TagPill key={t.text} tag={t} onOpen={openTag && t.value !== undefined ? (row === undefined ? "drawn" : () => openTag(row, t.value!)) : undefined} />)}
 						{dotted([cell.sub && <span key="sub" className="min-w-0 truncate"><Hl text={cell.sub} /></span>, folded])}
 					</div>
 				)}
@@ -1810,7 +1811,14 @@ function RowActions({ actions, row, run, menuOpen, setMenuOpen, choosing, setCho
 
 /** A row as displayed: flattened from the tree, with its depth, parent, and how many group
  *  headers it sits under (for indentation). */
-type Visible = { row: Row; depth: number; parent?: string; /** where its chevron/unread slot starts (`rowOffset`) */ offset: number; group?: string };
+type Visible = { row: Row; depth: number; parent?: string; /** where its chevron/unread slot starts (`rowOffset`) */ offset: number; group?: string; tray?: TrayPlace };
+/** Where a row stands in a tray (`Row.tray`): `level` 0 is the heading, `last` closes the box. */
+type TrayPlace = { level: number; last: boolean };
+/** How far a tray's box reaches into a cell before its text, and the gap it leaves above and below. */
+const TRAY_PAD = 10;
+const TRAY_GAP = 4;
+/** How much further in a row nested inside a tray starts than the row it's under. */
+const TRAY_STEP = 20;
 
 type GroupLevel = { summary?: { label: string; value: string; description?: string; column?: string }; key: string; label: string; strong?: string; sub?: string; tag?: string; muted?: boolean; icon?: string; pill?: Section["pill"]; add?: false };
 const groupPath = (g: Row["group"]): GroupLevel[] =>
@@ -1853,10 +1861,27 @@ type Item =
 	| { kind: "header"; id: string; level: number; group: GroupLevel; count: number; key: string; muted: boolean; parent?: string; collapsed: boolean; firstChild?: string; section?: Section; /** where its chevron starts: one `INDENT` in from its parent header's */ offset: number; /** it takes the table's `groupAdd` (`ui.group-add`) */ add: boolean }
 	| { kind: "row"; id: string; v: Visible; muted: boolean };
 
+const NO_ACTIONS: Action[] = [];
+/** A tray's heading (`Row.tray`): its name, what it holds while it's closed, and its chevron. */
+function TrayHeading({ cell, open }: { cell: Cell | undefined; open: boolean }) {
+	const c = cell && typeof cell === "object" ? cell : { text: cell === undefined || cell === null ? "" : String(cell) };
+	return (
+		<div className="flex min-w-0 items-center gap-1.5 text-xs">
+			<span className={cn("shrink-0 font-semibold", !("tone" in c && c.tone) && "text-foreground group-data-[selected=true]/row:text-selected-foreground")}><Hl text={c.text} /></span>
+			{!open && "sub" in c && c.sub && <span className="min-w-0 truncate"><Hl text={c.sub} /></span>}
+			{!open && "suffix" in c && c.suffix && <TagPill tag={c.suffix} plain />}
+			<ChevronRight aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[selected=true]/row:text-current", open && "rotate-90")} />
+		</div>
+	);
+}
+
 const TableRow = memo(
 	function TableRow({ domPrefix, v, muted, leaving, doc, slotless, columns, folded, roomy, actions, selected, echo, expanded, menuOpen, choosing, checked, onSelect, onActivate, onToggle, onMenu, onChoose, onCheck, onDragStart, dragDeep, dragging, onSwipe, run, ready }: { domPrefix: string; v: Visible; muted?: boolean; leaving?: boolean; doc?: boolean; /** A phone-width table none of whose rows needs the leading slot: it's left out. */ slotless?: boolean; sig: string; columns: Column[]; /** Hidden columns shown on the second line (`Column.fold`). */ folded: Column[]; roomy: string; actions: Action[]; selected: boolean; echo?: boolean; expanded: boolean; menuOpen: boolean; choosing: string | null; checked?: boolean; onSelect: (id: string) => void; /** A tap or double click on a narrow table: returns whether it was handled (stable). */ onActivate: (id: string, kind: "tap" | "double") => boolean; onToggle: (id: string) => void; onMenu: (id: string | null) => void; onChoose: (c: { row: string; action: string } | null) => void; onCheck?: (id: string) => void;onDragStart?: (e: React.PointerEvent, row: Row, onStill?: () => void) => void; dragDeep?: boolean; dragging?: boolean; /** Swipe actions (`ui.row-swipe`): from a press, while the table can take swipes. */ onSwipe?: (e: React.PointerEvent<HTMLTableRowElement>, row: string, actions: Action[]) => void; run: Run; ready: { current: boolean } }) {
 		const { row, depth } = v;
-		const hasChildren = !!row.children?.length;
+		const tray = v.tray;
+		const heading = tray?.level === 0;
+		// In a tray, only the heading opens and closes (its chevron follows its text).
+		const hasChildren = !!row.children?.length && !tray?.level;
 		const held = useRef(false);
 		// A row with swipe actions leaves sideways moves to them; vertical ones still scroll.
 		const swipes = !!onSwipe && actions.some((a) => a.swipe);
@@ -1872,6 +1897,16 @@ const TableRow = memo(
 			const timer = setTimeout(() => setFresh(false), ENTER_MS);
 			return () => clearTimeout(timer);
 		}, []);
+		// A tray's box: drawn by its rows' cells, each its own part, from its siblings' text to the row's end.
+		const trayStart = tray ? 12 + v.offset + (slotless ? 0 : ROW_SLOT) : 0;
+		const trayPadding = tray ? { paddingTop: heading ? TRAY_GAP : 0, paddingBottom: !tray.last ? 0 : heading ? TRAY_GAP : 2 * TRAY_GAP } : undefined;
+		const trayFill = (first: boolean, end: boolean) => (
+			<span
+				aria-hidden
+				className={cn("absolute -z-10 transition-colors duration-200", selected ? "bg-selected" : echo ? "bg-selected/15 group-hover/row:bg-selected/25" : "bg-foreground/[0.06] group-hover/row:bg-accent", first && heading && "rounded-tl-lg", first && tray!.last && "rounded-bl-lg", end && heading && "rounded-tr-lg", end && tray!.last && "rounded-br-lg")}
+				style={{ top: heading ? TRAY_GAP : 0, bottom: tray!.last ? TRAY_GAP : 0, left: first ? trayStart - (tray!.level > 1 ? (tray!.level - 1) * TRAY_STEP : 0) : 0, right: end ? 4 : 0 }}
+			/>
+		);
 		return (
 			<tr
 				id={itemDomId(domPrefix, row.id)}
@@ -1879,6 +1914,7 @@ const TableRow = memo(
 				aria-selected={selected}
 				aria-level={depth + 1}
 				aria-expanded={hasChildren ? expanded : undefined}
+				data-tray={heading ? "heading" : tray ? "row" : undefined}
 				data-row-id={row.id}
 				data-selected={selected}
 				data-mark={rowMark?.kind}
@@ -1897,7 +1933,7 @@ const TableRow = memo(
 					const draggable = onDragStart && !row.context && (depth === 0 || dragDeep);
 					// Touch: a long press lifts a row that can move (released in place, its menu opens),
 					// else opens its actions menu. A press that moves first is a scroll.
-					if (e.pointerType === "touch" && (draggable || actions.length)) {
+					if (e.pointerType === "touch" && !heading && (draggable || actions.length)) {
 						held.current = false;
 						const press = { clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, button: 0, target: e.target, currentTarget: e.currentTarget, preventDefault: () => {} };
 						watchHold(e, {
@@ -1921,32 +1957,41 @@ const TableRow = memo(
 					"group/row cursor-default transition-[background-color,opacity] duration-200",
 					dragging && "opacity-40",
 					// A document: no lines, and the cells carry the fill so the row's ends can round.
-					doc
+					tray
+						? cn(selected && "text-selected-foreground", !doc && tray.last && "[&>td]:border-b [&>td]:border-border/50")
+						: doc
 						? cn(DOC_ROW, selected ? "text-selected-foreground *:bg-selected" : echo ? "*:bg-selected/15 hover:*:bg-selected/25" : "hover:*:bg-accent")
 						: cn("[&>td]:border-b [&>td]:border-border/50", selected ? "bg-selected text-selected-foreground" : echo ? "bg-selected/15 hover:bg-selected/25" : "hover:bg-accent", depth > 0 && !selected && !echo && "bg-muted/20"),
 					muted && !selected && "text-muted-foreground",
 					// A context row only stands in for another row: quieter still.
-					row.context && !selected && "italic text-muted-foreground/80",
+					row.context && !selected && (tray ? "text-muted-foreground" : "italic text-muted-foreground/80"),
 					fresh && !leaving && ENTERING,
 					leaving && LEAVING,
 					swipes && "[&>td]:touch-pan-y",
 				)}
 			>
 				{onCheck && (
-					<td role="gridcell" className="pl-4" onClick={(e) => e.stopPropagation()}>
+					<td role="gridcell" className="pl-4" onClick={(e) => !tray && e.stopPropagation()}>
 						{depth === 0 && <Checkbox tabIndex={-1} checked={!!checked} onCheckedChange={() => onCheck(row.id)} aria-label="Select row" />}
 					</td>
 				)}
-				{columns.map((c, i) => (
-					<td key={c.key} role="gridcell" data-mark={cellMark(c.key)?.kind} className={cn("h-12 overflow-hidden px-3 align-middle text-sm", c.align === "right" && "text-right", !growOf(c) && "whitespace-nowrap", roomy.split(",").includes(c.key) && "tb-cell-roomy")} style={i === 0 ? { paddingLeft: 12 + v.offset } : undefined}>
+				{heading ? (
+					<td role="gridcell" colSpan={columns.length} className="relative isolate h-9 overflow-hidden px-3 align-middle" style={{ paddingLeft: trayStart + TRAY_PAD, ...trayPadding }}>
+						{trayFill(true, false)}
+						<TrayHeading cell={owned(row.cells, columns[0]?.key ?? "")} open={expanded} />
+					</td>
+				) : columns.map((c, i) => (
+					<td key={c.key} role="gridcell" data-mark={cellMark(c.key)?.kind} className={cn("h-12 overflow-hidden px-3 align-middle text-sm", tray && "relative isolate h-10", c.align === "right" && "text-right", !growOf(c) && "whitespace-nowrap", roomy.split(",").includes(c.key) && "tb-cell-roomy")} style={{ ...(i === 0 && { paddingLeft: tray ? trayStart + TRAY_PAD : 12 + v.offset }), ...trayPadding }}>
+						{tray && trayFill(i === 0, false)}
 						{i === 0 ? (
 							<div className="relative flex min-w-0 items-center">
 								{/* Dots that don't fit the slot (`Row.dot` beside the unread dot, or any dot on a
 								    row whose slot holds its chevron) sit to its left, in the indent, so text lines up. */}
 								{(() => {
 									const dots = [row.dot && <Dot key="dot" dot={row.dot} />, row.unread && <UnreadDot key="unread" />].filter(Boolean);
-									const outside = hasChildren ? dots : dots.slice(0, -1);
-									return outside.length > 0 && <span className="absolute top-1/2 right-full flex -translate-y-1/2 items-center gap-1 pr-[3px]" style={{ marginRight: hasChildren ? 0 : -6 }}>{outside}</span>;
+									// A tray's rows have no slot: theirs sit in the box's edge.
+									const outside = hasChildren || tray ? dots : dots.slice(0, -1);
+									return outside.length > 0 && <span className="absolute top-1/2 right-full flex -translate-y-1/2 items-center gap-1 pr-[3px]" style={{ marginRight: tray ? -1 : hasChildren ? 0 : -6 }}>{outside}</span>;
 								})()}
 								{hasChildren ? (
 									<button
@@ -1958,12 +2003,12 @@ const TableRow = memo(
 									>
 										<ChevronRight className={cn("size-3.5 transition-transform duration-200", expanded && "rotate-90")} />
 									</button>
-								) : slotless ? null : (
+								) : slotless || tray ? null : (
 									// No children: the chevron's slot holds the rightmost dot (unread, else `Row.dot`).
 									<span className="mr-1 flex size-5 shrink-0 items-center justify-center">{row.unread ? <UnreadDot /> : row.dot && <Dot dot={row.dot} />}</span>
 								)}
 								<div className={cn("min-w-0 flex-1", row.unread && "font-semibold")}>
-									<CellView cell={owned(row.cells,c.key)} col={c} row={row.id} folded={folded.length > 0 ? foldedParts(row, folded) : undefined} />
+									<CellView cell={owned(row.cells,c.key)} col={c} row={row.id} open={expanded} folded={folded.length > 0 ? foldedParts(row, folded) : undefined} />
 									{rowMark && <MarkNote mark={rowMark} />}
 									{cellMark(c.key) && <MarkNote mark={cellMark(c.key)!} />}
 								</div>
@@ -1976,8 +2021,10 @@ const TableRow = memo(
 						)}
 					</td>
 				))}
-				<td role="gridcell" className="px-1 whitespace-nowrap">
-					<RowActions actions={actions} row={row} run={run} menuOpen={menuOpen} setMenuOpen={(o) => onMenu(o ? row.id : null)} choosing={choosing} setChoosing={(a) => onChoose(a ? { row: row.id, action: a } : null)} />
+				<td role="gridcell" className={cn("px-1 whitespace-nowrap", tray && "relative isolate")} style={trayPadding}>
+					{tray && trayFill(false, true)}
+					{/* The heading is a label: its ⋯ would be the row's it's under. */}
+					<RowActions actions={heading ? NO_ACTIONS : actions} row={row} run={run} menuOpen={menuOpen} setMenuOpen={(o) => onMenu(o ? row.id : null)} choosing={choosing} setChoosing={(a) => onChoose(a ? { row: row.id, action: a } : null)} />
 				</td>
 			</tr>
 		);
@@ -2025,10 +2072,11 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 	const [collapsedGroups, setCollapsedGroups] = useUIState<Record<string, boolean>>(`${node.id}${stateKey}:collapsed`, {});
 	const openIds = useMemo(() => {
 		const out = new Set<string>();
-		const walk = (rows: Row[]) => {
+		// Inside a tray only its heading opens and closes: what's deeper always shows.
+		const walk = (rows: Row[], inTray = false) => {
 			for (const r of rows) {
-				if (r.children?.length && (owned(overrides,r.id) ?? r.open ?? false)) out.add(r.id);
-				if (r.children) walk(r.children);
+				if (r.children?.length && (inTray || (owned(overrides,r.id) ?? r.open ?? false))) out.add(r.id);
+				if (r.children) walk(r.children, inTray || !!r.tray);
 			}
 		};
 		walk(node.rows);
@@ -2366,9 +2414,14 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 				if (collapsed) return;
 			} else if (n.level >= 0) n.chevron = n.parent?.chevron;
 			const groupId = n.level >= 0 ? headerId(n.key) : undefined;
-			const walk = (r: Row, depth: number, offset: number, parent?: string) => {
-				out.push({ kind: "row", id: r.id, v: { row: r, depth, parent, offset, group: groupId }, muted: n.muted });
-				if (r.children && expanded.has(r.id)) for (const c of r.children) walk(c, depth + 1, offset + ROW_STEP, r.id);
+			const walk = (r: Row, depth: number, offset: number, parent?: string, level?: number) => {
+				const tray: TrayPlace | undefined = level !== undefined ? { level, last: false } : r.tray ? { level: 0, last: false } : undefined;
+				out.push({ kind: "row", id: r.id, v: { row: r, depth, parent, offset, group: groupId, ...(tray && { tray }) }, muted: n.muted });
+				// The rows right under a tray's heading line up with it.
+				const step = !tray ? ROW_STEP : tray.level === 0 ? 0 : TRAY_STEP;
+				if (r.children && expanded.has(r.id)) for (const c of r.children) walk(c, depth + 1, offset + step, r.id, tray && tray.level + 1);
+				const end = out[out.length - 1]!;
+				if (tray?.level === 0 && end.kind === "row") end.v.tray!.last = true;
 			};
 			for (const r of n.rows) walk(r, 0, rowOffset(n.chevron, hasBulk, indent));
 			for (const k of n.order) add(k);
@@ -2748,7 +2801,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 					if (cur.kind === "header") {
 						if (!cur.collapsed) toggleGroup(cur.key);
 						else if (cur.parent) select(cur.parent);
-					} else if (expanded.has(cur.v.row.id)) toggle(cur.v.row.id);
+					} else if (expanded.has(cur.v.row.id) && !cur.v.tray?.level) toggle(cur.v.row.id);
 					else if (cur.v.parent) select(cur.v.parent);
 					else if (cur.v.group) select(cur.v.group);
 					break;
@@ -2756,6 +2809,12 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 					if (cur?.kind === "header") {
 						e.preventDefault();
 						toggleGroup(cur.key);
+						break;
+					}
+					// A tray's heading opens and closes its box, like a group header.
+					if (cur?.v.tray?.level === 0) {
+						e.preventDefault();
+						toggle(cur.v.row.id);
 						break;
 					}
 					const acts = cur ? actionsFor(cur.v.row) : [];
@@ -2920,9 +2979,14 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 	tapLive.current = { narrow: tapScreen && (drawerUseful ? !drawerFits : (outer.current?.clientWidth ?? Infinity) < 48 * 16), items, toggle };
 	const activate = useCallback((id: string, kind: "tap" | "double") => {
 		const { narrow, items, toggle } = tapLive.current;
+		const it = items.find((x) => x.kind === "row" && x.v.row.id === id);
+		// A tray's heading opens and closes its box, like a group header.
+		if (it?.kind === "row" && it.v.tray?.level === 0) {
+			if (kind === "tap") toggle(id);
+			return true;
+		}
 		if (!narrow) return false;
 		if (kind === "double") return true;
-		const it = items.find((x) => x.kind === "row" && x.v.row.id === id);
 		if (it?.kind !== "row") return false;
 		if (it.v.row.details?.length || it.v.row.stats?.length || hasPane(it.v.row)) setSheetOpen(true);
 		else if (it.v.row.children?.length) toggle(id);
@@ -3140,7 +3204,7 @@ function TableView({ node, emit, stateKey = "", bare = NO_SECTIONS }: { node: Ex
 										leaving={it.leaving}
 										doc={doc}
 										muted={it.muted}
-										sig={JSON.stringify(it.v.row) + it.v.depth + it.v.offset + (slotless ? "/" : "")}
+										sig={JSON.stringify(it.v.row) + it.v.depth + it.v.offset + (it.v.tray ? `t${it.v.tray.level}${it.v.tray.last}` : "") + (slotless ? "/" : "")}
 										slotless={slotless}
 											columns={columns}
 											folded={folded}

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Plugins can set some of the rows under a row apart in a soft box** with its own short heading, which opens and closes it. While it's closed, the heading says what's inside.
 
 ## 0.59.0 — 2027-01-02
 - **Back and Forward on your phone and tablet.** ToolBelt now remembers the screens you visit there too, so after opening something from a person's details you can go back to that person, with the details open again. On a phone, ‹ appears beside ☰ once there's somewhere to go back to, and › after you've gone back. On a page opened from a list, such as a Settings tab, ‹ and the swipe from the left edge now go back to where you came from. On a tablet, both buttons are at the top of the sidebar, as on the Mac. A narrow ToolBelt window on the Mac works like the phone.

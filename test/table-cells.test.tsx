@@ -70,6 +70,15 @@ describe("table cells and section buttons", () => {
 		expect(badge).toMatch(/<span class="truncate">Studio current account<\/span>/);
 	});
 
+	test("a pill with whenClosed shows only while its row is closed, and a prefix can have words before it (ui.row-tray)", () => {
+		const name: Column = { key: "name", title: "Name", grow: true };
+		const draw = (open: boolean) => html(<R.CellView cell={{ text: "Choose", tags: [{ text: "0/2" }, { text: "Then 2", whenClosed: true }] }} col={name} open={open} />);
+		expect(draw(false)).toContain("Then 2");
+		expect(draw(true)).not.toContain("Then 2");
+		expect(draw(true)).toContain("0/2");
+		expect(html(<R.CellView cell={{ text: "Lay", prefix: { text: "#3", lead: "Then" } }} col={name} />)).toMatch(/Then<\/span>.*#3/);
+	});
+
 	test("a drawer section's action is an icon with its label as a tooltip, or with showLabel the label written beside the icon", () => {
 		const settle: Action = { id: "settle", label: "Settle it", icon: "badge-check", primary: true };
 		const icon = html(<R.SectionActionButton action={settle} onClick={() => {}} />);
