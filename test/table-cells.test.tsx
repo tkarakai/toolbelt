@@ -79,6 +79,10 @@ describe("table cells and section buttons", () => {
 		expect(html(<R.CellView cell={{ text: "Lay", prefix: { text: "#3", lead: "Then" } }} col={name} />)).toMatch(/Then<\/span>.*#3/);
 	});
 
+	test("a row's dots can follow its text, after the suffix", () => {
+		expect(html(<R.CellView cell={{ text: "Order", suffix: { text: "2026" } }} col={{ key: "name", title: "Name", grow: true }} after={<i>dot</i>} />)).toMatch(/Order.*2026.*<i>dot<\/i>/);
+	});
+
 	test("a drawer section's action is an icon with its label as a tooltip, or with showLabel the label written beside the icon", () => {
 		const settle: Action = { id: "settle", label: "Settle it", icon: "badge-check", primary: true };
 		const icon = html(<R.SectionActionButton action={settle} onClick={() => {}} />);

@@ -1499,7 +1499,7 @@ const owned=<T,>(record:Record<string,T>|undefined,key:string):T|undefined=>reco
  * (`.tb-cell-extra`, a container query on the cell). `measure` draws the cell at its natural
  * width, everything shown, for sizing `width: "content"` columns.
  */
-export function CellView({ cell, col, measure, folded, row, open }: { /** The rows under its row show: pills that say what's there (`Tag.whenClosed`) go. */ open?: boolean; cell: Cell | undefined; col: Column; /** The row it's in, whose pills may be links (`Table.tagOpen`). */ row?: string; measure?: boolean; /** Hidden columns' values for the second line (`Column.fold`). */ folded?: ReactNode }) {
+export function CellView({ cell, col, measure, folded, row, open, after }: { /** Right after the text and its suffix: the dots of a row without a slot for them. */ after?: ReactNode; /** The rows under its row show: pills that say what's there (`Tag.whenClosed`) go. */ open?: boolean; cell: Cell | undefined; col: Column; /** The row it's in, whose pills may be links (`Table.tagOpen`). */ row?: string; measure?: boolean; /** Hidden columns' values for the second line (`Column.fold`). */ folded?: ReactNode }) {
 	const openTag = useContext(TagOpen);
 	const foldLine = folded ? <div className="flex min-w-0 items-center gap-1.5 overflow-hidden text-xs text-muted-foreground">{dotted([folded])}</div> : null;
 	if (cell === undefined || cell === null)
@@ -1521,13 +1521,14 @@ export function CellView({ cell, col, measure, folded, row, open }: { /** The ro
 			<div className={measure ? "shrink-0" : spark ? "min-w-0" : "min-w-0 flex-1"} title={[cell.text, cell.sub].filter(Boolean).join("\n")}>
 				{cell.at !== undefined ? (
 					<When at={cell.at} className={cn("block truncate", mono && "font-mono text-[0.8rem] tabular-nums", styleClass(cell.style, cell.tone ?? "default"))} />
-				) : cell.text && (cell.prefix || cell.suffix) && !cell.badge ? (
+				) : cell.text && (cell.prefix || cell.suffix || after) && !cell.badge ? (
 					// `prefix`: a pill before the text (a task's id); `suffix`: one right after it. Both
 					// on its line, and both stay whole while the text truncates.
 					<div className="flex min-w-0 items-center gap-1.5">
 						{cell.prefix && <TagPill tag={cell.prefix} />}
 						<div className={cn("min-w-0 truncate", mono && "font-mono text-[0.8rem] tabular-nums", styleClass(cell.style, cell.tone ?? "default"))}><Strong text={cell.text} strong={cell.strong} /></div>
 						{cell.suffix && <TagPill tag={cell.suffix} plain />}
+						{after}
 						{cell.marks?.map((m) => <MarkIcon key={m.icon + m.tooltip} mark={m} />)}
 					</div>
 				) : cell.text &&
@@ -1903,7 +1904,7 @@ const TableRow = memo(
 		const trayFill = (first: boolean, end: boolean) => (
 			<span
 				aria-hidden
-				className={cn("absolute -z-10 transition-colors duration-200", selected ? "bg-selected" : echo ? "bg-selected/15 group-hover/row:bg-selected/25" : "bg-foreground/[0.06] group-hover/row:bg-accent", first && heading && "rounded-tl-lg", first && tray!.last && "rounded-bl-lg", end && heading && "rounded-tr-lg", end && tray!.last && "rounded-br-lg")}
+				className={cn("absolute -z-10 transition-colors duration-200", /* the heading is part of its box, not another copy of the row */ selected ? "bg-selected" : echo && !heading ? "bg-selected/40 group-hover/row:bg-selected/60" : "bg-foreground/[0.06] group-hover/row:bg-accent", first && heading && "rounded-tl-lg", first && tray!.last && "rounded-bl-lg", end && heading && "rounded-tr-lg", end && tray!.last && "rounded-br-lg")}
 				style={{ top: heading ? TRAY_GAP : 0, bottom: tray!.last ? TRAY_GAP : 0, left: first ? trayStart - (tray!.level > 1 ? (tray!.level - 1) * TRAY_STEP : 0) : 0, right: end ? 4 : 0 }}
 			/>
 		);
@@ -1989,9 +1990,9 @@ const TableRow = memo(
 								    row whose slot holds its chevron) sit to its left, in the indent, so text lines up. */}
 								{(() => {
 									const dots = [row.dot && <Dot key="dot" dot={row.dot} />, row.unread && <UnreadDot key="unread" />].filter(Boolean);
-									// A tray's rows have no slot: theirs sit in the box's edge.
-									const outside = hasChildren || tray ? dots : dots.slice(0, -1);
-									return outside.length > 0 && <span className="absolute top-1/2 right-full flex -translate-y-1/2 items-center gap-1 pr-[3px]" style={{ marginRight: tray ? -1 : hasChildren ? 0 : -6 }}>{outside}</span>;
+									// A tray's rows have no slot: theirs follow the text (`after`).
+									const outside = tray ? [] : hasChildren ? dots : dots.slice(0, -1);
+									return outside.length > 0 && <span className="absolute top-1/2 right-full flex -translate-y-1/2 items-center gap-1 pr-[3px]" style={{ marginRight: hasChildren ? 0 : -6 }}>{outside}</span>;
 								})()}
 								{hasChildren ? (
 									<button
@@ -2008,7 +2009,7 @@ const TableRow = memo(
 									<span className="mr-1 flex size-5 shrink-0 items-center justify-center">{row.unread ? <UnreadDot /> : row.dot && <Dot dot={row.dot} />}</span>
 								)}
 								<div className={cn("min-w-0 flex-1", row.unread && "font-semibold")}>
-									<CellView cell={owned(row.cells,c.key)} col={c} row={row.id} open={expanded} folded={folded.length > 0 ? foldedParts(row, folded) : undefined} />
+									<CellView cell={owned(row.cells,c.key)} col={c} row={row.id} open={expanded} after={tray && (row.dot || row.unread) ? <>{row.dot && <Dot dot={row.dot} />}{row.unread && <UnreadDot />}</> : undefined} folded={folded.length > 0 ? foldedParts(row, folded) : undefined} />
 									{rowMark && <MarkNote mark={rowMark} />}
 									{cellMark(c.key) && <MarkNote mark={cellMark(c.key)!} />}
 								</div>
@@ -4397,14 +4398,16 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
                     {/* The icon, the meta and the actions sit on the title's line, not the middle of a taller item. */}
                     {it.icon ? <Icon name={it.icon} className={cn("size-4 shrink-0", subject ? "mt-1" : "mt-0.5")} /> : node.inset && <span aria-hidden className="size-4 shrink-0" />}
 					<div className="min-w-0 flex-1">
-						{/* Every dot sits before the title, the unread one nearest it, as in tables. */}
+						{/* Dots sit before the title, the unread one nearest it, as in tables. On a section's
+						    rail the unread one follows the title, so titles line up beside the rail's dots. */}
 						<div className={cn("flex items-center gap-1.5 text-sm", it.unread ? "font-semibold" : it.planned ? "font-normal text-muted-foreground italic" : "font-medium", subject && "items-start gap-2 text-lg leading-snug font-semibold tracking-tight")}>
 							{it.number && <span className="shrink-0 text-muted-foreground tabular-nums not-italic">{it.number}</span>}
 							{it.dot && <Dot dot={it.dot} />}
-							{it.unread && <UnreadDot />}
+							{it.unread && !rail && <UnreadDot />}
 							{it.prefix && <TagPill tag={it.prefix} className={subject ? "mt-[3px] h-5 px-2 text-xs tracking-normal" : undefined} />}
 							<span className={cn("min-w-0", subject ? "break-words" : "truncate", styleClass(it.titleStyle))}>{it.title}</span>
 							{it.suffix && <TagPill tag={it.suffix} plain className={subject ? "mt-[3px] h-5 px-2 text-xs tracking-normal" : undefined} />}
+							{it.unread && rail && <UnreadDot />}
 						</div>
 						{it.tags?.length ? (
 							// Pills on the second line, before the subtitle, as in a table's cell.
@@ -4475,7 +4478,7 @@ function List({ node, emit, keyboard = true }: { node: Extract<Node, { type: "li
 function OnRail({ rail, first, last, current, planned, plannedNext, dot, children }: { rail: RailPlace | null; first: boolean; last: boolean; current?: boolean; planned?: boolean; plannedNext?: boolean; dot?: string; children: ReactNode }) {
 	if (!rail) return <>{children}</>;
 	return (
-		<div role="none" className={cn("relative", RAIL_PAD)}>
+		<div role="none" className={cn("relative [--rail-dot-y:0.875rem]", RAIL_PAD)}>
 			<RailMarks first={rail.first && first} last={rail.last && last} current={current} planned={planned} plannedNext={plannedNext} dot={dot} />
 			{children}
 		</div>

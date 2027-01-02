@@ -50,7 +50,7 @@ export function RailMarks({ first, last, current, gap, planned, plannedNext, dot
 			)}
 			<span
 				aria-hidden
-				className={cn("absolute top-[0.8rem] left-[calc(var(--rail-x,0.6875rem)-0.1875rem)] size-2 rounded-full ring-4 ring-background", planned ? "border border-dashed border-muted-foreground bg-background" : current ? "bg-foreground" : (dot ?? "bg-muted-foreground/50"))}
+				className={cn("absolute top-[var(--rail-dot-y,0.8rem)] left-[calc(var(--rail-x,0.6875rem)-0.1875rem)] size-2 rounded-full ring-4 ring-background", planned ? "border border-dashed border-muted-foreground bg-background" : current ? "bg-foreground" : (dot ?? "bg-muted-foreground/50"))}
 			/>
 		</>
 	);
